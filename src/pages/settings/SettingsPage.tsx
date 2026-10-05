@@ -64,7 +64,7 @@ export default function SettingsPage() {
     ie: '126.453.909.116',
     endereco: 'São Paulo - SP',
     email_contato: 'contato@rdengenharia.com.br',
-    telefone: '(11) 4002-8922',
+    telefone: '11 2638-3215',
     slogan: 'Engenharia Elétrica, CFTV e Controle de Acesso',
     responsavel_tecnico: 'Rogerio Del Frate',
     crea_responsavel: 'CREA-SP 5062839210',
@@ -117,7 +117,7 @@ export default function SettingsPage() {
           ie: res[0].ie || '126.453.909.116',
           endereco: res[0].endereco || 'São Paulo - SP',
           email_contato: res[0].email_contato || 'contato@rd-engseg.com',
-          telefone: res[0].telefone || '(11) 2638-3215',
+          telefone: res[0].telefone || '11 2638-3215',
           slogan:
             res[0].slogan || 'Engenharia Elétrica, CFTV, Controle de Acesso e Segurança Eletrônica',
           responsavel_tecnico: res[0].responsavel_tecnico || 'Rogério Del Frate',

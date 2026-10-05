@@ -84,8 +84,8 @@ export default function ServiceOrderDocumentLayout({
   const empresaEndereco =
     company?.endereco ||
     'Rua Rosa-de-Jerico, 250, A - Jardim Pedro José Nunes, São Paulo-SP - CEP 08061-060'
-  const empresaTelefone = company?.telefone || '+55 (11) 2638-3215'
-  const empresaWhatsapp = '+55 (11) 98389-4561'
+  const empresaTelefone = company?.telefone || '11 2638-3215'
+  const empresaWhatsapp = company?.telefone || '11 2638-3215'
   const empresaEmail = company?.email_contato || 'rogerio.delfrate@rd-engseg.com'
   const empresaSlogan = company?.slogan || 'Experiência em segurança'
   const empresaLogo = company?.logo_url?.trim() || rdLogoUrl
