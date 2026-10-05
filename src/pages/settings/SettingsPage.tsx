@@ -640,13 +640,13 @@ export default function SettingsPage() {
                       </div>
                     </div>
                     {/* Container com fundo branco e linha pontilhada simulando a assinatura */}
-                    <div className="h-16 w-36 bg-white rounded-lg border border-slate-200 shadow-xs p-1.5 flex flex-col items-center justify-center shrink-0 overflow-hidden relative">
-                      {companyForm.assinatura_url ? (
+                    <div className="h-16 w-40 bg-white rounded-lg border border-slate-200 shadow-xs p-1.5 flex flex-col items-center justify-center shrink-0 overflow-hidden relative">
+                      {companyForm.assinatura_url && companyForm.assinatura_url !== 'none' ? (
                         <>
                           <img
                             src={companyForm.assinatura_url || rdAssinaturaUrl}
                             alt="Assinatura Manuscrita Oficial RD"
-                            className="max-h-11 max-w-full object-contain z-10"
+                            className="max-h-11 max-w-full object-contain z-10 relative"
                             onError={(e) => {
                               ;(e.currentTarget as HTMLImageElement).src = rdAssinaturaUrl
                             }}

@@ -114,7 +114,11 @@ export default function RDDocumentLayout({
   const empresaEmail = company?.email_contato || 'rogerio.delfrate@rd-engseg.com'
   const empresaSlogan = company?.slogan || 'Experiência em segurança'
   const empresaLogo = company?.logo_url?.trim() || rdLogoUrl
-  const empresaAssinatura = company?.assinatura_url?.trim() || ''
+  // Assinatura oficial: se explicitamente vazia string "none" oculta; caso contrário usa o configurado na empresa ou fallback no asset oficial rdAssinaturaUrl
+  const empresaAssinatura =
+    company?.assinatura_url?.trim() === 'none'
+      ? ''
+      : company?.assinatura_url?.trim() || rdAssinaturaUrl
   const empresaSite = 'rd-engseg.com'
   const empresaRedes = '@rdengseg'
   const chavePix = company?.chave_pix || '34.324.237/0001-40'
@@ -162,7 +166,7 @@ export default function RDDocumentLayout({
     ''
 
   // Observações Gerais das Configurações da Empresa (Diárias, Km, prazos, condições gerais)
-  // Conforme solicitação do usuário (Item 1): a fonte da verdade é SEMPRE o texto vigente salvo
+  // Conforme solicitação do usuário: a fonte da verdade é SEMPRE o texto vigente salvo
   // nas Configurações da Empresa (company_settings.texto_padrao_observacoes).
   const observacoesGeraisEmpresa =
     company?.texto_padrao_observacoes || template?.observacoes_gerais || ''
@@ -267,13 +271,21 @@ export default function RDDocumentLayout({
 
   const condicaoInfo = renderCondicoesPagamento()
 
-  // Garantia
+  // Garantia: Conforme solicitação do usuário, busca sempre a versão vigente das Configurações
+  // (company.texto_padrao_garantia). Se o usuário preencheu uma garantia específica digitada nesta
+  // proposta (diferente da padrão), essa tem precedência.
   const garantiaTexto =
-    customWarranty ||
-    proposal?.condicoes_garantia_texto ||
-    template?.condicoes_garantia ||
+    (customWarranty && customWarranty.trim() && customWarranty !== company?.texto_padrao_garantia
+      ? customWarranty
+      : '') ||
+    (proposal?.condicoes_garantia_texto &&
+    proposal.condicoes_garantia_texto.trim() &&
+    proposal.condicoes_garantia_texto !== company?.texto_padrao_garantia
+      ? proposal.condicoes_garantia_texto
+      : '') ||
     company?.texto_padrao_garantia ||
-    '12 (doze) meses de garantia total contra defeitos de fabricação dos equipamentos fornecidos e 90 (noventa) dias para serviços e mão de obra de instalação, contados a partir da entrega técnica.'
+    template?.condicoes_garantia ||
+    'Garantia total de 12 (doze) meses para equipamentos, contra defeitos e/ou vícios de fabricação, contados a partir da entrega da obra. Para serviços, a garantia é de 90 dias, a contar da entrega da obra.'
 
   return (
     <div className="bg-slate-200/70 min-h-screen py-4 sm:py-8 px-2 sm:px-4 text-slate-800 font-sans print:bg-white print:min-h-0 print:p-0">
@@ -991,20 +1003,32 @@ export default function RDDocumentLayout({
             {/* Empresa RD */}
             <div className="space-y-1">
               {/* Linha com assinatura manuscrita opcional renderizada sobreposta/acima */}
-              <div className="relative w-4/5 mx-auto h-20 flex flex-col justify-end">
+              <div
+                className="relative w-4/5 mx-auto h-20 flex flex-col justify-end print:h-20"
+                style={{
+                  breakInside: 'avoid',
+                  pageBreakInside: 'avoid',
+                  WebkitPrintColorAdjust: 'exact',
+                  printColorAdjust: 'exact',
+                }}
+              >
                 {empresaAssinatura ? (
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none pb-1">
+                  <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none pb-1 print:z-20">
                     <img
                       src={empresaAssinatura}
                       alt="Assinatura Manuscrita do Responsável Técnico"
-                      className="max-w-[180px] max-h-[70px] object-contain select-none transform -rotate-1 drop-shadow-2xs"
+                      className="max-w-[200px] max-h-[75px] object-contain select-none transform -rotate-1 drop-shadow-2xs print:max-h-[75px] print:block print:opacity-100"
+                      style={{
+                        WebkitPrintColorAdjust: 'exact',
+                        printColorAdjust: 'exact',
+                      }}
                       onError={(e) => {
                         ;(e.currentTarget as HTMLImageElement).src = rdAssinaturaUrl
                       }}
                     />
                   </div>
                 ) : null}
-                <div className="border-b-2 border-slate-400 w-full" />
+                <div className="border-b-2 border-slate-400 w-full relative z-10" />
               </div>
               <div className="font-black text-blue-950 text-xs uppercase tracking-tight pt-1">
                 {empresaFantasia}

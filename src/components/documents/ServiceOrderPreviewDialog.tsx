@@ -42,6 +42,8 @@ export default function ServiceOrderPreviewDialog({
             .collection('company_settings')
             .getFullList<CompanySettingsModel>({
               filter: 'singleton_key = "only"',
+              $autoCancel: false,
+              requestKey: null,
             })
           if (compRes.length > 0) setCompany(compRes[0])
         } catch (err) {
