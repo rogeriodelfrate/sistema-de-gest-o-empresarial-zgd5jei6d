@@ -51,6 +51,7 @@ export interface RDDocumentLayoutProps {
   formaPagamentoTipo?: string
   formaPagamentoDetalhe?: string
   contatoAosCuidados?: string
+  prazoExecucao?: string
   ocultarValoresServicos?: boolean
   onBack?: () => void
 }
@@ -71,6 +72,7 @@ export default function RDDocumentLayout({
   formaPagamentoTipo,
   formaPagamentoDetalhe,
   contatoAosCuidados,
+  prazoExecucao,
   ocultarValoresServicos,
   onBack,
 }: RDDocumentLayoutProps) {
@@ -143,22 +145,29 @@ export default function RDDocumentLayout({
   const descricaoProjeto =
     title || proposal?.descricao || quote?.ambiente || 'Ampliação do sistema de CFTV'
 
-  // Descrição / Escopo específico deste projeto ou proposta
+  // Descrição / Escopo específico deste projeto ou proposta (Informações Básicas / Escopo Técnico)
   const escopoDescricao =
+    (customNotes && customNotes !== company?.texto_padrao_observacoes ? customNotes : '') ||
     proposal?.descricao ||
     quote?.ambiente ||
-    (customNotes && customNotes !== company?.texto_padrao_observacoes ? customNotes : '') ||
-    proposal?.observacoes_padrao_texto ||
-    quote?.observacoes ||
+    (proposal?.observacoes_padrao_texto &&
+    proposal.observacoes_padrao_texto !== company?.texto_padrao_observacoes
+      ? proposal.observacoes_padrao_texto
+      : '') ||
+    (quote?.observacoes && quote.observacoes !== company?.texto_padrao_observacoes
+      ? quote.observacoes
+      : '') ||
     ''
 
   // Observações Gerais das Configurações da Empresa (Diárias, Km, prazos, condições gerais)
-  // Conforme solicitação do usuário: renderizado logo abaixo do bloco de Garantia.
+  // Conforme solicitação do usuário (Item 1): a fonte da verdade é SEMPRE o texto vigente salvo
+  // nas Configurações da Empresa (company_settings.texto_padrao_observacoes).
   const observacoesGeraisEmpresa =
-    company?.texto_padrao_observacoes ||
-    template?.observacoes_gerais ||
-    (customNotes && customNotes !== escopoDescricao ? customNotes : '') ||
-    ''
+    company?.texto_padrao_observacoes || template?.observacoes_gerais || ''
+
+  // Prazo de Execução (Item 2): campo editável pela proposta + texto fixo "Início: A combinar"
+  const prazoExecucaoResolvido =
+    prazoExecucao || proposal?.prazo_execucao || quote?.prazo_execucao || ''
 
   // Meios de Pagamento Selecionados
   const meiosResolvidos = selectedMeiosPagamento ||
@@ -739,6 +748,65 @@ export default function RDDocumentLayout({
             </div>
           </div>
         </div>
+
+        {/* ======================================================== */}
+        {/* 6.1. PRAZO DE EXECUÇÃO (POSICIONADO IMEDIATAMENTE ACIMA   */}
+        {/* DAS CONDIÇÕES COMERCIAIS - ITEM 2)                        */}
+        {/* Padrão visual executivo RD (azul corporativo + âmbar)     */}
+        {/* com: a) Prazo de Execução (editável)                      */}
+        {/*      b) Início: A combinar (texto fixo)                   */}
+        {/* ======================================================== */}
+        {prazoExecucaoResolvido && (
+          <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid">
+            <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
+                <Calendar className="h-3.5 w-3.5 text-amber-400" />
+                <h2 className="text-xs font-black uppercase tracking-wider text-white">
+                  Prazo de Execução & Cronograma
+                </h2>
+              </div>
+              <span className="text-[10px] text-blue-200 font-semibold uppercase tracking-wider">
+                Execução Técnica RD
+              </span>
+            </div>
+
+            <div className="p-4 border-l-4 border-amber-500 bg-gradient-to-r from-amber-50/20 via-white to-white">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                {/* Elemento A: Prazo de Execução preenchido */}
+                <div className="flex items-start sm:items-center gap-2.5">
+                  <div className="h-8 w-8 rounded-md bg-blue-100/80 border border-blue-200 flex items-center justify-center text-blue-950 shrink-0">
+                    <CheckCircle2 className="h-4 w-4 text-blue-900" />
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-blue-950 block">
+                      Prazo de Execução:
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold text-slate-900 tracking-tight">
+                      {prazoExecucaoResolvido}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Elemento B: Início: A combinar (texto fixo institucional) */}
+                <div className="flex items-start sm:items-center gap-2.5 sm:border-l sm:border-slate-200 sm:pl-4">
+                  <div className="h-8 w-8 rounded-md bg-amber-100/80 border border-amber-300 flex items-center justify-center text-amber-900 shrink-0">
+                    <Calendar className="h-4 w-4 text-amber-700" />
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
+                      Previsão de Início:
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-bold text-xs sm:text-sm text-amber-950 bg-amber-50/90 border border-amber-300 px-2.5 py-0.5 rounded-sm">
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+                      Início: A combinar
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ======================================================== */}
         {/* 7. CONDIÇÕES COMERCIAIS: CARDS MODERNOS                   */}

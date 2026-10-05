@@ -43,6 +43,7 @@ import {
   ShieldCheck,
   FileText,
   Building2,
+  Calendar,
 } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 
@@ -117,6 +118,7 @@ export default function ProposalForm() {
     forma_pagamento_detalhe: '',
     condicoes_garantia_texto: '',
     observacoes_padrao_texto: '',
+    prazo_execucao: '',
     ocultar_valores_servicos: false,
     // Se veio de um orçamento legado
     orcamento_origem: '',
@@ -181,6 +183,7 @@ export default function ProposalForm() {
               forma_pagamento_detalhe: rec.forma_pagamento_detalhe || '',
               condicoes_garantia_texto: rec.condicoes_garantia_texto || '',
               observacoes_padrao_texto: rec.observacoes_padrao_texto || '',
+              prazo_execucao: rec.prazo_execucao || '',
               ocultar_valores_servicos: rec.ocultar_valores_servicos ?? false,
               orcamento_origem: rec.orcamento_origem || '',
             })
@@ -200,6 +203,7 @@ export default function ProposalForm() {
               data: q.data_emissao ? q.data_emissao.slice(0, 10) : prev.data,
               validade: q.validade ? q.validade.slice(0, 10) : prev.validade,
               observacoes_padrao_texto: q.observacoes || '',
+              prazo_execucao: (q as any).prazo_execucao || prev.prazo_execucao || '',
               orcamento_origem: q.id,
               meios_pagamento:
                 Array.isArray(q.meios_pagamento) && q.meios_pagamento.length > 0
@@ -538,6 +542,7 @@ export default function ProposalForm() {
         forma_pagamento_tipo: formData.forma_pagamento_tipo,
         forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
         contato_aos_cuidados: formData.contato_aos_cuidados,
+        prazo_execucao: formData.prazo_execucao,
       }
 
       if (quoteId) {
@@ -595,6 +600,7 @@ export default function ProposalForm() {
         forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
         condicoes_garantia_texto: formData.condicoes_garantia_texto,
         observacoes_padrao_texto: formData.observacoes_padrao_texto,
+        prazo_execucao: formData.prazo_execucao,
         ocultar_valores_servicos: formData.ocultar_valores_servicos,
       }
 
@@ -1037,12 +1043,57 @@ export default function ProposalForm() {
             ))}
           </div>
 
-          {/* BLOCO 4: CONDIÇÕES COMERCIAIS (MEIOS E FORMAS DE PAGAMENTO) */}
+          {/* BLOCO 3.5: PRAZO DE EXECUÇÃO (POSICIONADO IMEDIATAMENTE ACIMA DAS CONDIÇÕES COMERCIAIS) */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                <Calendar className="h-4 w-4 text-slate-700" />
+                4. Prazo de Execução & Cronograma
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Aparece no documento oficial posicionado imediatamente acima das Condições
+                Comerciais, acompanhado do texto fixo &quot;Início: A combinar&quot;.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Prazo de Execução (Editável)
+                  </Label>
+                  <Input
+                    value={formData.prazo_execucao}
+                    onChange={(e) => setFormData({ ...formData, prazo_execucao: e.target.value })}
+                    placeholder="Ex: 30 dias corridos após a aprovação"
+                    className="h-9 text-xs font-medium"
+                  />
+                  <p className="text-[10px] text-slate-500">
+                    Se preenchido, renderiza o bloco executivo RD no documento e PDF.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5 bg-amber-50/70 border border-amber-200 p-3 rounded-md">
+                  <Label className="text-xs font-semibold text-amber-950 block">
+                    Previsão de Início (Texto Fixo Oficial)
+                  </Label>
+                  <div className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-amber-500 inline-block" />
+                    Início: A combinar
+                  </div>
+                  <p className="text-[10px] text-amber-800/80">
+                    Este texto é exibido automaticamente ao lado do prazo no documento oficial.
+                  </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* BLOCO 5: CONDIÇÕES COMERCIAIS (MEIOS E FORMAS DE PAGAMENTO) */}
           <Card className="border-slate-200 shadow-sm">
             <CardHeader className="pb-3 border-b border-slate-100">
               <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
                 <CreditCard className="h-4 w-4 text-slate-700" />
-                4. Condições Comerciais (Meios e Formas de Pagamento)
+                5. Condições Comerciais (Meios e Formas de Pagamento)
               </CardTitle>
               <CardDescription className="text-xs text-slate-500">
                 Dois espaços distintos: selecione múltiplos meios de pagamento e uma opção de forma
@@ -1229,12 +1280,12 @@ export default function ProposalForm() {
             </CardContent>
           </Card>
 
-          {/* BLOCO 5: GARANTIA */}
+          {/* BLOCO 6: GARANTIA */}
           <Card className="border-slate-200 shadow-sm">
             <CardHeader className="pb-3 border-b border-slate-100">
               <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-slate-700" />
-                5. Condições de Garantia
+                6. Condições de Garantia
               </CardTitle>
             </CardHeader>
             <CardContent className="pt-4 space-y-2">
@@ -1358,6 +1409,7 @@ export default function ProposalForm() {
         formaPagamentoTipo={formData.forma_pagamento_tipo}
         formaPagamentoDetalhe={formData.forma_pagamento_detalhe}
         contatoAosCuidados={formData.contato_aos_cuidados}
+        prazoExecucao={formData.prazo_execucao}
         ocultarValoresServicos={formData.ocultar_valores_servicos}
       />
     </div>

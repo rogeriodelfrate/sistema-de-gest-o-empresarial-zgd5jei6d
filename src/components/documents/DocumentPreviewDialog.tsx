@@ -41,6 +41,7 @@ interface DocumentPreviewDialogProps {
   formaPagamentoTipo?: string
   formaPagamentoDetalhe?: string
   contatoAosCuidados?: string
+  prazoExecucao?: string
   ocultarValoresServicos?: boolean
 }
 
@@ -62,6 +63,7 @@ export default function DocumentPreviewDialog({
   formaPagamentoTipo,
   formaPagamentoDetalhe,
   contatoAosCuidados,
+  prazoExecucao,
   ocultarValoresServicos,
 }: DocumentPreviewDialogProps) {
   const [loading, setLoading] = useState(false)
@@ -79,9 +81,13 @@ export default function DocumentPreviewDialog({
           const [compRes, tmplRes] = await Promise.all([
             pb.collection('company_settings').getFullList<CompanySettingsModel>({
               filter: 'singleton_key = "only"',
+              $autoCancel: false,
+              requestKey: null,
             }),
             pb.collection('doc_templates').getFullList<DocTemplateModel>({
               sort: '-created',
+              $autoCancel: false,
+              requestKey: null,
             }),
           ])
 
@@ -156,6 +162,7 @@ export default function DocumentPreviewDialog({
               formaPagamentoTipo={formaPagamentoTipo}
               formaPagamentoDetalhe={formaPagamentoDetalhe}
               contatoAosCuidados={contatoAosCuidados}
+              prazoExecucao={prazoExecucao}
               ocultarValoresServicos={ocultarValoresServicos}
             />
           )}

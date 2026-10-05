@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T21:30:36.597Z",
+  "generatedAt": "2026-10-05T21:43:54.822Z",
   "collections": [
     {
       "name": "users",
@@ -707,6 +707,12 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "prazo_execucao",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -961,6 +967,12 @@
         {
           "name": "ocultar_valores_servicos",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prazo_execucao",
+          "type": "text",
           "required": false,
           "system": false
         }

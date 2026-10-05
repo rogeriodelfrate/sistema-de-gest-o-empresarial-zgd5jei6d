@@ -287,6 +287,7 @@ export interface QuoteModel extends RecordModel {
   forma_pagamento_tipo?: string
   forma_pagamento_detalhe?: string
   contato_aos_cuidados?: string
+  prazo_execucao?: string
   ocultar_valores_servicos?: boolean
   expand?: {
     cliente?: CustomerModel
@@ -315,6 +316,7 @@ export interface ProposalModel extends RecordModel {
   forma_pagamento_tipo?: string
   forma_pagamento_detalhe?: string
   contato_aos_cuidados?: string
+  prazo_execucao?: string
   ocultar_valores_servicos?: boolean
   expand?: {
     cliente?: CustomerModel
