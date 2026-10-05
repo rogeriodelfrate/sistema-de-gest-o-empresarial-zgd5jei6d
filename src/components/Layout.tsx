@@ -26,8 +26,10 @@ import {
   Tags,
   PieChart,
 } from 'lucide-react'
+import { rdLogoUrl } from '@/assets/logo'
 import { useAuth } from '@/contexts/AuthContext'
 import pb from '@/lib/pocketbase/client'
+import { CompanySettingsModel } from '@/types/erp'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -76,6 +78,8 @@ export default function Layout() {
   const location = useLocation()
   const navigate = useNavigate()
 
+  const [companyLogo, setCompanyLogo] = useState<string>(rdLogoUrl)
+  const [companyName, setCompanyName] = useState<string>('RD ENGENHARIA')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState<{
@@ -85,6 +89,28 @@ export default function Layout() {
   const [isSearching, setIsSearching] = useState(false)
   const [showSearchDropdown, setShowSearchDropdown] = useState(false)
   const searchRef = useRef<HTMLDivElement>(null)
+
+  // Carregar dados de logo da empresa
+  useEffect(() => {
+    const fetchCompanyLogo = async () => {
+      try {
+        const res = await pb.collection('company_settings').getFullList<CompanySettingsModel>({
+          filter: 'singleton_key = "only"',
+        })
+        if (res.length > 0) {
+          if (res[0].logo_url && res[0].logo_url.trim()) {
+            setCompanyLogo(res[0].logo_url.trim())
+          }
+          if (res[0].nome && res[0].nome.trim()) {
+            setCompanyName(res[0].nome.trim())
+          }
+        }
+      } catch (err) {
+        // fallback para asset padrão oficial já carregado
+      }
+    }
+    fetchCompanyLogo()
+  }, [])
 
   // Fechar gaveta móvel ao navegar
   useEffect(() => {
@@ -162,16 +188,25 @@ export default function Layout() {
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
       {/* SIDEBAR DESKTOP */}
       <aside className="hidden lg:flex w-64 flex-col fixed inset-y-0 left-0 z-30 bg-[#0F172A] text-slate-200 border-r border-slate-800">
-        {/* Brand Header */}
-        <div className="flex h-16 items-center px-6 border-b border-slate-800 gap-3">
-          <div className="h-9 w-9 rounded-lg bg-teal-600 flex items-center justify-center text-white font-bold shadow-md shadow-teal-900/30">
-            <Building2 className="h-5 w-5" />
+        {/* Brand Header com Logo RD Oficial */}
+        <div className="flex h-16 items-center px-4 border-b border-slate-800 gap-3">
+          <div className="h-10 w-10 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 shadow-md shadow-slate-950/40 border border-slate-700/60 overflow-hidden">
+            <img
+              src={companyLogo}
+              alt="Logo RD Engenharia & Segurança"
+              className="max-h-full max-w-full object-contain"
+              onError={(e) => {
+                ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
+              }}
+            />
           </div>
           <div className="flex flex-col overflow-hidden">
-            <span className="font-semibold text-white text-sm tracking-wide truncate">
-              SGE Gestão
+            <span className="font-bold text-white text-xs tracking-wider uppercase truncate">
+              {companyName}
             </span>
-            <span className="text-[11px] text-teal-400 font-medium">Mini-ERP Empresarial</span>
+            <span className="text-[10px] text-teal-400 font-medium tracking-tight truncate">
+              Segurança &amp; Engenharia
+            </span>
           </div>
         </div>
 
@@ -249,10 +284,19 @@ export default function Layout() {
           <div className="fixed inset-y-0 left-0 w-72 bg-[#0F172A] text-slate-200 flex flex-col shadow-2xl z-50">
             <div className="flex h-16 items-center justify-between px-6 border-b border-slate-800">
               <div className="flex items-center gap-3">
-                <div className="h-8 w-8 rounded-lg bg-teal-600 flex items-center justify-center text-white font-bold">
-                  <Building2 className="h-5 w-5" />
+                <div className="h-9 w-9 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 border border-slate-700 overflow-hidden">
+                  <img
+                    src={companyLogo}
+                    alt="Logo RD Engenharia & Segurança"
+                    className="max-h-full max-w-full object-contain"
+                    onError={(e) => {
+                      ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
+                    }}
+                  />
                 </div>
-                <span className="font-semibold text-white text-sm">SGE Gestão</span>
+                <span className="font-bold text-white text-xs tracking-wider uppercase truncate">
+                  {companyName}
+                </span>
               </div>
               <Button
                 variant="ghost"
@@ -328,6 +372,18 @@ export default function Layout() {
             >
               <Menu className="h-5 w-5" />
             </Button>
+            <div className="hidden sm:flex items-center gap-2 mr-1">
+              <div className="h-8 w-8 rounded-lg bg-white p-0.5 border border-slate-200 shadow-2xs flex items-center justify-center shrink-0 overflow-hidden">
+                <img
+                  src={companyLogo}
+                  alt="RD Logo"
+                  className="max-h-full max-w-full object-contain"
+                  onError={(e) => {
+                    ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
+                  }}
+                />
+              </div>
+            </div>
             <h1 className="text-lg lg:text-xl font-bold tracking-tight text-slate-900">
               {pageTitle}
             </h1>

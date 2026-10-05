@@ -478,6 +478,7 @@ export interface CompanySettingsModel extends RecordModel {
   singleton_key: string
   nome?: string
   logo?: string
+  logo_url?: string
   cnpj?: string
   ie?: string
   endereco?: string

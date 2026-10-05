@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import pb from '@/lib/pocketbase/client'
+import { rdLogoUrl } from '@/assets/logo'
 import { CompanySettingsModel, UserRole } from '@/types/erp'
 import { formatCPFCNPJ, formatPhone } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
@@ -101,14 +102,15 @@ export default function SettingsPage() {
           cnpj: formatCPFCNPJ(res[0].cnpj || '34.324.237/0001-40'),
           ie: res[0].ie || '126.453.909.116',
           endereco: res[0].endereco || 'São Paulo - SP',
-          email_contato: res[0].email_contato || 'contato@rdengenharia.com.br',
-          telefone: res[0].telefone || '(11) 4002-8922',
-          slogan: res[0].slogan || 'Engenharia Elétrica, CFTV e Controle de Acesso',
-          responsavel_tecnico: res[0].responsavel_tecnico || 'Rogerio Del Frate',
-          crea_responsavel: res[0].crea_responsavel || 'CREA-SP 5062839210',
+          email_contato: res[0].email_contato || 'contato@rd-engseg.com',
+          telefone: res[0].telefone || '(11) 2638-3215',
+          slogan:
+            res[0].slogan || 'Engenharia Elétrica, CFTV, Controle de Acesso e Segurança Eletrônica',
+          responsavel_tecnico: res[0].responsavel_tecnico || 'Rogério Del Frate',
+          crea_responsavel: res[0].crea_responsavel || 'CREA-SP 5069874521',
           chave_pix: res[0].chave_pix || '34.324.237/0001-40',
-          dados_bancarios: res[0].dados_bancarios || 'Banco Itaú Ag 1234 C/C 56789-0',
-          logo_url: res[0].logo_url || '',
+          dados_bancarios: res[0].dados_bancarios || 'Banco Santander (033) Ag 3412 CC 13004521-9',
+          logo_url: res[0].logo_url || rdLogoUrl,
           texto_padrao_proposta: res[0].texto_padrao_proposta || '',
           texto_padrao_garantia: res[0].texto_padrao_garantia || '',
           texto_padrao_pagamento: res[0].texto_padrao_pagamento || '',
@@ -445,46 +447,53 @@ export default function SettingsPage() {
                   />
                 </div>
 
-                {/* Textos Padrão Configuráveis (Item 1) */}
                 {/* Logo da Empresa para Documentos (Item 8) */}
-                <div className="md:col-span-2 space-y-2 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <div className="md:col-span-2 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 shadow-xs">
                   <div className="flex items-center justify-between">
                     <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                       <Building className="h-4 w-4 text-teal-700" /> Logotipo Oficial da Empresa
-                      (Cabeçalho da Proposta)
+                      (Documentos & Propostas RD)
                     </Label>
                     <span className="text-[10px] text-slate-500">
-                      Link direto ou imagem externa (PNG com fundo transparente recomendado)
+                      Asset oficial pré-configurado
                     </span>
                   </div>
-                  <div className="flex gap-3 items-center">
-                    <Input
-                      value={companyForm.logo_url}
-                      onChange={(e) => setCompanyForm({ ...companyForm, logo_url: e.target.value })}
-                      placeholder="https://exemplo.com/logo-rd.png ou cole o link enviado"
-                      className="h-9 text-xs flex-1 bg-white"
-                    />
-                    {companyForm.logo_url ? (
-                      <div className="h-12 w-28 bg-white rounded border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
-                        <img
-                          src={companyForm.logo_url}
-                          alt="Logo da Empresa"
-                          className="max-h-full max-w-full object-contain"
-                          onError={(e) => {
-                            ;(e.target as HTMLElement).style.display = 'none'
-                          }}
-                        />
+                  <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+                    <div className="flex-1 w-full space-y-1">
+                      <Input
+                        value={companyForm.logo_url}
+                        onChange={(e) =>
+                          setCompanyForm({ ...companyForm, logo_url: e.target.value })
+                        }
+                        placeholder="Caminho do asset (/assets/logo-rd.png) ou URL externa"
+                        className="h-9 text-xs flex-1 bg-white"
+                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCompanyForm({ ...companyForm, logo_url: rdLogoUrl })}
+                          className="text-[11px] text-teal-700 hover:text-teal-900 font-semibold underline cursor-pointer"
+                        >
+                          Restaurar Logotipo Oficial RD Padrão
+                        </button>
                       </div>
-                    ) : (
-                      <div className="h-12 w-28 rounded border border-dashed border-slate-300 bg-slate-100 flex items-center justify-center text-[10px] text-slate-400 font-bold shrink-0">
-                        RD Monograma
-                      </div>
-                    )}
+                    </div>
+                    {/* Container com fundo branco arredondado para visualização fiel */}
+                    <div className="h-16 w-28 bg-white rounded-lg border border-slate-200 shadow-xs p-1.5 flex items-center justify-center shrink-0 overflow-hidden">
+                      <img
+                        src={companyForm.logo_url || rdLogoUrl}
+                        alt="Logo RD Engenharia & Segurança"
+                        className="max-h-full max-w-full object-contain"
+                        onError={(e) => {
+                          ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
+                        }}
+                      />
+                    </div>
                   </div>
                   <p className="text-[10px] text-slate-500">
-                    O logo aparecerá no topo de todas as propostas comerciais ao lado da
-                    identificação corporativa da RD. Se vazio, o sistema apresenta o monograma
-                    corporativo de alta definição.
+                    O logotipo oficial da RD Engenharia &amp; Segurança (circular com engrenagem,
+                    raio e cadeado) aparece no cabeçalho executivo de todas as propostas comerciais,
+                    orçamentos, contratos e na barra lateral de navegação do sistema.
                   </p>
                 </div>
 

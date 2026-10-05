@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T15:18:13.430Z",
+  "generatedAt": "2026-10-05T16:05:02.077Z",
   "collections": [
     {
       "name": "users",
@@ -1921,6 +1921,12 @@
         },
         {
           "name": "texto_padrao_observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "logo_url",
           "type": "text",
           "required": false,
           "system": false

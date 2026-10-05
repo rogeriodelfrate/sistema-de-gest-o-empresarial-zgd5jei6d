@@ -1,4 +1,5 @@
 import React, { useRef } from 'react'
+import { rdLogoUrl } from '@/assets/logo'
 import {
   CustomerModel,
   QuoteModel,
@@ -131,7 +132,7 @@ export default function RDDocumentLayout({
   const empresaEmail = company?.email_contato || 'contato@rdengenharia.com.br'
   const empresaSlogan =
     company?.slogan || 'Engenharia Elétrica, CFTV, Controle de Acesso e Segurança Eletrônica'
-  const empresaLogo = company?.logo_url?.trim() || ''
+  const empresaLogo = company?.logo_url?.trim() || rdLogoUrl
 
   return (
     <div className="bg-slate-200/70 min-h-screen py-4 sm:py-8 px-2 sm:px-4 text-slate-800">
@@ -180,25 +181,17 @@ export default function RDDocumentLayout({
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
             {/* Logo e Nome da Empresa */}
             <div className="flex items-center gap-4">
-              {empresaLogo ? (
-                <div className="h-16 w-28 sm:h-20 sm:w-36 bg-white/95 rounded-lg p-2 flex items-center justify-center shrink-0 shadow-md">
-                  <img
-                    src={empresaLogo}
-                    alt={empresaNome}
-                    className="max-h-full max-w-full object-contain"
-                    onError={(e) => {
-                      ;(e.target as HTMLElement).style.display = 'none'
-                    }}
-                  />
-                </div>
-              ) : (
-                <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-xl bg-gradient-to-br from-blue-900 to-slate-950 border-2 border-amber-400 text-white flex flex-col items-center justify-center font-black shadow-lg shrink-0">
-                  <span className="text-2xl sm:text-3xl leading-none tracking-tight">RD</span>
-                  <span className="text-[7px] sm:text-[8px] font-bold tracking-widest text-amber-400 uppercase">
-                    ENGENHARIA
-                  </span>
-                </div>
-              )}
+              {/* Container arredondado com fundo branco para logotipo RD oficial */}
+              <div className="h-18 w-18 sm:h-22 sm:w-22 bg-white rounded-2xl p-1.5 sm:p-2 flex items-center justify-center shrink-0 shadow-lg border-2 border-amber-400/80 overflow-hidden">
+                <img
+                  src={empresaLogo || rdLogoUrl}
+                  alt={empresaNome}
+                  className="max-h-full max-w-full object-contain"
+                  onError={(e) => {
+                    ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
+                  }}
+                />
+              </div>
 
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
