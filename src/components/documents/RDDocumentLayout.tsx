@@ -1051,48 +1051,55 @@ export default function RDDocumentLayout({
           </div>
         </div>
 
+        {/* Espaçador de final de documento na tela para não colar no rodapé fixo se houver */}
+        <div className="print-doc-bottom-spacer print:h-3" />
+
         {/* ======================================================== */}
-        {/* 10. RODAPÉ DE CADA PÁGINA (DADOS COMPLETOS DA EMPRESA)    */}
-        {/* Razão social, CNPJ, endereço completo, e-mails,          */}
-        {/* telefones, redes sociais @rdengseg, site e slogan oficial*/}
+        {/* 10. RODAPÉ INSTITUCIONAL RD (COMPACTO, NEUTRO, TODAS AS PÁGINAS) */}
+        {/* Em 1 a 2 linhas, sem cor laranja/âmbar, dados essenciais: */}
+        {/* Razão social, CNPJ, Contatos, Endereço resumido, Web/Redes */}
         {/* ======================================================== */}
-        <div className="border-t-2 border-blue-950 pt-4 mt-8 text-slate-700 text-[10px] sm:text-[11px] page-break-inside-avoid">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-            {/* Lado Esquerdo: Razão social, CNPJ e endereço */}
-            <div className="space-y-0.5">
-              <div className="font-black text-blue-950 uppercase tracking-tight text-[11px]">
+        <div className="document-page-footer mt-8 pt-2.5 border-t border-slate-300 text-slate-600 text-[9px] leading-tight select-none">
+          {/* Linha 1: Razão Social, CNPJ, Telefone/WhatsApp e E-mail */}
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+            <div className="flex items-center flex-wrap gap-x-1.5 text-slate-700">
+              <span className="font-bold text-slate-800 uppercase tracking-tight">
                 {empresaRazao}
-              </div>
-              <div className="text-slate-700 font-medium">
-                CNPJ: <span className="font-mono font-bold">{empresaCnpj}</span>
-              </div>
-              <div className="text-slate-600 leading-tight">{empresaEndereco}</div>
-              <div className="text-amber-600 font-bold italic pt-1">{empresaSlogan}</div>
+              </span>
+              <span className="text-slate-400">•</span>
+              <span className="font-medium text-slate-600">
+                CNPJ: <span className="font-mono">{empresaCnpj}</span>
+              </span>
             </div>
 
-            {/* Lado Direito: Contatos, redes sociais e website */}
-            <div className="sm:text-right space-y-0.5">
-              <div className="flex items-center sm:justify-end gap-1.5 text-slate-800">
-                <Mail className="h-3 w-3 text-blue-900 shrink-0" />
-                <span className="font-medium">{empresaEmail}</span>
-              </div>
-              <div className="flex items-center sm:justify-end gap-1.5 text-slate-800">
-                <Phone className="h-3 w-3 text-blue-900 shrink-0" />
-                <span className="font-medium">
-                  {empresaWhatsapp} / {empresaTelefone}
-                </span>
-              </div>
-              <div className="flex items-center sm:justify-end gap-2.5 pt-1 text-slate-700 font-semibold text-[10px]">
-                <span className="flex items-center gap-1">
-                  <Instagram className="h-3 w-3 text-pink-600" /> {empresaRedes}
-                </span>
-                <span className="flex items-center gap-1">
-                  <Facebook className="h-3 w-3 text-blue-600" /> rdengseg
-                </span>
-                <span className="flex items-center gap-1">
-                  <Globe className="h-3 w-3 text-teal-600" /> {empresaSite}
-                </span>
-              </div>
+            <div className="flex items-center flex-wrap gap-x-2 text-slate-600">
+              <span className="inline-flex items-center gap-1">
+                <Phone className="h-2.5 w-2.5 text-slate-500 shrink-0" />
+                <span>{empresaWhatsapp || empresaTelefone}</span>
+              </span>
+              {empresaEmail && (
+                <>
+                  <span className="text-slate-400">•</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Mail className="h-2.5 w-2.5 text-slate-500 shrink-0" />
+                    <span>{empresaEmail}</span>
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Linha 2: Endereço resumido, Site e Redes sociais (tudo em tons neutros, sem laranja) */}
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-slate-500 border-t border-slate-100 pt-1">
+            <span className="truncate max-w-[550px] text-[8.5px]">{empresaEndereco}</span>
+            <div className="flex items-center gap-2 text-[8.5px] text-slate-500 shrink-0">
+              {empresaSite && <span>{empresaSite}</span>}
+              {empresaRedes && (
+                <>
+                  <span className="text-slate-300">•</span>
+                  <span>{empresaRedes}</span>
+                </>
+              )}
             </div>
           </div>
         </div>
