@@ -1,0 +1,6 @@
+TYPE: jpeg, W: 534, H: 607, SIZE: 76506
+Module sharp NOT available
+Module canvas NOT available
+Module jimp NOT available
+Module jpeg-js NOT available
+Module pngjs NOT available
