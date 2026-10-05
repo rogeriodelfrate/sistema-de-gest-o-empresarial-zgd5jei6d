@@ -143,12 +143,21 @@ export default function RDDocumentLayout({
   const descricaoProjeto =
     title || proposal?.descricao || quote?.ambiente || 'Ampliação do sistema de CFTV'
 
-  const observacoesTexto =
-    customNotes ||
+  // Descrição / Escopo específico deste projeto ou proposta
+  const escopoDescricao =
+    proposal?.descricao ||
+    quote?.ambiente ||
+    (customNotes && customNotes !== company?.texto_padrao_observacoes ? customNotes : '') ||
     proposal?.observacoes_padrao_texto ||
     quote?.observacoes ||
-    template?.observacoes_gerais ||
+    ''
+
+  // Observações Gerais das Configurações da Empresa (Diárias, Km, prazos, condições gerais)
+  // Conforme solicitação do usuário: renderizado logo abaixo do bloco de Garantia.
+  const observacoesGeraisEmpresa =
     company?.texto_padrao_observacoes ||
+    template?.observacoes_gerais ||
+    (customNotes && customNotes !== escopoDescricao ? customNotes : '') ||
     ''
 
   // Meios de Pagamento Selecionados
@@ -465,7 +474,7 @@ export default function RDDocumentLayout({
         {/* 3. DESCRIÇÃO DO PROJETO / INFORMAÇÕES BÁSICAS             */}
         {/* Card moderno com barra vertical azul/âmbar               */}
         {/* ======================================================== */}
-        {(observacoesTexto || proposal?.descricao) && (
+        {escopoDescricao && (
           <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid">
             <div className="bg-slate-100/80 px-4 py-2 border-b border-slate-200 flex items-center gap-2">
               <FileText className="h-3.5 w-3.5 text-blue-950" />
@@ -475,7 +484,7 @@ export default function RDDocumentLayout({
             </div>
             <div className="p-4 border-l-4 border-blue-900 bg-gradient-to-r from-blue-50/20 to-white">
               <div className="text-xs text-slate-700 whitespace-pre-line leading-relaxed font-normal">
-                {observacoesTexto || proposal?.descricao}
+                {escopoDescricao}
               </div>
             </div>
           </div>
@@ -867,6 +876,34 @@ export default function RDDocumentLayout({
             {garantiaTexto}
           </p>
         </div>
+
+        {/* ======================================================== */}
+        {/* 8.1. OBSERVAÇÕES GERAIS (DAS CONFIGURAÇÕES DA EMPRESA)    */}
+        {/* Solicitado pelo usuário: "ABAIXO DO CAMPO DE GARANTIA"   */}
+        {/* Mantendo o estilo visual executivo RD com azul/âmbar      */}
+        {/* e preservando quebras de linha com whitespace-pre-line   */}
+        {/* ======================================================== */}
+        {observacoesGeraisEmpresa && (
+          <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid">
+            <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
+                <FileText className="h-3.5 w-3.5 text-amber-400" />
+                <h2 className="text-xs font-black uppercase tracking-wider text-white">
+                  Observações Gerais & Condições de Execução
+                </h2>
+              </div>
+              <span className="text-[10px] text-blue-200 font-medium">
+                RD Engenharia e Segurança
+              </span>
+            </div>
+            <div className="p-4 border-l-4 border-amber-500 bg-gradient-to-r from-amber-50/20 via-white to-white">
+              <div className="text-xs text-slate-800 whitespace-pre-line leading-relaxed font-normal">
+                {observacoesGeraisEmpresa}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ======================================================== */}
         {/* 9. ASSINATURAS E ACEITE FORMAL DA PROPOSTA               */}

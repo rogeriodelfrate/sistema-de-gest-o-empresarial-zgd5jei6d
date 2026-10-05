@@ -544,6 +544,31 @@ export default function ServiceOrderDocumentLayout({
         )}
 
         {/* ======================================================== */}
+        {/* 8.1. OBSERVAÇÕES GERAIS E CONDIÇÕES DA EMPRESA           */}
+        {/* ======================================================== */}
+        {company?.texto_padrao_observacoes && (
+          <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid">
+            <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
+                <FileText className="h-3.5 w-3.5 text-amber-400" />
+                <h2 className="text-xs font-black uppercase tracking-wider text-white">
+                  Observações Gerais & Condições de Execução
+                </h2>
+              </div>
+              <span className="text-[10px] text-blue-200 font-medium">
+                RD Engenharia e Segurança
+              </span>
+            </div>
+            <div className="p-4 border-l-4 border-amber-500 bg-gradient-to-r from-amber-50/20 via-white to-white">
+              <div className="text-xs text-slate-800 whitespace-pre-line leading-relaxed font-normal">
+                {company.texto_padrao_observacoes}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================== */}
         {/* 9. ASSINATURAS E TERMO DE ACEITE TÉCNICO                 */}
         {/* ======================================================== */}
         <div className="pt-6 mb-8 border-t border-slate-200 page-break-inside-avoid">
