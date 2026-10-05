@@ -15,6 +15,13 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import {
   FileUp,
@@ -25,6 +32,8 @@ import {
   ShieldAlert,
   ArrowDownLeft,
   Eye,
+  CreditCard,
+  DollarSign,
 } from 'lucide-react'
 
 export default function InboundInvoicesModule() {
@@ -36,6 +45,17 @@ export default function InboundInvoicesModule() {
   const [importing, setImporting] = useState(false)
   const [dontTrackStock, setDontTrackStock] = useState(false) // Item 16
   const { toast } = useToast()
+
+  // Controles de Condição de Pagamento e Contas a Pagar (Financeiro Automático na Compra)
+  const [paymentMode, setPaymentMode] = useState<'a_vista' | 'parcelado'>('a_vista')
+  const [numInstallments, setNumInstallments] = useState(1)
+  const [firstDueDate, setFirstDueDate] = useState<string>('')
+  const [customPayableAmount, setCustomPayableAmount] = useState<number>(0)
+  const [isManualAmountEdited, setIsManualAmountEdited] = useState(false)
+  const [paymentMethodName, setPaymentMethodName] = useState<
+    'Boleto' | 'Pix' | 'Transferencia' | 'Cartao' | 'Dinheiro'
+  >('Boleto')
+  const [itemStockFlags, setItemStockFlags] = useState<Record<number, boolean>>({})
 
   // Arquivo XML selecionado
   const [xmlContent, setXmlContent] = useState<string>('')
@@ -148,6 +168,35 @@ export default function InboundInvoicesModule() {
           }
         }
 
+        // Tentar extrair duplicatas ou dados de cobrança do XML (<cobr><dup>...)
+        let extractedDueDate = ''
+        let extractedCount = 1
+        const dupList = xmlDoc.getElementsByTagName('dup')
+        if (dupList.length > 0) {
+          extractedCount = dupList.length
+          const firstDupVenc = dupList[0].getElementsByTagName('dVenc')[0]?.textContent
+          if (firstDupVenc) extractedDueDate = firstDupVenc
+        }
+
+        const emissaoDateStr = dhEmi.split('T')[0]
+        const fallbackDueDate =
+          extractedDueDate ||
+          new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+        setFirstDueDate(fallbackDueDate)
+        setNumInstallments(extractedCount > 1 ? extractedCount : 1)
+        setPaymentMode(extractedCount > 1 ? 'parcelado' : 'a_vista')
+
+        const totalNota = vNF || vProd
+        setCustomPayableAmount(totalNota)
+        setIsManualAmountEdited(false)
+
+        // Inicializar flags individuais de estoque para cada item (default: true = contabiliza estoque)
+        const flags: Record<number, boolean> = {}
+        parsedItems.forEach((_, idx) => {
+          flags[idx] = true
+        })
+        setItemStockFlags(flags)
+
         setParsedData({
           chave_acesso: chNFe,
           numero_nota: nNF,
@@ -155,9 +204,9 @@ export default function InboundInvoicesModule() {
           emitente_nome: emitNome,
           emitente_cnpj: emitCNPJ,
           destinatario_cnpj: destCNPJ,
-          data_emissao: dhEmi.split('T')[0],
+          data_emissao: emissaoDateStr,
           data_entrada: new Date().toISOString().split('T')[0],
-          valor_total: vNF || vProd,
+          valor_total: totalNota,
           valor_produtos: vProd,
           itens: parsedItems,
         })
@@ -178,13 +227,59 @@ export default function InboundInvoicesModule() {
     reader.readAsText(file)
   }
 
-  // Confirmar Importação da Nota (Item 9 e Item 16)
+  // Alternar flag de estoque de um item e recalcular valor a pagar caso não tenha edição manual
+  const handleToggleItemStock = (itemIdx: number, checked: boolean) => {
+    const updatedFlags = { ...itemStockFlags, [itemIdx]: checked }
+    setItemStockFlags(updatedFlags)
+
+    if (!isManualAmountEdited && parsedData?.itens) {
+      // Se não houver edição manual, o valor a pagar acompanha a soma dos itens marcados
+      let sum = 0
+      parsedData.itens.forEach((it: any, idx: number) => {
+        if (updatedFlags[idx] !== false) {
+          sum += it.subtotal || 0
+        }
+      })
+      // Se dontTrackStock geral estiver ativado, pode ser 0 ou o total
+      setCustomPayableAmount(sum)
+    }
+  }
+
+  // Alternar o checkbox geral "Não movimentar estoque"
+  const handleToggleGlobalStock = (checked: boolean) => {
+    setDontTrackStock(checked)
+    if (!isManualAmountEdited && parsedData?.itens) {
+      if (checked) {
+        // Marca todos como false
+        const allFalse: Record<number, boolean> = {}
+        parsedData.itens.forEach((_, idx) => {
+          allFalse[idx] = false
+        })
+        setItemStockFlags(allFalse)
+        setCustomPayableAmount(0)
+      } else {
+        const allTrue: Record<number, boolean> = {}
+        parsedData.itens.forEach((_, idx) => {
+          allTrue[idx] = true
+        })
+        setItemStockFlags(allTrue)
+        setCustomPayableAmount(parsedData.valor_total)
+      }
+    }
+  }
+
+  // Confirmar Importação da Nota (Item 9, Item 16 e Financeiro Automático Contas a Pagar)
   const handleConfirmImport = async () => {
     if (!parsedData) return
 
     setImporting(true)
     try {
       const statusValue = dontTrackStock ? 'Processada sem Estoque' : 'Processada com Estoque'
+
+      const itensComFlag = parsedData.itens.map((it: any, idx: number) => ({
+        ...it,
+        movimentar_estoque: itemStockFlags[idx] !== false && !dontTrackStock,
+      }))
 
       const payload = {
         chave_acesso: parsedData.chave_acesso,
@@ -200,18 +295,23 @@ export default function InboundInvoicesModule() {
         status: statusValue,
         origem: 'Upload XML Manual',
         xml_raw: xmlContent.slice(0, 10000), // primeiras linhas de segurança
-        itens_json: parsedData.itens,
+        itens_json: itensComFlag,
         nao_movimentar_estoque: dontTrackStock, // Item 16
         observacoes: dontTrackStock
           ? 'Nota de compra importada - Itens marcados para NÃO movimentar estoque físico.'
           : 'Nota de compra importada com entrada registrada.',
       }
 
-      await pb.collection('inbound_invoices').create(payload)
+      const createdInvoice = await pb
+        .collection('inbound_invoices')
+        .create<InboundInvoiceModel>(payload)
 
-      // Se movimentar estoque, registrar movimentações de entrada para cada item correspondente
+      // 1. Movimentar estoque para os itens que estão com flag ativa
       if (!dontTrackStock) {
-        for (const it of parsedData.itens) {
+        for (let idx = 0; idx < parsedData.itens.length; idx++) {
+          const it = parsedData.itens[idx]
+          if (itemStockFlags[idx] === false) continue
+
           try {
             // Tentar localizar produto existente pelo código ou nome
             const foundProd = await pb
@@ -238,11 +338,53 @@ export default function InboundInvoicesModule() {
         }
       }
 
+      // 2. Gerar lançamentos no FINANCEIRO: CONTAS A PAGAR (coleção expenses)
+      let parcelasGeradas = 0
+      const valorAPagar = customPayableAmount > 0 ? customPayableAmount : parsedData.valor_total
+
+      if (valorAPagar > 0) {
+        const nParc = paymentMode === 'parcelado' ? Math.max(1, numInstallments) : 1
+        const valorPorParcela = Math.round((valorAPagar / nParc) * 100) / 100
+        let acumulado = 0
+
+        const baseVencDate = firstDueDate
+          ? new Date(firstDueDate)
+          : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+        const validBaseDate = isNaN(baseVencDate.getTime()) ? new Date() : baseVencDate
+
+        for (let i = 1; i <= nParc; i++) {
+          const isLast = i === nParc
+          const valorFinal = isLast
+            ? Math.round((valorAPagar - acumulado) * 100) / 100
+            : valorPorParcela
+          acumulado += valorFinal
+
+          // Vencimentos a cada 30 dias a partir da data do primeiro vencimento
+          const dueDate = new Date(validBaseDate.getTime())
+          dueDate.setDate(dueDate.getDate() + (i - 1) * 30)
+
+          const labelParcela = nParc > 1 ? ` (Parcela ${i}/${nParc})` : ''
+          const desc = `NF-e ${parsedData.numero_nota} - ${parsedData.emitente_nome}${labelParcela}`
+
+          await pb.collection('expenses').create({
+            descricao: desc,
+            categoria: 'Compras',
+            valor: valorFinal,
+            data: dueDate.toISOString().slice(0, 10),
+            status: 'Pendente', // status "a pagar"
+            forma_pagamento: paymentMethodName,
+            link_nota_entrada: createdInvoice.id,
+            numero_nota: parsedData.numero_nota,
+            fornecedor: parsedData.emitente_nome,
+            observacoes: `Contas a Pagar gerado automaticamente pela entrada da NF-e ${parsedData.numero_nota}. Emitente: ${parsedData.emitente_nome} (CNPJ: ${parsedData.emitente_cnpj}). Chave: ${parsedData.chave_acesso}`,
+          })
+          parcelasGeradas++
+        }
+      }
+
       toast({
-        title: 'Nota de compra importada!',
-        description: dontTrackStock
-          ? 'Nota salva sem alterar o estoque físico (Item 16).'
-          : 'Nota salva e itens movimentados no estoque.',
+        title: 'Nota de compra importada com sucesso!',
+        description: `Financeiro gerado: ${parcelasGeradas} ${parcelasGeradas === 1 ? 'parcela a pagar' : 'parcelas a pagar'} no valor total de ${formatCurrency(valorAPagar)}.`,
       })
 
       setUploadDialogOpen(false)
@@ -428,14 +570,18 @@ export default function InboundInvoicesModule() {
                   </div>
                 </div>
 
-                <div className="text-xs font-semibold text-slate-700">
-                  Itens Identificados na Nota ({parsedData.itens?.length || 0}):
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                  <span>Itens Identificados na Nota ({parsedData.itens?.length || 0}):</span>
+                  <span className="text-[11px] font-normal text-slate-500">
+                    Desmarque itens que não devem movimentar estoque / contabilizar
+                  </span>
                 </div>
 
                 <div className="max-h-48 overflow-y-auto border rounded text-xs">
                   <table className="w-full text-left">
                     <thead className="bg-slate-50 text-slate-500">
                       <tr>
+                        <th className="px-2 py-1 text-center w-8">Estoque</th>
                         <th className="px-2 py-1">Código</th>
                         <th className="px-2 py-1">Descrição</th>
                         <th className="px-2 py-1 text-center">Qtd</th>
@@ -444,40 +590,182 @@ export default function InboundInvoicesModule() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {parsedData.itens?.map((it: any, idx: number) => (
-                        <tr key={idx} className="hover:bg-slate-50/50">
-                          <td className="px-2 py-1 font-mono text-slate-500">{it.codigo}</td>
-                          <td className="px-2 py-1 font-medium">{it.descricao}</td>
-                          <td className="px-2 py-1 text-center font-mono">
-                            {it.quantidade} {it.unidade}
-                          </td>
-                          <td className="px-2 py-1 text-right font-mono">
-                            {formatCurrency(it.preco_unitario)}
-                          </td>
-                          <td className="px-2 py-1 text-right font-mono font-semibold">
-                            {formatCurrency(it.subtotal)}
-                          </td>
-                        </tr>
-                      ))}
+                      {parsedData.itens?.map((it: any, idx: number) => {
+                        const isChecked = itemStockFlags[idx] !== false && !dontTrackStock
+                        return (
+                          <tr
+                            key={idx}
+                            className={
+                              isChecked ? 'hover:bg-slate-50/50' : 'bg-slate-50/80 opacity-60'
+                            }
+                          >
+                            <td className="px-2 py-1 text-center">
+                              <Checkbox
+                                checked={isChecked}
+                                onCheckedChange={(val) => handleToggleItemStock(idx, Boolean(val))}
+                                disabled={dontTrackStock}
+                              />
+                            </td>
+                            <td className="px-2 py-1 font-mono text-slate-500">{it.codigo}</td>
+                            <td className="px-2 py-1 font-medium">{it.descricao}</td>
+                            <td className="px-2 py-1 text-center font-mono">
+                              {it.quantidade} {it.unidade}
+                            </td>
+                            <td className="px-2 py-1 text-right font-mono">
+                              {formatCurrency(it.preco_unitario)}
+                            </td>
+                            <td className="px-2 py-1 text-right font-mono font-semibold">
+                              {formatCurrency(it.subtotal)}
+                            </td>
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>
 
                 {/* ITEM 16: Opção de marcar itens para não contabilizar no estoque */}
-                <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-md flex items-center gap-3">
+                <div className="p-2.5 bg-amber-50/70 border border-amber-200 rounded-md flex items-center gap-3">
                   <Checkbox
                     id="dontTrack"
                     checked={dontTrackStock}
-                    onCheckedChange={(checked) => setDontTrackStock(Boolean(checked))}
+                    onCheckedChange={(checked) => handleToggleGlobalStock(Boolean(checked))}
                   />
                   <Label
                     htmlFor="dontTrack"
                     className="text-xs text-amber-900 cursor-pointer font-medium leading-relaxed"
                   >
-                    <strong>Item 16:</strong> Marcar itens desta nota de compra para NÃO
-                    contabilizar/movimentar no estoque (ex: materiais para consumo imediato,
-                    ferramental direto ou uso interno).
+                    Marcar TODOS os itens desta nota para NÃO movimentar estoque físico (ex:
+                    materiais para consumo imediato ou despesa direta).
                   </Label>
+                </div>
+
+                {/* Condições de Pagamento e Lançamentos em Contas a Pagar */}
+                <div className="p-3 bg-blue-50/50 border border-blue-200 rounded-md space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-blue-950">
+                    <CreditCard className="h-4 w-4 text-blue-800" />
+                    Condições Comerciais & Financeiro (Contas a Pagar)
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <Label className="text-[11px] font-semibold text-slate-700">
+                        Forma de Pagamento
+                      </Label>
+                      <Select
+                        value={paymentMode}
+                        onValueChange={(val: 'a_vista' | 'parcelado') => setPaymentMode(val)}
+                      >
+                        <SelectTrigger className="h-8 text-xs bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="a_vista">À Vista</SelectItem>
+                          <SelectItem value="parcelado">Parcelado (30 em 30 dias)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {paymentMode === 'parcelado' && (
+                      <div>
+                        <Label className="text-[11px] font-semibold text-slate-700">
+                          Número de Parcelas
+                        </Label>
+                        <Input
+                          type="number"
+                          min="2"
+                          max="24"
+                          value={numInstallments}
+                          onChange={(e) =>
+                            setNumInstallments(Math.max(2, parseInt(e.target.value, 10) || 2))
+                          }
+                          className="h-8 text-xs bg-white"
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <Label className="text-[11px] font-semibold text-slate-700">
+                        1º Vencimento
+                      </Label>
+                      <Input
+                        type="date"
+                        value={firstDueDate}
+                        onChange={(e) => setFirstDueDate(e.target.value)}
+                        className="h-8 text-xs bg-white"
+                      />
+                    </div>
+
+                    <div>
+                      <Label className="text-[11px] font-semibold text-slate-700">
+                        Meio de Pagamento
+                      </Label>
+                      <Select
+                        value={paymentMethodName}
+                        onValueChange={(val: any) => setPaymentMethodName(val)}
+                      >
+                        <SelectTrigger className="h-8 text-xs bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Boleto">Boleto Bancário</SelectItem>
+                          <SelectItem value="Pix">PIX</SelectItem>
+                          <SelectItem value="Transferencia">Transferência</SelectItem>
+                          <SelectItem value="Cartao">Cartão de Crédito</SelectItem>
+                          <SelectItem value="Dinheiro">Dinheiro</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-[11px] font-semibold text-slate-700">
+                          Valor Total a Pagar no Financeiro (R$)
+                        </Label>
+                        {isManualAmountEdited && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsManualAmountEdited(false)
+                              setCustomPayableAmount(parsedData.valor_total)
+                            }}
+                            className="text-[10px] text-blue-800 hover:underline"
+                          >
+                            Restaurar valor original
+                          </button>
+                        )}
+                      </div>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={customPayableAmount}
+                        onChange={(e) => {
+                          setIsManualAmountEdited(true)
+                          setCustomPayableAmount(parseFloat(e.target.value) || 0)
+                        }}
+                        className="h-8 text-xs font-bold text-slate-900 bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="text-[11px] text-slate-600 bg-white/70 p-2 rounded border border-blue-100 flex items-center justify-between">
+                    <span>
+                      Serão criados no Financeiro{' '}
+                      <strong>
+                        {paymentMode === 'parcelado' ? `${numInstallments} parcelas` : '1 parcela'}
+                      </strong>{' '}
+                      de{' '}
+                      <strong>
+                        {formatCurrency(
+                          customPayableAmount / (paymentMode === 'parcelado' ? numInstallments : 1),
+                        )}
+                      </strong>{' '}
+                      cada.
+                    </span>
+                    <span className="font-mono font-bold text-blue-900">
+                      Total: {formatCurrency(customPayableAmount)}
+                    </span>
+                  </div>
                 </div>
               </div>
             )}

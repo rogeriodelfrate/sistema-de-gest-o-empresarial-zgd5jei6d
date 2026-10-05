@@ -295,6 +295,15 @@ export interface QuoteModel extends RecordModel {
   }
 }
 
+export type ProposalStatus =
+  | 'Rascunho'
+  | 'Enviada'
+  | 'Aceita'
+  | 'Em Andamento'
+  | 'Concluída'
+  | 'Rejeitada'
+  | 'Contrato Gerado'
+
 export interface ProposalModel extends RecordModel {
   numero: string
   cliente?: string
@@ -302,7 +311,7 @@ export interface ProposalModel extends RecordModel {
   valor?: number
   data?: string
   validade?: string
-  status?: 'Rascunho' | 'Enviada' | 'Aceita' | 'Rejeitada' | 'Contrato Gerado'
+  status?: ProposalStatus
   orcamento_origem?: string
   modalidade?: 'Venda' | 'Locação'
   meses_locacao?: number
@@ -425,9 +434,11 @@ export interface InvoiceModel extends RecordModel {
   contrato_id?: string
   link_os?: string
   link_orcamento?: string
+  link_proposta?: string
   observacoes?: string
   expand?: {
     cliente?: CustomerModel
+    link_proposta?: ProposalModel
   }
 }
 
@@ -449,6 +460,12 @@ export interface ExpenseModel extends RecordModel {
   forma_pagamento?: 'Pix' | 'Cartao' | 'Boleto' | 'Transferencia' | 'Dinheiro'
   observacoes?: string
   centro_custo?: string
+  link_nota_entrada?: string
+  numero_nota?: string
+  fornecedor?: string
+  expand?: {
+    link_nota_entrada?: InboundInvoiceModel
+  }
 }
 
 export interface FiscalSettingsModel extends RecordModel {

@@ -6,9 +6,12 @@ import {
   ProductModel,
   ProductGroupModel,
   CompanySettingsModel,
+  ProposalStatus,
+  ProposalModel,
   getNextSequence,
   calculateLocacaoPricing,
 } from '@/types/erp'
+import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
 import { formatCurrency } from '@/lib/formatters'
 import DocumentPreviewDialog from '@/components/documents/DocumentPreviewDialog'
 import { Button } from '@/components/ui/button'
@@ -108,7 +111,7 @@ export default function ProposalForm() {
     descricao: '',
     data: new Date().toISOString().slice(0, 10),
     validade: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-    status: 'Rascunho' as 'Rascunho' | 'Enviada' | 'Aceita' | 'Rejeitada' | 'Contrato Gerado',
+    status: 'Rascunho' as ProposalStatus,
     contato_aos_cuidados: '',
     // Meios de Pagamento (Múltipla seleção)
     meios_pagamento: ['Boleto', 'Transferência Bancária'] as string[],
@@ -604,17 +607,51 @@ export default function ProposalForm() {
         ocultar_valores_servicos: formData.ocultar_valores_servicos,
       }
 
+      let savedProposal: ProposalModel
+
       if (isEditing && id) {
         try {
-          await pb.collection('proposals').update(id, proposalPayload)
+          savedProposal = await pb
+            .collection('proposals')
+            .update<ProposalModel>(id, proposalPayload)
         } catch (_) {
           // Se o id pertencia a quote, cria em proposal
-          await pb.collection('proposals').create(proposalPayload)
+          savedProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload)
         }
         toast({ title: 'Proposta comercial atualizada com sucesso!' })
       } else {
-        await pb.collection('proposals').create(proposalPayload)
+        savedProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload)
         toast({ title: 'Proposta comercial salva com sucesso!' })
+      }
+
+      // Se o status da proposta salva for 'Aceita', gerar automaticamente o financeiro a receber (Item 2)
+      if (formData.status === 'Aceita') {
+        try {
+          const finResult = await generateReceivablesForProposal(savedProposal, {
+            customTotal: summary.totalGeral,
+            custoMateriais: summary.totalProdutos,
+            valorServicos: summary.totalServicos,
+          })
+
+          if (finResult.generated) {
+            toast({
+              title: 'Financeiro a Receber Gerado!',
+              description: finResult.message,
+            })
+          } else if (finResult.alreadyExisted) {
+            toast({
+              title: 'Lançamentos já existentes',
+              description: finResult.message,
+            })
+          }
+        } catch (finErr: any) {
+          console.error('Erro ao gerar financeiro:', finErr)
+          toast({
+            title: 'Aviso sobre o financeiro',
+            description: finErr?.message || 'Não foi possível gerar as parcelas automaticamente.',
+            variant: 'destructive',
+          })
+        }
       }
 
       navigate('/propostas-contratos')
@@ -789,6 +826,8 @@ export default function ProposalForm() {
                     <SelectItem value="Rascunho">Rascunho</SelectItem>
                     <SelectItem value="Enviada">Enviada</SelectItem>
                     <SelectItem value="Aceita">Aceita</SelectItem>
+                    <SelectItem value="Em Andamento">Em Andamento</SelectItem>
+                    <SelectItem value="Concluída">Concluída</SelectItem>
                     <SelectItem value="Rejeitada">Rejeitada</SelectItem>
                     <SelectItem value="Contrato Gerado">Contrato Gerado</SelectItem>
                   </SelectContent>

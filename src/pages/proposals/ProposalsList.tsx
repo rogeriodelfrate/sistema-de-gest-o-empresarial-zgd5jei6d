@@ -3,11 +3,13 @@ import { Link, useLocation } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import {
   ProposalModel,
+  ProposalStatus,
   ContractModel,
   CustomerModel,
   QuoteModel,
   getNextSequence,
 } from '@/types/erp'
+import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -33,6 +35,7 @@ export default function ProposalsList() {
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [generatingContractId, setGeneratingContractId] = useState<string | null>(null)
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
 
   const { hasPermission } = useAuth()
   const { toast } = useToast()
@@ -62,6 +65,50 @@ export default function ProposalsList() {
   useEffect(() => {
     loadData()
   }, [])
+
+  const handleUpdateStatus = async (prop: ProposalModel, newStatus: ProposalStatus) => {
+    if (prop.status === newStatus) return
+    setUpdatingStatusId(prop.id)
+    try {
+      const updated = await pb.collection('proposals').update<ProposalModel>(prop.id, {
+        status: newStatus,
+      })
+
+      // Se mudou para Aceita, gerar financeiro automático (Item 2)
+      if (newStatus === 'Aceita') {
+        const finResult = await generateReceivablesForProposal(updated)
+        if (finResult.generated) {
+          toast({
+            title: 'Proposta Aceita e Financeiro Gerado!',
+            description: finResult.message,
+          })
+        } else if (finResult.alreadyExisted) {
+          toast({
+            title: 'Proposta Aceita!',
+            description: finResult.message,
+          })
+        } else {
+          toast({
+            title: 'Status atualizado para Aceita',
+          })
+        }
+      } else {
+        toast({
+          title: `Status atualizado para "${newStatus}"`,
+        })
+      }
+
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao atualizar status',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    } finally {
+      setUpdatingStatusId(null)
+    }
+  }
 
   const handleGenerateContract = async (prop: ProposalModel) => {
     try {
@@ -175,6 +222,8 @@ export default function ProposalsList() {
                 <option value="Rascunho">Rascunho</option>
                 <option value="Enviada">Enviada</option>
                 <option value="Aceita">Aceita</option>
+                <option value="Em Andamento">Em Andamento</option>
+                <option value="Concluída">Concluída</option>
                 <option value="Rejeitada">Rejeitada</option>
                 <option value="Contrato Gerado">Contrato Gerado</option>
               </select>
@@ -216,21 +265,35 @@ export default function ProposalsList() {
                       {formatCurrency(p.valor)}
                     </td>
                     <td className="px-4 py-3.5 text-center">
-                      <Badge
-                        className={
-                          p.status === 'Contrato Gerado'
-                            ? 'bg-blue-100 text-blue-800'
-                            : p.status === 'Aceita'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : p.status === 'Enviada'
-                                ? 'bg-amber-100 text-amber-800'
-                                : p.status === 'Rejeitada'
-                                  ? 'bg-rose-100 text-rose-800'
-                                  : 'bg-slate-100 text-slate-700'
-                        }
+                      <select
+                        value={p.status || 'Rascunho'}
+                        disabled={updatingStatusId === p.id}
+                        onChange={(e) => handleUpdateStatus(p, e.target.value as ProposalStatus)}
+                        className={`text-[11px] font-semibold px-2 py-1 rounded-md border cursor-pointer transition-colors ${
+                          p.status === 'Aceita'
+                            ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                            : p.status === 'Em Andamento'
+                              ? 'bg-sky-100 border-sky-300 text-sky-900'
+                              : p.status === 'Concluída'
+                                ? 'bg-indigo-100 border-indigo-300 text-indigo-900'
+                                : p.status === 'Enviada'
+                                  ? 'bg-amber-100 border-amber-300 text-amber-900'
+                                  : p.status === 'Contrato Gerado'
+                                    ? 'bg-blue-100 border-blue-300 text-blue-900'
+                                    : p.status === 'Rejeitada'
+                                      ? 'bg-rose-100 border-rose-300 text-rose-900'
+                                      : 'bg-slate-100 border-slate-300 text-slate-700'
+                        }`}
+                        title="Alterar status da proposta"
                       >
-                        {p.status || 'Rascunho'}
-                      </Badge>
+                        <option value="Rascunho">Rascunho</option>
+                        <option value="Enviada">Enviada</option>
+                        <option value="Aceita">Aceita</option>
+                        <option value="Em Andamento">Em Andamento</option>
+                        <option value="Concluída">Concluída</option>
+                        <option value="Rejeitada">Rejeitada</option>
+                        <option value="Contrato Gerado">Contrato Gerado</option>
+                      </select>
                     </td>
                     <td className="px-4 py-3.5 text-right space-x-1">
                       {p.status !== 'Contrato Gerado' && (
