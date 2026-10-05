@@ -1,5 +1,6 @@
 import React, { useRef } from 'react'
 import { rdLogoUrl } from '@/assets/logo'
+import { rdAssinaturaUrl } from '@/assets/assinatura'
 import {
   CustomerModel,
   ServiceOrderModel,
@@ -88,6 +89,7 @@ export default function ServiceOrderDocumentLayout({
   const empresaEmail = company?.email_contato || 'rogerio.delfrate@rd-engseg.com'
   const empresaSlogan = company?.slogan || 'Experiência em segurança'
   const empresaLogo = company?.logo_url?.trim() || rdLogoUrl
+  const empresaAssinatura = company?.assinatura_url?.trim() || ''
   const empresaSite = 'rd-engseg.com'
   const empresaRedes = '@rdengseg'
 
@@ -582,16 +584,33 @@ export default function ServiceOrderDocumentLayout({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 text-center text-xs pt-2">
             <div className="space-y-1">
-              <div className="border-b-2 border-slate-400 w-4/5 mx-auto pb-8" />
-              <div className="font-black text-blue-950 text-xs uppercase tracking-tight">
+              {/* Linha com assinatura manuscrita opcional renderizada sobreposta/acima */}
+              <div className="relative w-4/5 mx-auto h-20 flex flex-col justify-end">
+                {empresaAssinatura ? (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none pb-1">
+                    <img
+                      src={empresaAssinatura}
+                      alt="Assinatura Manuscrita do Responsável Técnico"
+                      className="max-w-[180px] max-h-[70px] object-contain select-none transform -rotate-1 drop-shadow-2xs"
+                      onError={(e) => {
+                        ;(e.currentTarget as HTMLImageElement).src = rdAssinaturaUrl
+                      }}
+                    />
+                  </div>
+                ) : null}
+                <div className="border-b-2 border-slate-400 w-full" />
+              </div>
+              <div className="font-black text-blue-950 text-xs uppercase tracking-tight pt-1">
                 {responsavelNome || 'Técnico Responsável RD'}
               </div>
               <div className="text-slate-600 text-[11px]">{empresaRazao}</div>
             </div>
 
             <div className="space-y-1">
-              <div className="border-b-2 border-slate-400 w-4/5 mx-auto pb-8" />
-              <div className="font-black text-slate-900 text-xs">
+              <div className="relative w-4/5 mx-auto h-20 flex flex-col justify-end">
+                <div className="border-b-2 border-slate-400 w-full" />
+              </div>
+              <div className="font-black text-slate-900 text-xs pt-1">
                 {client?.nome_razao || 'Aceite do Cliente'}
               </div>
               <div className="text-slate-600 text-[11px]">Responsável / Solicitante</div>

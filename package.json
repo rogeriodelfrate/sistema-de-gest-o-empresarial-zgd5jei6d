@@ -8,7 +8,6 @@
     "start": "vite dev",
     "dev": "vite",
     "build": "vite build",
-    "postinstall": "node scripts/extract.mjs",
     "build:dev": "vite build --mode development",
     "lint": "oxlint src",
     "lint:fix": "oxlint src --fix",

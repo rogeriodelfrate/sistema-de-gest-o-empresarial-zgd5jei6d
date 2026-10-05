@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T22:32:36.936Z",
+  "generatedAt": "2026-10-05T22:42:59.915Z",
   "collections": [
     {
       "name": "users",
@@ -2000,6 +2000,12 @@
         {
           "name": "meios_pagamento_disponiveis",
           "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "assinatura_url",
+          "type": "text",
           "required": false,
           "system": false
         }

@@ -491,6 +491,7 @@ export interface CompanySettingsModel extends RecordModel {
   nome?: string
   logo?: string
   logo_url?: string
+  assinatura_url?: string
   cnpj?: string
   ie?: string
   endereco?: string

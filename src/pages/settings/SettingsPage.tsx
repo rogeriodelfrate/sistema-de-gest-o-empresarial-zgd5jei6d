@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { rdLogoUrl } from '@/assets/logo'
+import { rdAssinaturaUrl } from '@/assets/assinatura'
 import { CompanySettingsModel, UserRole } from '@/types/erp'
 import { formatCPFCNPJ, formatPhone } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
@@ -39,6 +40,7 @@ import {
   Loader2,
   Trash2,
   CreditCard,
+  PenTool,
 } from 'lucide-react'
 
 interface UserItem {
@@ -69,6 +71,7 @@ export default function SettingsPage() {
     chave_pix: '34.324.237/0001-40',
     dados_bancarios: 'Banco Itaú Ag 1234 C/C 56789-0',
     logo_url: '',
+    assinatura_url: '',
     texto_padrao_proposta: '',
     texto_padrao_garantia: '',
     texto_padrao_pagamento: '',
@@ -122,6 +125,7 @@ export default function SettingsPage() {
           chave_pix: res[0].chave_pix || '34.324.237/0001-40',
           dados_bancarios: res[0].dados_bancarios || 'Banco Santander (033) Ag 3412 CC 13004521-9',
           logo_url: res[0].logo_url || rdLogoUrl,
+          assinatura_url: res[0].assinatura_url || rdAssinaturaUrl,
           texto_padrao_proposta: res[0].texto_padrao_proposta || '',
           texto_padrao_garantia: res[0].texto_padrao_garantia || '',
           texto_padrao_pagamento: res[0].texto_padrao_pagamento || '',
@@ -599,6 +603,65 @@ export default function SettingsPage() {
                     O logotipo oficial da RD Engenharia &amp; Segurança (circular com engrenagem,
                     raio e cadeado) aparece no cabeçalho executivo de todas as propostas comerciais,
                     orçamentos, contratos e na barra lateral de navegação do sistema.
+                  </p>
+                </div>
+
+                {/* Assinatura Manuscrita Oficial da Empresa */}
+                <div className="md:col-span-2 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <PenTool className="h-4 w-4 text-blue-800" /> Assinatura Manuscrita Oficial
+                      (Propostas, Contratos & Ordens de Serviço)
+                    </Label>
+                    <span className="text-[10px] text-slate-500">
+                      Asset extraído com fundo transparente
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+                    <div className="flex-1 w-full space-y-1">
+                      <Input
+                        value={companyForm.assinatura_url}
+                        onChange={(e) =>
+                          setCompanyForm({ ...companyForm, assinatura_url: e.target.value })
+                        }
+                        placeholder="Caminho do asset (/assinatura-rd.png) ou URL externa"
+                        className="h-9 text-xs flex-1 bg-white"
+                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCompanyForm({ ...companyForm, assinatura_url: rdAssinaturaUrl })
+                          }
+                          className="text-[11px] text-blue-700 hover:text-blue-900 font-semibold underline cursor-pointer"
+                        >
+                          Restaurar Assinatura Manuscrita Padrão
+                        </button>
+                      </div>
+                    </div>
+                    {/* Container com fundo branco e linha pontilhada simulando a assinatura */}
+                    <div className="h-16 w-36 bg-white rounded-lg border border-slate-200 shadow-xs p-1.5 flex flex-col items-center justify-center shrink-0 overflow-hidden relative">
+                      {companyForm.assinatura_url ? (
+                        <>
+                          <img
+                            src={companyForm.assinatura_url || rdAssinaturaUrl}
+                            alt="Assinatura Manuscrita Oficial RD"
+                            className="max-h-11 max-w-full object-contain z-10"
+                            onError={(e) => {
+                              ;(e.currentTarget as HTMLImageElement).src = rdAssinaturaUrl
+                            }}
+                          />
+                          <div className="w-4/5 border-b border-slate-300 absolute bottom-2" />
+                        </>
+                      ) : (
+                        <span className="text-[10px] text-slate-400 italic">Sem assinatura</span>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    A assinatura manuscrita oficial é impressa com fundo transparente sobre a linha
+                    do responsável no bloco de assinaturas das propostas comerciais e das ordens de
+                    serviço.
                   </p>
                 </div>
 
