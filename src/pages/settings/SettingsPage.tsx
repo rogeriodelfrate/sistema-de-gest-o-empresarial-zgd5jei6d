@@ -38,6 +38,7 @@ import {
   Save,
   Loader2,
   Trash2,
+  CreditCard,
 } from 'lucide-react'
 
 interface UserItem {
@@ -72,7 +73,17 @@ export default function SettingsPage() {
     texto_padrao_garantia: '',
     texto_padrao_pagamento: '',
     texto_padrao_observacoes: '',
+    meios_pagamento_disponiveis: [
+      'Transferência Bancária',
+      'Boleto',
+      'Cartão de Crédito',
+      'Cartão de Débito',
+      'Pix',
+      'Dinheiro',
+      'Link de Pagamento',
+    ] as string[],
   })
+  const [newMeioText, setNewMeioText] = useState('')
   const [savingCompany, setSavingCompany] = useState(false)
 
   // Users Management
@@ -115,6 +126,19 @@ export default function SettingsPage() {
           texto_padrao_garantia: res[0].texto_padrao_garantia || '',
           texto_padrao_pagamento: res[0].texto_padrao_pagamento || '',
           texto_padrao_observacoes: res[0].texto_padrao_observacoes || '',
+          meios_pagamento_disponiveis:
+            Array.isArray(res[0].meios_pagamento_disponiveis) &&
+            res[0].meios_pagamento_disponiveis.length > 0
+              ? res[0].meios_pagamento_disponiveis
+              : [
+                  'Transferência Bancária',
+                  'Boleto',
+                  'Cartão de Crédito',
+                  'Cartão de Débito',
+                  'Pix',
+                  'Dinheiro',
+                  'Link de Pagamento',
+                ],
         })
       }
     } catch (err) {
@@ -445,6 +469,87 @@ export default function SettingsPage() {
                     placeholder="Banco Santander Ag 3412 C/C..."
                     className="h-9 text-xs"
                   />
+                </div>
+
+                {/* Meios de Pagamento Disponíveis nas Propostas */}
+                <div className="md:col-span-2 space-y-2.5 p-3.5 bg-slate-50 rounded-lg border border-slate-200 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <CreditCard className="h-4 w-4 text-teal-700" /> Meios de Pagamento
+                      Pré-configurados (Proposta)
+                    </Label>
+                    <span className="text-[10px] text-slate-500">
+                      Disponíveis para múltipla seleção nas propostas
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {companyForm.meios_pagamento_disponiveis.map((meio, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1.5 bg-white border border-slate-300 text-slate-800 text-xs px-2.5 py-1 rounded-md shadow-2xs"
+                      >
+                        <span>{meio}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCompanyForm((prev) => ({
+                              ...prev,
+                              meios_pagamento_disponiveis: prev.meios_pagamento_disponiveis.filter(
+                                (_, i) => i !== idx,
+                              ),
+                            }))
+                          }}
+                          className="text-slate-400 hover:text-rose-600 ml-1"
+                        >
+                          &times;
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-2 pt-1">
+                    <Input
+                      value={newMeioText}
+                      onChange={(e) => setNewMeioText(e.target.value)}
+                      placeholder="Adicionar novo meio de pagamento (ex: Cheque, TED, Depósito)..."
+                      className="h-8 text-xs bg-white max-w-md"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          if (newMeioText.trim()) {
+                            setCompanyForm((prev) => ({
+                              ...prev,
+                              meios_pagamento_disponiveis: [
+                                ...prev.meios_pagamento_disponiveis,
+                                newMeioText.trim(),
+                              ],
+                            }))
+                            setNewMeioText('')
+                          }
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        if (newMeioText.trim()) {
+                          setCompanyForm((prev) => ({
+                            ...prev,
+                            meios_pagamento_disponiveis: [
+                              ...prev.meios_pagamento_disponiveis,
+                              newMeioText.trim(),
+                            ],
+                          }))
+                          setNewMeioText('')
+                        }
+                      }}
+                      className="text-xs h-8"
+                    >
+                      + Adicionar Meio
+                    </Button>
+                  </div>
                 </div>
 
                 {/* Logo da Empresa para Documentos (Item 8) */}

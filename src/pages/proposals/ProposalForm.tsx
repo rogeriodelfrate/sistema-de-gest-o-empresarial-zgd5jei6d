@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import {
   CustomerModel,
-  QuoteModel,
-  QuoteItemModel,
-  DocTemplateModel,
+  ProductModel,
+  ProductGroupModel,
   CompanySettingsModel,
   getNextSequence,
   calculateLocacaoPricing,
@@ -16,7 +15,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Select,
   SelectContent,
@@ -25,7 +26,61 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
-import { ArrowLeft, Save, Loader2, Eye, Printer, Layers, Calculator } from 'lucide-react'
+import {
+  ArrowLeft,
+  Save,
+  Loader2,
+  Eye,
+  Plus,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
+  Boxes,
+  Layers,
+  Sparkles,
+  CreditCard,
+  ShieldCheck,
+  FileText,
+  Building2,
+} from 'lucide-react'
+import { SafeProductImage } from '@/components/products/SafeProductImage'
+
+interface FormItem {
+  id?: string
+  produtoId: string
+  nome: string
+  quantidade: number
+  unidade: string
+  preco: number
+  desconto: number
+  subtotal: number
+  tipo: 'produto' | 'servico'
+  foto_url?: string
+}
+
+interface FormGroup {
+  grupoId: string
+  grupoNome: string
+  grupoCor: string
+  items: FormItem[]
+}
+
+interface FormEnvironment {
+  id: string
+  nome: string
+  collapsed: boolean
+  groups: FormGroup[]
+}
+
+const DEFAULT_MEIOS = [
+  'Transferência Bancária',
+  'Boleto',
+  'Cartão de Crédito',
+  'Cartão de Débito',
+  'Pix',
+  'Dinheiro',
+  'Link de Pagamento',
+]
 
 export default function ProposalForm() {
   const { id } = useParams<{ id: string }>()
@@ -34,138 +89,541 @@ export default function ProposalForm() {
   const { toast } = useToast()
 
   const [customers, setCustomers] = useState<CustomerModel[]>([])
-  const [quotes, setQuotes] = useState<QuoteModel[]>([])
-  const [quoteItems, setQuoteItems] = useState<QuoteItemModel[]>([])
+  const [products, setProducts] = useState<ProductModel[]>([])
+  const [productGroups, setProductGroups] = useState<ProductGroupModel[]>([])
+  const [companySettings, setCompanySettings] = useState<CompanySettingsModel | null>(null)
   const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
 
-  // Itens 1, 2, 21, 24, 25: Modalidade, Capa, Condições RD, Locação
+  // Meios disponíveis (configuráveis)
+  const [availableMeios, setAvailableMeios] = useState<string[]>(DEFAULT_MEIOS)
+
+  // Form Header State
   const [formData, setFormData] = useState({
     numero: '',
     cliente: '',
     descricao: '',
-    valor: 0,
-    modalidade: 'Venda' as 'Venda' | 'Locação',
-    meses_locacao: 36,
-    taxa_implantacao: 0,
-    indice_reajuste: 'IPCA',
-    modelo_capa: 'Sem Capa',
-    condicoes_pagamento_texto: '',
-    condicoes_garantia_texto: '',
-    observacoes_padrao_texto: '',
     data: new Date().toISOString().slice(0, 10),
     validade: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     status: 'Rascunho' as 'Rascunho' | 'Enviada' | 'Aceita' | 'Rejeitada' | 'Contrato Gerado',
+    contato_aos_cuidados: '',
+    // Meios de Pagamento (Múltipla seleção)
+    meios_pagamento: ['Boleto', 'Transferência Bancária'] as string[],
+    // Forma de Pagamento (Única opção)
+    forma_pagamento_tipo: '50% Sinal + 50% ao Término',
+    // Detalhe da forma (dias de faturamento, parcelas, etc.)
+    forma_pagamento_detalhe: '',
+    condicoes_garantia_texto: '',
+    observacoes_padrao_texto: '',
+    // Se veio de um orçamento legado
     orcamento_origem: '',
   })
 
+  // Ambientes / Sistemas estruturados (funcionalidade completa de Orçamento)
+  const [environments, setEnvironments] = useState<FormEnvironment[]>([
+    {
+      id: 'env-1',
+      nome: 'Geral',
+      collapsed: false,
+      groups: [],
+    },
+  ])
+
+  // Carregar dependências
   useEffect(() => {
     const init = async () => {
       try {
-        const [custRes, quoteRes] = await Promise.all([
+        const [custRes, prodRes, grpRes, compRes] = await Promise.all([
           pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
-          pb.collection('quotes').getFullList<QuoteModel>({ sort: '-created' }),
+          pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
+          pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
+          pb.collection('company_settings').getFullList<CompanySettingsModel>({
+            filter: 'singleton_key = "only"',
+          }),
         ])
+
         setCustomers(custRes)
-        setQuotes(quoteRes)
+        setProducts(prodRes)
+        setProductGroups(grpRes)
+
+        if (compRes.length > 0) {
+          setCompanySettings(compRes[0])
+          if (
+            Array.isArray(compRes[0].meios_pagamento_disponiveis) &&
+            compRes[0].meios_pagamento_disponiveis.length > 0
+          ) {
+            setAvailableMeios(compRes[0].meios_pagamento_disponiveis)
+          }
+        }
 
         if (id) {
-          const rec = await pb.collection('proposals').getOne(id)
-          setFormData({
-            numero: rec.numero,
-            cliente: rec.cliente || '',
-            descricao: rec.descricao || '',
-            valor: rec.valor || 0,
-            data: rec.data ? rec.data.slice(0, 10) : '',
-            validade: rec.validade ? rec.validade.slice(0, 10) : '',
-            status: rec.status || 'Rascunho',
-            orcamento_origem: rec.orcamento_origem || '',
-            modalidade: rec.modalidade || 'Venda',
-            meses_locacao: rec.meses_locacao || 36,
-            taxa_implantacao: rec.taxa_implantacao || 0,
-            indice_reajuste: rec.indice_reajuste || 'IPCA',
-            modelo_capa: rec.modelo_capa || 'Sem Capa',
-            condicoes_pagamento_texto: rec.condicoes_pagamento_texto || '',
-            condicoes_garantia_texto: rec.condicoes_garantia_texto || '',
-            observacoes_padrao_texto: rec.observacoes_padrao_texto || '',
-          })
-          if (rec.orcamento_origem) {
-            const its = await pb.collection('quote_items').getFullList<QuoteItemModel>({
-              filter: `orcamento = "${rec.orcamento_origem}"`,
-              expand: 'produto',
+          // Pode ser ID de proposal ou de quote (se migrado)
+          try {
+            const rec = await pb.collection('proposals').getOne(id)
+            setFormData({
+              numero: rec.numero,
+              cliente: rec.cliente || '',
+              descricao: rec.descricao || '',
+              data: rec.data ? rec.data.slice(0, 10) : new Date().toISOString().slice(0, 10),
+              validade: rec.validade
+                ? rec.validade.slice(0, 10)
+                : new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+              status: rec.status || 'Rascunho',
+              contato_aos_cuidados: rec.contato_aos_cuidados || '',
+              meios_pagamento:
+                Array.isArray(rec.meios_pagamento) && rec.meios_pagamento.length > 0
+                  ? rec.meios_pagamento
+                  : ['Boleto', 'Transferência Bancária'],
+              forma_pagamento_tipo: rec.forma_pagamento_tipo || '50% Sinal + 50% ao Término',
+              forma_pagamento_detalhe: rec.forma_pagamento_detalhe || '',
+              condicoes_garantia_texto: rec.condicoes_garantia_texto || '',
+              observacoes_padrao_texto: rec.observacoes_padrao_texto || '',
+              orcamento_origem: rec.orcamento_origem || '',
             })
-            setQuoteItems(its)
+
+            // Carregar itens do orçamento vinculado se houver
+            if (rec.orcamento_origem) {
+              await loadQuoteItems(rec.orcamento_origem)
+            }
+          } catch (_) {
+            // Se não encontrou em proposals, tentar carregar de quotes
+            const q = await pb.collection('quotes').getOne(id)
+            setFormData((prev) => ({
+              ...prev,
+              numero: q.numero.replace('ORC-', 'PROP-'),
+              cliente: q.cliente || '',
+              descricao: q.ambiente || '',
+              data: q.data_emissao ? q.data_emissao.slice(0, 10) : prev.data,
+              validade: q.validade ? q.validade.slice(0, 10) : prev.validade,
+              observacoes_padrao_texto: q.observacoes || '',
+              orcamento_origem: q.id,
+              meios_pagamento:
+                Array.isArray(q.meios_pagamento) && q.meios_pagamento.length > 0
+                  ? q.meios_pagamento
+                  : prev.meios_pagamento,
+              forma_pagamento_tipo: q.forma_pagamento_tipo || prev.forma_pagamento_tipo,
+              forma_pagamento_detalhe: q.forma_pagamento_detalhe || '',
+              contato_aos_cuidados: q.contato_aos_cuidados || '',
+            }))
+            await loadQuoteItems(q.id)
           }
         } else {
-          const num = await getNextSequence('proposals', 'PRP')
-          setFormData((prev) => ({ ...prev, numero: num }))
+          const autoNum = await getNextSequence('proposals', 'PRP')
+          setFormData((prev) => ({ ...prev, numero: autoNum }))
         }
       } catch (err) {
-        console.error(err)
+        console.error('Erro na inicialização:', err)
       }
     }
+
     init()
   }, [id])
 
-  const handleSelectQuote = async (quoteId: string) => {
-    if (!quoteId) return
+  // Reconstruir árvore de ambientes e grupos a partir dos itens do orçamento
+  const loadQuoteItems = async (quoteId: string) => {
     try {
-      const q = await pb.collection('quotes').getOne(quoteId)
-      // Buscar total dos itens do orçamento
-      const items = await pb.collection('quote_items').getFullList<QuoteItemModel>({
+      const items = await pb.collection('quote_items').getFullList({
         filter: `orcamento = "${quoteId}"`,
+        sort: 'created',
         expand: 'produto',
       })
-      setQuoteItems(items)
-      const total = items.reduce((acc, it) => acc + (it.subtotal || 0), 0)
 
-      setFormData((prev) => ({
-        ...prev,
-        orcamento_origem: quoteId,
-        cliente: q.cliente || prev.cliente,
-        descricao:
-          prev.descricao ||
-          `Proposta baseada no orçamento ${q.numero} (${q.ambiente || 'Geral'}) - RD Engenharia`,
-        valor: total > 0 ? total : prev.valor,
-      }))
+      if (items.length === 0) return
+
+      const envMap: Record<string, FormEnvironment> = {}
+      items.forEach((it: any) => {
+        const envName = it.ambiente || 'Geral'
+        if (!envMap[envName]) {
+          envMap[envName] = {
+            id: 'env-' + Math.random().toString(36).substr(2, 9),
+            nome: envName,
+            collapsed: false,
+            groups: [],
+          }
+        }
+
+        const grpName = it.grupo_nome || 'Geral'
+        let g = envMap[envName].groups.find((grp) => grp.grupoNome === grpName)
+        if (!g) {
+          g = {
+            grupoId: it.expand?.produto?.grupo || '',
+            grupoNome: grpName,
+            grupoCor: '#0F766E',
+            items: [],
+          }
+          envMap[envName].groups.push(g)
+        }
+
+        g.items.push({
+          id: it.id,
+          produtoId: it.produto || '',
+          nome: it.nome_item || '',
+          quantidade: it.quantidade || 1,
+          unidade: it.expand?.produto?.unidade_medida || 'un',
+          preco: it.preco_unitario || 0,
+          desconto: it.desconto_percentual || 0,
+          subtotal: it.subtotal || 0,
+          tipo: it.tipo_item || 'produto',
+          foto_url: it.expand?.produto?.foto_url || '',
+        })
+      })
+
+      const reconstructed = Object.values(envMap)
+      if (reconstructed.length > 0) {
+        setEnvironments(reconstructed)
+      }
     } catch (err) {
       console.error(err)
     }
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  // Environment operations
+  const addEnvironment = () => {
+    setEnvironments((prev) => [
+      ...prev,
+      {
+        id: 'env-' + Date.now(),
+        nome: `Ambiente ${prev.length + 1}`,
+        collapsed: false,
+        groups: [],
+      },
+    ])
+  }
+
+  const removeEnvironment = (envIndex: number) => {
+    setEnvironments((prev) => prev.filter((_, i) => i !== envIndex))
+  }
+
+  const toggleCollapse = (envIndex: number) => {
+    setEnvironments((prev) =>
+      prev.map((e, i) => (i === envIndex ? { ...e, collapsed: !e.collapsed } : e)),
+    )
+  }
+
+  const updateEnvironmentName = (envIndex: number, newName: string) => {
+    setEnvironments((prev) => prev.map((e, i) => (i === envIndex ? { ...e, nome: newName } : e)))
+  }
+
+  // Group operations within Environment
+  const addGroupToEnv = (envIndex: number, grupoId: string) => {
+    const grpObj = productGroups.find((g) => g.id === grupoId)
+    const grpNome = grpObj ? grpObj.nome : 'Grupo de Produtos'
+    const grpCor = grpObj ? grpObj.cor || '#0F766E' : '#0F766E'
+
+    setEnvironments((prev) =>
+      prev.map((e, i) => {
+        if (i !== envIndex) return e
+        return {
+          ...e,
+          groups: [
+            ...e.groups,
+            {
+              grupoId,
+              grupoNome: grpNome,
+              grupoCor: grpCor,
+              items: [],
+            },
+          ],
+        }
+      }),
+    )
+  }
+
+  const removeGroupFromEnv = (envIndex: number, grpIndex: number) => {
+    setEnvironments((prev) =>
+      prev.map((e, i) => {
+        if (i !== envIndex) return e
+        return {
+          ...e,
+          groups: e.groups.filter((_, gIdx) => gIdx !== grpIndex),
+        }
+      }),
+    )
+  }
+
+  // Item operations within Group
+  const addItemToGroup = (envIndex: number, grpIndex: number, produtoId: string) => {
+    const prod = products.find((p) => p.id === produtoId)
+    if (!prod) return
+
+    const newItem: FormItem = {
+      produtoId: prod.id,
+      nome: prod.nome,
+      quantidade: 1,
+      unidade: prod.unidade_medida || 'un',
+      preco: prod.preco_venda || 0,
+      desconto: 0,
+      subtotal: prod.preco_venda || 0,
+      tipo: prod.tipo === 'Produto' ? 'produto' : 'servico',
+      foto_url: prod.foto_url || '',
+    }
+
+    setEnvironments((prev) =>
+      prev.map((e, i) => {
+        if (i !== envIndex) return e
+        return {
+          ...e,
+          groups: e.groups.map((g, gIdx) => {
+            if (gIdx !== grpIndex) return g
+            return {
+              ...g,
+              items: [...g.items, newItem],
+            }
+          }),
+        }
+      }),
+    )
+  }
+
+  const updateItem = (
+    envIndex: number,
+    grpIndex: number,
+    itemIndex: number,
+    fields: Partial<FormItem>,
+  ) => {
+    setEnvironments((prev) =>
+      prev.map((e, i) => {
+        if (i !== envIndex) return e
+        return {
+          ...e,
+          groups: e.groups.map((g, gIdx) => {
+            if (gIdx !== grpIndex) return g
+            return {
+              ...g,
+              items: g.items.map((it, itIdx) => {
+                if (itIdx !== itemIndex) return it
+                const updated = { ...it, ...fields }
+                const bruto = updated.quantidade * updated.preco
+                const desc = (bruto * (updated.desconto || 0)) / 100
+                updated.subtotal = bruto - desc
+                return updated
+              }),
+            }
+          }),
+        }
+      }),
+    )
+  }
+
+  const removeItem = (envIndex: number, grpIndex: number, itemIndex: number) => {
+    setEnvironments((prev) =>
+      prev.map((e, i) => {
+        if (i !== envIndex) return e
+        return {
+          ...e,
+          groups: e.groups.map((g, gIdx) => {
+            if (gIdx !== grpIndex) return g
+            return {
+              ...g,
+              items: g.items.filter((_, itIdx) => itIdx !== itemIndex),
+            }
+          }),
+        }
+      }),
+    )
+  }
+
+  // Live Summary
+  const summary = useMemo(() => {
+    let totalProdutos = 0
+    let totalServicos = 0
+    let totalDescontos = 0
+
+    environments.forEach((env) => {
+      env.groups.forEach((grp) => {
+        grp.items.forEach((it) => {
+          const bruto = it.quantidade * it.preco
+          const desc = (bruto * (it.desconto || 0)) / 100
+          totalDescontos += desc
+
+          if (it.tipo === 'produto') {
+            totalProdutos += bruto
+          } else {
+            totalServicos += bruto
+          }
+        })
+      })
+    })
+
+    const totalGeral = totalProdutos + totalServicos - totalDescontos
+
+    return { totalProdutos, totalServicos, totalDescontos, totalGeral }
+  }, [environments])
+
+  // Flatten items for preview layout
+  const flatItemsForPreview = useMemo(() => {
+    const list: any[] = []
+    environments.forEach((env) => {
+      env.groups.forEach((grp) => {
+        grp.items.forEach((it) => {
+          const prodObj = products.find((p) => p.id === it.produtoId)
+          list.push({
+            id: it.id || Math.random().toString(),
+            ambiente: env.nome,
+            grupo_nome: grp.grupoNome,
+            produto: it.produtoId,
+            nome_item: it.nome,
+            quantidade: it.quantidade,
+            preco_unitario: it.preco,
+            subtotal: it.subtotal,
+            tipo_item: it.tipo,
+            expand: {
+              produto: prodObj,
+            },
+          })
+        })
+      })
+    })
+    return list
+  }, [environments, products])
+
+  // Alternar meio de pagamento
+  const toggleMeioPagamento = (meio: string) => {
+    setFormData((prev) => {
+      const exists = prev.meios_pagamento.includes(meio)
+      if (exists) {
+        return {
+          ...prev,
+          meios_pagamento: prev.meios_pagamento.filter((m) => m !== meio),
+        }
+      } else {
+        return {
+          ...prev,
+          meios_pagamento: [...prev.meios_pagamento, meio],
+        }
+      }
+    })
+  }
+
+  // Preencher contato "Aos cuidados de" automaticamente ao selecionar cliente
+  const handleClientChange = (clientId: string) => {
+    const c = customers.find((cust) => cust.id === clientId)
+    setFormData((prev) => ({
+      ...prev,
+      cliente: clientId,
+      contato_aos_cuidados: prev.contato_aos_cuidados || c?.contato_nome || '',
+    }))
+  }
+
+  // Salvar Proposta Comercial Completa
+  const handleSave = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
     if (!formData.cliente) {
-      toast({ title: 'Atenção', description: 'Selecione um cliente.', variant: 'destructive' })
+      toast({
+        title: 'Atenção',
+        description: 'Selecione um cliente para a proposta comercial.',
+        variant: 'destructive',
+      })
       return
     }
 
-    setLoading(true)
+    setSaving(true)
     try {
-      const payload = {
-        ...formData,
-        orcamento_origem: formData.orcamento_origem || null,
+      // 1. Criar ou atualizar o registro de quotes correspondente (para manter retrocompatibilidade e itens)
+      let quoteId = formData.orcamento_origem
+      const quotePayload = {
+        numero: formData.numero,
+        cliente: formData.cliente,
+        ambiente: formData.descricao || 'Geral',
+        data_emissao: formData.data,
+        validade: formData.validade,
+        status: formData.status === 'Aceita' ? 'Aprovado' : 'Rascunho',
+        observacoes: formData.observacoes_padrao_texto,
+        meios_pagamento: formData.meios_pagamento,
+        forma_pagamento_tipo: formData.forma_pagamento_tipo,
+        forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
+        contato_aos_cuidados: formData.contato_aos_cuidados,
+      }
+
+      if (quoteId) {
+        try {
+          await pb.collection('quotes').update(quoteId, quotePayload)
+        } catch (_) {
+          const newQ = await pb.collection('quotes').create(quotePayload)
+          quoteId = newQ.id
+        }
+      } else {
+        const newQ = await pb.collection('quotes').create(quotePayload)
+        quoteId = newQ.id
+      }
+
+      // 2. Atualizar itens do quote_items
+      const oldItems = await pb.collection('quote_items').getFullList({
+        filter: `orcamento = "${quoteId}"`,
+      })
+      for (const oldIt of oldItems) {
+        await pb.collection('quote_items').delete(oldIt.id)
+      }
+
+      for (const env of environments) {
+        for (const grp of env.groups) {
+          for (const it of grp.items) {
+            await pb.collection('quote_items').create({
+              orcamento: quoteId,
+              ambiente: env.nome,
+              grupo_nome: grp.grupoNome,
+              produto: it.produtoId || null,
+              nome_item: it.nome,
+              quantidade: it.quantidade,
+              preco_unitario: it.preco,
+              desconto_percentual: it.desconto,
+              subtotal: it.subtotal,
+              tipo_item: it.tipo,
+            })
+          }
+        }
+      }
+
+      // 3. Salvar registro na coleção proposals
+      const proposalPayload = {
+        numero: formData.numero,
+        cliente: formData.cliente,
+        descricao: formData.descricao,
+        valor: summary.totalGeral,
+        data: formData.data,
+        validade: formData.validade,
+        status: formData.status,
+        orcamento_origem: quoteId,
+        contato_aos_cuidados: formData.contato_aos_cuidados,
+        meios_pagamento: formData.meios_pagamento,
+        forma_pagamento_tipo: formData.forma_pagamento_tipo,
+        forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
+        condicoes_garantia_texto: formData.condicoes_garantia_texto,
+        observacoes_padrao_texto: formData.observacoes_padrao_texto,
       }
 
       if (isEditing && id) {
-        await pb.collection('proposals').update(id, payload)
-        toast({ title: 'Proposta atualizada!' })
+        try {
+          await pb.collection('proposals').update(id, proposalPayload)
+        } catch (_) {
+          // Se o id pertencia a quote, cria em proposal
+          await pb.collection('proposals').create(proposalPayload)
+        }
+        toast({ title: 'Proposta comercial atualizada com sucesso!' })
       } else {
-        await pb.collection('proposals').create(payload)
-        toast({ title: 'Proposta cadastrada!' })
+        await pb.collection('proposals').create(proposalPayload)
+        toast({ title: 'Proposta comercial salva com sucesso!' })
       }
+
       navigate('/propostas-contratos')
     } catch (err: any) {
-      toast({ title: 'Erro ao salvar', description: err?.message, variant: 'destructive' })
+      console.error(err)
+      toast({
+        title: 'Erro ao salvar',
+        description: err?.message || 'Falha ao salvar a proposta.',
+        variant: 'destructive',
+      })
     } finally {
-      setLoading(false)
+      setSaving(false)
     }
   }
 
-  const selectedClient = customers.find((c) => c.id === formData.cliente) || null
+  const selectedCustomer = customers.find((c) => c.id === formData.cliente) || null
 
   return (
-    <div className="space-y-6 max-w-3xl mx-auto pb-12">
+    <div className="space-y-6 max-w-6xl mx-auto pb-16">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
           <Link to="/propostas-contratos">
@@ -174,244 +632,705 @@ export default function ProposalForm() {
             </Button>
           </Link>
           <div>
-            <h2 className="text-xl font-bold tracking-tight text-slate-900">
-              {isEditing ? `Editar Proposta ${formData.numero}` : 'Nova Proposta Comercial RD'}
+            <h2 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+              <span>
+                {isEditing ? `Editar Proposta ${formData.numero}` : 'Nova Proposta Comercial'}
+              </span>
+              <Badge variant="outline" className="text-slate-600 bg-slate-100 text-xs">
+                Orçamento Integrado
+              </Badge>
             </h2>
             <p className="text-xs text-slate-500">
-              Identidade visual RD, tabelas separadas, capa e prévia de impressão (Item 1, 2 e 21).
+              Documento único com produtos, serviços, ambientes, meios e formas de pagamento fiéis
+              ao modelo impresso.
             </p>
           </div>
         </div>
 
-        {/* Botão de Prévia de Impressão (Item 21) */}
-        <Button
-          type="button"
-          onClick={() => setPreviewOpen(true)}
-          className="bg-blue-900 hover:bg-blue-950 text-white font-medium text-xs shadow-xs"
-        >
-          <Eye className="mr-1.5 h-3.5 w-3.5" /> Prévia do Documento RD
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setPreviewOpen(true)}
+            className="text-xs border-slate-300 bg-white shadow-2xs font-medium text-slate-800"
+          >
+            <Eye className="mr-1.5 h-3.5 w-3.5 text-slate-700" /> Prévia / Imprimir PDF
+          </Button>
+          <Button
+            type="button"
+            disabled={saving}
+            onClick={() => handleSave()}
+            className="bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs shadow-xs"
+          >
+            {saving ? (
+              <>
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Salvando...
+              </>
+            ) : (
+              <>
+                <Save className="mr-1.5 h-3.5 w-3.5" /> Salvar Proposta
+              </>
+            )}
+          </Button>
+        </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
-        <Card className="border-slate-200 shadow-sm">
-          <CardHeader className="pb-3 border-b border-slate-100">
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Dados da Proposta
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Número da Proposta</Label>
-              <Input
-                value={formData.numero}
-                onChange={(e) => setFormData({ ...formData, numero: e.target.value })}
-                className="h-9 text-xs font-mono font-bold"
-              />
-            </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        {/* Coluna Principal do Formulário (2 colunas) */}
+        <div className="lg:col-span-2 space-y-6">
+          {/* BLOCO 1: DADOS DA PROPOSTA & CLIENTE */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                <Building2 className="h-4 w-4 text-slate-700" />
+                1. Identificação da Proposta & Dados do Cliente
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Número da Proposta</Label>
+                <Input
+                  value={formData.numero}
+                  onChange={(e) => setFormData({ ...formData, numero: e.target.value })}
+                  className="h-9 text-xs font-mono font-bold"
+                  placeholder="392-2024"
+                />
+              </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">
-                Vincular a Orçamento (Opcional)
-              </Label>
-              <Select
-                value={formData.orcamento_origem || 'none'}
-                onValueChange={(val) => handleSelectQuote(val === 'none' ? '' : val)}
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Selecione um orçamento..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Nenhum (Entrada Manual)</SelectItem>
-                  {quotes.map((q) => (
-                    <SelectItem key={q.id} value={q.id}>
-                      {q.numero} - {q.ambiente || 'Geral'}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+              <div className="sm:col-span-2 space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Cliente Destinatário *
+                </Label>
+                <Select value={formData.cliente} onValueChange={handleClientChange}>
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Selecione o cliente..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {customers.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.nome_razao} {c.documento ? `(${c.documento})` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Cliente *</Label>
-              <Select
-                value={formData.cliente}
-                onValueChange={(val) => setFormData({ ...formData, cliente: val })}
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Selecione o cliente..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {customers.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.nome_razao}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+              {/* AOS CUIDADOS DE */}
+              <div className="sm:col-span-3 space-y-1.5 bg-slate-50 p-3 rounded-lg border border-slate-200">
+                <Label className="text-xs font-bold text-slate-800">
+                  Aos cuidados de (Nome do Contato)
+                </Label>
+                <Input
+                  value={formData.contato_aos_cuidados}
+                  onChange={(e) =>
+                    setFormData({ ...formData, contato_aos_cuidados: e.target.value })
+                  }
+                  placeholder="Ex: Eduardo de Vasconcelos Correia Annunciato"
+                  className="h-9 text-xs bg-white font-medium"
+                />
+                <p className="text-[10px] text-slate-500">
+                  No documento impresso constará apenas: <strong>Aos cuidados de: [Nome]</strong>.
+                </p>
+              </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Valor Total (R$) *</Label>
-              <Input
-                type="number"
-                step="0.01"
-                min="0"
-                value={formData.valor || ''}
-                onChange={(e) =>
-                  setFormData({ ...formData, valor: parseFloat(e.target.value) || 0 })
-                }
-                placeholder="0,00"
-                required
-                className="h-9 text-xs font-semibold"
-              />
-            </div>
+              <div className="sm:col-span-3 space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Assunto / Título da Proposta
+                </Label>
+                <Input
+                  value={formData.descricao}
+                  onChange={(e) => setFormData({ ...formData, descricao: e.target.value })}
+                  placeholder="Ex: Ampliação do sistema de CFTV (rev6)"
+                  className="h-9 text-xs font-semibold"
+                />
+              </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Data de Envio</Label>
-              <Input
-                type="date"
-                value={formData.data}
-                onChange={(e) => setFormData({ ...formData, data: e.target.value })}
-                className="h-9 text-xs"
-              />
-            </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Data de Emissão</Label>
+                <Input
+                  type="date"
+                  value={formData.data}
+                  onChange={(e) => setFormData({ ...formData, data: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Validade da Proposta</Label>
-              <Input
-                type="date"
-                value={formData.validade}
-                onChange={(e) => setFormData({ ...formData, validade: e.target.value })}
-                className="h-9 text-xs"
-              />
-            </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Validade da Proposta</Label>
+                <Input
+                  type="date"
+                  value={formData.validade}
+                  onChange={(e) => setFormData({ ...formData, validade: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
 
-            <div className="md:col-span-2 space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Status</Label>
-              <Select
-                value={formData.status}
-                onValueChange={(val: any) => setFormData({ ...formData, status: val })}
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Rascunho">Rascunho</SelectItem>
-                  <SelectItem value="Enviada">Enviada</SelectItem>
-                  <SelectItem value="Aceita">Aceita</SelectItem>
-                  <SelectItem value="Rejeitada">Rejeitada</SelectItem>
-                  <SelectItem value="Contrato Gerado">Contrato Gerado</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Status</Label>
+                <Select
+                  value={formData.status}
+                  onValueChange={(val: any) => setFormData({ ...formData, status: val })}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Rascunho">Rascunho</SelectItem>
+                    <SelectItem value="Enviada">Enviada</SelectItem>
+                    <SelectItem value="Aceita">Aceita</SelectItem>
+                    <SelectItem value="Rejeitada">Rejeitada</SelectItem>
+                    <SelectItem value="Contrato Gerado">Contrato Gerado</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </CardContent>
+          </Card>
 
-            {/* Modalidade Venda vs Locação (Item 25) */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                <Calculator className="h-3.5 w-3.5 text-blue-900" /> Modalidade (Item 25)
-              </Label>
-              <Select
-                value={formData.modalidade}
-                onValueChange={(val: any) => setFormData({ ...formData, modalidade: val })}
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Venda">Venda Direta / À Vista</SelectItem>
-                  <SelectItem value="Locação">Locação de Equipamentos (CFTV)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="md:col-span-2 space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">
-                Descrição / Escopo de Fornecimento
-              </Label>
+          {/* BLOCO 2: DESCRIÇÃO DO PROJETO / INFORMAÇÕES BÁSICAS / OBSERVAÇÕES */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                <FileText className="h-4 w-4 text-slate-700" />
+                2. Descrição do Projeto / Informações Básicas
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Aparece logo abaixo dos dados do cliente no modelo impresso oficial.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-2">
+              <Label className="text-xs font-semibold text-slate-700">Observações / Escopo</Label>
               <Textarea
-                value={formData.descricao}
-                onChange={(e) => setFormData({ ...formData, descricao: e.target.value })}
-                placeholder="Resumo do escopo, termos de pagamento, garantias, prazos de entrega..."
-                className="text-xs min-h-[80px]"
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Textos Customizáveis da Proposta (Item 1) */}
-        <Card className="border-slate-200 shadow-sm">
-          <CardHeader className="pb-3 border-b border-slate-100">
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              Textos e Condições Específicas da Proposta (Item 1)
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4 space-y-3">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">
-                Formas e Condições de Pagamento
-              </Label>
-              <Input
-                value={formData.condicoes_pagamento_texto}
+                value={formData.observacoes_padrao_texto}
                 onChange={(e) =>
-                  setFormData({ ...formData, condicoes_pagamento_texto: e.target.value })
+                  setFormData({ ...formData, observacoes_padrao_texto: e.target.value })
                 }
-                placeholder="Deixe em branco para usar o padrão (Sinal 50% e 2x 30/60 dias)"
-                className="h-9 text-xs"
+                placeholder="Ex: Câmeras no perímetro e pontos cegos&#10;Atualização de valores&#10;Substituição de DVRs..."
+                className="text-xs min-h-[90px] font-mono leading-relaxed"
               />
+            </CardContent>
+          </Card>
+
+          {/* BLOCO 3: AMBIENTES, SISTEMAS E PRODUTOS/SERVIÇOS (TABELAS DE VALORES) */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Layers className="h-4 w-4 text-slate-800" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  3. Itens, Serviços & Materiais ({environments.length}{' '}
+                  {environments.length === 1 ? 'ambiente' : 'ambientes'})
+                </h3>
+              </div>
+              <Button
+                type="button"
+                onClick={addEnvironment}
+                size="sm"
+                variant="outline"
+                className="text-xs border-slate-300 text-slate-800 bg-white"
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> Adicionar Ambiente/Sistema
+              </Button>
             </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Condições de Garantia</Label>
+            {environments.map((env, envIdx) => (
+              <Card key={env.id} className="border-slate-300 shadow-sm overflow-hidden">
+                <div className="bg-slate-100/90 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
+                  <div className="flex items-center gap-2 flex-1 max-w-md">
+                    <button
+                      type="button"
+                      onClick={() => toggleCollapse(envIdx)}
+                      className="text-slate-500 hover:text-slate-800"
+                    >
+                      {env.collapsed ? (
+                        <ChevronDown className="h-4 w-4" />
+                      ) : (
+                        <ChevronUp className="h-4 w-4" />
+                      )}
+                    </button>
+                    <Input
+                      value={env.nome}
+                      onChange={(e) => updateEnvironmentName(envIdx, e.target.value)}
+                      placeholder="Nome do Ambiente / Sistema"
+                      className="h-8 text-xs font-bold bg-white max-w-xs"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Select onValueChange={(val) => addGroupToEnv(envIdx, val)}>
+                      <SelectTrigger className="h-8 text-xs w-48 bg-white border-slate-300">
+                        <SelectValue placeholder="+ Adicionar Grupo..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {productGroups.map((g) => (
+                          <SelectItem key={g.id} value={g.id}>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="h-2 w-2 rounded-full inline-block"
+                                style={{ backgroundColor: g.cor || '#0F766E' }}
+                              />
+                              <span>{g.nome}</span>
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+
+                    {environments.length > 1 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => removeEnvironment(envIdx)}
+                        className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {!env.collapsed && (
+                  <CardContent className="p-4 space-y-4">
+                    {env.groups.length === 0 ? (
+                      <div className="py-6 text-center border-2 border-dashed border-slate-200 rounded-lg text-slate-400 text-xs">
+                        Nenhum grupo incluído neste ambiente ainda. Clique em "+ Adicionar Grupo..."
+                        acima.
+                      </div>
+                    ) : (
+                      env.groups.map((grp, grpIdx) => {
+                        const grpSubtotal = grp.items.reduce((acc, it) => acc + it.subtotal, 0)
+                        const prodsInGroup = products.filter(
+                          (p) => !grp.grupoId || p.grupo === grp.grupoId,
+                        )
+
+                        return (
+                          <div
+                            key={grpIdx}
+                            className="border rounded-lg overflow-hidden border-slate-200 bg-white"
+                          >
+                            <div className="px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-white bg-slate-800">
+                              <div className="flex items-center gap-2">
+                                <Boxes className="h-3.5 w-3.5" />
+                                <span>Grupo: {grp.grupoNome}</span>
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <span className="font-mono">
+                                  Subtotal: {formatCurrency(grpSubtotal)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => removeGroupFromEnv(envIdx, grpIdx)}
+                                  className="text-white/80 hover:text-white"
+                                  title="Remover Grupo"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="p-3 space-y-2">
+                              {grp.items.map((it, itIdx) => (
+                                <div
+                                  key={itIdx}
+                                  className="grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded border border-slate-100"
+                                >
+                                  <div className="col-span-12 sm:col-span-5 flex items-center gap-2">
+                                    <SafeProductImage
+                                      src={it.foto_url}
+                                      alt={it.nome}
+                                      className="h-7 w-7 rounded border border-slate-200 object-cover shrink-0"
+                                      fallbackClassName="h-7 w-7 rounded bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0"
+                                      iconSize="sm"
+                                    />
+                                    <Input
+                                      value={it.nome}
+                                      onChange={(e) =>
+                                        updateItem(envIdx, grpIdx, itIdx, { nome: e.target.value })
+                                      }
+                                      placeholder="Descrição do item..."
+                                      className="h-8 text-xs bg-white font-medium flex-1"
+                                    />
+                                  </div>
+
+                                  <div className="col-span-3 sm:col-span-2">
+                                    <Input
+                                      type="number"
+                                      min="0.1"
+                                      step="any"
+                                      value={it.quantidade}
+                                      onChange={(e) =>
+                                        updateItem(envIdx, grpIdx, itIdx, {
+                                          quantidade: parseFloat(e.target.value) || 0,
+                                        })
+                                      }
+                                      placeholder="Qtd"
+                                      className="h-8 text-xs bg-white text-center"
+                                    />
+                                  </div>
+
+                                  <div className="col-span-3 sm:col-span-2">
+                                    <Input
+                                      type="number"
+                                      step="0.01"
+                                      value={it.preco}
+                                      onChange={(e) =>
+                                        updateItem(envIdx, grpIdx, itIdx, {
+                                          preco: parseFloat(e.target.value) || 0,
+                                        })
+                                      }
+                                      placeholder="Preço R$"
+                                      className="h-8 text-xs bg-white text-right font-mono"
+                                    />
+                                  </div>
+
+                                  <div className="col-span-4 sm:col-span-2 text-right font-mono font-bold text-slate-900">
+                                    {formatCurrency(it.subtotal)}
+                                  </div>
+
+                                  <div className="col-span-2 sm:col-span-1 text-right">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() => removeItem(envIdx, grpIdx, itIdx)}
+                                      className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </Button>
+                                  </div>
+                                </div>
+                              ))}
+
+                              <div className="flex items-center gap-2 pt-1">
+                                <Select
+                                  onValueChange={(pId) => addItemToGroup(envIdx, grpIdx, pId)}
+                                >
+                                  <SelectTrigger className="h-8 text-xs max-w-sm bg-white">
+                                    <SelectValue placeholder="+ Incluir item deste grupo..." />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {prodsInGroup.map((p) => (
+                                      <SelectItem key={p.id} value={p.id}>
+                                        {p.codigo} - {p.nome} ({formatCurrency(p.preco_venda)})
+                                      </SelectItem>
+                                    ))}
+                                    {prodsInGroup.length === 0 && (
+                                      <div className="p-2 text-xs text-slate-400">
+                                        Nenhum produto cadastrado neste grupo.
+                                      </div>
+                                    )}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      })
+                    )}
+                  </CardContent>
+                )}
+              </Card>
+            ))}
+          </div>
+
+          {/* BLOCO 4: CONDIÇÕES COMERCIAIS (MEIOS E FORMAS DE PAGAMENTO) */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                <CreditCard className="h-4 w-4 text-slate-700" />
+                4. Condições Comerciais (Meios e Formas de Pagamento)
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Dois espaços distintos: selecione múltiplos meios de pagamento e uma opção de forma
+                de pagamento.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-5">
+              {/* ESPAÇO 1: MEIOS DE PAGAMENTO (SELEÇÃO MÚLTIPLA) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-bold text-slate-900 uppercase tracking-tight">
+                    Meios de Pagamento (Seleção Múltipla)
+                  </Label>
+                  <Link
+                    to="/configuracoes"
+                    className="text-[11px] text-teal-700 hover:text-teal-900 underline"
+                  >
+                    Gerenciar meios em Configurações
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                  {availableMeios.map((meio) => {
+                    const isChecked = formData.meios_pagamento.includes(meio)
+                    return (
+                      <label
+                        key={meio}
+                        className={`flex items-center gap-2 p-2 rounded border text-xs cursor-pointer transition-colors ${
+                          isChecked
+                            ? 'bg-blue-50 border-blue-300 text-blue-950 font-semibold'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100/60'
+                        }`}
+                      >
+                        <Checkbox
+                          checked={isChecked}
+                          onCheckedChange={() => toggleMeioPagamento(meio)}
+                        />
+                        <span className="truncate">{meio}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* ESPAÇO 2: FORMAS DE PAGAMENTO (UMA OPÇÃO) */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <Label className="text-xs font-bold text-slate-900 uppercase tracking-tight">
+                  Formas de Pagamento (Uma Opção)
+                </Label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium text-slate-700">Opção Selecionada</Label>
+                    <Select
+                      value={formData.forma_pagamento_tipo}
+                      onValueChange={(val) =>
+                        setFormData({
+                          ...formData,
+                          forma_pagamento_tipo: val,
+                          forma_pagamento_detalhe: '',
+                        })
+                      }
+                    >
+                      <SelectTrigger className="h-9 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="À Vista">À Vista</SelectItem>
+                        <SelectItem value="Faturado _____ dias">Faturado _____ dias</SelectItem>
+                        <SelectItem value="Parcelas _____">
+                          Parcelas _____ (2x, 3x, 4x, 5x - cada 30 dias)
+                        </SelectItem>
+                        <SelectItem value="50% Sinal + 50% ao Término">
+                          50% Sinal + 50% ao Término
+                        </SelectItem>
+                        <SelectItem value="Sinal (30% a 50%) + Parcelas (2 a 5)">
+                          Sinal (30% a 50%) + Parcelas (2 a 5)
+                        </SelectItem>
+                        <SelectItem value="Locação (12, 24, 36, 48, 60 meses)">
+                          Locação ______ meses (CFTV)
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Campos Dinâmicos da Forma de Pagamento */}
+                  <div className="space-y-1.5">
+                    {formData.forma_pagamento_tipo === 'Faturado _____ dias' && (
+                      <>
+                        <Label className="text-xs font-medium text-slate-700">
+                          Prazo de Faturamento (dias)
+                        </Label>
+                        <Input
+                          type="number"
+                          value={formData.forma_pagamento_detalhe}
+                          onChange={(e) =>
+                            setFormData({ ...formData, forma_pagamento_detalhe: e.target.value })
+                          }
+                          placeholder="Ex: 30 (dias)"
+                          className="h-9 text-xs"
+                        />
+                      </>
+                    )}
+
+                    {formData.forma_pagamento_tipo === 'Parcelas _____' && (
+                      <>
+                        <Label className="text-xs font-medium text-slate-700">
+                          Quantidade de Parcelas
+                        </Label>
+                        <Select
+                          value={formData.forma_pagamento_detalhe || '3x'}
+                          onValueChange={(val) =>
+                            setFormData({ ...formData, forma_pagamento_detalhe: val })
+                          }
+                        >
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="2x">2x (a cada 30 dias)</SelectItem>
+                            <SelectItem value="3x">3x (a cada 30 dias)</SelectItem>
+                            <SelectItem value="4x">4x (a cada 30 dias)</SelectItem>
+                            <SelectItem value="5x">5x (a cada 30 dias)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </>
+                    )}
+
+                    {formData.forma_pagamento_tipo === 'Sinal (30% a 50%) + Parcelas (2 a 5)' && (
+                      <div className="space-y-2">
+                        <Label className="text-xs font-medium text-slate-700">
+                          Configuração de Sinal e Parcelas
+                        </Label>
+                        <Input
+                          value={formData.forma_pagamento_detalhe}
+                          onChange={(e) =>
+                            setFormData({ ...formData, forma_pagamento_detalhe: e.target.value })
+                          }
+                          placeholder="Ex: Sinal de 40% e o valor restante em 3 parcelas"
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    )}
+
+                    {formData.forma_pagamento_tipo.startsWith('Locação') && (
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-medium text-slate-700">
+                          Prazo de Locação (Meses)
+                        </Label>
+                        <Select
+                          value={formData.forma_pagamento_detalhe || '36'}
+                          onValueChange={(val) =>
+                            setFormData({ ...formData, forma_pagamento_detalhe: val })
+                          }
+                        >
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="12">12 meses</SelectItem>
+                            <SelectItem value="24">24 meses</SelectItem>
+                            <SelectItem value="36">36 meses</SelectItem>
+                            <SelectItem value="48">48 meses</SelectItem>
+                            <SelectItem value="60">60 meses</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+
+                    {formData.forma_pagamento_tipo === '50% Sinal + 50% ao Término' && (
+                      <div className="pt-5 text-xs text-slate-500 italic">
+                        50% de entrada no aceite e 50% na conclusão da obra.
+                      </div>
+                    )}
+
+                    {formData.forma_pagamento_tipo === 'À Vista' && (
+                      <div className="pt-5 text-xs text-slate-500 italic">
+                        Pagamento à vista na entrega do serviço.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* BLOCO 5: GARANTIA */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-slate-700" />
+                5. Condições de Garantia
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-2">
               <Input
                 value={formData.condicoes_garantia_texto}
                 onChange={(e) =>
                   setFormData({ ...formData, condicoes_garantia_texto: e.target.value })
                 }
-                placeholder="Deixe em branco para usar o padrão (Garantia total de 12 meses)"
+                placeholder="Deixe em branco para usar o padrão oficial (12 meses para equipamentos e 90 dias serviços)"
                 className="h-9 text-xs"
               />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Document Preview Modal */}
-        <DocumentPreviewDialog
-          open={previewOpen}
-          onOpenChange={setPreviewOpen}
-          type="proposta"
-          documentNumber={formData.numero}
-          title={formData.descricao || 'Proposta Técnica Comercial'}
-          client={selectedClient}
-          items={quoteItems}
-          proposal={formData as any}
-          customPayment={formData.condicoes_pagamento_texto}
-          customWarranty={formData.condicoes_garantia_texto}
-        />
-
-        <div className="flex items-center justify-end gap-3">
-          <Link to="/propostas-contratos">
-            <Button type="button" variant="outline" className="text-xs">
-              Cancelar
-            </Button>
-          </Link>
-          <Button
-            type="submit"
-            disabled={loading}
-            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Salvando...
-              </>
-            ) : (
-              <>
-                <Save className="mr-2 h-4 w-4" /> Salvar Proposta
-              </>
-            )}
-          </Button>
+            </CardContent>
+          </Card>
         </div>
-      </form>
+
+        {/* Coluna Lateral: Resumo de Valores e Ações (1 coluna) */}
+        <div className="space-y-6 sticky top-20">
+          <Card className="border-slate-300 shadow-md bg-white">
+            <CardHeader className="bg-slate-100 border-b border-slate-200 pb-3">
+              <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4 text-amber-500" />
+                Resumo da Proposta
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-3.5 text-xs">
+              <div className="flex items-center justify-between text-slate-600">
+                <span>Serviços / Mão de Obra:</span>
+                <span className="font-semibold text-slate-900 font-mono">
+                  {formatCurrency(summary.totalServicos)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-slate-600">
+                <span>Produtos & Materiais:</span>
+                <span className="font-semibold text-slate-900 font-mono">
+                  {formatCurrency(summary.totalProdutos)}
+                </span>
+              </div>
+
+              {summary.totalDescontos > 0 && (
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Descontos:</span>
+                  <span className="font-semibold text-rose-600 font-mono">
+                    - {formatCurrency(summary.totalDescontos)}
+                  </span>
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
+                <span className="text-sm font-bold text-slate-900">Total:</span>
+                <span className="text-xl font-black text-slate-900 font-mono">
+                  {formatCurrency(summary.totalGeral)}
+                </span>
+              </div>
+
+              <div className="pt-4 space-y-2">
+                <Button
+                  type="button"
+                  onClick={() => setPreviewOpen(true)}
+                  variant="outline"
+                  className="w-full text-xs h-9 border-slate-300 bg-white"
+                >
+                  <Eye className="mr-2 h-3.5 w-3.5" /> Ver Documento / Imprimir
+                </Button>
+                <Button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSave()}
+                  className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs h-10 shadow"
+                >
+                  <Save className="mr-2 h-4 w-4" /> Salvar Proposta Comercial
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      {/* Modal de Prévia / Impressão */}
+      <DocumentPreviewDialog
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        type="proposta"
+        documentNumber={formData.numero}
+        title={formData.descricao || 'Proposta Comercial'}
+        client={selectedCustomer}
+        items={flatItemsForPreview}
+        proposal={
+          {
+            ...formData,
+            valor: summary.totalGeral,
+          } as any
+        }
+        customPayment=""
+        customWarranty={formData.condicoes_garantia_texto}
+        customNotes={formData.observacoes_padrao_texto}
+        selectedMeiosPagamento={formData.meios_pagamento}
+        formaPagamentoTipo={formData.forma_pagamento_tipo}
+        formaPagamentoDetalhe={formData.forma_pagamento_detalhe}
+        contatoAosCuidados={formData.contato_aos_cuidados}
+      />
     </div>
   )
 }

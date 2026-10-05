@@ -91,12 +91,15 @@ export default function App() {
               <Route path="/fornecedores" element={<SuppliersList />} />
               <Route path="/tabelas-preco" element={<PriceTables />} />
 
-              {/* Orçamentos com Ambientes/Sistemas */}
-              <Route path="/orcamentos" element={<QuotesList />} />
-              <Route path="/orcamentos/novo" element={<QuoteForm />} />
-              <Route path="/orcamentos/:id/editar" element={<QuoteForm />} />
+              {/* Propostas Comerciais & Orçamentos Unificados */}
+              <Route path="/orcamentos" element={<Navigate to="/propostas-contratos" replace />} />
+              <Route
+                path="/orcamentos/novo"
+                element={<Navigate to="/propostas-contratos/novo" replace />}
+              />
+              <Route path="/orcamentos/:id/editar" element={<ProposalForm />} />
 
-              {/* Propostas & Contratos */}
+              {/* Propostas Comerciais & Contratos */}
               <Route path="/propostas-contratos" element={<ProposalsList />} />
               <Route path="/propostas-contratos/novo" element={<ProposalForm />} />
               <Route path="/propostas-contratos/:id/editar" element={<ProposalForm />} />

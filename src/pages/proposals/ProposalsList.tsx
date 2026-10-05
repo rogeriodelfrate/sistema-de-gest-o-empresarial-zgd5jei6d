@@ -22,7 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, Search, Edit2, Trash2, FileText, CheckCircle2, RefreshCw } from 'lucide-react'
+import { Plus, Search, Edit2, Trash2, FileText, CheckCircle2, RefreshCw, Eye } from 'lucide-react'
 
 export default function ProposalsList() {
   const [proposals, setProposals] = useState<ProposalModel[]>([])
@@ -127,11 +127,10 @@ export default function ProposalsList() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900">
-            Propostas Comerciais & Contratos
-          </h2>
+          <h2 className="text-xl font-bold tracking-tight text-slate-900">Propostas Comerciais</h2>
           <p className="text-xs text-slate-500">
-            Formalize propostas a partir de orçamentos e transforme-as em contratos recorrentes.
+            Módulo unificado de Propostas e Orçamentos com ambientes, itens, serviços e condições
+            comerciais.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -144,7 +143,7 @@ export default function ProposalsList() {
             <Link to="/propostas-contratos/novo">
               <Button
                 size="sm"
-                className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
+                className="bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs shadow-xs"
               >
                 <Plus className="mr-1.5 h-3.5 w-3.5" /> Nova Proposta
               </Button>
@@ -245,7 +244,7 @@ export default function ProposalsList() {
                           <CheckCircle2 className="mr-1 h-3 w-3" /> Gerar Contrato
                         </Button>
                       )}
-                      <Link to={`/propostas-contratos/${p.id}/editar`}>
+                      <Link to={`/propostas-contratos/${p.id}/editar`} title="Editar Proposta">
                         <Button
                           variant="ghost"
                           size="icon"

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T16:05:02.077Z",
+  "generatedAt": "2026-10-05T17:19:10.904Z",
   "collections": [
     {
       "name": "users",
@@ -683,6 +683,30 @@
           "type": "number",
           "required": false,
           "system": false
+        },
+        {
+          "name": "meios_pagamento",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "forma_pagamento_tipo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "forma_pagamento_detalhe",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "contato_aos_cuidados",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -906,6 +930,30 @@
         },
         {
           "name": "observacoes_padrao_texto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "meios_pagamento",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "forma_pagamento_tipo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "forma_pagamento_detalhe",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "contato_aos_cuidados",
           "type": "text",
           "required": false,
           "system": false
@@ -1928,6 +1976,12 @@
         {
           "name": "logo_url",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "meios_pagamento_disponiveis",
+          "type": "json",
           "required": false,
           "system": false
         }

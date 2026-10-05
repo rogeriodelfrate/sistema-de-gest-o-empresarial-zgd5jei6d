@@ -46,9 +46,8 @@ const navItems: NavItem[] = [
   { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, module: 'dashboard' },
   { label: 'Clientes', path: '/clientes', icon: Users, module: 'clientes' },
   { label: 'Produtos & Serviços', path: '/produtos-servicos', icon: Package, module: 'produtos' },
-  { label: 'Orçamentos', path: '/orcamentos', icon: FileSpreadsheet, module: 'orcamentos' },
   {
-    label: 'Propostas & Contratos',
+    label: 'Propostas Comerciais',
     path: '/propostas-contratos',
     icon: FileText,
     module: 'propostas',

@@ -37,6 +37,10 @@ interface DocumentPreviewDialogProps {
   customNotes?: string
   customWarranty?: string
   customPayment?: string
+  selectedMeiosPagamento?: string[]
+  formaPagamentoTipo?: string
+  formaPagamentoDetalhe?: string
+  contatoAosCuidados?: string
 }
 
 export default function DocumentPreviewDialog({
@@ -53,6 +57,10 @@ export default function DocumentPreviewDialog({
   customNotes,
   customWarranty,
   customPayment,
+  selectedMeiosPagamento,
+  formaPagamentoTipo,
+  formaPagamentoDetalhe,
+  contatoAosCuidados,
 }: DocumentPreviewDialogProps) {
   const [loading, setLoading] = useState(false)
   const [company, setCompany] = useState<CompanySettingsModel | null>(null)
@@ -139,6 +147,10 @@ export default function DocumentPreviewDialog({
               customNotes={customNotes}
               customWarranty={customWarranty}
               customPayment={customPayment}
+              selectedMeiosPagamento={selectedMeiosPagamento}
+              formaPagamentoTipo={formaPagamentoTipo}
+              formaPagamentoDetalhe={formaPagamentoDetalhe}
+              contatoAosCuidados={contatoAosCuidados}
             />
           )}
         </div>

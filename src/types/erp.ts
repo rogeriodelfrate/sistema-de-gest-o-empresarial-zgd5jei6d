@@ -283,6 +283,10 @@ export interface QuoteModel extends RecordModel {
   meses_locacao?: number
   taxa_implantacao?: number
   desconto_geral?: number
+  meios_pagamento?: string[]
+  forma_pagamento_tipo?: string
+  forma_pagamento_detalhe?: string
+  contato_aos_cuidados?: string
   expand?: {
     cliente?: CustomerModel
     'quote_items(orcamento)'?: QuoteItemModel[]
@@ -306,6 +310,10 @@ export interface ProposalModel extends RecordModel {
   condicoes_pagamento_texto?: string
   condicoes_garantia_texto?: string
   observacoes_padrao_texto?: string
+  meios_pagamento?: string[]
+  forma_pagamento_tipo?: string
+  forma_pagamento_detalhe?: string
+  contato_aos_cuidados?: string
   expand?: {
     cliente?: CustomerModel
     orcamento_origem?: QuoteModel
@@ -493,6 +501,7 @@ export interface CompanySettingsModel extends RecordModel {
   texto_padrao_garantia?: string
   texto_padrao_pagamento?: string
   texto_padrao_observacoes?: string
+  meios_pagamento_disponiveis?: string[]
 }
 
 // Helper de cálculo de locação conforme Regra do Item 25:

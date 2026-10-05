@@ -95,3 +95,52 @@
     animation: fade-in-up 0.35s ease-out forwards;
   }
 }
+
+/* Regras de impressão de alta fidelidade para Propostas RD */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm 10mm 15mm 10mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Ocultar elementos não imprimíveis */
+  header,
+  aside,
+  footer,
+  nav,
+  .print\\:hidden {
+    display: none !important;
+  }
+
+  /* Resetar containers para ocupar 100% da largura na impressão */
+  .max-w-4xl,
+  .max-w-5xl,
+  .max-w-6xl {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  /* Evitar quebras de página inadequadas em tabelas e seções */
+  table,
+  tr,
+  td,
+  th {
+    page-break-inside: avoid !important;
+  }
+
+  .page-break-inside-avoid {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
