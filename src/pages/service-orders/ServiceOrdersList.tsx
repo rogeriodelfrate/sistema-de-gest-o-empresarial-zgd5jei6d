@@ -16,7 +16,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, Search, Edit2, Trash2, Wrench } from 'lucide-react'
+import { Plus, Search, Edit2, Trash2, Wrench, Eye } from 'lucide-react'
+import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
 
 export default function ServiceOrdersList() {
   const [orders, setOrders] = useState<ServiceOrderModel[]>([])
@@ -26,6 +27,13 @@ export default function ServiceOrdersList() {
   const [priorityFilter, setPriorityFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+
+  // Estados para prévia rápida de documento na lista
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [selectedOrderForPreview, setSelectedOrderForPreview] = useState<ServiceOrderModel | null>(
+    null,
+  )
+  const [previewItems, setPreviewItems] = useState<any[]>([])
 
   const { hasPermission } = useAuth()
   const { toast } = useToast()
@@ -211,10 +219,47 @@ export default function ServiceOrdersList() {
                     <td className="px-4 py-3.5 text-slate-500">{formatDate(o.data_abertura)}</td>
                     <td className="px-4 py-3.5 text-center">{getStatusBadge(o.status)}</td>
                     <td className="px-4 py-3.5 text-right space-x-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title="Ver Documento / PDF do Cliente"
+                        className="h-8 w-8 text-blue-900 hover:text-blue-950 hover:bg-blue-50"
+                        onClick={async () => {
+                          setSelectedOrderForPreview(o)
+                          try {
+                            const itemsRes = await pb
+                              .collection('service_order_items')
+                              .getFullList({
+                                filter: `os = "${o.id}"`,
+                                expand: 'produto',
+                              })
+                            setPreviewItems(
+                              itemsRes.map((i: any) => ({
+                                id: i.id,
+                                produtoId: i.produto || '',
+                                tipo: i.tipo_item || 'produto',
+                                nome: i.nome_item || '',
+                                quantidade: i.quantidade || 1,
+                                unidade:
+                                  i.expand?.produto?.unidade_medida ||
+                                  (i.tipo_item === 'produto' ? 'UN' : 'SV'),
+                                preco: i.preco_unitario || 0,
+                                subtotal: i.subtotal || 0,
+                              })),
+                            )
+                          } catch (_) {
+                            setPreviewItems([])
+                          }
+                          setPreviewOpen(true)
+                        }}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </Button>
                       <Link to={`/ordens-servico/${o.id}/editar`}>
                         <Button
                           variant="ghost"
                           size="icon"
+                          title="Editar OS"
                           className="h-8 w-8 text-slate-600 hover:text-teal-700"
                         >
                           <Edit2 className="h-3.5 w-3.5" />
@@ -245,6 +290,21 @@ export default function ServiceOrdersList() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Modal de Prévia de Documento da OS da Lista */}
+      {selectedOrderForPreview && (
+        <ServiceOrderPreviewDialog
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          order={selectedOrderForPreview}
+          client={selectedOrderForPreview.expand?.cliente || null}
+          items={previewItems}
+          responsavelNome={
+            selectedOrderForPreview.expand?.responsavel?.name ||
+            selectedOrderForPreview.expand?.responsavel?.email
+          }
+        />
+      )}
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>

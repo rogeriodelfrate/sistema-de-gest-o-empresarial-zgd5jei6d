@@ -47,7 +47,11 @@ import {
   PauseCircle,
   PlayCircle,
   QrCode,
+  Eye,
+  Printer,
+  Package,
 } from 'lucide-react'
+import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
 
 interface OSItem {
   id?: string
@@ -76,6 +80,7 @@ export default function ServiceOrderForm() {
   const [newNoteText, setNewNoteText] = useState('')
   const [addingNote, setAddingNote] = useState(false)
   const [invoicePromptOpen, setInvoicePromptOpen] = useState(false)
+  const [docPreviewOpen, setDocPreviewOpen] = useState(false)
 
   // Form Fields
   const [numero, setNumero] = useState('')
@@ -691,22 +696,46 @@ export default function ServiceOrderForm() {
                 Itens, Peças e Serviços Aplicados
               </CardTitle>
               <span className="text-[11px] text-slate-400">
-                Produtos selecionados terão baixa registrada no estoque ao salvar.
+                Adicione materiais, peças ou serviços com quantidade e valores. Materiais terão
+                baixa automática no estoque.
               </span>
             </div>
-            <Select onValueChange={(pId) => addItem(pId)}>
-              <SelectTrigger className="h-8 text-xs w-56">
-                <SelectValue placeholder="+ Adicionar Peça / Serviço..." />
-              </SelectTrigger>
-              <SelectContent>
-                {products.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    [{p.tipo === 'Produto' ? 'PROD' : 'SERV'}] {p.nome} (
-                    {formatCurrency(p.preco_venda)})
+            <div className="flex items-center gap-2">
+              <Select
+                onValueChange={(pId) => {
+                  if (pId === 'manual_material') {
+                    setItems((prev) => [
+                      ...prev,
+                      {
+                        produtoId: '',
+                        tipo: 'produto',
+                        nome: 'Material / Peça Diversa',
+                        quantidade: 1,
+                        preco: 0,
+                        subtotal: 0,
+                      },
+                    ])
+                  } else {
+                    addItem(pId)
+                  }
+                }}
+              >
+                <SelectTrigger className="h-8 text-xs w-64 bg-white">
+                  <SelectValue placeholder="+ Adicionar Material / Peça / Serviço..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="manual_material" className="font-semibold text-blue-900">
+                    + Inserir Material / Peça Manual...
                   </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                  {products.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      [{p.tipo === 'Produto' ? 'MAT' : 'SERV'}] {p.nome} (
+                      {formatCurrency(p.preco_venda)})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </CardHeader>
           <CardContent className="pt-4 space-y-3">
             {items.map((it, idx) => (
@@ -714,10 +743,25 @@ export default function ServiceOrderForm() {
                 key={idx}
                 className="grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded"
               >
-                <div className="col-span-12 sm:col-span-5">
+                <div className="col-span-12 sm:col-span-2">
+                  <Select
+                    value={it.tipo}
+                    onValueChange={(val: 'produto' | 'servico') => updateItem(idx, { tipo: val })}
+                  >
+                    <SelectTrigger className="h-8 text-[11px] bg-white font-medium">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="produto">Material / Peça</SelectItem>
+                      <SelectItem value="servico">Serviço Técnico</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="col-span-12 sm:col-span-4">
                   <Input
                     value={it.nome}
                     onChange={(e) => updateItem(idx, { nome: e.target.value })}
+                    placeholder="Descrição do material ou serviço..."
                     className="h-8 text-xs bg-white font-medium"
                   />
                 </div>
@@ -837,6 +881,14 @@ export default function ServiceOrderForm() {
             </Button>
           </Link>
           <Button
+            type="button"
+            onClick={() => setDocPreviewOpen(true)}
+            variant="outline"
+            className="text-xs border-blue-900/40 text-blue-950 bg-blue-50/60 hover:bg-blue-100"
+          >
+            <Eye className="mr-1.5 h-3.5 w-3.5 text-blue-900" /> Ver Documento / PDF
+          </Button>
+          <Button
             type="submit"
             disabled={loading}
             className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
@@ -853,6 +905,43 @@ export default function ServiceOrderForm() {
           </Button>
         </div>
       </form>
+
+      {/* Modal de Prévia e Impressão de PDF para o Cliente */}
+      <ServiceOrderPreviewDialog
+        open={docPreviewOpen}
+        onOpenChange={setDocPreviewOpen}
+        order={{
+          numero,
+          cliente,
+          descricao,
+          responsavel,
+          prioridade,
+          status,
+          data_abertura: dataAbertura,
+          data_conclusao: dataConclusao,
+          total: totalOS,
+          hora_inicio: horaInicio,
+          hora_fim: horaFim,
+          veiculo_utilizado: veiculoUtilizado,
+          numero_serie_instalado: numeroSerieInstalado,
+        }}
+        client={customers.find((c) => c.id === cliente) || null}
+        items={items.map((it) => {
+          const p = products.find((prod) => prod.id === it.produtoId)
+          return {
+            id: it.id,
+            produtoId: it.produtoId,
+            tipo: it.tipo,
+            nome: it.nome,
+            quantidade: it.quantidade,
+            unidade: p?.unidade_medida || (it.tipo === 'produto' ? 'UN' : 'SV'),
+            preco: it.preco,
+            subtotal: it.subtotal,
+          }
+        })}
+        notes={notes}
+        responsavelNome={usersList.find((u) => u.id === responsavel)?.name || undefined}
+      />
 
       {/* Dialog: Concluída -> Deseja gerar Fatura? */}
       <Dialog open={invoicePromptOpen} onOpenChange={setInvoicePromptOpen}>

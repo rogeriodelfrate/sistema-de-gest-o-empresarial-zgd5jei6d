@@ -96,18 +96,32 @@
   }
 }
 
-/* Regras de impressão de alta fidelidade para Propostas RD */
+/* Regras de impressão de alta fidelidade para Documentos RD (Propostas, OS, Contratos) */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 12mm 10mm 15mm 10mm;
+    margin: 10mm 10mm 12mm 10mm;
   }
 
+  html,
   body {
     background: #ffffff !important;
     color: #000000 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  /* Se o modal/dialog estiver aberto para impressão, ocultar o restante do app para não duplicar páginas */
+  body:has([data-print-container='true'])
+    > div:not([data-radix-portal]):not([data-print-container='true']),
+  body:has([data-print-container='true']) header,
+  body:has([data-print-container='true']) aside,
+  body:has([data-print-container='true']) nav,
+  body:has([data-print-container='true']) main {
+    display: none !important;
   }
 
   /* Ocultar elementos não imprimíveis */
@@ -115,11 +129,52 @@
   aside,
   footer,
   nav,
-  .print\:hidden {
+  .print\:hidden,
+  [data-print-hide='true'] {
     display: none !important;
   }
 
-  /* Resetar containers para ocupar 100% da largura na impressão */
+  /* Suporte para Radix Dialog / Modais durante impressão */
+  [data-radix-portal] {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: transparent !important;
+  }
+
+  /* Desativar overlay escuro na impressão */
+  [data-radix-dialog-overlay] {
+    display: none !important;
+  }
+
+  /* Desativar fixed, transform e max-h do DialogContent ao imprimir */
+  [role='dialog'] {
+    position: static !important;
+    transform: none !important;
+    inset: auto !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+
+  /* Resetar containers de scroll e larguras para permitir paginação natural */
+  .overflow-y-auto,
+  .overflow-x-auto,
+  .overflow-hidden {
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+
   .max-w-4xl,
   .max-w-5xl,
   .max-w-6xl {
@@ -131,15 +186,30 @@
     border: none !important;
   }
 
-  /* Evitar quebras de página inadequadas em tabelas e seções */
-  table,
-  tr,
-  td,
-  th {
+  /* Evitar quebras de página inadequadas em seções e linhas de tabela */
+  .page-break-inside-avoid,
+  .break-inside-avoid-page {
+    break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
 
-  .page-break-inside-avoid {
+  tr,
+  td,
+  th {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tfoot {
+    display: table-footer-group;
+  }
+
+  /* Rodapé institucional repetido em todas as páginas ou no final de bloco */
+  .print-page-footer {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }

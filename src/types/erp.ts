@@ -287,6 +287,7 @@ export interface QuoteModel extends RecordModel {
   forma_pagamento_tipo?: string
   forma_pagamento_detalhe?: string
   contato_aos_cuidados?: string
+  ocultar_valores_servicos?: boolean
   expand?: {
     cliente?: CustomerModel
     'quote_items(orcamento)'?: QuoteItemModel[]
@@ -314,6 +315,7 @@ export interface ProposalModel extends RecordModel {
   forma_pagamento_tipo?: string
   forma_pagamento_detalhe?: string
   contato_aos_cuidados?: string
+  ocultar_valores_servicos?: boolean
   expand?: {
     cliente?: CustomerModel
     orcamento_origem?: QuoteModel

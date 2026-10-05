@@ -18,6 +18,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Switch } from '@/components/ui/switch'
 import {
   Select,
   SelectContent,
@@ -116,6 +117,7 @@ export default function ProposalForm() {
     forma_pagamento_detalhe: '',
     condicoes_garantia_texto: '',
     observacoes_padrao_texto: '',
+    ocultar_valores_servicos: false,
     // Se veio de um orçamento legado
     orcamento_origem: '',
   })
@@ -179,6 +181,7 @@ export default function ProposalForm() {
               forma_pagamento_detalhe: rec.forma_pagamento_detalhe || '',
               condicoes_garantia_texto: rec.condicoes_garantia_texto || '',
               observacoes_padrao_texto: rec.observacoes_padrao_texto || '',
+              ocultar_valores_servicos: rec.ocultar_valores_servicos ?? false,
               orcamento_origem: rec.orcamento_origem || '',
             })
 
@@ -205,6 +208,7 @@ export default function ProposalForm() {
               forma_pagamento_tipo: q.forma_pagamento_tipo || prev.forma_pagamento_tipo,
               forma_pagamento_detalhe: q.forma_pagamento_detalhe || '',
               contato_aos_cuidados: q.contato_aos_cuidados || '',
+              ocultar_valores_servicos: (q as any).ocultar_valores_servicos ?? false,
             }))
             await loadQuoteItems(q.id)
           }
@@ -591,6 +595,7 @@ export default function ProposalForm() {
         forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
         condicoes_garantia_texto: formData.condicoes_garantia_texto,
         observacoes_padrao_texto: formData.observacoes_padrao_texto,
+        ocultar_valores_servicos: formData.ocultar_valores_servicos,
       }
 
       if (isEditing && id) {
@@ -1285,6 +1290,29 @@ export default function ProposalForm() {
                 </span>
               </div>
 
+              {/* Opção do Item 3: Ocultar valores individuais dos serviços no documento impresso/PDF */}
+              <div className="pt-3 border-t border-slate-200 space-y-1.5 bg-slate-50 p-2.5 rounded-md border">
+                <div className="flex items-center justify-between gap-2">
+                  <Label
+                    htmlFor="toggle-hide-service-values"
+                    className="text-xs font-semibold text-slate-800 cursor-pointer"
+                  >
+                    Ocultar valores dos serviços no documento
+                  </Label>
+                  <Switch
+                    id="toggle-hide-service-values"
+                    checked={formData.ocultar_valores_servicos}
+                    onCheckedChange={(checked) =>
+                      setFormData((prev) => ({ ...prev, ocultar_valores_servicos: checked }))
+                    }
+                  />
+                </div>
+                <p className="text-[10px] text-slate-500 leading-tight">
+                  Exibe apenas quantidades no documento/impressão, mantendo somente o valor total
+                  final dos serviços. Todos os valores continuam visíveis na tela de edição.
+                </p>
+              </div>
+
               <div className="pt-4 space-y-2">
                 <Button
                   type="button"
@@ -1330,6 +1358,7 @@ export default function ProposalForm() {
         formaPagamentoTipo={formData.forma_pagamento_tipo}
         formaPagamentoDetalhe={formData.forma_pagamento_detalhe}
         contatoAosCuidados={formData.contato_aos_cuidados}
+        ocultarValoresServicos={formData.ocultar_valores_servicos}
       />
     </div>
   )

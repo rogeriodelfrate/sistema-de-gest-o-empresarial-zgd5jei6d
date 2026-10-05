@@ -359,7 +359,7 @@ export default function Layout() {
       )}
 
       {/* MAIN CONTAINER */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
+      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen print:pl-0 print:min-h-0 print:block">
         {/* TOPBAR */}
         <header className="sticky top-0 z-20 flex h-16 w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 lg:px-8 backdrop-blur">
           <div className="flex items-center gap-3">
@@ -471,7 +471,7 @@ export default function Layout() {
         </header>
 
         {/* CONTENT AREA */}
-        <main className="flex-1 p-4 lg:p-6 overflow-x-hidden">
+        <main className="flex-1 p-4 lg:p-6 overflow-x-hidden print:p-0 print:overflow-visible print:block">
           <Outlet />
         </main>
 

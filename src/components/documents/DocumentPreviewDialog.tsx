@@ -41,6 +41,7 @@ interface DocumentPreviewDialogProps {
   formaPagamentoTipo?: string
   formaPagamentoDetalhe?: string
   contatoAosCuidados?: string
+  ocultarValoresServicos?: boolean
 }
 
 export default function DocumentPreviewDialog({
@@ -61,6 +62,7 @@ export default function DocumentPreviewDialog({
   formaPagamentoTipo,
   formaPagamentoDetalhe,
   contatoAosCuidados,
+  ocultarValoresServicos,
 }: DocumentPreviewDialogProps) {
   const [loading, setLoading] = useState(false)
   const [company, setCompany] = useState<CompanySettingsModel | null>(null)
@@ -104,8 +106,11 @@ export default function DocumentPreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-5xl h-[92vh] flex flex-col p-0 gap-0 overflow-hidden bg-slate-100">
-        <DialogHeader className="p-4 bg-white border-b border-slate-200 flex-shrink-0 flex flex-row items-center justify-between">
+      <DialogContent
+        data-print-container="true"
+        className="max-w-5xl h-[92vh] flex flex-col p-0 gap-0 overflow-hidden bg-slate-100 print:h-auto print:max-h-none print:bg-white print:overflow-visible print:p-0"
+      >
+        <DialogHeader className="p-4 bg-white border-b border-slate-200 flex-shrink-0 flex flex-row items-center justify-between print:hidden">
           <div className="flex items-center gap-2">
             <Eye className="h-5 w-5 text-blue-900" />
             <DialogTitle className="text-sm font-bold text-slate-900">
@@ -124,7 +129,7 @@ export default function DocumentPreviewDialog({
           </div>
         </DialogHeader>
 
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 overflow-y-auto p-4 print:p-0 print:overflow-visible print:h-auto">
           {loading ? (
             <div className="h-96 flex flex-col items-center justify-center text-xs text-slate-500 gap-2">
               <Loader2 className="h-6 w-6 animate-spin text-blue-900" />
@@ -151,6 +156,7 @@ export default function DocumentPreviewDialog({
               formaPagamentoTipo={formaPagamentoTipo}
               formaPagamentoDetalhe={formaPagamentoDetalhe}
               contatoAosCuidados={contatoAosCuidados}
+              ocultarValoresServicos={ocultarValoresServicos}
             />
           )}
         </div>

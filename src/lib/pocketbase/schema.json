@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T20:43:12.338Z",
+  "generatedAt": "2026-10-05T21:04:33.485Z",
   "collections": [
     {
       "name": "users",
@@ -955,6 +955,12 @@
         {
           "name": "contato_aos_cuidados",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ocultar_valores_servicos",
+          "type": "bool",
           "required": false,
           "system": false
         }

@@ -51,6 +51,7 @@ export interface RDDocumentLayoutProps {
   formaPagamentoTipo?: string
   formaPagamentoDetalhe?: string
   contatoAosCuidados?: string
+  ocultarValoresServicos?: boolean
   onBack?: () => void
 }
 
@@ -70,6 +71,7 @@ export default function RDDocumentLayout({
   formaPagamentoTipo,
   formaPagamentoDetalhe,
   contatoAosCuidados,
+  ocultarValoresServicos,
   onBack,
 }: RDDocumentLayoutProps) {
   const printRef = useRef<HTMLDivElement>(null)
@@ -89,6 +91,13 @@ export default function RDDocumentLayout({
   const totalProdutos = produtos.reduce((acc, it) => acc + (it.subtotal || 0), 0)
   const totalServicos = servicos.reduce((acc, it) => acc + (it.subtotal || 0), 0)
   const totalGeral = proposal?.valor || totalProdutos + totalServicos || 0
+
+  // Item 3: Opção de ocultar valores por serviço no documento / impressão
+  const deveOcultarValoresServicos =
+    ocultarValoresServicos ??
+    proposal?.ocultar_valores_servicos ??
+    quote?.ocultar_valores_servicos ??
+    false
 
   // Identificação e Dados Completos da Empresa (RD ENGENHARIA E SEGURANÇA LTDA)
   const empresaRazao = company?.nome || 'RD ENGENHARIA E SEGURANÇA LTDA'
@@ -497,8 +506,12 @@ export default function RDDocumentLayout({
                     <th className="py-2.5 px-3.5 text-slate-900">Descrição do Serviço</th>
                     <th className="py-2.5 px-3 text-center w-24 text-slate-900">Unidade</th>
                     <th className="py-2.5 px-3 text-center w-20 text-slate-900">Qtd.</th>
-                    <th className="py-2.5 px-3 text-right w-28 text-slate-900">Preço Unit.</th>
-                    <th className="py-2.5 px-3.5 text-right w-28 text-slate-900">Subtotal</th>
+                    {!deveOcultarValoresServicos && (
+                      <>
+                        <th className="py-2.5 px-3 text-right w-28 text-slate-900">Preço Unit.</th>
+                        <th className="py-2.5 px-3.5 text-right w-28 text-slate-900">Subtotal</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -525,18 +538,25 @@ export default function RDDocumentLayout({
                       <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">
                         {s.quantidade || 1}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-slate-700">
-                        {formatCurrency(s.preco_unitario || 0)}
-                      </td>
-                      <td className="py-2.5 px-3.5 text-right font-mono font-bold text-blue-950 whitespace-nowrap">
-                        {formatCurrency(s.subtotal || s.preco_unitario || 0)}
-                      </td>
+                      {!deveOcultarValoresServicos && (
+                        <>
+                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                            {formatCurrency(s.preco_unitario || 0)}
+                          </td>
+                          <td className="py-2.5 px-3.5 text-right font-mono font-bold text-blue-950 whitespace-nowrap">
+                            {formatCurrency(s.subtotal || s.preco_unitario || 0)}
+                          </td>
+                        </>
+                      )}
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr className="bg-slate-100/90 border-t border-slate-200 font-bold text-xs">
-                    <td colSpan={4} className="py-2 px-3.5 text-right text-slate-700 uppercase">
+                    <td
+                      colSpan={deveOcultarValoresServicos ? 2 : 4}
+                      className="py-2 px-3.5 text-right text-slate-700 uppercase"
+                    >
                       Subtotal Serviços:
                     </td>
                     <td className="py-2 px-3.5 text-right font-mono text-blue-950 font-black">
