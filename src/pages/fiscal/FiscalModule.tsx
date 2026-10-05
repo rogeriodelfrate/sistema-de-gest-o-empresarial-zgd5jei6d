@@ -56,6 +56,9 @@ export default function FiscalModule() {
     token_enotas: '',
     conectado: false,
     motivo_conexao: '',
+    simples_anexo: 'Anexo III (Serviços)',
+    simples_aliquota_efetiva: 6.0,
+    simples_faixa_rbt12: 180000,
   })
 
   const loadData = async () => {
@@ -91,6 +94,9 @@ export default function FiscalModule() {
           token_enotas: s.token_enotas || '',
           conectado: Boolean(s.conectado),
           motivo_conexao: s.motivo_conexao || '',
+          simples_anexo: s.simples_anexo || 'Anexo III (Serviços)',
+          simples_aliquota_efetiva: s.simples_aliquota_efetiva ?? 6.0,
+          simples_faixa_rbt12: s.simples_faixa_rbt12 ?? 180000,
         })
       }
       setDraftInvoices(draftsRes)
@@ -495,7 +501,9 @@ export default function FiscalModule() {
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Regime Tributário</Label>
+              <Label className="text-xs font-semibold text-slate-700">
+                Regime Tributário (Item 12)
+              </Label>
               <Select
                 value={formData.regime_tributario}
                 onValueChange={(val: any) => setFormData({ ...formData, regime_tributario: val })}
@@ -511,6 +519,59 @@ export default function FiscalModule() {
                 </SelectContent>
               </Select>
             </div>
+
+            {/* Item 12: Adequação ao Simples Nacional */}
+            {formData.regime_tributario === 'Simples Nacional' && (
+              <>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-blue-900">
+                    Anexo do Simples Nacional (Item 12)
+                  </Label>
+                  <Select
+                    value={formData.simples_anexo}
+                    onValueChange={(val: any) => setFormData({ ...formData, simples_anexo: val })}
+                  >
+                    <SelectTrigger className="h-9 text-xs border-blue-300">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Anexo I (Comércio)">
+                        Anexo I (Comércio - Venda Materiais)
+                      </SelectItem>
+                      <SelectItem value="Anexo II (Indústria)">Anexo II (Indústria)</SelectItem>
+                      <SelectItem value="Anexo III (Serviços)">
+                        Anexo III (Serviços Instalação / CFTV)
+                      </SelectItem>
+                      <SelectItem value="Anexo IV (Construção/Vigilância)">
+                        Anexo IV (Construção Civil)
+                      </SelectItem>
+                      <SelectItem value="Anexo V (Tecnologia/Engenharia)">
+                        Anexo V (Engenharia & TI)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-blue-900">
+                    Alíquota Efetiva do Simples (%)
+                  </Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    value={formData.simples_aliquota_efetiva}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        simples_aliquota_efetiva: parseFloat(e.target.value) || 0,
+                      })
+                    }
+                    placeholder="Ex: 6.00"
+                    className="h-9 text-xs font-mono font-bold text-blue-900 border-blue-300"
+                  />
+                </div>
+              </>
+            )}
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">

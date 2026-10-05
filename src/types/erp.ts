@@ -1,4 +1,3 @@
-import pb from '@/lib/pocketbase/client'
 import { RecordModel } from 'pocketbase'
 
 export interface CustomerModel extends RecordModel {
@@ -24,11 +23,43 @@ export interface CustomerModel extends RecordModel {
   nota_email?: string
   sem_ie?: boolean
   status?: 'Ativo' | 'Inativo'
+  contato_nome?: string // Item 3
+  codigo_municipio_ibge?: string // Item 5
 }
 
 export interface ProductGroupModel extends RecordModel {
   nome: string
   cor?: string
+}
+
+export interface ProductSubgroupModel extends RecordModel {
+  nome: string
+  grupo?: string
+  descricao?: string
+  cor?: string
+  expand?: {
+    grupo?: ProductGroupModel
+  }
+}
+
+export interface SupplierModel extends RecordModel {
+  nome_razao: string
+  nome_fantasia?: string
+  tipo?: 'PJ' | 'PF'
+  categoria?: 'Produtos' | 'Serviços' | 'Ambos'
+  documento?: string
+  inscricao_estadual?: string
+  email?: string
+  telefone?: string
+  contato_nome?: string
+  cidade?: string
+  uf?: string
+  cep?: string
+  logradouro?: string
+  numero?: string
+  bairro?: string
+  observacoes?: string
+  status?: 'Ativo' | 'Inativo'
 }
 
 export interface ProductModel extends RecordModel {
@@ -47,9 +78,167 @@ export interface ProductModel extends RecordModel {
   codigo_emissao?: string
   aliquota_icms?: number
   aliquota_ipi?: number
+  // Novos campos:
+  markup?: number // Item 6
+  fabricante?: string // Item 8
+  fornecedor_padrao?: string // Item 8
+  ultimo_preco_pago?: number // Item 8
+  foto_url?: string // Item 23
+  subgrupo?: string // Item 13
+  grupos_secundarios?: string[] // Item 14
+  desconto_maximo?: number // Item 23
+  unidade_comercial?: string // ex: /Pç, /m, /br, /CX, /UN
   expand?: {
     grupo?: ProductGroupModel
   }
+}
+
+export interface PriceTableModel extends RecordModel {
+  nome: string
+  descricao?: string
+  tipo_ajuste?: 'Acrescimo' | 'Desconto' | 'Fixo'
+  percentual_ajuste?: number
+  padrao?: boolean
+  itens_custom?: Record<string, number>
+  status?: 'Ativa' | 'Inativa'
+}
+
+export interface CostCenterModel extends RecordModel {
+  codigo: string
+  nome: string
+  tipo?: 'Receita' | 'Despesa' | 'Misto'
+  descricao?: string
+  orcamento_mensal?: number
+  status?: 'Ativo' | 'Inativo'
+}
+
+export interface VehicleModel extends RecordModel {
+  placa: string
+  marca_modelo: string
+  tipo?: 'Moto' | 'Carro' | 'Utilitário' | 'Van' | 'Caminhão' | 'Outro'
+  ano?: number
+  combustivel_padrao?: 'Gasolina' | 'Etanol' | 'Diesel' | 'Flex' | 'Elétrico' | 'GNV'
+  km_atual?: number
+  status?: 'Disponível' | 'Em Uso' | 'Em Manutenção' | 'Inativo'
+  observacoes?: string
+}
+
+export interface VehicleExpenseModel extends RecordModel {
+  veiculo: string
+  tipo:
+    | 'Combustível'
+    | 'Manutenção Preventiva'
+    | 'Manutenção Corretiva'
+    | 'Sinistro / Acidente'
+    | 'Pedágio'
+    | 'IPVA / Seguro / Taxas'
+    | 'Outro'
+  data: string
+  valor: number
+  km_registro?: number
+  litros?: number
+  descricao: string
+  fornecedor?: string
+  motorista_responsavel?: string
+  observacoes?: string
+  expand?: {
+    veiculo?: VehicleModel
+  }
+}
+
+export interface EmployeeModel extends RecordModel {
+  nome: string
+  cargo: string
+  cpf?: string
+  rg?: string
+  email?: string
+  telefone?: string
+  tipo_contrato?: 'CLT' | 'PJ' | 'Estágio' | 'Terceirizado'
+  salario_base?: number
+  jornada_semanal?: number
+  horario_trabalho?: string
+  banco_horas_saldo?: number
+  folgas_trabalhadas?: number
+  data_admissao?: string
+  status?: 'Ativo' | 'Férias' | 'Afastado' | 'Desligado'
+  observacoes?: string
+}
+
+export interface EmployeeCourseModel extends RecordModel {
+  funcionario: string
+  nome_curso: string
+  instituicao?: string
+  data_conclusao: string
+  data_validade?: string
+  carga_horaria?: number
+  numero_certificado?: string
+  status?: 'Válido' | 'Vencido' | 'Reciclagem Pendente'
+  observacoes?: string
+  expand?: {
+    funcionario?: EmployeeModel
+  }
+}
+
+export interface SerialNumberModel extends RecordModel {
+  numero_serie: string
+  produto: string
+  cliente?: string
+  ordem_servico?: string
+  local_instalacao?: string
+  data_instalacao?: string
+  garantia_meses?: number
+  data_fim_garantia?: string
+  status?:
+    | 'Estoque'
+    | 'Instalado'
+    | 'Em Garantia'
+    | 'Garantia Expirada'
+    | 'Em Manutenção'
+    | 'Descartado'
+  observacoes?: string
+  expand?: {
+    produto?: ProductModel
+    cliente?: CustomerModel
+  }
+}
+
+export interface InboundInvoiceModel extends RecordModel {
+  chave_acesso: string
+  numero_nota: string
+  serie?: string
+  emitente_nome: string
+  emitente_cnpj: string
+  destinatario_cnpj?: string
+  data_emissao?: string
+  data_entrada?: string
+  valor_total: number
+  valor_produtos?: number
+  status?:
+    | 'Importada'
+    | 'Manifestada'
+    | 'Processada com Estoque'
+    | 'Processada sem Estoque'
+    | 'Cancelada'
+  origem?: 'Upload XML Manual' | 'DF-e Automático Contra Empresa' | 'Digitação Manual'
+  xml_raw?: string
+  itens_json?: any[]
+  nao_movimentar_estoque?: boolean
+  observacoes?: string
+}
+
+export interface DocTemplateModel extends RecordModel {
+  nome: string
+  tipo: 'Capa' | 'Proposta RD' | 'Contrato' | 'Garantia' | 'Pagamento' | 'Observações Padrão'
+  modelo_capa?: 'Classica RD Azul' | 'Moderna Minimalista' | 'Corporativa Escura' | 'Clean Simples'
+  titulo_padrao?: string
+  subtitulo_padrao?: string
+  conteudo_texto?: string
+  condicoes_garantia?: string
+  formas_pagamento?: string
+  observacoes_gerais?: string
+  responsavel_nome?: string
+  responsavel_crea?: string
+  ativo_padrao?: boolean
 }
 
 export interface StockMovementModel extends RecordModel {
@@ -90,6 +279,10 @@ export interface QuoteModel extends RecordModel {
   validade?: string
   status?: 'Rascunho' | 'Enviado' | 'Aprovado' | 'Recusado' | 'Convertido' | 'Expirado'
   observacoes?: string
+  modalidade?: 'Venda' | 'Locação'
+  meses_locacao?: number
+  taxa_implantacao?: number
+  desconto_geral?: number
   expand?: {
     cliente?: CustomerModel
     'quote_items(orcamento)'?: QuoteItemModel[]
@@ -105,6 +298,14 @@ export interface ProposalModel extends RecordModel {
   validade?: string
   status?: 'Rascunho' | 'Enviada' | 'Aceita' | 'Rejeitada' | 'Contrato Gerado'
   orcamento_origem?: string
+  modalidade?: 'Venda' | 'Locação'
+  meses_locacao?: number
+  taxa_implantacao?: number
+  indice_reajuste?: string
+  modelo_capa?: string
+  condicoes_pagamento_texto?: string
+  condicoes_garantia_texto?: string
+  observacoes_padrao_texto?: string
   expand?: {
     cliente?: CustomerModel
     orcamento_origem?: QuoteModel
@@ -125,8 +326,15 @@ export interface ContractModel extends RecordModel {
   status?: 'Ativo' | 'Pausado' | 'Encerrado' | 'Cancelado'
   proposta_id?: string
   descricao?: string
+  modalidade?: 'Venda' | 'Locação'
+  meses_locacao?: number
+  taxa_implantacao?: number
+  indice_reajuste?: 'IPCA' | 'IGP-M' | 'INPC' | 'Fixo' | 'Outro'
+  periodo_reajuste?: 'Anual' | 'Semestral' | 'Bienal' | 'Nenhum'
+  centro_custo?: string
   expand?: {
     cliente?: CustomerModel
+    proposta_id?: ProposalModel
   }
 }
 
@@ -162,6 +370,12 @@ export interface ServiceOrderModel extends RecordModel {
   data_abertura?: string
   data_conclusao?: string
   total?: number
+  hora_inicio?: string
+  hora_fim?: string
+  foto_url?: string
+  pausas_json?: { inicio: string; fim?: string; motivo: string }[]
+  veiculo_utilizado?: string
+  numero_serie_instalado?: string
   expand?: {
     cliente?: CustomerModel
     responsavel?: { name?: string; email?: string }
@@ -222,6 +436,7 @@ export interface ExpenseModel extends RecordModel {
   status?: 'Paga' | 'Pendente'
   forma_pagamento?: 'Pix' | 'Cartao' | 'Boleto' | 'Transferencia' | 'Dinheiro'
   observacoes?: string
+  centro_custo?: string
 }
 
 export interface FiscalSettingsModel extends RecordModel {
@@ -241,9 +456,23 @@ export interface FiscalSettingsModel extends RecordModel {
   token_enotas?: string
   conectado?: boolean
   motivo_conexao?: string
+  simples_anexo?: string
+  simples_aliquota_efetiva?: number
+  simples_faixa_rbt12?: number
 }
 
 export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor'
+
+export async function getNextSequence(collection: string, prefix: string): Promise<string> {
+  try {
+    const { default: pb } = await import('@/lib/pocketbase/client')
+    const list = await pb.collection(collection).getList(1, 1, { sort: '-created' })
+    const count = list.totalItems + 1
+    return `${prefix}-${String(count).padStart(3, '0')}`
+  } catch (_) {
+    return `${prefix}-${Math.floor(100 + Math.random() * 900)}`
+  }
+}
 
 export interface CompanySettingsModel extends RecordModel {
   singleton_key: string
@@ -254,17 +483,39 @@ export interface CompanySettingsModel extends RecordModel {
   endereco?: string
   email_contato?: string
   telefone?: string
+  slogan?: string
+  responsavel_tecnico?: string
+  crea_responsavel?: string
+  chave_pix?: string
+  dados_bancarios?: string
+  texto_padrao_proposta?: string
+  texto_padrao_garantia?: string
+  texto_padrao_pagamento?: string
+  texto_padrao_observacoes?: string
 }
 
-// Helpers de geração sequencial de códigos
-export async function getNextSequence(collection: string, prefix: string): Promise<string> {
-  try {
-    const list = await pb.collection(collection).getList(1, 1, {
-      sort: '-created',
-    })
-    const count = list.totalItems + 1
-    return `${prefix}-${String(count).padStart(4, '0')}`
-  } catch {
-    return `${prefix}-0001`
+// Helper de cálculo de locação conforme Regra do Item 25:
+// o custo dos materiais é multiplicado pelo markup, criando o valor de venda
+// e esse valor deve ser pago até a metade do tempo do contrato (12, 24, 36, 48 ou 60 meses)
+// para calcular a mensalidade, considerando sempre uma taxa de implantação no valor do serviço.
+export function calculateLocacaoPricing(params: {
+  custoMateriais: number
+  markup: number // e.g. 1.5 para 50% de margem ou multiplicador
+  valorServicos: number // taxa de implantação
+  mesesContrato: number // 12, 24, 36, 48, 60
+}) {
+  const { custoMateriais, markup, valorServicos, mesesContrato } = params
+  const valorVendaMateriais = custoMateriais * (markup > 0 ? markup : 1.35)
+  // metade do tempo do contrato:
+  const mesesAmortizacao = Math.max(1, Math.floor(mesesContrato / 2))
+  const mensalidadeLocacao = valorVendaMateriais / mesesAmortizacao
+  const taxaImplantacao = valorServicos
+
+  return {
+    valorVendaMateriais,
+    mesesAmortizacao,
+    mensalidadeLocacao,
+    taxaImplantacao,
+    totalContrato: mensalidadeLocacao * mesesContrato + taxaImplantacao,
   }
 }

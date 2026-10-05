@@ -59,6 +59,7 @@ export default function CustomerForm() {
   const [loading, setLoading] = useState(false)
   const [fetchingCEP, setFetchingCEP] = useState(false)
 
+  const [fetchingCNPJ, setFetchingCNPJ] = useState(false)
   const [formData, setFormData] = useState({
     nome_razao: '',
     nome_fantasia: '',
@@ -82,6 +83,8 @@ export default function CustomerForm() {
     nota_email: '',
     sem_ie: false,
     status: 'Ativo' as 'Ativo' | 'Inativo',
+    contato_nome: '',
+    codigo_municipio_ibge: '',
   })
 
   useEffect(() => {
@@ -112,6 +115,8 @@ export default function CustomerForm() {
             nota_email: rec.nota_email || '',
             sem_ie: Boolean(rec.sem_ie),
             status: rec.status || 'Ativo',
+            contato_nome: rec.contato_nome || '',
+            codigo_municipio_ibge: rec.codigo_municipio_ibge || '',
           })
         } catch (err) {
           console.error(err)
@@ -122,25 +127,154 @@ export default function CustomerForm() {
     }
   }, [id])
 
+  // Item 4: Busca por CNPJ via BrasilAPI com fallback ReceitaWS
+  const handleSearchCNPJ = async () => {
+    const cleanCnpj = formData.documento.replace(/\D/g, '')
+    if (cleanCnpj.length !== 14) {
+      toast({
+        title: 'CNPJ inválido',
+        description: 'Digite os 14 dígitos do CNPJ para buscar.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setFetchingCNPJ(true)
+    try {
+      // 1ª tentativa: BrasilAPI
+      let success = false
+      try {
+        const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cleanCnpj}`)
+        if (res.ok) {
+          const data = await res.json()
+          setFormData((prev) => ({
+            ...prev,
+            nome_razao: data.razao_social || prev.nome_razao,
+            nome_fantasia: data.nome_fantasia || prev.nome_fantasia,
+            logradouro: data.logradouro || prev.logradouro,
+            numero: data.numero || prev.numero,
+            complemento: data.complemento || prev.complemento,
+            bairro: data.bairro || prev.bairro,
+            cidade: data.municipio || prev.cidade,
+            uf: data.uf || prev.uf,
+            cep: data.cep ? formatCEP(data.cep) : prev.cep,
+            codigo_municipio_ibge: data.codigo_municipio_ibge
+              ? String(data.codigo_municipio_ibge)
+              : prev.codigo_municipio_ibge,
+            email: data.email || prev.email,
+            telefone: data.ddd_telefone_1 ? formatPhone(data.ddd_telefone_1) : prev.telefone,
+            contato_nome:
+              data.qsa && data.qsa.length > 0 ? data.qsa[0].nome_socio : prev.contato_nome,
+          }))
+          toast({
+            title: 'CNPJ encontrado (BrasilAPI)',
+            description: `${data.razao_social || 'Dados preenchidos'}`,
+          })
+          success = true
+        }
+      } catch (e) {
+        console.warn('BrasilAPI CNPJ failed, trying ReceitaWS fallback...', e)
+      }
+
+      // Fallback: ReceitaWS
+      if (!success) {
+        const res = await fetch(`https://receitaws.com.br/v1/cnpj/${cleanCnpj}`)
+        if (res.ok) {
+          const data = await res.json()
+          if (data.status === 'OK') {
+            setFormData((prev) => ({
+              ...prev,
+              nome_razao: data.nome || prev.nome_razao,
+              nome_fantasia: data.fantasia || prev.nome_fantasia,
+              logradouro: data.logradouro || prev.logradouro,
+              numero: data.numero || prev.numero,
+              complemento: data.complemento || prev.complemento,
+              bairro: data.bairro || prev.bairro,
+              cidade: data.municipio || prev.cidade,
+              uf: data.uf || prev.uf,
+              cep: data.cep ? formatCEP(data.cep) : prev.cep,
+              email: data.email || prev.email,
+              telefone: data.telefone ? formatPhone(data.telefone) : prev.telefone,
+              contato_nome: data.qsa && data.qsa.length > 0 ? data.qsa[0].nome : prev.contato_nome,
+            }))
+            toast({
+              title: 'CNPJ encontrado (ReceitaWS)',
+              description: `${data.nome || 'Dados preenchidos'}`,
+            })
+            success = true
+          }
+        }
+      }
+
+      if (!success) {
+        toast({
+          title: 'CNPJ não encontrado',
+          description: 'Verifique o número ou preencha os dados manualmente.',
+          variant: 'destructive',
+        })
+      }
+    } catch (err: any) {
+      console.error('Erro ao buscar CNPJ:', err)
+      toast({
+        title: 'Erro na consulta',
+        description: 'Não foi possível consultar os dados da Receita no momento.',
+        variant: 'destructive',
+      })
+    } finally {
+      setFetchingCNPJ(false)
+    }
+  }
+
+  // Item 5: Inserir o código do município automático quando buscar pelo CEP via BrasilAPI / ViaCEP
   const handleCEPBlur = async () => {
     const cleanCep = formData.cep.replace(/\D/g, '')
     if (cleanCep.length === 8) {
       setFetchingCEP(true)
       try {
-        const res = await fetch(`https://viacep.com.br/ws/${cleanCep}/json/`)
-        const data = await res.json()
-        if (!data.erro) {
-          setFormData((prev) => ({
-            ...prev,
-            logradouro: data.logradouro || prev.logradouro,
-            bairro: data.bairro || prev.bairro,
-            cidade: data.localidade || prev.cidade,
-            uf: data.uf || prev.uf,
-          }))
-          toast({ title: 'CEP localizado', description: `${data.localidade} - ${data.uf}` })
+        // Tenta BrasilAPI primeiro pois já traz código IBGE do município
+        let gotIbge = false
+        try {
+          const resB = await fetch(`https://brasilapi.com.br/api/cep/v2/${cleanCep}`)
+          if (resB.ok) {
+            const dataB = await resB.json()
+            setFormData((prev) => ({
+              ...prev,
+              logradouro: dataB.street || prev.logradouro,
+              bairro: dataB.neighborhood || prev.bairro,
+              cidade: dataB.city || prev.cidade,
+              uf: dataB.state || prev.uf,
+              codigo_municipio_ibge: dataB.ibge || prev.codigo_municipio_ibge,
+            }))
+            gotIbge = true
+            toast({
+              title: 'CEP localizado com Código IBGE',
+              description: `${dataB.city} - ${dataB.state} (IBGE: ${dataB.ibge || 'N/D'})`,
+            })
+          }
+        } catch {
+          /* intentionally ignored */
+        }
+
+        if (!gotIbge) {
+          const res = await fetch(`https://viacep.com.br/ws/${cleanCep}/json/`)
+          const data = await res.json()
+          if (!data.erro) {
+            setFormData((prev) => ({
+              ...prev,
+              logradouro: data.logradouro || prev.logradouro,
+              bairro: data.bairro || prev.bairro,
+              cidade: data.localidade || prev.cidade,
+              uf: data.uf || prev.uf,
+              codigo_municipio_ibge: data.ibge || prev.codigo_municipio_ibge,
+            }))
+            toast({
+              title: 'CEP localizado',
+              description: `${data.localidade} - ${data.uf} (IBGE: ${data.ibge || 'N/D'})`,
+            })
+          }
         }
       } catch (err) {
-        console.error('ViaCEP error:', err)
+        console.error('CEP error:', err)
       } finally {
         setFetchingCEP(false)
       }
@@ -260,9 +394,29 @@ export default function CustomerForm() {
               )}
 
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  {formData.tipo === 'PJ' ? 'CNPJ *' : 'CPF *'}
-                </Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    {formData.tipo === 'PJ' ? 'CNPJ *' : 'CPF *'}
+                  </Label>
+                  {formData.tipo === 'PJ' && (
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      onClick={handleSearchCNPJ}
+                      disabled={fetchingCNPJ}
+                      className="h-auto p-0 text-[11px] text-blue-700 hover:text-blue-900 font-semibold"
+                    >
+                      {fetchingCNPJ ? (
+                        <span className="flex items-center gap-1">
+                          <Loader2 className="h-3 w-3 animate-spin" /> Consultando...
+                        </span>
+                      ) : (
+                        '🔍 Buscar dados por CNPJ'
+                      )}
+                    </Button>
+                  )}
+                </div>
                 <Input
                   value={formData.documento}
                   onChange={(e) =>
@@ -271,6 +425,19 @@ export default function CustomerForm() {
                   placeholder={formData.tipo === 'PJ' ? '00.000.000/0000-00' : '000.000.000-00'}
                   required
                   className="h-9 text-xs font-mono"
+                />
+              </div>
+
+              {/* Item 3: Nome do Contato */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Nome do Contato Principal
+                </Label>
+                <Input
+                  value={formData.contato_nome}
+                  onChange={(e) => setFormData({ ...formData, contato_nome: e.target.value })}
+                  placeholder="Ex: Carlos Oliveira (Síndico / Gerente de Compras)"
+                  className="h-9 text-xs"
                 />
               </div>
 
@@ -494,6 +661,21 @@ export default function CustomerForm() {
                 value={formData.pais}
                 onChange={(e) => setFormData({ ...formData, pais: e.target.value })}
                 className="h-9 text-xs"
+              />
+            </div>
+
+            {/* Item 5: Código do Município IBGE */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Código do Município (IBGE)
+              </Label>
+              <Input
+                value={formData.codigo_municipio_ibge}
+                onChange={(e) =>
+                  setFormData({ ...formData, codigo_municipio_ibge: e.target.value })
+                }
+                placeholder="Preenchido auto pelo CEP (Ex: 3550308)"
+                className="h-9 text-xs font-mono bg-slate-50"
               />
             </div>
           </CardContent>

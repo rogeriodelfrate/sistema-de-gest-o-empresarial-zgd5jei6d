@@ -46,6 +46,16 @@ import FiscalModule from '@/pages/fiscal/FiscalModule'
 import SettingsPage from '@/pages/settings/SettingsPage'
 import NotFound from '@/pages/NotFound'
 
+// Novos Módulos RD
+import SuppliersList from '@/pages/suppliers/SuppliersList'
+import ProductSubgroups from '@/pages/products/ProductSubgroups'
+import PriceTables from '@/pages/products/PriceTables'
+import FleetModule from '@/pages/fleet/FleetModule'
+import EmployeesModule from '@/pages/employees/EmployeesModule'
+import CostCenters from '@/pages/financial/CostCenters'
+import InboundInvoicesModule from '@/pages/financial/InboundInvoicesModule'
+import SerialNumbersModule from '@/pages/inventory/SerialNumbersModule'
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -77,6 +87,9 @@ export default function App() {
               <Route path="/produtos-servicos/novo" element={<ProductForm />} />
               <Route path="/produtos-servicos/:id/editar" element={<ProductForm />} />
               <Route path="/produtos-servicos/grupos" element={<ProductGroups />} />
+              <Route path="/subgrupos-produtos" element={<ProductSubgroups />} />
+              <Route path="/fornecedores" element={<SuppliersList />} />
+              <Route path="/tabelas-preco" element={<PriceTables />} />
 
               {/* Orçamentos com Ambientes/Sistemas */}
               <Route path="/orcamentos" element={<QuotesList />} />
@@ -95,10 +108,13 @@ export default function App() {
               <Route path="/ordens-servico" element={<ServiceOrdersList />} />
               <Route path="/ordens-servico/novo" element={<ServiceOrderForm />} />
               <Route path="/ordens-servico/:id/editar" element={<ServiceOrderForm />} />
+              <Route path="/frota" element={<FleetModule />} />
+              <Route path="/funcionarios" element={<EmployeesModule />} />
 
               {/* Estoque */}
               <Route path="/estoque" element={<InventoryOverview />} />
               <Route path="/estoque/movimentacoes" element={<StockMovements />} />
+              <Route path="/numeros-serie" element={<SerialNumbersModule />} />
 
               {/* Financeiro */}
               <Route path="/financeiro" element={<FinancialOverview />} />
@@ -108,6 +124,8 @@ export default function App() {
               <Route path="/financeiro/despesas" element={<ExpensesList />} />
               <Route path="/financeiro/despesas/novo" element={<ExpenseForm />} />
               <Route path="/financeiro/despesas/:id/editar" element={<ExpenseForm />} />
+              <Route path="/centros-custo" element={<CostCenters />} />
+              <Route path="/notas-compra" element={<InboundInvoicesModule />} />
 
               {/* Fiscal */}
               <Route path="/fiscal" element={<FiscalModule />} />

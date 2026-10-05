@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -60,6 +61,15 @@ export default function SettingsPage() {
     endereco: '',
     email_contato: '',
     telefone: '',
+    slogan: '',
+    responsavel_tecnico: '',
+    crea_responsavel: '',
+    chave_pix: '',
+    dados_bancarios: '',
+    texto_padrao_proposta: '',
+    texto_padrao_garantia: '',
+    texto_padrao_pagamento: '',
+    texto_padrao_observacoes: '',
   })
   const [savingCompany, setSavingCompany] = useState(false)
 
@@ -92,6 +102,15 @@ export default function SettingsPage() {
           endereco: res[0].endereco || '',
           email_contato: res[0].email_contato || '',
           telefone: res[0].telefone || '',
+          slogan: res[0].slogan || '',
+          responsavel_tecnico: res[0].responsavel_tecnico || '',
+          crea_responsavel: res[0].crea_responsavel || '',
+          chave_pix: res[0].chave_pix || '',
+          dados_bancarios: res[0].dados_bancarios || '',
+          texto_padrao_proposta: res[0].texto_padrao_proposta || '',
+          texto_padrao_garantia: res[0].texto_padrao_garantia || '',
+          texto_padrao_pagamento: res[0].texto_padrao_pagamento || '',
+          texto_padrao_observacoes: res[0].texto_padrao_observacoes || '',
         })
       }
     } catch (err) {
@@ -361,6 +380,115 @@ export default function SettingsPage() {
                     value={companyForm.endereco}
                     onChange={(e) => setCompanyForm({ ...companyForm, endereco: e.target.value })}
                     className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Slogan / Especialidade da Empresa
+                  </Label>
+                  <Input
+                    value={companyForm.slogan}
+                    onChange={(e) => setCompanyForm({ ...companyForm, slogan: e.target.value })}
+                    placeholder="Engenharia Elétrica, CFTV e Controle de Acesso"
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Responsável Técnico & CREA
+                  </Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      value={companyForm.responsavel_tecnico}
+                      onChange={(e) =>
+                        setCompanyForm({ ...companyForm, responsavel_tecnico: e.target.value })
+                      }
+                      placeholder="Nome do Responsável"
+                      className="h-9 text-xs"
+                    />
+                    <Input
+                      value={companyForm.crea_responsavel}
+                      onChange={(e) =>
+                        setCompanyForm({ ...companyForm, crea_responsavel: e.target.value })
+                      }
+                      placeholder="CREA-SP..."
+                      className="h-9 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">Chave PIX Oficial</Label>
+                  <Input
+                    value={companyForm.chave_pix}
+                    onChange={(e) => setCompanyForm({ ...companyForm, chave_pix: e.target.value })}
+                    placeholder="CNPJ ou e-mail"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Dados Bancários / Agência / Conta
+                  </Label>
+                  <Input
+                    value={companyForm.dados_bancarios}
+                    onChange={(e) =>
+                      setCompanyForm({ ...companyForm, dados_bancarios: e.target.value })
+                    }
+                    placeholder="Banco Santander Ag 3412 C/C..."
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                {/* Textos Padrão Configuráveis (Item 1) */}
+                <div className="md:col-span-2 space-y-1.5 pt-2 border-t">
+                  <Label className="text-xs font-bold text-blue-950 uppercase">
+                    Textos Padrão para Propostas e Contratos RD (Item 1)
+                  </Label>
+                </div>
+
+                <div className="md:col-span-2 space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Condições Padrão de Garantia
+                  </Label>
+                  <Textarea
+                    value={companyForm.texto_padrao_garantia}
+                    onChange={(e) =>
+                      setCompanyForm({ ...companyForm, texto_padrao_garantia: e.target.value })
+                    }
+                    placeholder="Garantia de 12 meses..."
+                    className="text-xs min-h-[60px]"
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Formas Padrão de Pagamento
+                  </Label>
+                  <Textarea
+                    value={companyForm.texto_padrao_pagamento}
+                    onChange={(e) =>
+                      setCompanyForm({ ...companyForm, texto_padrao_pagamento: e.target.value })
+                    }
+                    placeholder="Sinal de 50% e 2 parcelas..."
+                    className="text-xs min-h-[60px]"
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Observações Gerais (Diárias R$ 650, Km R$ 1,51 etc)
+                  </Label>
+                  <Textarea
+                    value={companyForm.texto_padrao_observacoes}
+                    onChange={(e) =>
+                      setCompanyForm({ ...companyForm, texto_padrao_observacoes: e.target.value })
+                    }
+                    placeholder="Condições de fornecimento, infraestrutura, diária de equipe..."
+                    className="text-xs min-h-[80px]"
                   />
                 </div>
               </CardContent>

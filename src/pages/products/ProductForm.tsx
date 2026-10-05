@@ -1,8 +1,15 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { ProductGroupModel, getNextSequence } from '@/types/erp'
+import {
+  ProductGroupModel,
+  ProductSubgroupModel,
+  SupplierModel,
+  PriceTableModel,
+  getNextSequence,
+} from '@/types/erp'
 import { formatPercent, formatNCM } from '@/lib/formatters'
+import { COMMON_NCMS, COMMON_CFOPS } from '@/lib/fiscalData'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -18,10 +25,9 @@ import {
 } from '@/components/ui/select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useToast } from '@/hooks/use-toast'
-import { ArrowLeft, Save, Loader2, Info } from 'lucide-react'
+import { ArrowLeft, Save, Loader2, Info, Calculator, Image as ImageIcon } from 'lucide-react'
 
-const UNIDADES = ['UN', 'CX', 'KG', 'M', 'M²', 'H', 'DIA', 'MÊS', 'SERVIÇO']
-const CFOPS = ['5.101', '5.102', '5.405', '5.901', '5.933', '6.101', '6.102', '6.933']
+const UNIDADES = ['UN', 'Pç', 'CX', 'M', 'BR', 'KG', 'M²', 'H', 'DIA', 'MÊS', 'SERVIÇO']
 
 export default function ProductForm() {
   const { id } = useParams<{ id: string }>()
@@ -30,17 +36,33 @@ export default function ProductForm() {
   const { toast } = useToast()
 
   const [groups, setGroups] = useState<ProductGroupModel[]>([])
+  const [subgroups, setSubgroups] = useState<ProductSubgroupModel[]>([])
+  const [suppliers, setSuppliers] = useState<SupplierModel[]>([])
+  const [priceTables, setPriceTables] = useState<PriceTableModel[]>([])
   const [loading, setLoading] = useState(false)
+
+  // Modo de formação de preço: 'manual', 'markup', 'margem'
+  const [pricingMode, setPricingMode] = useState<'markup' | 'margem' | 'manual'>('markup')
+  const [targetMargin, setTargetMargin] = useState<number>(40) // 40%
 
   const [formData, setFormData] = useState({
     codigo: '',
     nome: '',
     tipo: 'Produto' as 'Produto' | 'Serviço',
     grupo: '',
+    subgrupo: '',
+    grupos_secundarios: [] as string[],
     descricao: '',
     unidade_medida: 'UN',
+    unidade_comercial: 'Pç',
     preco_venda: 0,
     custo_unitario: 0,
+    markup: 1.5,
+    desconto_maximo: 10,
+    fabricante: '',
+    fornecedor_padrao: '',
+    ultimo_preco_pago: 0,
+    foto_url: '',
     estoque_minimo: 0,
     status: 'Ativo' as 'Ativo' | 'Inativo',
     ncm: '',
@@ -50,14 +72,20 @@ export default function ProductForm() {
     aliquota_ipi: 0,
   })
 
-  // Carregar grupos e dados se for edição
+  // Carregar grupos, subgrupos, fornecedores e dados se for edição
   useEffect(() => {
     const init = async () => {
       try {
-        const groupsRes = await pb.collection('product_groups').getFullList<ProductGroupModel>({
-          sort: 'nome',
-        })
+        const [groupsRes, subRes, suppRes, ptRes] = await Promise.all([
+          pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
+          pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({ sort: 'nome' }),
+          pb.collection('suppliers').getFullList<SupplierModel>({ sort: 'nome_razao' }),
+          pb.collection('price_tables').getFullList<PriceTableModel>({ sort: 'nome' }),
+        ])
         setGroups(groupsRes)
+        setSubgroups(subRes)
+        setSuppliers(suppRes)
+        setPriceTables(ptRes)
 
         if (id) {
           const rec = await pb.collection('products').getOne(id)
@@ -66,10 +94,19 @@ export default function ProductForm() {
             nome: rec.nome || '',
             tipo: rec.tipo || 'Produto',
             grupo: rec.grupo || '',
+            subgrupo: rec.subgrupo || '',
+            grupos_secundarios: rec.grupos_secundarios || [],
             descricao: rec.descricao || '',
             unidade_medida: rec.unidade_medida || 'UN',
+            unidade_comercial: rec.unidade_comercial || 'Pç',
             preco_venda: rec.preco_venda || 0,
             custo_unitario: rec.custo_unitario || 0,
+            markup: rec.markup || 1.5,
+            desconto_maximo: rec.desconto_maximo || 10,
+            fabricante: rec.fabricante || '',
+            fornecedor_padrao: rec.fornecedor_padrao || '',
+            ultimo_preco_pago: rec.ultimo_preco_pago || 0,
+            foto_url: rec.foto_url || '',
             estoque_minimo: rec.estoque_minimo || 0,
             status: rec.status || 'Ativo',
             ncm: rec.ncm || '',
@@ -89,6 +126,26 @@ export default function ProductForm() {
     }
     init()
   }, [id])
+
+  // Recalcular preço via Markup: Preço = Custo * Markup
+  const handleApplyMarkup = (mk: number, cost: number) => {
+    if (cost > 0 && mk > 0) {
+      const calc = Number((cost * mk).toFixed(2))
+      setFormData((prev) => ({ ...prev, markup: mk, preco_venda: calc }))
+    } else {
+      setFormData((prev) => ({ ...prev, markup: mk }))
+    }
+  }
+
+  // Recalcular preço via Margem: Preço = Custo / (1 - Margem)
+  const handleApplyMargin = (marginPct: number, cost: number) => {
+    setTargetMargin(marginPct)
+    if (cost > 0 && marginPct < 100) {
+      const calc = Number((cost / (1 - marginPct / 100)).toFixed(2))
+      const mk = Number((calc / cost).toFixed(2))
+      setFormData((prev) => ({ ...prev, markup: mk, preco_venda: calc }))
+    }
+  }
 
   // Atualizar código padrão ao mudar de tipo
   const handleTypeChange = async (tipo: 'Produto' | 'Serviço') => {
@@ -224,7 +281,7 @@ export default function ProductForm() {
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Grupo de Produtos</Label>
+                <Label className="text-xs font-semibold text-slate-700">Grupo Principal</Label>
                 <Select
                   value={formData.grupo || 'none'}
                   onValueChange={(val) =>
@@ -239,6 +296,29 @@ export default function ProductForm() {
                     {groups.map((g) => (
                       <SelectItem key={g.id} value={g.id}>
                         {g.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Item 13: Subgrupo de Produto */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Subgrupo (Item 13)</Label>
+                <Select
+                  value={formData.subgrupo || 'none'}
+                  onValueChange={(val) =>
+                    setFormData({ ...formData, subgrupo: val === 'none' ? '' : val })
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Selecione um subgrupo..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Sem Subgrupo</SelectItem>
+                    {subgroups.map((sg) => (
+                      <SelectItem key={sg.id} value={sg.nome}>
+                        {sg.nome}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -297,62 +377,257 @@ export default function ProductForm() {
           </CardContent>
         </Card>
 
-        {/* Seção 2: Preços e Margem */}
+        {/* Seção 2: Preços e Composição Margem / Markup (Item 6 & 23) */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Calculator className="h-4 w-4 text-blue-900" />
+              <CardTitle className="text-sm font-semibold text-slate-900">
+                2. Formação e Composição de Preço (Custo &gt; Markup &gt; Preço de Venda)
+              </CardTitle>
+            </div>
+
+            <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded text-[11px]">
+              <button
+                type="button"
+                onClick={() => setPricingMode('markup')}
+                className={`px-2 py-0.5 rounded font-medium ${pricingMode === 'markup' ? 'bg-white text-blue-900 shadow-xs' : 'text-slate-500'}`}
+              >
+                Por Markup
+              </button>
+              <button
+                type="button"
+                onClick={() => setPricingMode('margem')}
+                className={`px-2 py-0.5 rounded font-medium ${pricingMode === 'margem' ? 'bg-white text-blue-900 shadow-xs' : 'text-slate-500'}`}
+              >
+                Por Margem (%)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPricingMode('manual')}
+                className={`px-2 py-0.5 rounded font-medium ${pricingMode === 'manual' ? 'bg-white text-blue-900 shadow-xs' : 'text-slate-500'}`}
+              >
+                Preço Livre
+              </button>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 items-end">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Custo Base / Unitário (R$)
+                </Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={formData.custo_unitario || ''}
+                  onChange={(e) => {
+                    const c = parseFloat(e.target.value) || 0
+                    setFormData((prev) => ({ ...prev, custo_unitario: c }))
+                    if (pricingMode === 'markup') handleApplyMarkup(formData.markup, c)
+                    if (pricingMode === 'margem') handleApplyMargin(targetMargin, c)
+                  }}
+                  placeholder="0,00"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              {pricingMode === 'markup' ? (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-blue-900">
+                    Multiplicador Markup (Ex: 1.5 = +50%)
+                  </Label>
+                  <Input
+                    type="number"
+                    step="0.05"
+                    min="1"
+                    value={formData.markup || ''}
+                    onChange={(e) =>
+                      handleApplyMarkup(parseFloat(e.target.value) || 1, formData.custo_unitario)
+                    }
+                    placeholder="1.50"
+                    className="h-9 text-xs font-mono font-bold text-blue-900 border-blue-300"
+                  />
+                </div>
+              ) : pricingMode === 'margem' ? (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-emerald-900">
+                    Margem Desejada (%)
+                  </Label>
+                  <Input
+                    type="number"
+                    step="1"
+                    min="1"
+                    max="99"
+                    value={targetMargin || ''}
+                    onChange={(e) =>
+                      handleApplyMargin(parseFloat(e.target.value) || 0, formData.custo_unitario)
+                    }
+                    placeholder="40"
+                    className="h-9 text-xs font-mono font-bold text-emerald-900 border-emerald-300"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-500">Markup Calculado</Label>
+                  <div className="h-9 flex items-center px-3 bg-slate-50 rounded-md border text-xs font-mono">
+                    {formData.custo_unitario > 0
+                      ? (formData.preco_venda / formData.custo_unitario).toFixed(2)
+                      : '1.00'}
+                    x
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-900">
+                  Preço de Venda Final (R$) *
+                </Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={formData.preco_venda || ''}
+                  onChange={(e) => {
+                    const p = parseFloat(e.target.value) || 0
+                    const mk =
+                      formData.custo_unitario > 0
+                        ? Number((p / formData.custo_unitario).toFixed(2))
+                        : 1
+                    setFormData({ ...formData, preco_venda: p, markup: mk })
+                  }}
+                  placeholder="0,00"
+                  required
+                  className="h-9 text-xs font-bold text-slate-900 bg-blue-50/40"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Desconto Máximo Permitido (%)
+                </Label>
+                <Input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  value={formData.desconto_maximo || ''}
+                  onChange={(e) =>
+                    setFormData({ ...formData, desconto_maximo: parseFloat(e.target.value) || 0 })
+                  }
+                  placeholder="10"
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Quadro resumo da composição */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-slate-500">Margem Bruta Efetiva:</span>{' '}
+                <strong
+                  className={
+                    margemPercent >= 30
+                      ? 'text-emerald-700'
+                      : margemPercent > 0
+                        ? 'text-amber-700'
+                        : 'text-rose-700'
+                  }
+                >
+                  {formatPercent(margemPercent)}
+                </strong>
+                <span className="text-slate-400 ml-1.5">
+                  (Lucro Bruto: R$ {(formData.preco_venda - formData.custo_unitario).toFixed(2)})
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Fórmula: Custo (R$ {formData.custo_unitario.toFixed(2)}) × Markup (
+                {formData.markup || 1.5}x) = Venda (R$ {formData.preco_venda.toFixed(2)})
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Seção 2.5: Fornecedor, Fabricante e Histórico de Compra (Item 8 & 23) */}
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3 border-b border-slate-100">
             <CardTitle className="text-sm font-semibold text-slate-900">
-              2. Preços e Formação de Margem
+              Fornecedor, Fabricante & Foto
             </CardTitle>
           </CardHeader>
-          <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+          <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Preço de Venda (R$) *</Label>
+              <Label className="text-xs font-semibold text-slate-700">Fabricante / Marca</Label>
               <Input
-                type="number"
-                step="0.01"
-                min="0"
-                value={formData.preco_venda || ''}
-                onChange={(e) =>
-                  setFormData({ ...formData, preco_venda: parseFloat(e.target.value) || 0 })
-                }
-                placeholder="0,00"
-                required
-                className="h-9 text-xs font-semibold"
+                value={formData.fabricante}
+                onChange={(e) => setFormData({ ...formData, fabricante: e.target.value })}
+                placeholder="Ex: Intelbras, Hikvision, Condutti..."
+                className="h-9 text-xs"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Custo Unitário (R$)</Label>
+              <Label className="text-xs font-semibold text-slate-700">Fornecedor Padrão</Label>
+              <Select
+                value={formData.fornecedor_padrao || 'none'}
+                onValueChange={(val) =>
+                  setFormData({ ...formData, fornecedor_padrao: val === 'none' ? '' : val })
+                }
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue placeholder="Selecione o fornecedor..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Nenhum / Não informado</SelectItem>
+                  {suppliers.map((s) => (
+                    <SelectItem key={s.id} value={s.nome_razao}>
+                      {s.nome_fantasia || s.nome_razao}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">Último Preço Pago (R$)</Label>
               <Input
                 type="number"
                 step="0.01"
                 min="0"
-                value={formData.custo_unitario || ''}
+                value={formData.ultimo_preco_pago || ''}
                 onChange={(e) =>
-                  setFormData({ ...formData, custo_unitario: parseFloat(e.target.value) || 0 })
+                  setFormData({ ...formData, ultimo_preco_pago: parseFloat(e.target.value) || 0 })
                 }
                 placeholder="0,00"
                 className="h-9 text-xs"
               />
             </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-500">Margem Bruta Estimada</Label>
-              <div className="h-9 flex items-center px-3 bg-slate-50 rounded-md border border-slate-200">
-                <span
-                  className={`text-xs font-bold ${
-                    margemPercent >= 30
-                      ? 'text-emerald-700'
-                      : margemPercent > 0
-                        ? 'text-amber-700'
-                        : 'text-rose-700'
-                  }`}
-                >
-                  {formatPercent(margemPercent)}
-                </span>
-                <span className="text-[11px] text-slate-400 ml-2">
-                  (R$ {(formData.preco_venda - formData.custo_unitario).toFixed(2)})
-                </span>
+            {/* Foto por URL (Item 23) */}
+            <div className="md:col-span-3 space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <ImageIcon className="h-3.5 w-3.5" /> Foto do Produto (Cole o Link da Internet)
+              </Label>
+              <div className="flex gap-3 items-center">
+                <Input
+                  value={formData.foto_url}
+                  onChange={(e) => setFormData({ ...formData, foto_url: e.target.value })}
+                  placeholder="https://exemplo.com/imagem-produto.jpg"
+                  className="h-9 text-xs flex-1"
+                />
+                {formData.foto_url && (
+                  <div className="h-9 w-9 rounded border overflow-hidden shrink-0 bg-slate-100 flex items-center justify-center">
+                    <img
+                      src={formData.foto_url}
+                      alt="Prévia"
+                      className="h-full w-full object-cover"
+                      onError={(e) => {
+                        ;(e.target as HTMLElement).style.display = 'none'
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </CardContent>
@@ -410,14 +685,40 @@ export default function ProductForm() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {formData.tipo === 'Produto' ? (
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">NCM (8 dígitos)</Label>
-                  <Input
-                    value={formData.ncm}
-                    onChange={(e) => setFormData({ ...formData, ncm: formatNCM(e.target.value) })}
-                    placeholder="0000.00.00"
-                    maxLength={10}
-                    className="h-9 text-xs font-mono"
-                  />
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      NCM (8 dígitos) *
+                    </Label>
+                  </div>
+                  <div className="space-y-1">
+                    <Input
+                      value={formData.ncm}
+                      onChange={(e) => setFormData({ ...formData, ncm: formatNCM(e.target.value) })}
+                      placeholder="0000.00.00"
+                      maxLength={10}
+                      className="h-9 text-xs font-mono"
+                    />
+                    {/* Item 7: Caixa de seleção para NCM comuns */}
+                    <Select
+                      value={formData.ncm || 'none'}
+                      onValueChange={(val) => {
+                        if (val !== 'none') setFormData({ ...formData, ncm: val })
+                      }}
+                    >
+                      <SelectTrigger className="h-7 text-[11px] bg-slate-50 text-slate-600">
+                        <SelectValue placeholder="Ou selecione da lista de NCMs..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Selecione NCM frequente...</SelectItem>
+                        {COMMON_NCMS.map((n) => (
+                          <SelectItem key={n.code} value={n.code} className="text-xs">
+                            <span className="font-mono font-bold mr-1.5">{n.code}</span> -{' '}
+                            {n.description}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-1.5">
@@ -433,8 +734,9 @@ export default function ProductForm() {
                 </div>
               )}
 
+              {/* Item 7: Caixa de seleção para CFOP */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">CFOP Padrão</Label>
+                <Label className="text-xs font-semibold text-slate-700">CFOP Padrão (Item 7)</Label>
                 <Select
                   value={formData.cfop}
                   onValueChange={(val) => setFormData({ ...formData, cfop: val })}
@@ -443,9 +745,10 @@ export default function ProductForm() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {CFOPS.map((c) => (
-                      <SelectItem key={c} value={c} className="font-mono">
-                        {c}
+                    {COMMON_CFOPS.map((c) => (
+                      <SelectItem key={c.code} value={c.code} className="text-xs">
+                        <span className="font-mono font-bold mr-1.5">{c.code}</span> -{' '}
+                        {c.description}
                       </SelectItem>
                     ))}
                   </SelectContent>

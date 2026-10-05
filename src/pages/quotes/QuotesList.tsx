@@ -16,7 +16,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, Search, Edit2, Trash2, Copy, FileSpreadsheet } from 'lucide-react'
+import { Plus, Search, Edit2, Trash2, Copy, FileSpreadsheet, Eye, Printer } from 'lucide-react'
+import DocumentPreviewDialog from '@/components/documents/DocumentPreviewDialog'
 
 export default function QuotesList() {
   const [quotes, setQuotes] = useState<QuoteModel[]>([])
@@ -27,9 +28,27 @@ export default function QuotesList() {
   const [customerFilter, setCustomerFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [previewQuote, setPreviewQuote] = useState<QuoteModel | null>(null)
+  const [previewItems, setPreviewItems] = useState<any[]>([])
+  const [previewOpen, setPreviewOpen] = useState(false)
 
   const { hasPermission } = useAuth()
   const { toast } = useToast()
+
+  const handleOpenPreview = async (q: QuoteModel) => {
+    try {
+      const items = await pb.collection('quote_items').getFullList({
+        filter: `orcamento = "${q.id}"`,
+        expand: 'produto',
+      })
+      setPreviewQuote(q)
+      setPreviewItems(items)
+      setPreviewOpen(true)
+    } catch (err) {
+      console.error(err)
+      toast({ title: 'Erro ao abrir prévia', variant: 'destructive' })
+    }
+  }
 
   const loadData = async () => {
     setLoading(true)
@@ -302,6 +321,15 @@ export default function QuotesList() {
                         <Button
                           variant="ghost"
                           size="icon"
+                          onClick={() => handleOpenPreview(q)}
+                          title="Prévia / Imprimir Layout RD"
+                          className="h-8 w-8 text-blue-900 hover:text-blue-950 hover:bg-blue-50"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           onClick={() => handleDuplicate(q)}
                           title="Duplicar Orçamento"
                           className="h-8 w-8 text-slate-500 hover:text-blue-600"
@@ -345,6 +373,20 @@ export default function QuotesList() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Document Preview RD Dialog */}
+      {previewQuote && (
+        <DocumentPreviewDialog
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          type="orcamento"
+          documentNumber={previewQuote.numero}
+          title={previewQuote.ambiente || 'Orçamento Comercial RD'}
+          client={previewQuote.expand?.cliente || null}
+          items={previewItems}
+          quote={previewQuote}
+        />
+      )}
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>

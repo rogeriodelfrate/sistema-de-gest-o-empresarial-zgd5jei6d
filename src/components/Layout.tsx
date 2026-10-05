@@ -18,6 +18,13 @@ import {
   Building2,
   ChevronRight,
   UserCheck,
+  Truck,
+  Car,
+  TableProperties,
+  QrCode,
+  FileUp,
+  Tags,
+  PieChart,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import pb from '@/lib/pocketbase/client'
@@ -45,6 +52,19 @@ const navItems: NavItem[] = [
     module: 'propostas',
   },
   { label: 'Ordens de Serviço', path: '/ordens-servico', icon: Wrench, module: 'ordens_servico' },
+  { label: 'Números de Série', path: '/numeros-serie', icon: QrCode, module: 'estoque' },
+  { label: 'Fornecedores', path: '/fornecedores', icon: Truck, module: 'produtos' },
+  { label: 'Subgrupos', path: '/subgrupos-produtos', icon: Tags, module: 'produtos' },
+  { label: 'Tabelas de Preço', path: '/tabelas-preco', icon: TableProperties, module: 'produtos' },
+  { label: 'Controle de Frota', path: '/frota', icon: Car, module: 'ordens_servico' },
+  {
+    label: 'Funcionários & Cursos',
+    path: '/funcionarios',
+    icon: UserCheck,
+    module: 'configuracoes',
+  },
+  { label: 'Centros de Custo', path: '/centros-custo', icon: PieChart, module: 'financeiro' },
+  { label: 'Notas de Compra (XML)', path: '/notas-compra', icon: FileUp, module: 'fiscal' },
   { label: 'Estoque', path: '/estoque', icon: Boxes, module: 'estoque' },
   { label: 'Financeiro', path: '/financeiro', icon: DollarSign, module: 'financeiro' },
   { label: 'Fiscal', path: '/fiscal', icon: Receipt, module: 'fiscal' },

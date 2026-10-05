@@ -168,6 +168,11 @@ export default function CustomersList() {
                               {c.nome_fantasia}
                             </span>
                           )}
+                          {c.contato_nome && (
+                            <span className="text-[11px] text-blue-800 font-medium block">
+                              Contato: {c.contato_nome}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </td>

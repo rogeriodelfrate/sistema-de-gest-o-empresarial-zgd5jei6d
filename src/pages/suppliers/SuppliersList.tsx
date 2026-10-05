@@ -1,0 +1,455 @@
+import React, { useState, useEffect } from 'react'
+import pb from '@/lib/pocketbase/client'
+import { SupplierModel } from '@/types/erp'
+import { formatCPFCNPJ, formatPhone } from '@/lib/formatters'
+import { Card, CardContent } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { useToast } from '@/hooks/use-toast'
+import { Plus, Search, Truck, Building2, Phone, Mail, Edit2, Trash2, Loader2 } from 'lucide-react'
+
+export default function SuppliersList() {
+  const [suppliers, setSuppliers] = useState<SupplierModel[]>([])
+  const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState('')
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editingSupplier, setEditingSupplier] = useState<SupplierModel | null>(null)
+  const [deleteId, setDeleteId] = useState<string | null>(null)
+  const { toast } = useToast()
+
+  const [formData, setFormData] = useState({
+    nome_razao: '',
+    nome_fantasia: '',
+    tipo: 'PJ' as 'PJ' | 'PF',
+    categoria: 'Produtos' as 'Produtos' | 'Serviços' | 'Ambos',
+    documento: '',
+    inscricao_estadual: '',
+    email: '',
+    telefone: '',
+    contato_nome: '',
+    cidade: '',
+    uf: 'SP',
+    observacoes: '',
+    status: 'Ativo' as 'Ativo' | 'Inativo',
+  })
+
+  const loadSuppliers = async () => {
+    try {
+      setLoading(true)
+      const res = await pb.collection('suppliers').getFullList<SupplierModel>({
+        sort: 'nome_razao',
+      })
+      setSuppliers(res)
+    } catch (err) {
+      console.error(err)
+      toast({
+        title: 'Erro',
+        description: 'Não foi possível carregar fornecedores.',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadSuppliers()
+  }, [])
+
+  const handleOpenDialog = (supp?: SupplierModel) => {
+    if (supp) {
+      setEditingSupplier(supp)
+      setFormData({
+        nome_razao: supp.nome_razao || '',
+        nome_fantasia: supp.nome_fantasia || '',
+        tipo: supp.tipo || 'PJ',
+        categoria: supp.categoria || 'Produtos',
+        documento: supp.documento || '',
+        inscricao_estadual: supp.inscricao_estadual || '',
+        email: supp.email || '',
+        telefone: supp.telefone || '',
+        contato_nome: supp.contato_nome || '',
+        cidade: supp.cidade || '',
+        uf: supp.uf || 'SP',
+        observacoes: supp.observacoes || '',
+        status: supp.status || 'Ativo',
+      })
+    } else {
+      setEditingSupplier(null)
+      setFormData({
+        nome_razao: '',
+        nome_fantasia: '',
+        tipo: 'PJ',
+        categoria: 'Produtos',
+        documento: '',
+        inscricao_estadual: '',
+        email: '',
+        telefone: '',
+        contato_nome: '',
+        cidade: '',
+        uf: 'SP',
+        observacoes: '',
+        status: 'Ativo',
+      })
+    }
+    setDialogOpen(true)
+  }
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!formData.nome_razao.trim()) {
+      toast({
+        title: 'Atenção',
+        description: 'Nome/Razão Social é obrigatório.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    try {
+      if (editingSupplier) {
+        await pb.collection('suppliers').update(editingSupplier.id, formData)
+        toast({ title: 'Fornecedor atualizado com sucesso!' })
+      } else {
+        await pb.collection('suppliers').create(formData)
+        toast({ title: 'Fornecedor cadastrado com sucesso!' })
+      }
+      setDialogOpen(false)
+      loadSuppliers()
+    } catch (err: any) {
+      toast({ title: 'Erro ao salvar', description: err?.message, variant: 'destructive' })
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!deleteId) return
+    try {
+      await pb.collection('suppliers').delete(deleteId)
+      toast({ title: 'Fornecedor excluído com sucesso.' })
+      setDeleteId(null)
+      loadSuppliers()
+    } catch (err: any) {
+      toast({ title: 'Erro ao excluir', description: err?.message, variant: 'destructive' })
+    }
+  }
+
+  const filtered = suppliers.filter(
+    (s) =>
+      s.nome_razao?.toLowerCase().includes(search.toLowerCase()) ||
+      s.nome_fantasia?.toLowerCase().includes(search.toLowerCase()) ||
+      s.documento?.includes(search),
+  )
+
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+            <Truck className="h-5 w-5 text-blue-900" /> Cadastro de Fornecedores (Item 15)
+          </h2>
+          <p className="text-xs text-slate-500">
+            Fornecedores de produtos, equipamentos, materiais e prestadores de serviços
+            terceirizados.
+          </p>
+        </div>
+
+        <Button
+          size="sm"
+          onClick={() => handleOpenDialog()}
+          className="bg-blue-900 hover:bg-blue-950 text-white font-medium text-xs"
+        >
+          <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Fornecedor
+        </Button>
+      </div>
+
+      <Card className="border-slate-200 shadow-sm">
+        <CardContent className="p-4">
+          <div className="relative w-full sm:w-80">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Input
+              placeholder="Buscar por razão social, fantasia ou CNPJ..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9 text-xs h-9"
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-slate-200 shadow-sm">
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-3">Fornecedor / Razão</th>
+                  <th className="px-4 py-3">Categoria</th>
+                  <th className="px-4 py-3">CNPJ / CPF</th>
+                  <th className="px-4 py-3">Contato & Cidade</th>
+                  <th className="px-4 py-3 text-center">Status</th>
+                  <th className="px-4 py-3 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((s) => (
+                  <tr key={s.id} className="hover:bg-slate-50/80">
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-900">{s.nome_razao}</div>
+                      {s.nome_fantasia && (
+                        <div className="text-[11px] text-slate-500">{s.nome_fantasia}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge variant="outline" className="text-slate-700 bg-slate-50">
+                        {s.categoria || 'Produtos'}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-slate-700">
+                      {formatCPFCNPJ(s.documento || '')}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600 space-y-0.5">
+                      {s.contato_nome && (
+                        <div>
+                          Contato: <strong>{s.contato_nome}</strong>
+                        </div>
+                      )}
+                      {s.telefone && <div>Tel: {formatPhone(s.telefone)}</div>}
+                      {s.cidade && (
+                        <div className="text-[11px] text-slate-400">
+                          {s.cidade}/{s.uf}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <Badge
+                        className={
+                          s.status === 'Ativo'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-100 text-slate-600'
+                        }
+                      >
+                        {s.status || 'Ativo'}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-right space-x-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => handleOpenDialog(s)}
+                        className="h-8 w-8 text-slate-600 hover:text-blue-900"
+                      >
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setDeleteId(s.id)}
+                        className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+                {!loading && filtered.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                      Nenhum fornecedor encontrado.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Dialog Formulário de Fornecedor */}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              {editingSupplier ? 'Editar Fornecedor' : 'Novo Fornecedor'}
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSave} className="space-y-4 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2 space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Razão Social / Nome *
+                </Label>
+                <Input
+                  value={formData.nome_razao}
+                  onChange={(e) => setFormData({ ...formData, nome_razao: e.target.value })}
+                  placeholder="Ex: Intelbras Distribuidora Ltda"
+                  required
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Nome Fantasia</Label>
+                <Input
+                  value={formData.nome_fantasia}
+                  onChange={(e) => setFormData({ ...formData, nome_fantasia: e.target.value })}
+                  placeholder="Ex: Intelbras SP"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Categoria de Fornecimento
+                </Label>
+                <Select
+                  value={formData.categoria}
+                  onValueChange={(val: 'Produtos' | 'Serviços' | 'Ambos') =>
+                    setFormData({ ...formData, categoria: val })
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Produtos">Produtos / Peças</SelectItem>
+                    <SelectItem value="Serviços">Serviços / Terceirizados</SelectItem>
+                    <SelectItem value="Ambos">Ambos (Produtos & Serviços)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">CNPJ / CPF</Label>
+                <Input
+                  value={formData.documento}
+                  onChange={(e) =>
+                    setFormData({ ...formData, documento: formatCPFCNPJ(e.target.value) })
+                  }
+                  placeholder="00.000.000/0000-00"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Nome do Contato / Vendedor
+                </Label>
+                <Input
+                  value={formData.contato_nome}
+                  onChange={(e) => setFormData({ ...formData, contato_nome: e.target.value })}
+                  placeholder="Ex: Juliana Vendas"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Telefone / WhatsApp</Label>
+                <Input
+                  value={formData.telefone}
+                  onChange={(e) =>
+                    setFormData({ ...formData, telefone: formatPhone(e.target.value) })
+                  }
+                  placeholder="(00) 00000-0000"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">E-mail</Label>
+                <Input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  placeholder="comercial@fornecedor.com.br"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Cidade</Label>
+                <Input
+                  value={formData.cidade}
+                  onChange={(e) => setFormData({ ...formData, cidade: e.target.value })}
+                  placeholder="São Paulo"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Estado (UF)</Label>
+                <Input
+                  value={formData.uf}
+                  onChange={(e) => setFormData({ ...formData, uf: e.target.value.toUpperCase() })}
+                  maxLength={2}
+                  placeholder="SP"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="sm:col-span-2 space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Observações / Condições Comerciais
+                </Label>
+                <Textarea
+                  value={formData.observacoes}
+                  onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
+                  placeholder="Prazo padrão de faturamento (28 dias), chave PIX, limites..."
+                  className="text-xs min-h-[60px]"
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDialogOpen(false)}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" className="bg-blue-900 hover:bg-blue-950 text-white text-xs">
+                Salvar Fornecedor
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Dialog */}
+      <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirmar Exclusão</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-slate-600">Deseja remover este fornecedor do cadastro?</p>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setDeleteId(null)}>
+              Cancelar
+            </Button>
+            <Button variant="destructive" onClick={handleDelete}>
+              Excluir
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

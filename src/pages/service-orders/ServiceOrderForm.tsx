@@ -1,7 +1,14 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { CustomerModel, ProductModel, ServiceOrderNoteModel, getNextSequence } from '@/types/erp'
+import {
+  CustomerModel,
+  ProductModel,
+  ServiceOrderNoteModel,
+  VehicleModel,
+  SerialNumberModel,
+  getNextSequence,
+} from '@/types/erp'
 import { formatCurrency, formatDateTime } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -35,6 +42,11 @@ import {
   Boxes,
   Loader2,
   CheckCircle2,
+  Car,
+  Camera,
+  PauseCircle,
+  PlayCircle,
+  QrCode,
 } from 'lucide-react'
 
 interface OSItem {
@@ -57,6 +69,8 @@ export default function ServiceOrderForm() {
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [usersList, setUsersList] = useState<{ id: string; name?: string; email: string }[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
+  const [vehicles, setVehicles] = useState<VehicleModel[]>([])
+  const [serials, setSerials] = useState<SerialNumberModel[]>([])
   const [notes, setNotes] = useState<ServiceOrderNoteModel[]>([])
   const [loading, setLoading] = useState(false)
   const [newNoteText, setNewNoteText] = useState('')
@@ -76,17 +90,31 @@ export default function ServiceOrderForm() {
   const [dataConclusao, setDataConclusao] = useState('')
   const [items, setItems] = useState<OSItem[]>([])
 
+  // Itens 17 e 18: Início, Fim, Foto, Pausas, Veículo, Número de Série
+  const [horaInicio, setHoraInicio] = useState('08:30')
+  const [horaFim, setHoraFim] = useState('17:30')
+  const [fotoUrl, setFotoUrl] = useState('')
+  const [veiculoUtilizado, setVeiculoUtilizado] = useState('')
+  const [numeroSerieInstalado, setNumeroSerieInstalado] = useState('')
+  const [pausas, setPausas] = useState<{ inicio: string; fim?: string; motivo: string }[]>([])
+  const [novaPausaMotivo, setNovaPausaMotivo] = useState('')
+  const [pausaEmAndamento, setPausaEmAndamento] = useState(false)
+
   useEffect(() => {
     const init = async () => {
       try {
-        const [custRes, usersRes, prodRes] = await Promise.all([
+        const [custRes, usersRes, prodRes, vehRes, serRes] = await Promise.all([
           pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
           pb.collection('users').getFullList(),
           pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
+          pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa' }),
+          pb.collection('serial_numbers').getFullList<SerialNumberModel>({ sort: 'numero_serie' }),
         ])
         setCustomers(custRes)
         setUsersList(usersRes as any)
         setProducts(prodRes)
+        setVehicles(vehRes)
+        setSerials(serRes)
 
         if (id) {
           const rec = await pb.collection('service_orders').getOne(id)
@@ -98,6 +126,12 @@ export default function ServiceOrderForm() {
           setStatus(rec.status || 'Aberta')
           setDataAbertura(rec.data_abertura ? rec.data_abertura.slice(0, 10) : '')
           setDataConclusao(rec.data_conclusao ? rec.data_conclusao.slice(0, 10) : '')
+          setHoraInicio(rec.hora_inicio || '08:30')
+          setHoraFim(rec.hora_fim || '17:30')
+          setFotoUrl(rec.foto_url || '')
+          setVeiculoUtilizado(rec.veiculo_utilizado || '')
+          setNumeroSerieInstalado(rec.numero_serie_instalado || '')
+          if (Array.isArray(rec.pausas_json)) setPausas(rec.pausas_json)
 
           // Carregar Itens da OS
           const osItems = await pb.collection('service_order_items').getFullList({
@@ -215,6 +249,12 @@ export default function ServiceOrderForm() {
             ? dataConclusao || new Date().toISOString().slice(0, 10)
             : dataConclusao || null,
         total: totalOS,
+        hora_inicio: horaInicio,
+        hora_fim: horaFim,
+        foto_url: fotoUrl,
+        veiculo_utilizado: veiculoUtilizado,
+        numero_serie_instalado: numeroSerieInstalado,
+        pausas_json: pausas,
       }
 
       let osId = id
@@ -455,6 +495,190 @@ export default function ServiceOrderForm() {
                 onChange={(e) => setDataConclusao(e.target.value)}
                 className="h-9 text-xs"
               />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Item 18: Início, Fim, Foto, Pausas e Veículo Utilizado */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100">
+            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Clock className="h-4 w-4 text-blue-900" />
+              Controle de Execução em Campo (Item 18 & 17)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Hora Início da Atividade
+                </Label>
+                <Input
+                  type="time"
+                  value={horaInicio}
+                  onChange={(e) => setHoraInicio(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Hora Fim da Atividade
+                </Label>
+                <Input
+                  type="time"
+                  value={horaFim}
+                  onChange={(e) => setHoraFim(e.target.value)}
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                  <Car className="h-3.5 w-3.5 text-blue-900" /> Veículo Utilizado
+                </Label>
+                <Select
+                  value={veiculoUtilizado || 'none'}
+                  onValueChange={(val) => setVeiculoUtilizado(val === 'none' ? '' : val)}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Selecione o veículo..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Nenhum veículo alocado</SelectItem>
+                    {vehicles.map((v) => (
+                      <SelectItem key={v.id} value={`${v.placa} - ${v.marca_modelo}`}>
+                        {v.placa} ({v.marca_modelo})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Item 17: Número de série instalado */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                  <QrCode className="h-3.5 w-3.5 text-blue-900" /> Nº de Série Instalado
+                </Label>
+                <Input
+                  value={numeroSerieInstalado}
+                  onChange={(e) => setNumeroSerieInstalado(e.target.value)}
+                  placeholder="Ex: SN-CAM-01992"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            {/* Foto do Serviço / Evidência */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                <Camera className="h-3.5 w-3.5 text-blue-900" /> Foto da Instalação / Registro em
+                Campo (URL)
+              </Label>
+              <div className="flex gap-3 items-center">
+                <Input
+                  value={fotoUrl}
+                  onChange={(e) => setFotoUrl(e.target.value)}
+                  placeholder="https://exemplo.com/foto-painel-cftv.jpg"
+                  className="h-9 text-xs flex-1"
+                />
+                {fotoUrl && (
+                  <div className="h-9 w-9 rounded border overflow-hidden shrink-0 bg-slate-100 flex items-center justify-center">
+                    <img
+                      src={fotoUrl}
+                      alt="Foto OS"
+                      className="h-full w-full object-cover"
+                      onError={(e) => {
+                        ;(e.target as HTMLElement).style.display = 'none'
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Controle de Pausas (Item 18) */}
+            <div className="p-3 bg-slate-50 border rounded space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <PauseCircle className="h-4 w-4 text-amber-600" /> Registro de Pausas na Atividade
+                </span>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={novaPausaMotivo}
+                    onChange={(e) => setNovaPausaMotivo(e.target.value)}
+                    placeholder="Motivo (Ex: Almoço / Chuva / Falta de energia)"
+                    className="h-7 text-xs w-60 bg-white"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      if (!novaPausaMotivo.trim()) return
+                      const nowTime = new Date().toLocaleTimeString('pt-BR', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                      setPausas((prev) => [
+                        ...prev,
+                        { inicio: nowTime, fim: '', motivo: novaPausaMotivo },
+                      ])
+                      setNovaPausaMotivo('')
+                    }}
+                    className="h-7 text-[11px] bg-amber-600 hover:bg-amber-700 text-white"
+                  >
+                    + Iniciar Pausa
+                  </Button>
+                </div>
+              </div>
+
+              {pausas.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  {pausas.map((p, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between text-xs bg-white p-2 rounded border"
+                    >
+                      <span className="text-slate-700 font-medium">{p.motivo}</span>
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono text-slate-500">Início: {p.inicio}</span>
+                        {p.fim ? (
+                          <span className="font-mono text-slate-500">Fim: {p.fim}</span>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              const nowTime = new Date().toLocaleTimeString('pt-BR', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                              setPausas((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, fim: nowTime } : item,
+                                ),
+                              )
+                            }}
+                            className="h-6 text-[10px] text-emerald-700 border-emerald-300"
+                          >
+                            Finalizar Pausa
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setPausas((prev) => prev.filter((_, i) => i !== idx))}
+                          className="h-5 w-5 text-slate-400 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>
