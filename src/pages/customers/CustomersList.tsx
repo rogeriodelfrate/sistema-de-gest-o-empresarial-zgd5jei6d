@@ -169,8 +169,8 @@ export default function CustomersList() {
                             </span>
                           )}
                           {c.contato_nome && (
-                            <span className="text-[11px] text-blue-800 font-medium block">
-                              Contato: {c.contato_nome}
+                            <span className="text-[11px] text-blue-700 font-semibold block">
+                              A/C: {c.contato_nome}
                             </span>
                           )}
                         </div>

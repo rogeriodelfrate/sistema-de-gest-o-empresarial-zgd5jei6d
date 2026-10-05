@@ -26,6 +26,7 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useToast } from '@/hooks/use-toast'
 import { ArrowLeft, Save, Loader2, Info, Calculator, Image as ImageIcon } from 'lucide-react'
+import { SafeProductImage } from '@/components/products/SafeProductImage'
 
 const UNIDADES = ['UN', 'Pç', 'CX', 'M', 'BR', 'KG', 'M²', 'H', 'DIA', 'MÊS', 'SERVIÇO']
 
@@ -39,6 +40,7 @@ export default function ProductForm() {
   const [subgroups, setSubgroups] = useState<ProductSubgroupModel[]>([])
   const [suppliers, setSuppliers] = useState<SupplierModel[]>([])
   const [priceTables, setPriceTables] = useState<PriceTableModel[]>([])
+  const [manufacturers, setManufacturers] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
 
   // Modo de formação de preço: 'manual', 'markup', 'margem'
@@ -76,16 +78,41 @@ export default function ProductForm() {
   useEffect(() => {
     const init = async () => {
       try {
-        const [groupsRes, subRes, suppRes, ptRes] = await Promise.all([
+        const [groupsRes, subRes, suppRes, ptRes, prodsRes] = await Promise.all([
           pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
           pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({ sort: 'nome' }),
           pb.collection('suppliers').getFullList<SupplierModel>({ sort: 'nome_razao' }),
           pb.collection('price_tables').getFullList<PriceTableModel>({ sort: 'nome' }),
+          pb.collection('products').getFullList({ fields: 'fabricante' }),
         ])
         setGroups(groupsRes)
         setSubgroups(subRes)
         setSuppliers(suppRes)
         setPriceTables(ptRes)
+
+        // Extrair fabricantes existentes do banco + defaults do setor
+        const existingMfs = new Set<string>([
+          'Intelbras',
+          'Hikvision',
+          'Condutti',
+          'Dahua',
+          'Linear-HCS',
+          'Control iD',
+          'PPA',
+          'Garen',
+          'Nice',
+          'Furukawa',
+          'Schneider Electric',
+          'Siemens',
+          'Legrand',
+          'Tigre',
+        ])
+        prodsRes.forEach((p: any) => {
+          if (p.fabricante && p.fabricante.trim()) {
+            existingMfs.add(p.fabricante.trim())
+          }
+        })
+        setManufacturers(Array.from(existingMfs).sort())
 
         if (id) {
           const rec = await pb.collection('products').getOne(id)
@@ -419,7 +446,7 @@ export default function ProductForm() {
                 </Label>
                 <Input
                   type="number"
-                  step="0.01"
+                  step="any"
                   min="0"
                   value={formData.custo_unitario || ''}
                   onChange={(e) => {
@@ -435,36 +462,48 @@ export default function ProductForm() {
 
               {pricingMode === 'markup' ? (
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-blue-900">
-                    Multiplicador Markup (Ex: 1.5 = +50%)
-                  </Label>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold text-blue-900">
+                      Markup (Ex: 1,47 ou 1.5)
+                    </Label>
+                    <span className="text-[10px] text-blue-700 font-mono">
+                      Qualquer decimal livre
+                    </span>
+                  </div>
                   <Input
                     type="number"
-                    step="0.05"
-                    min="1"
-                    value={formData.markup || ''}
-                    onChange={(e) =>
-                      handleApplyMarkup(parseFloat(e.target.value) || 1, formData.custo_unitario)
-                    }
-                    placeholder="1.50"
+                    step="any"
+                    min="0.01"
+                    value={formData.markup ?? ''}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value)
+                      handleApplyMarkup(isNaN(val) ? 0 : val, formData.custo_unitario)
+                    }}
+                    placeholder="1.47"
                     className="h-9 text-xs font-mono font-bold text-blue-900 border-blue-300"
                   />
                 </div>
               ) : pricingMode === 'margem' ? (
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-emerald-900">
-                    Margem Desejada (%)
-                  </Label>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold text-emerald-900">
+                      Margem Desejada (%)
+                    </Label>
+                    <span className="text-[10px] text-emerald-700 font-mono">
+                      Qualquer decimal livre
+                    </span>
+                  </div>
                   <Input
                     type="number"
-                    step="1"
-                    min="1"
-                    max="99"
-                    value={targetMargin || ''}
-                    onChange={(e) =>
-                      handleApplyMargin(parseFloat(e.target.value) || 0, formData.custo_unitario)
-                    }
-                    placeholder="40"
+                    step="any"
+                    min="0.01"
+                    max="99.99"
+                    value={targetMargin ?? ''}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value)
+                      handleApplyMargin(isNaN(val) ? 0 : val, formData.custo_unitario)
+                    }}
+                    placeholder="32.50"
                     className="h-9 text-xs font-mono font-bold text-emerald-900 border-emerald-300"
                   />
                 </div>
@@ -486,14 +525,14 @@ export default function ProductForm() {
                 </Label>
                 <Input
                   type="number"
-                  step="0.01"
+                  step="any"
                   min="0"
                   value={formData.preco_venda || ''}
                   onChange={(e) => {
                     const p = parseFloat(e.target.value) || 0
                     const mk =
                       formData.custo_unitario > 0
-                        ? Number((p / formData.custo_unitario).toFixed(2))
+                        ? Number((p / formData.custo_unitario).toFixed(4))
                         : 1
                     setFormData({ ...formData, preco_venda: p, markup: mk })
                   }}
@@ -557,14 +596,38 @@ export default function ProductForm() {
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Fabricante / Marca com Combobox Criativo (Item 4) */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Fabricante / Marca</Label>
-              <Input
-                value={formData.fabricante}
-                onChange={(e) => setFormData({ ...formData, fabricante: e.target.value })}
-                placeholder="Ex: Intelbras, Hikvision, Condutti..."
-                className="h-9 text-xs"
-              />
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold text-slate-700">Fabricante / Marca</Label>
+                <span className="text-[10px] text-slate-400">Selecione ou digite novo</span>
+              </div>
+              <div className="space-y-1">
+                <Input
+                  value={formData.fabricante}
+                  onChange={(e) => setFormData({ ...formData, fabricante: e.target.value })}
+                  placeholder="Ex: Intelbras, Hikvision, Condutti..."
+                  className="h-9 text-xs"
+                />
+                <Select
+                  value={manufacturers.includes(formData.fabricante) ? formData.fabricante : 'none'}
+                  onValueChange={(val) => {
+                    if (val !== 'none') setFormData({ ...formData, fabricante: val })
+                  }}
+                >
+                  <SelectTrigger className="h-7 text-[11px] bg-slate-50 text-slate-600">
+                    <SelectValue placeholder="Ou selecione fabricante cadastrado..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Selecione da lista de marcas...</SelectItem>
+                    {manufacturers.map((m) => (
+                      <SelectItem key={m} value={m} className="text-xs">
+                        {m}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -604,31 +667,40 @@ export default function ProductForm() {
               />
             </div>
 
-            {/* Foto por URL (Item 23) */}
-            <div className="md:col-span-3 space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <ImageIcon className="h-3.5 w-3.5" /> Foto do Produto (Cole o Link da Internet)
-              </Label>
+            {/* Foto por URL (Item 2 & 23) */}
+            <div className="md:col-span-3 space-y-2 bg-slate-50 p-3 rounded-lg border border-slate-200">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                  <ImageIcon className="h-4 w-4 text-teal-700" /> Foto do Produto (Link de Imagem na
+                  Internet)
+                </Label>
+                <span className="text-[10px] text-slate-500">
+                  Aceita http:// ou https:// (JPG, PNG, WebP)
+                </span>
+              </div>
               <div className="flex gap-3 items-center">
                 <Input
                   value={formData.foto_url}
                   onChange={(e) => setFormData({ ...formData, foto_url: e.target.value })}
-                  placeholder="https://exemplo.com/imagem-produto.jpg"
-                  className="h-9 text-xs flex-1"
+                  placeholder="https://exemplo.com/fotos/camera-ip.jpg"
+                  className="h-9 text-xs flex-1 bg-white"
                 />
-                {formData.foto_url && (
-                  <div className="h-9 w-9 rounded border overflow-hidden shrink-0 bg-slate-100 flex items-center justify-center">
-                    <img
-                      src={formData.foto_url}
-                      alt="Prévia"
-                      className="h-full w-full object-cover"
-                      onError={(e) => {
-                        ;(e.target as HTMLElement).style.display = 'none'
-                      }}
-                    />
-                  </div>
-                )}
+                <div className="shrink-0">
+                  <SafeProductImage
+                    src={formData.foto_url}
+                    alt={formData.nome || 'Prévia da foto'}
+                    className="h-14 w-14 rounded-md border-2 border-teal-600/40 object-cover shadow-xs"
+                    fallbackClassName="h-14 w-14 rounded-md bg-white border border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-400 text-[9px]"
+                    iconSize="md"
+                  />
+                </div>
               </div>
+              {formData.foto_url && (
+                <p className="text-[11px] text-teal-700 font-medium">
+                  ✓ Foto configurada — aparecerá nos orçamentos, listas e propostas técnicas
+                  comerciais.
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>

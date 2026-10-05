@@ -41,10 +41,10 @@ export default function FiscalModule() {
   const { toast } = useToast()
 
   const [formData, setFormData] = useState({
-    empresa_razao_social: '',
-    empresa_cnpj: '',
-    empresa_ie: '',
-    empresa_im: '',
+    empresa_razao_social: 'RD ENGENHARIA E SEGURANÇA LTDA',
+    empresa_cnpj: '34.324.237/0001-40',
+    empresa_ie: '126.453.909.116',
+    empresa_im: '554433',
     regime_tributario: 'Simples Nacional' as any,
     aliquota_padrao_icms: 18,
     aliquota_padrao_ipi: 0,
@@ -79,10 +79,10 @@ export default function FiscalModule() {
         const s = fsRes[0]
         setSettings(s)
         setFormData({
-          empresa_razao_social: s.empresa_razao_social || '',
-          empresa_cnpj: s.empresa_cnpj || '',
-          empresa_ie: s.empresa_ie || '',
-          empresa_im: s.empresa_im || '',
+          empresa_razao_social: s.empresa_razao_social || 'RD ENGENHARIA E SEGURANÇA LTDA',
+          empresa_cnpj: formatCPFCNPJ(s.empresa_cnpj || '34.324.237/0001-40'),
+          empresa_ie: s.empresa_ie || '126.453.909.116',
+          empresa_im: s.empresa_im || '554433',
           regime_tributario: s.regime_tributario || 'Simples Nacional',
           aliquota_padrao_icms: s.aliquota_padrao_icms ?? 18,
           aliquota_padrao_ipi: s.aliquota_padrao_ipi ?? 0,

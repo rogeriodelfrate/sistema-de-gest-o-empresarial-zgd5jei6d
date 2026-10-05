@@ -428,17 +428,26 @@ export default function CustomerForm() {
                 />
               </div>
 
-              {/* Item 3: Nome do Contato */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Nome do Contato Principal
-                </Label>
+              {/* Item 1: Nome do Contato / Aos cuidados de */}
+              <div className="space-y-1.5 md:col-span-2 bg-blue-50/50 p-3 rounded-md border border-blue-100">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                    Nome do Contato Principal (A/C — Propostas e Orçamentos)
+                  </Label>
+                  <span className="text-[10px] text-blue-700 font-medium">
+                    Aos cuidados de quem encaminhar
+                  </span>
+                </div>
                 <Input
                   value={formData.contato_nome}
                   onChange={(e) => setFormData({ ...formData, contato_nome: e.target.value })}
-                  placeholder="Ex: Carlos Oliveira (Síndico / Gerente de Compras)"
-                  className="h-9 text-xs"
+                  placeholder="Ex: Carlos Oliveira (Síndico / Gerente de Compras / Eng. Responsável)"
+                  className="h-9 text-xs bg-white border-blue-200"
                 />
+                <p className="text-[10px] text-slate-500">
+                  Este nome aparecerá com destaque na seção "Aos cuidados de" no cabeçalho das
+                  propostas comerciais.
+                </p>
               </div>
 
               {formData.tipo === 'PJ' && (

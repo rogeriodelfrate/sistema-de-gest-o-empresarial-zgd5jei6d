@@ -17,7 +17,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, Search, Edit2, Trash2, FolderPlus, Package, Wrench } from 'lucide-react'
+import {
+  Plus,
+  Search,
+  Edit2,
+  Trash2,
+  FolderPlus,
+  Package,
+  Wrench,
+  Image as ImageIcon,
+} from 'lucide-react'
+import { SafeProductImage } from '@/components/products/SafeProductImage'
 
 export default function ProductsList() {
   const [products, setProducts] = useState<ProductModel[]>([])
@@ -178,6 +188,7 @@ export default function ProductsList() {
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                 <tr>
+                  <th className="px-3 py-3 w-12 text-center">Foto</th>
                   <th className="px-4 py-3">Código</th>
                   <th className="px-4 py-3">Nome / Descrição</th>
                   <th className="px-4 py-3">Grupo</th>
@@ -196,6 +207,14 @@ export default function ProductsList() {
 
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="px-3 py-3.5 text-center">
+                        <SafeProductImage
+                          src={p.foto_url}
+                          alt={p.nome}
+                          className="h-10 w-10 rounded border border-slate-200 object-cover mx-auto"
+                          fallbackClassName="h-10 w-10 rounded bg-slate-100 flex items-center justify-center text-slate-400 border border-slate-200 mx-auto"
+                        />
+                      </td>
                       <td className="px-4 py-3.5 font-mono font-semibold text-slate-900">
                         {p.codigo}
                       </td>
@@ -303,7 +322,7 @@ export default function ProductsList() {
                 })}
                 {!loading && filteredProducts.length === 0 && (
                   <tr>
-                    <td colSpan={canSeeCost ? 9 : 8} className="py-8 text-center text-slate-400">
+                    <td colSpan={canSeeCost ? 10 : 9} className="py-8 text-center text-slate-400">
                       Nenhum produto ou serviço encontrado.
                     </td>
                   </tr>

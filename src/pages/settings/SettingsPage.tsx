@@ -55,17 +55,18 @@ export default function SettingsPage() {
   // Company Settings
   const [companySettings, setCompanySettings] = useState<CompanySettingsModel | null>(null)
   const [companyForm, setCompanyForm] = useState({
-    nome: '',
-    cnpj: '',
-    ie: '',
-    endereco: '',
-    email_contato: '',
-    telefone: '',
-    slogan: '',
-    responsavel_tecnico: '',
-    crea_responsavel: '',
-    chave_pix: '',
-    dados_bancarios: '',
+    nome: 'RD ENGENHARIA E SEGURANÇA',
+    cnpj: '34.324.237/0001-40',
+    ie: '126.453.909.116',
+    endereco: 'São Paulo - SP',
+    email_contato: 'contato@rdengenharia.com.br',
+    telefone: '(11) 4002-8922',
+    slogan: 'Engenharia Elétrica, CFTV e Controle de Acesso',
+    responsavel_tecnico: 'Rogerio Del Frate',
+    crea_responsavel: 'CREA-SP 5062839210',
+    chave_pix: '34.324.237/0001-40',
+    dados_bancarios: 'Banco Itaú Ag 1234 C/C 56789-0',
+    logo_url: '',
     texto_padrao_proposta: '',
     texto_padrao_garantia: '',
     texto_padrao_pagamento: '',
@@ -96,17 +97,18 @@ export default function SettingsPage() {
       if (res.length > 0) {
         setCompanySettings(res[0])
         setCompanyForm({
-          nome: res[0].nome || '',
-          cnpj: res[0].cnpj || '',
-          ie: res[0].ie || '',
-          endereco: res[0].endereco || '',
-          email_contato: res[0].email_contato || '',
-          telefone: res[0].telefone || '',
-          slogan: res[0].slogan || '',
-          responsavel_tecnico: res[0].responsavel_tecnico || '',
-          crea_responsavel: res[0].crea_responsavel || '',
-          chave_pix: res[0].chave_pix || '',
-          dados_bancarios: res[0].dados_bancarios || '',
+          nome: res[0].nome || 'RD ENGENHARIA E SEGURANÇA',
+          cnpj: formatCPFCNPJ(res[0].cnpj || '34.324.237/0001-40'),
+          ie: res[0].ie || '126.453.909.116',
+          endereco: res[0].endereco || 'São Paulo - SP',
+          email_contato: res[0].email_contato || 'contato@rdengenharia.com.br',
+          telefone: res[0].telefone || '(11) 4002-8922',
+          slogan: res[0].slogan || 'Engenharia Elétrica, CFTV e Controle de Acesso',
+          responsavel_tecnico: res[0].responsavel_tecnico || 'Rogerio Del Frate',
+          crea_responsavel: res[0].crea_responsavel || 'CREA-SP 5062839210',
+          chave_pix: res[0].chave_pix || '34.324.237/0001-40',
+          dados_bancarios: res[0].dados_bancarios || 'Banco Itaú Ag 1234 C/C 56789-0',
+          logo_url: res[0].logo_url || '',
           texto_padrao_proposta: res[0].texto_padrao_proposta || '',
           texto_padrao_garantia: res[0].texto_padrao_garantia || '',
           texto_padrao_pagamento: res[0].texto_padrao_pagamento || '',
@@ -441,6 +443,49 @@ export default function SettingsPage() {
                     placeholder="Banco Santander Ag 3412 C/C..."
                     className="h-9 text-xs"
                   />
+                </div>
+
+                {/* Textos Padrão Configuráveis (Item 1) */}
+                {/* Logo da Empresa para Documentos (Item 8) */}
+                <div className="md:col-span-2 space-y-2 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Building className="h-4 w-4 text-teal-700" /> Logotipo Oficial da Empresa
+                      (Cabeçalho da Proposta)
+                    </Label>
+                    <span className="text-[10px] text-slate-500">
+                      Link direto ou imagem externa (PNG com fundo transparente recomendado)
+                    </span>
+                  </div>
+                  <div className="flex gap-3 items-center">
+                    <Input
+                      value={companyForm.logo_url}
+                      onChange={(e) => setCompanyForm({ ...companyForm, logo_url: e.target.value })}
+                      placeholder="https://exemplo.com/logo-rd.png ou cole o link enviado"
+                      className="h-9 text-xs flex-1 bg-white"
+                    />
+                    {companyForm.logo_url ? (
+                      <div className="h-12 w-28 bg-white rounded border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                        <img
+                          src={companyForm.logo_url}
+                          alt="Logo da Empresa"
+                          className="max-h-full max-w-full object-contain"
+                          onError={(e) => {
+                            ;(e.target as HTMLElement).style.display = 'none'
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <div className="h-12 w-28 rounded border border-dashed border-slate-300 bg-slate-100 flex items-center justify-center text-[10px] text-slate-400 font-bold shrink-0">
+                        RD Monograma
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    O logo aparecerá no topo de todas as propostas comerciais ao lado da
+                    identificação corporativa da RD. Se vazio, o sistema apresenta o monograma
+                    corporativo de alta definição.
+                  </p>
                 </div>
 
                 {/* Textos Padrão Configuráveis (Item 1) */}

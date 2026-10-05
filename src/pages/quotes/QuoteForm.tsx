@@ -38,6 +38,7 @@ import {
   Layers,
   Sparkles,
 } from 'lucide-react'
+import { SafeProductImage } from '@/components/products/SafeProductImage'
 
 interface FormItem {
   id?: string
@@ -49,6 +50,7 @@ interface FormItem {
   desconto: number
   subtotal: number
   tipo: 'produto' | 'servico'
+  foto_url?: string
 }
 
 interface FormGroup {
@@ -183,6 +185,7 @@ export default function QuoteForm() {
             desconto: it.desconto_percentual || 0,
             subtotal: it.subtotal || 0,
             tipo: it.tipo_item || 'produto',
+            foto_url: it.expand?.produto?.foto_url || '',
           })
         })
 
@@ -278,6 +281,7 @@ export default function QuoteForm() {
       desconto: 0,
       subtotal: prod.preco_venda || 0,
       tipo: prod.tipo === 'Produto' ? 'produto' : 'servico',
+      foto_url: prod.foto_url || '',
     }
 
     setEnvironments((prev) =>
@@ -719,14 +723,21 @@ export default function QuoteForm() {
                                   key={itIdx}
                                   className="grid grid-cols-12 gap-2 items-center text-xs bg-slate-50/70 p-2 rounded border border-slate-100"
                                 >
-                                  <div className="col-span-12 sm:col-span-4">
+                                  <div className="col-span-12 sm:col-span-4 flex items-center gap-2">
+                                    <SafeProductImage
+                                      src={it.foto_url}
+                                      alt={it.nome}
+                                      className="h-8 w-8 rounded border border-slate-200 object-cover shrink-0"
+                                      fallbackClassName="h-8 w-8 rounded bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0"
+                                      iconSize="sm"
+                                    />
                                     <Input
                                       value={it.nome}
                                       onChange={(e) =>
                                         updateItem(envIdx, grpIdx, itIdx, { nome: e.target.value })
                                       }
                                       placeholder="Descrição do item..."
-                                      className="h-8 text-xs bg-white font-medium"
+                                      className="h-8 text-xs bg-white font-medium flex-1"
                                     />
                                   </div>
                                   <div className="col-span-3 sm:col-span-2">

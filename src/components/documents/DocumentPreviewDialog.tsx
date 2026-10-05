@@ -58,8 +58,8 @@ export default function DocumentPreviewDialog({
   const [company, setCompany] = useState<CompanySettingsModel | null>(null)
   const [templates, setTemplates] = useState<DocTemplateModel[]>([])
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('')
-  const [includeCover, setIncludeCover] = useState(true)
-  const [selectedCoverModel, setSelectedCoverModel] = useState<string>('Classica RD Azul')
+  const [includeCover, setIncludeCover] = useState(false)
+  const [selectedCoverModel, setSelectedCoverModel] = useState<string>('Sem Capa')
 
   useEffect(() => {
     if (open) {
@@ -106,34 +106,12 @@ export default function DocumentPreviewDialog({
           </div>
 
           <div className="flex items-center gap-4">
-            {/* Opção Capa (Item 2) */}
-            <div className="flex items-center gap-2 text-xs">
-              <Switch id="includeCover" checked={includeCover} onCheckedChange={setIncludeCover} />
-              <Label htmlFor="includeCover" className="cursor-pointer text-slate-700 font-medium">
-                Incluir Capa
-              </Label>
-            </div>
-
-            {includeCover && (
-              <Select value={selectedCoverModel} onValueChange={setSelectedCoverModel}>
-                <SelectTrigger className="h-8 text-xs w-48 bg-slate-50">
-                  <SelectValue placeholder="Modelo de Capa..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Classica RD Azul">Clássica RD Azul</SelectItem>
-                  <SelectItem value="Moderna Minimalista">Moderna Minimalista</SelectItem>
-                  <SelectItem value="Corporativa Escura">Corporativa Escura</SelectItem>
-                  <SelectItem value="Clean Simples">Clean Simples</SelectItem>
-                </SelectContent>
-              </Select>
-            )}
-
             <Button
               size="sm"
               onClick={() => window.print()}
               className="bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold h-8"
             >
-              <Printer className="mr-1.5 h-3.5 w-3.5" /> Imprimir
+              <Printer className="mr-1.5 h-3.5 w-3.5" /> Imprimir / PDF
             </Button>
           </div>
         </DialogHeader>

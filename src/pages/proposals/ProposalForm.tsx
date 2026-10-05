@@ -49,7 +49,7 @@ export default function ProposalForm() {
     meses_locacao: 36,
     taxa_implantacao: 0,
     indice_reajuste: 'IPCA',
-    modelo_capa: 'Classica RD Azul',
+    modelo_capa: 'Sem Capa',
     condicoes_pagamento_texto: '',
     condicoes_garantia_texto: '',
     observacoes_padrao_texto: '',
@@ -84,7 +84,7 @@ export default function ProposalForm() {
             meses_locacao: rec.meses_locacao || 36,
             taxa_implantacao: rec.taxa_implantacao || 0,
             indice_reajuste: rec.indice_reajuste || 'IPCA',
-            modelo_capa: rec.modelo_capa || 'Classica RD Azul',
+            modelo_capa: rec.modelo_capa || 'Sem Capa',
             condicoes_pagamento_texto: rec.condicoes_pagamento_texto || '',
             condicoes_garantia_texto: rec.condicoes_garantia_texto || '',
             observacoes_padrao_texto: rec.observacoes_padrao_texto || '',
@@ -302,27 +302,6 @@ export default function ProposalForm() {
                   <SelectItem value="Aceita">Aceita</SelectItem>
                   <SelectItem value="Rejeitada">Rejeitada</SelectItem>
                   <SelectItem value="Contrato Gerado">Contrato Gerado</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Item 2: Seleção de Capa */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                <Layers className="h-3.5 w-3.5 text-blue-900" /> Modelo de Capa (Item 2)
-              </Label>
-              <Select
-                value={formData.modelo_capa}
-                onValueChange={(val) => setFormData({ ...formData, modelo_capa: val })}
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Classica RD Azul">Clássica RD Azul (Oficial)</SelectItem>
-                  <SelectItem value="Moderna Minimalista">Moderna Minimalista</SelectItem>
-                  <SelectItem value="Corporativa Escura">Corporativa Escura</SelectItem>
-                  <SelectItem value="Clean Simples">Clean Simples</SelectItem>
                 </SelectContent>
               </Select>
             </div>
