@@ -1,0 +1,259 @@
+import React, { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
+import pb from '@/lib/pocketbase/client'
+import { ContractModel } from '@/types/erp'
+import { formatCurrency, formatDate } from '@/lib/formatters'
+import { useAuth } from '@/contexts/AuthContext'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Card, CardContent } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { useToast } from '@/hooks/use-toast'
+import { Plus, Search, Edit2, Trash2, ArrowLeft, RefreshCw, Zap } from 'lucide-react'
+
+export default function ContractsList() {
+  const [contracts, setContracts] = useState<ContractModel[]>([])
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [loading, setLoading] = useState(true)
+  const [deleteId, setDeleteId] = useState<string | null>(null)
+
+  const { hasPermission } = useAuth()
+  const { toast } = useToast()
+
+  const loadContracts = async () => {
+    setLoading(true)
+    try {
+      const res = await pb.collection('contracts').getFullList<ContractModel>({
+        sort: '-created',
+        expand: 'cliente',
+      })
+      setContracts(res)
+    } catch (err) {
+      console.error(err)
+      toast({ title: 'Erro ao carregar contratos', variant: 'destructive' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadContracts()
+  }, [])
+
+  const handleDelete = async () => {
+    if (!deleteId) return
+    try {
+      await pb.collection('contracts').delete(deleteId)
+      toast({ title: 'Contrato removido com sucesso.' })
+      setDeleteId(null)
+      loadContracts()
+    } catch (err: any) {
+      toast({ title: 'Erro ao remover', description: err?.message, variant: 'destructive' })
+    }
+  }
+
+  const filtered = contracts.filter((c) => {
+    const matchesSearch =
+      c.numero.toLowerCase().includes(search.toLowerCase()) ||
+      (c.nome || '').toLowerCase().includes(search.toLowerCase()) ||
+      (c.expand?.cliente?.nome_razao || '').toLowerCase().includes(search.toLowerCase())
+    const matchesStatus = statusFilter === 'all' || c.status === statusFilter
+    return matchesSearch && matchesStatus
+  })
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Link to="/propostas-contratos">
+            <Button variant="ghost" size="icon" className="h-9 w-9 text-slate-600">
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+          </Link>
+          <div>
+            <h2 className="text-xl font-bold tracking-tight text-slate-900">
+              Contratos & Recorrência
+            </h2>
+            <p className="text-xs text-slate-500">
+              Gerencie contratos vigentes com automação horária para faturamento e emissão de notas.
+            </p>
+          </div>
+        </div>
+        {hasPermission('propostas', 'create') && (
+          <Link to="/propostas-contratos/contratos/novo">
+            <Button
+              size="sm"
+              className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
+            >
+              <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Contrato
+            </Button>
+          </Link>
+        )}
+      </div>
+
+      {/* Filter Bar */}
+      <Card className="border-slate-200 shadow-sm">
+        <CardContent className="p-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <Input
+                placeholder="Buscar por número, nome ou cliente..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="pl-9 text-xs h-9"
+              />
+            </div>
+            <div>
+              <select
+                className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="all">Todos os Status</option>
+                <option value="Ativo">Ativo</option>
+                <option value="Pausado">Pausado</option>
+                <option value="Encerrado">Encerrado</option>
+                <option value="Cancelado">Cancelado</option>
+              </select>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Table */}
+      <Card className="border-slate-200 shadow-sm">
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-3">Número</th>
+                  <th className="px-4 py-3">Contrato / Objeto</th>
+                  <th className="px-4 py-3">Cliente</th>
+                  <th className="px-4 py-3 text-right">Valor Mensal</th>
+                  <th className="px-4 py-3">Período</th>
+                  <th className="px-4 py-3 text-center">Automação NF</th>
+                  <th className="px-4 py-3 text-center">Status</th>
+                  <th className="px-4 py-3 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((c) => (
+                  <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
+                      {c.numero}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className="font-semibold text-slate-900 block">
+                        {c.nome || 'Contrato Padrão'}
+                      </span>
+                      {c.descricao && (
+                        <span className="text-[11px] text-slate-400 block truncate max-w-[200px]">
+                          {c.descricao}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 font-medium text-slate-800">
+                      {c.expand?.cliente?.nome_razao || '-'}
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-bold text-slate-900">
+                      {formatCurrency(c.valor_mensal)}
+                    </td>
+                    <td className="px-4 py-3.5 text-slate-500">
+                      {formatDate(c.data_inicio)} até{' '}
+                      {c.data_fim ? formatDate(c.data_fim) : 'Indeterminado'}
+                    </td>
+                    <td className="px-4 py-3.5 text-center">
+                      {c.recorrente && c.automatico ? (
+                        <Badge className="bg-teal-100 text-teal-800 border-teal-200 flex items-center gap-1 mx-auto w-fit">
+                          <Zap className="h-3 w-3 text-amber-500" />
+                          <span>
+                            {c.intervalo || 'Mensal'} (Dia {c.dia_referencia || 1})
+                          </span>
+                        </Badge>
+                      ) : (
+                        <span className="text-slate-400 text-[11px]">Manual</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 text-center">
+                      <Badge
+                        className={
+                          c.status === 'Ativo'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : c.status === 'Pausado'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-slate-100 text-slate-700'
+                        }
+                      >
+                        {c.status || 'Ativo'}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3.5 text-right space-x-1">
+                      <Link to={`/propostas-contratos/contratos/${c.id}/editar`}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </Link>
+                      {hasPermission('propostas', 'delete') && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setDeleteId(c.id)}
+                          className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {!loading && filtered.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="py-8 text-center text-slate-400">
+                      Nenhum contrato cadastrado.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Delete Dialog */}
+      <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirmar Exclusão</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-slate-500">
+            Deseja excluir este contrato? Faturas geradas anteriormente serão preservadas no
+            financeiro.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteId(null)}>
+              Cancelar
+            </Button>
+            <Button variant="destructive" onClick={handleDelete}>
+              Excluir
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

@@ -1,0 +1,633 @@
+import React, { useState, useEffect } from 'react'
+import pb from '@/lib/pocketbase/client'
+import { FiscalSettingsModel, InvoiceModel } from '@/types/erp'
+import { formatCurrency, formatDate } from '@/lib/formatters'
+import { formatCPFCNPJ } from '@/lib/formatters'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { useToast } from '@/hooks/use-toast'
+import {
+  Receipt,
+  CheckCircle2,
+  AlertTriangle,
+  Send,
+  Save,
+  Loader2,
+  Key,
+  Building,
+  ShieldCheck,
+  RefreshCw,
+} from 'lucide-react'
+
+export default function FiscalModule() {
+  const [settings, setSettings] = useState<FiscalSettingsModel | null>(null)
+  const [draftInvoices, setDraftInvoices] = useState<InvoiceModel[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [testingConnection, setTestingConnection] = useState(false)
+  const [emittingId, setEmittingId] = useState<string | null>(null)
+
+  const { toast } = useToast()
+
+  const [formData, setFormData] = useState({
+    empresa_razao_social: '',
+    empresa_cnpj: '',
+    empresa_ie: '',
+    empresa_im: '',
+    regime_tributario: 'Simples Nacional' as any,
+    aliquota_padrao_icms: 18,
+    aliquota_padrao_ipi: 0,
+    provedor: 'nenhum' as 'nuvem_fiscal' | 'focus_nfe' | 'enotas' | 'nenhum',
+    ambiente: 'homologacao' as 'producao' | 'homologacao',
+    token_nuvem_fiscal: '',
+    client_id_focus: '',
+    client_secret_focus: '',
+    token_enotas: '',
+    conectado: false,
+    motivo_conexao: '',
+  })
+
+  const loadData = async () => {
+    setLoading(true)
+    try {
+      const [fsRes, draftsRes] = await Promise.all([
+        pb.collection('fiscal_settings').getFullList<FiscalSettingsModel>({
+          filter: 'singleton_key = "only"',
+        }),
+        pb.collection('invoices').getFullList<InvoiceModel>({
+          filter: 'status = "Rascunho"',
+          sort: '-created',
+          expand: 'cliente',
+        }),
+      ])
+
+      if (fsRes.length > 0) {
+        const s = fsRes[0]
+        setSettings(s)
+        setFormData({
+          empresa_razao_social: s.empresa_razao_social || '',
+          empresa_cnpj: s.empresa_cnpj || '',
+          empresa_ie: s.empresa_ie || '',
+          empresa_im: s.empresa_im || '',
+          regime_tributario: s.regime_tributario || 'Simples Nacional',
+          aliquota_padrao_icms: s.aliquota_padrao_icms ?? 18,
+          aliquota_padrao_ipi: s.aliquota_padrao_ipi ?? 0,
+          provedor: s.provedor || 'nenhum',
+          ambiente: s.ambiente || 'homologacao',
+          token_nuvem_fiscal: s.token_nuvem_fiscal || '',
+          client_id_focus: s.client_id_focus || '',
+          client_secret_focus: s.client_secret_focus || '',
+          token_enotas: s.token_enotas || '',
+          conectado: Boolean(s.conectado),
+          motivo_conexao: s.motivo_conexao || '',
+        })
+      }
+      setDraftInvoices(draftsRes)
+    } catch (err) {
+      console.error(err)
+      toast({ title: 'Erro ao carregar dados fiscais', variant: 'destructive' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadData()
+  }, [])
+
+  const handleSaveSettings = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    setSaving(true)
+    try {
+      if (settings?.id) {
+        await pb.collection('fiscal_settings').update(settings.id, formData)
+      } else {
+        await pb.collection('fiscal_settings').create({
+          singleton_key: 'only',
+          ...formData,
+        })
+      }
+      toast({ title: 'Configurações fiscais salvas com sucesso!' })
+      loadData()
+    } catch (err: any) {
+      toast({ title: 'Erro ao salvar', description: err?.message, variant: 'destructive' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleTestConnection = async () => {
+    // Primeiro salva as credenciais atuais
+    await handleSaveSettings()
+
+    setTestingConnection(true)
+    try {
+      const res = await pb.send('/backend/v1/fiscal/test-connection', {
+        method: 'POST',
+      })
+
+      if (res.ok) {
+        toast({
+          title: 'Conexão Estabelecida com Sucesso!',
+          description: res.message,
+        })
+        loadData()
+      } else {
+        toast({
+          title: 'Falha no teste de conexão',
+          description: res.error || 'Credenciais inválidas ou serviço inativo.',
+          variant: 'destructive',
+        })
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Falha no teste',
+        description: err?.message || 'Erro ao conectar ao provedor fiscal.',
+        variant: 'destructive',
+      })
+    } finally {
+      setTestingConnection(false)
+    }
+  }
+
+  const handleEmitDraft = async (invId: string) => {
+    if (!formData.conectado || formData.provedor === 'nenhum') {
+      toast({
+        title: 'Provedor Inativo',
+        description: 'Conecte um provedor antes de emitir notas reais.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setEmittingId(invId)
+    try {
+      const res = await pb.send('/backend/v1/fiscal/emit', {
+        method: 'POST',
+        body: { invoice_id: invId },
+      })
+
+      if (res.ok) {
+        toast({
+          title: 'Nota Fiscal Emitida!',
+          description: `Documento gerado: ${res.numero_provedor}`,
+        })
+        loadData()
+      } else {
+        toast({
+          title: 'Erro de Emissão',
+          description: res.error,
+          variant: 'destructive',
+        })
+      }
+    } catch (err: any) {
+      toast({ title: 'Erro', description: err?.message, variant: 'destructive' })
+    } finally {
+      setEmittingId(null)
+    }
+  }
+
+  const isConnected = formData.conectado && formData.provedor !== 'nenhum'
+
+  return (
+    <div className="space-y-6 max-w-5xl mx-auto pb-16">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-slate-900">
+            Módulo Fiscal & Emissão de Documentos
+          </h2>
+          <p className="text-xs text-slate-500">
+            Integração com Nuvem Fiscal, Focus NFe e eNotas, dados da empresa emissora e lista de
+            rascunhos.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {isConnected ? (
+            <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 py-1 px-3 text-xs flex items-center gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              Provedor Conectado ({formData.provedor.replace('_', ' ').toUpperCase()})
+            </Badge>
+          ) : (
+            <Badge className="bg-amber-100 text-amber-800 border-amber-300 py-1 px-3 text-xs flex items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+              Integração Fiscal Inativa
+            </Badge>
+          )}
+        </div>
+      </div>
+
+      {/* Onboarding Notice Banner */}
+      {!isConnected && (
+        <Card className="border-amber-200 bg-amber-50/70 shadow-sm">
+          <CardContent className="p-4 flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 text-amber-600 mt-0.5 shrink-0" />
+            <div className="text-xs text-amber-900 space-y-1">
+              <h4 className="font-bold text-amber-950">
+                Integração Fiscal Preparada (Aguardando Credenciais)
+              </h4>
+              <p>
+                O sistema está 100% pronto para emissão direta de notas via{' '}
+                <strong>Nuvem Fiscal</strong>, <strong>Focus NFe</strong> ou <strong>eNotas</strong>
+                . Até que você insira as chaves/tokens abaixo, todas as notas fiscais e faturas
+                permanecerão salvas como <strong>Rascunho manual</strong>, permitindo emissão
+                posterior com apenas um clique.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Form de Configuração do Provedor */}
+      <form onSubmit={handleSaveSettings} className="space-y-6">
+        {/* Escolha do Provedor */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100">
+            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Key className="h-4 w-4 text-teal-700" />
+              1. Provedor de Emissão Fiscal
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Escolha a API autorizada para emissão de NF-e (Produtos) e NFS-e (Serviços).
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Nuvem Fiscal */}
+              <div
+                onClick={() => setFormData({ ...formData, provedor: 'nuvem_fiscal' })}
+                className={`p-4 rounded-lg border-2 cursor-pointer transition-all ${
+                  formData.provedor === 'nuvem_fiscal'
+                    ? 'border-teal-700 bg-teal-50/50 shadow-sm'
+                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="font-bold text-xs text-slate-900">Nuvem Fiscal</span>
+                  <div
+                    className={`h-3 w-3 rounded-full border ${formData.provedor === 'nuvem_fiscal' ? 'bg-teal-700 border-teal-700' : 'border-slate-300'}`}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Emissão simplificada com suporte a NF-e e NFS-e Nacional.
+                </p>
+              </div>
+
+              {/* Focus NFe */}
+              <div
+                onClick={() => setFormData({ ...formData, provedor: 'focus_nfe' })}
+                className={`p-4 rounded-lg border-2 cursor-pointer transition-all ${
+                  formData.provedor === 'focus_nfe'
+                    ? 'border-teal-700 bg-teal-50/50 shadow-sm'
+                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="font-bold text-xs text-slate-900">Focus NFe</span>
+                  <div
+                    className={`h-3 w-3 rounded-full border ${formData.provedor === 'focus_nfe' ? 'bg-teal-700 border-teal-700' : 'border-slate-300'}`}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Gateway completo com ampla cobertura de prefeituras e SEFAZ.
+                </p>
+              </div>
+
+              {/* eNotas */}
+              <div
+                onClick={() => setFormData({ ...formData, provedor: 'enotas' })}
+                className={`p-4 rounded-lg border-2 cursor-pointer transition-all ${
+                  formData.provedor === 'enotas'
+                    ? 'border-teal-700 bg-teal-50/50 shadow-sm'
+                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="font-bold text-xs text-slate-900">eNotas</span>
+                  <div
+                    className={`h-3 w-3 rounded-full border ${formData.provedor === 'enotas' ? 'bg-teal-700 border-teal-700' : 'border-slate-300'}`}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Especializado em automação de notas de serviço e recorrência.
+                </p>
+              </div>
+            </div>
+
+            {/* Credenciais Específicas */}
+            <div className="pt-2">
+              <div className="space-y-1.5 mb-3">
+                <Label className="text-xs font-semibold text-slate-700">Ambiente de Operação</Label>
+                <Select
+                  value={formData.ambiente}
+                  onValueChange={(val: any) => setFormData({ ...formData, ambiente: val })}
+                >
+                  <SelectTrigger className="h-9 text-xs w-60">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="homologacao">
+                      Homologação (Testes / Sem valor fiscal)
+                    </SelectItem>
+                    <SelectItem value="producao">Produção (Notas Oficiais SEFAZ)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {formData.provedor === 'nuvem_fiscal' && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    API Token Nuvem Fiscal (Bearer Key)
+                  </Label>
+                  <Input
+                    type="password"
+                    value={formData.token_nuvem_fiscal}
+                    onChange={(e) =>
+                      setFormData({ ...formData, token_nuvem_fiscal: e.target.value })
+                    }
+                    placeholder="Insira seu token da Nuvem Fiscal..."
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+              )}
+
+              {formData.provedor === 'focus_nfe' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">Client ID Focus</Label>
+                    <Input
+                      value={formData.client_id_focus}
+                      onChange={(e) =>
+                        setFormData({ ...formData, client_id_focus: e.target.value })
+                      }
+                      placeholder="Identificador do cliente Focus..."
+                      className="h-9 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Client Secret Focus
+                    </Label>
+                    <Input
+                      type="password"
+                      value={formData.client_secret_focus}
+                      onChange={(e) =>
+                        setFormData({ ...formData, client_secret_focus: e.target.value })
+                      }
+                      placeholder="Chave secreta..."
+                      className="h-9 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {formData.provedor === 'enotas' && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    API Key eNotas Gateway
+                  </Label>
+                  <Input
+                    type="password"
+                    value={formData.token_enotas}
+                    onChange={(e) => setFormData({ ...formData, token_enotas: e.target.value })}
+                    placeholder="Chave de API do eNotas..."
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3 pt-2">
+              <Button
+                type="button"
+                onClick={handleTestConnection}
+                disabled={testingConnection || formData.provedor === 'nenhum'}
+                variant="outline"
+                className="text-xs border-teal-300 text-teal-800 hover:bg-teal-50"
+              >
+                {testingConnection ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Testando...
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Testar Conexão com Provedor
+                  </>
+                )}
+              </Button>
+              <Button
+                type="submit"
+                disabled={saving}
+                className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
+              >
+                {saving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                ) : (
+                  <Save className="h-3.5 w-3.5 mr-1.5" />
+                )}
+                Salvar Credenciais
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Dados da Empresa Emissora */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100">
+            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Building className="h-4 w-4 text-teal-700" />
+              2. Dados Fiscais da Empresa Emissora
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2 space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">Razão Social</Label>
+              <Input
+                value={formData.empresa_razao_social}
+                onChange={(e) => setFormData({ ...formData, empresa_razao_social: e.target.value })}
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">CNPJ</Label>
+              <Input
+                value={formData.empresa_cnpj}
+                onChange={(e) =>
+                  setFormData({ ...formData, empresa_cnpj: formatCPFCNPJ(e.target.value) })
+                }
+                className="h-9 text-xs font-mono"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Inscrição Estadual (IE)
+              </Label>
+              <Input
+                value={formData.empresa_ie}
+                onChange={(e) => setFormData({ ...formData, empresa_ie: e.target.value })}
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Inscrição Municipal (IM)
+              </Label>
+              <Input
+                value={formData.empresa_im}
+                onChange={(e) => setFormData({ ...formData, empresa_im: e.target.value })}
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">Regime Tributário</Label>
+              <Select
+                value={formData.regime_tributario}
+                onValueChange={(val: any) => setFormData({ ...formData, regime_tributario: val })}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Simples Nacional">Simples Nacional</SelectItem>
+                  <SelectItem value="Lucro Presumido">Lucro Presumido</SelectItem>
+                  <SelectItem value="Lucro Real">Lucro Real</SelectItem>
+                  <SelectItem value="MEI">MEI (Microempreendedor)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Alíquota ICMS Padrão (%)
+              </Label>
+              <Input
+                type="number"
+                step="0.1"
+                value={formData.aliquota_padrao_icms}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    aliquota_padrao_icms: parseFloat(e.target.value) || 0,
+                  })
+                }
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Alíquota IPI Padrão (%)
+              </Label>
+              <Input
+                type="number"
+                step="0.1"
+                value={formData.aliquota_padrao_ipi}
+                onChange={(e) =>
+                  setFormData({ ...formData, aliquota_padrao_ipi: parseFloat(e.target.value) || 0 })
+                }
+                className="h-9 text-xs"
+              />
+            </div>
+          </CardContent>
+        </Card>
+      </form>
+
+      {/* Lista de Faturas em Rascunho Prontas para Emissão */}
+      <Card className="border-slate-200 shadow-sm">
+        <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="text-sm font-semibold text-slate-900">
+              Faturas em Rascunho (Aguardando Emissão)
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Documentos que podem ser transmitidos imediatamente para o provedor fiscal.
+            </CardDescription>
+          </div>
+          <span className="text-xs font-semibold text-slate-600">
+            {draftInvoices.length} rascunhos
+          </span>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-3">Número</th>
+                  <th className="px-4 py-3">Cliente</th>
+                  <th className="px-4 py-3">Tipo</th>
+                  <th className="px-4 py-3">Data</th>
+                  <th className="px-4 py-3 text-right">Valor</th>
+                  <th className="px-4 py-3 text-right">Ação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {draftInvoices.map((inv) => (
+                  <tr key={inv.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
+                      {inv.numero}
+                    </td>
+                    <td className="px-4 py-3.5 font-medium text-slate-800">
+                      {inv.expand?.cliente?.nome_razao || '-'}
+                    </td>
+                    <td className="px-4 py-3.5 uppercase text-slate-500">
+                      {inv.tipo === 'servico' ? 'NFS-e (Serviço)' : 'NF-e (Produto)'}
+                    </td>
+                    <td className="px-4 py-3.5 text-slate-500">{formatDate(inv.data_emissao)}</td>
+                    <td className="px-4 py-3.5 text-right font-bold text-slate-900 font-mono">
+                      {formatCurrency(inv.valor)}
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <Button
+                        size="sm"
+                        disabled={emittingId === inv.id || !isConnected}
+                        onClick={() => handleEmitDraft(inv.id)}
+                        className={`h-7 text-xs ${
+                          isConnected
+                            ? 'bg-teal-700 hover:bg-teal-800 text-white'
+                            : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                        }`}
+                        title={
+                          isConnected ? 'Emitir nota agora' : 'Conecte um provedor para habilitar'
+                        }
+                      >
+                        {emittingId === inv.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                        ) : (
+                          <Send className="h-3 w-3 mr-1" />
+                        )}
+                        Emitir Agora
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+                {!loading && draftInvoices.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                      Nenhuma fatura em rascunho pendente de transmissão.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

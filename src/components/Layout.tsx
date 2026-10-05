@@ -1,0 +1,411 @@
+import React, { useState, useEffect, useRef } from 'react'
+import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom'
+import {
+  LayoutDashboard,
+  Users,
+  Package,
+  FileSpreadsheet,
+  FileText,
+  Wrench,
+  Boxes,
+  DollarSign,
+  Receipt,
+  Settings,
+  LogOut,
+  Menu,
+  X,
+  Search,
+  Building2,
+  ChevronRight,
+  UserCheck,
+} from 'lucide-react'
+import { useAuth } from '@/contexts/AuthContext'
+import pb from '@/lib/pocketbase/client'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
+
+interface NavItem {
+  label: string
+  path: string
+  icon: React.ElementType
+  module: string
+}
+
+const navItems: NavItem[] = [
+  { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, module: 'dashboard' },
+  { label: 'Clientes', path: '/clientes', icon: Users, module: 'clientes' },
+  { label: 'Produtos & Serviços', path: '/produtos-servicos', icon: Package, module: 'produtos' },
+  { label: 'Orçamentos', path: '/orcamentos', icon: FileSpreadsheet, module: 'orcamentos' },
+  {
+    label: 'Propostas & Contratos',
+    path: '/propostas-contratos',
+    icon: FileText,
+    module: 'propostas',
+  },
+  { label: 'Ordens de Serviço', path: '/ordens-servico', icon: Wrench, module: 'ordens_servico' },
+  { label: 'Estoque', path: '/estoque', icon: Boxes, module: 'estoque' },
+  { label: 'Financeiro', path: '/financeiro', icon: DollarSign, module: 'financeiro' },
+  { label: 'Fiscal', path: '/fiscal', icon: Receipt, module: 'fiscal' },
+  { label: 'Configurações', path: '/configuracoes', icon: Settings, module: 'configuracoes' },
+]
+
+export default function Layout() {
+  const { user, role, logout, hasPermission } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState<{
+    customers: { id: string; nome_razao: string; documento: string }[]
+    products: { id: string; nome: string; codigo: string; tipo: string }[]
+  }>({ customers: [], products: [] })
+  const [isSearching, setIsSearching] = useState(false)
+  const [showSearchDropdown, setShowSearchDropdown] = useState(false)
+  const searchRef = useRef<HTMLDivElement>(null)
+
+  // Fechar gaveta móvel ao navegar
+  useEffect(() => {
+    setMobileOpen(false)
+  }, [location.pathname])
+
+  // Busca global (Clientes e Produtos)
+  useEffect(() => {
+    if (!searchQuery.trim() || searchQuery.length < 2) {
+      setSearchResults({ customers: [], products: [] })
+      setShowSearchDropdown(false)
+      return
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearching(true)
+      try {
+        const [custRes, prodRes] = await Promise.all([
+          pb.collection('customers').getList(1, 5, {
+            filter: `nome_razao ~ "${searchQuery}" || documento ~ "${searchQuery}" || email ~ "${searchQuery}"`,
+          }),
+          pb.collection('products').getList(1, 5, {
+            filter: `nome ~ "${searchQuery}" || codigo ~ "${searchQuery}"`,
+          }),
+        ])
+
+        setSearchResults({
+          customers: custRes.items.map((i) => ({
+            id: i.id,
+            nome_razao: i.nome_razao,
+            documento: i.documento,
+          })),
+          products: prodRes.items.map((i) => ({
+            id: i.id,
+            nome: i.nome,
+            codigo: i.codigo,
+            tipo: i.tipo,
+          })),
+        })
+        setShowSearchDropdown(true)
+      } catch (err) {
+        console.error('Erro na busca global:', err)
+      } finally {
+        setIsSearching(false)
+      }
+    }, 250)
+
+    return () => clearTimeout(timer)
+  }, [searchQuery])
+
+  // Fechar dropdown de busca ao clicar fora
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setShowSearchDropdown(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  // Obter título da página atual
+  const currentNavItem = navItems.find(
+    (item) =>
+      location.pathname === item.path ||
+      (item.path !== '/dashboard' && location.pathname.startsWith(item.path)),
+  )
+  const pageTitle = currentNavItem ? currentNavItem.label : 'Sistema de Gestão Empresarial'
+
+  const userInitials = (user?.name || user?.email || 'U').slice(0, 2).toUpperCase()
+
+  const visibleNavItems = navItems.filter((item) => hasPermission(item.module, 'view'))
+
+  return (
+    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+      {/* SIDEBAR DESKTOP */}
+      <aside className="hidden lg:flex w-64 flex-col fixed inset-y-0 left-0 z-30 bg-[#0F172A] text-slate-200 border-r border-slate-800">
+        {/* Brand Header */}
+        <div className="flex h-16 items-center px-6 border-b border-slate-800 gap-3">
+          <div className="h-9 w-9 rounded-lg bg-teal-600 flex items-center justify-center text-white font-bold shadow-md shadow-teal-900/30">
+            <Building2 className="h-5 w-5" />
+          </div>
+          <div className="flex flex-col overflow-hidden">
+            <span className="font-semibold text-white text-sm tracking-wide truncate">
+              SGE Gestão
+            </span>
+            <span className="text-[11px] text-teal-400 font-medium">Mini-ERP Empresarial</span>
+          </div>
+        </div>
+
+        {/* Navigation Items */}
+        <div className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
+          {visibleNavItems.map((item) => {
+            const Icon = item.icon
+            const isActive =
+              location.pathname === item.path ||
+              (item.path !== '/dashboard' && location.pathname.startsWith(item.path))
+
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-slate-800 text-amber-400 border-l-4 border-amber-500 pl-2.5 shadow-sm'
+                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                }`}
+              >
+                <Icon className={`h-4.5 w-4.5 ${isActive ? 'text-amber-400' : 'text-slate-400'}`} />
+                <span className="truncate">{item.label}</span>
+              </Link>
+            )
+          })}
+        </div>
+
+        {/* User profile & Logout footer */}
+        <div className="p-4 border-t border-slate-800 bg-[#0c1322]">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3 overflow-hidden">
+              <Avatar className="h-9 w-9 border border-teal-500/40 bg-teal-950">
+                <AvatarFallback className="bg-teal-800 text-teal-100 text-xs font-semibold">
+                  {userInitials}
+                </AvatarFallback>
+              </Avatar>
+              <div className="flex flex-col overflow-hidden">
+                <span className="text-xs font-semibold text-white truncate">
+                  {user?.name || user?.email}
+                </span>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] px-1.5 py-0 border-teal-500/30 text-teal-300 bg-teal-950/50"
+                  >
+                    {role}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={logout}
+              title="Sair do sistema"
+              className="text-slate-400 hover:text-rose-400 hover:bg-slate-800/80 h-8 w-8"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </aside>
+
+      {/* MOBILE DRAWER */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity"
+            onClick={() => setMobileOpen(false)}
+          />
+
+          {/* Drawer content */}
+          <div className="fixed inset-y-0 left-0 w-72 bg-[#0F172A] text-slate-200 flex flex-col shadow-2xl z-50">
+            <div className="flex h-16 items-center justify-between px-6 border-b border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="h-8 w-8 rounded-lg bg-teal-600 flex items-center justify-center text-white font-bold">
+                  <Building2 className="h-5 w-5" />
+                </div>
+                <span className="font-semibold text-white text-sm">SGE Gestão</span>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setMobileOpen(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </Button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
+              {visibleNavItems.map((item) => {
+                const Icon = item.icon
+                const isActive =
+                  location.pathname === item.path ||
+                  (item.path !== '/dashboard' && location.pathname.startsWith(item.path))
+
+                return (
+                  <Link
+                    key={item.path}
+                    to={item.path}
+                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'bg-slate-800 text-amber-400 border-l-4 border-amber-500 pl-2.5'
+                        : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-4.5 w-4.5" />
+                    <span>{item.label}</span>
+                  </Link>
+                )
+              })}
+            </div>
+
+            <div className="p-4 border-t border-slate-800 bg-[#0c1322]">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <Avatar className="h-9 w-9 bg-teal-800 text-teal-100 text-xs">
+                    <AvatarFallback>{userInitials}</AvatarFallback>
+                  </Avatar>
+                  <div className="flex flex-col">
+                    <span className="text-xs font-semibold text-white truncate max-w-[140px]">
+                      {user?.name || user?.email}
+                    </span>
+                    <span className="text-[10px] text-teal-400">{role}</span>
+                  </div>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={logout}
+                  className="text-slate-400 hover:text-rose-400"
+                >
+                  <LogOut className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MAIN CONTAINER */}
+      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
+        {/* TOPBAR */}
+        <header className="sticky top-0 z-20 flex h-16 w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 lg:px-8 backdrop-blur">
+          <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="lg:hidden text-slate-700 hover:bg-slate-100"
+              onClick={() => setMobileOpen(true)}
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+            <h1 className="text-lg lg:text-xl font-bold tracking-tight text-slate-900">
+              {pageTitle}
+            </h1>
+          </div>
+
+          {/* Global Search Bar (hidden on small screens) */}
+          <div className="relative hidden md:block w-72 lg:w-96" ref={searchRef}>
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <Input
+                type="text"
+                placeholder="Buscar clientes, produtos ou códigos..."
+                className="pl-9 pr-4 text-xs h-9 bg-slate-50 focus-visible:bg-white"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onFocus={() => {
+                  if (searchResults.customers.length > 0 || searchResults.products.length > 0) {
+                    setShowSearchDropdown(true)
+                  }
+                }}
+              />
+            </div>
+
+            {/* Results Dropdown */}
+            {showSearchDropdown && (
+              <div className="absolute right-0 top-11 w-full rounded-lg border border-slate-200 bg-white shadow-xl p-2 z-50 animate-fade-in-up">
+                {searchResults.customers.length === 0 && searchResults.products.length === 0 ? (
+                  <div className="p-3 text-center text-xs text-slate-500">
+                    {isSearching ? 'Buscando...' : 'Nenhum resultado encontrado.'}
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-80 overflow-y-auto">
+                    {searchResults.customers.length > 0 && (
+                      <div>
+                        <div className="px-2 py-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                          Clientes
+                        </div>
+                        {searchResults.customers.map((c) => (
+                          <div
+                            key={c.id}
+                            className="flex items-center justify-between px-3 py-2 rounded-md hover:bg-teal-50 text-xs cursor-pointer text-slate-700"
+                            onClick={() => {
+                              navigate(`/clientes/${c.id}/editar`)
+                              setShowSearchDropdown(false)
+                              setSearchQuery('')
+                            }}
+                          >
+                            <span className="font-medium text-slate-900">{c.nome_razao}</span>
+                            <span className="text-[11px] text-slate-400">{c.documento}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {searchResults.products.length > 0 && (
+                      <div>
+                        <div className="px-2 py-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                          Produtos / Serviços
+                        </div>
+                        {searchResults.products.map((p) => (
+                          <div
+                            key={p.id}
+                            className="flex items-center justify-between px-3 py-2 rounded-md hover:bg-teal-50 text-xs cursor-pointer text-slate-700"
+                            onClick={() => {
+                              navigate(`/produtos-servicos/${p.id}/editar`)
+                              setShowSearchDropdown(false)
+                              setSearchQuery('')
+                            }}
+                          >
+                            <div className="flex items-center gap-2">
+                              <Badge variant="outline" className="text-[10px] px-1 py-0">
+                                {p.codigo}
+                              </Badge>
+                              <span className="font-medium text-slate-900">{p.nome}</span>
+                            </div>
+                            <span className="text-[11px] text-slate-400">{p.tipo}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </header>
+
+        {/* CONTENT AREA */}
+        <main className="flex-1 p-4 lg:p-6 overflow-x-hidden">
+          <Outlet />
+        </main>
+
+        {/* FOOTER */}
+        <footer className="border-t border-slate-200 bg-white py-3 px-6 text-center text-xs text-slate-400">
+          Sistema de Gestão Empresarial &copy; {new Date().getFullYear()} — Mini-ERP Corporativo
+          pt-BR
+        </footer>
+      </div>
+    </div>
+  )
+}

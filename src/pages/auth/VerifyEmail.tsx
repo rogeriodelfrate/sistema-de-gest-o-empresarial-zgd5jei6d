@@ -1,0 +1,86 @@
+import React, { useState, useEffect } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import pb from '@/lib/pocketbase/client'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Building2, Loader2, CheckCircle2, AlertCircle } from 'lucide-react'
+
+export default function VerifyEmail() {
+  const [searchParams] = useSearchParams()
+  const token = searchParams.get('token') || ''
+  const [loading, setLoading] = useState(true)
+  const [success, setSuccess] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const confirm = async () => {
+      if (!token) {
+        setError('Token de validação ausente.')
+        setLoading(false)
+        return
+      }
+
+      try {
+        await pb.collection('users').confirmVerification(token)
+        setSuccess(true)
+      } catch (err: any) {
+        setError(err?.message || 'Falha ao confirmar verificação de e-mail.')
+      } finally {
+        setLoading(false)
+      }
+    }
+    confirm()
+  }, [token])
+
+  return (
+    <div className="flex min-h-screen bg-slate-50 items-center justify-center p-6">
+      <Card className="w-full max-w-md border-slate-200 shadow-xl bg-white text-center">
+        <CardHeader className="space-y-1 pb-4">
+          <div className="flex justify-center mb-2">
+            <div className="h-10 w-10 rounded-xl bg-teal-600 flex items-center justify-center text-white font-bold">
+              <Building2 className="h-6 w-6" />
+            </div>
+          </div>
+          <CardTitle className="text-xl font-bold tracking-tight text-slate-900">
+            Validação de E-mail
+          </CardTitle>
+        </CardHeader>
+
+        <CardContent className="space-y-4 py-4">
+          {loading && (
+            <div className="flex flex-col items-center gap-2 py-4">
+              <Loader2 className="h-8 w-8 animate-spin text-teal-700" />
+              <span className="text-xs text-slate-500">Confirmando autenticidade do e-mail...</span>
+            </div>
+          )}
+
+          {!loading && success && (
+            <div className="flex flex-col items-center gap-3">
+              <CheckCircle2 className="h-10 w-10 text-emerald-600" />
+              <p className="text-sm text-slate-700 font-medium">
+                E-mail verificado com sucesso! Sua conta está liberada.
+              </p>
+              <Link to="/login" className="w-full mt-2">
+                <Button className="w-full bg-teal-700 hover:bg-teal-800 text-white">
+                  Acessar Login
+                </Button>
+              </Link>
+            </div>
+          )}
+
+          {!loading && error && (
+            <div className="flex flex-col items-center gap-3">
+              <AlertCircle className="h-10 w-10 text-rose-600" />
+              <p className="text-xs text-rose-700">{error}</p>
+              <Link to="/login" className="w-full mt-2">
+                <Button variant="outline" className="w-full">
+                  Voltar ao Login
+                </Button>
+              </Link>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
