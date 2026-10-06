@@ -4,24 +4,22 @@ import { ProductModel } from '@/types/erp'
  * Normaliza uma string para comparação de busca flexível:
  * - Converte para minúsculas
  * - Remove acentos (diacríticos)
- * - Remove pontuações gerais (vírgulas, pontos, barras, traços, parênteses etc.)
- *   mantendo letras, números e 'x'/'X' para dimensões (ex: "3x2,50mm" -> "3x250mm")
- * - Unidades comuns coladas em números (como mm, mm², m, cm) continuam acessíveis
+ * - Remove pontuações gerais substituindo por espaço
  */
 export function normalizeSearchText(text: string | null | undefined): string {
   if (!text) return ''
   return text
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '') // remove diacríticos/acentos
-    .replace(/[,./\\_()\-+;:*?#!$[\]{}%&|@^~`'"]/g, ' ') // substitui pontuação por espaço
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[,./\\_()\-+;:*?#!$[\]{}%&|@^~`'"]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 }
 
 /**
  * Normaliza o texto removendo COMPLETAMENTE as pontuações (sem virar espaço),
- * ideal para comparar números decimais e medidas (ex: "2,50" -> "250" ou "3x2,50mm" -> "3x250mm").
+ * útil para comparar dimensões e códigos compactos (ex: "3x2,50mm" -> "3x250mm").
  */
 export function stripPunctuation(text: string | null | undefined): string {
   if (!text) return ''
@@ -33,103 +31,167 @@ export function stripPunctuation(text: string | null | undefined): string {
 }
 
 /**
- * Extrai tokens inteligentes de um termo de busca digitado pelo usuário:
- * Preserva tokens com e sem pontuação para garantir correspondência exata ou relaxada.
- * Exemplo de busca: "cabo pp 3x2,50mm" -> tokens: ["cabo", "pp", "3x2,50mm", "3x250mm", "3x2", "250mm"]
+ * Extrai palavras canônicas e suas variantes normalizadas de um texto de produto.
+ *
+ * Regras essenciais para preservação de medidas e dimensões:
+ * 1. O 'x' ou 'X' entre dígitos (ex: "3x2,50" ou "3x250") faz parte da dimensão e não separa palavras.
+ * 2. Pontos e vírgulas decimais entre números (ex: "2,50" ou "2.50" ou "0,75") são mantidos
+ *    na dimensão ("2,50", "3x2,50mm"), e também geram a forma sem pontuação ("250", "3x250mm").
+ * 3. Outros caracteres não alfanuméricos separam palavras.
+ */
+export function extractProductWords(text: string | null | undefined): string[] {
+  if (!text) return []
+
+  const normalized = text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+
+  // Protege 'x' entre números e separadores decimais (vírgula/ponto) entre números
+  // Marcamos com tokens temporários para não quebrar em palavras
+  const protectedText = normalized
+    // Ex: "3x2" ou "3X2" -> preserva "x"
+    .replace(/(\d)[xX](\d)/g, '$1__dimx__$2')
+    // Ex: "2,50" ou "2.50" -> preserva separador decimal
+    .replace(/(\d)[,.](\d)/g, '$1__dec__$2')
+
+  // Agora divide por qualquer caractere não alfanumérico e não sublinhado (dos marcadores)
+  const rawParts = protectedText.split(/[^a-z0-9_]+/).filter(Boolean)
+
+  const words = new Set<string>()
+
+  for (const part of rawParts) {
+    if (!part) continue
+
+    // Restaura versão com pontuação original normalizada
+    const withDot = part.replace(/__dimx__/g, 'x').replace(/__dec__/g, '.')
+    const withComma = part.replace(/__dimx__/g, 'x').replace(/__dec__/g, ',')
+    // Versão compactada sem pontuação decimal (ex: "3x2,50mm" -> "3x250mm", "2,50" -> "250")
+    const stripped = part.replace(/__dimx__/g, 'x').replace(/__dec__/g, '')
+
+    words.add(withDot)
+    words.add(withComma)
+    words.add(stripped)
+
+    // Se tiver dimensão combinada como "3x2,50mm", também adiciona a medida interna como sub-palavra
+    // Ex: de "3x2,50mm", a medida "2,50mm" / "2,50" / "250mm" / "250" também deve começar uma palavra
+    // para que a busca por "2,50" ou "0,75" encontre o cabo
+    const dimMatch = part.match(/__dimx__(.+)$/)
+    if (dimMatch && dimMatch[1]) {
+      const subPart = dimMatch[1]
+      const subWithDot = subPart.replace(/__dec__/g, '.')
+      const subWithComma = subPart.replace(/__dec__/g, ',')
+      const subStripped = subPart.replace(/__dec__/g, '')
+      words.add(subWithDot)
+      words.add(subWithComma)
+      words.add(subStripped)
+    }
+  }
+
+  return Array.from(words).filter(Boolean)
+}
+
+/**
+ * Normaliza um token digitado pelo usuário na busca, retornando variantes equivalentes.
+ * Por exemplo:
+ * - "pp" -> ["pp"]
+ * - "2,50" -> ["2,50", "2.50", "250"]
+ * - "3x2,50mm" -> ["3x2,50mm", "3x2.50mm", "3x250mm"]
+ */
+export function normalizeQueryTokenVariants(rawToken: string): string[] {
+  const norm = rawToken
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+
+  if (!norm) return []
+
+  const variants = new Set<string>()
+  variants.add(norm)
+
+  // Se tiver vírgula ou ponto, gera versões alternadas e versão sem pontuação
+  if (norm.includes(',') || norm.includes('.')) {
+    variants.add(norm.replace(/,/g, '.'))
+    variants.add(norm.replace(/\./g, ','))
+    variants.add(norm.replace(/[,.]/g, ''))
+  }
+
+  return Array.from(variants).filter(Boolean)
+}
+
+/**
+ * Extrai tokens inteligentes de um termo de busca digitado pelo usuário.
  */
 export function extractSearchTokens(rawQuery: string): string[] {
   if (!rawQuery) return []
   const trimmed = rawQuery.trim().toLowerCase()
   if (!trimmed) return []
 
-  // Quebra por espaços
-  const words = trimmed.split(/\s+/).filter(Boolean)
-  const tokens: string[] = []
-
-  for (const word of words) {
-    const normalizedWord = word
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .trim()
-
-    if (!normalizedWord) continue
-    tokens.push(normalizedWord)
-
-    // Se tiver vírgula ou ponto, adiciona versão sem pontuação
-    const stripped = normalizedWord.replace(/[,./\\_\-+]/g, '')
-    if (stripped && stripped !== normalizedWord && stripped.length > 0) {
-      // guardamos para teste alternativo
-    }
-  }
-
-  return tokens
+  return trimmed
+    .split(/\s+/)
+    .map((w) =>
+      w
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim(),
+    )
+    .filter(Boolean)
 }
 
 /**
  * Verifica se um produto casa com a busca multi-palavra digitada pelo usuário.
+ *
  * Regras:
- * 1. Cada palavra/token da busca deve casar como substring independente em algum dos campos
- *    (nome, código, fabricante, descrição, tipo, subgrupo).
- * 2. As palavras podem estar em qualquer ordem e intercaladas com outros caracteres.
- * 3. Se uma palavra contiver vírgula/ponto/decimal (ex: "2,50" ou "3x2,50mm" ou "0,75"),
- *    ela casa tanto diretamente quanto na versão compactada/sem pontuação (ex: "3x250" em "3x250mm" ou "250" em "250mm").
+ * 1. O texto do produto é decomposto em palavras (separadas por caracteres não alfanuméricos,
+ *    exceto 'x' de dimensão e vírgula/ponto decimal entre números).
+ * 2. Cada token da busca DEVE casar no INÍCIO de alguma palavra do produto (prefix match).
+ *    Isso evita que "pp" case dentro de "utp" (U-T-P não começa com "pp").
+ * 3. Todas as palavras da busca devem ser satisfeitas (AND lógico), em qualquer ordem.
+ * 4. Medidas e dimensões ("3x2,50", "2,50", "0,75", "3x250mm") continuam encontrando
+ *    "Cabo PP 3x2,50 mm" através da normalização decimal e prefixo.
+ * 5. Casos de busca por código, fabricante, tipo e subgrupo continuam cobertos por prefixo.
  */
 export function matchProductSearch(product: ProductModel, query: string): boolean {
   if (!query || !query.trim()) return true
 
-  const rawWords = query.trim().split(/\s+/).filter(Boolean)
-  if (rawWords.length === 0) return true
+  const rawTokens = extractSearchTokens(query)
+  if (rawTokens.length === 0) return true
 
-  // Campos pesquisáveis originais e normalizados
-  const codeRaw = (product.codigo || '').toLowerCase()
-  const nameRaw = (product.nome || '').toLowerCase()
-  const brandRaw = (product.fabricante || '').toLowerCase()
-  const descRaw = (product.descricao || '').toLowerCase()
-  const typeRaw = (product.tipo || '').toLowerCase()
-  const subgRaw = (product.subgrupo || '').toLowerCase()
+  // Campos pesquisáveis
+  const fields = [
+    product.codigo,
+    product.nome,
+    product.fabricante,
+    product.descricao,
+    product.tipo,
+    product.subgrupo,
+  ]
 
-  // Concatenação de todos os campos para busca global
-  const combinedRaw = `${codeRaw} ${nameRaw} ${brandRaw} ${descRaw} ${typeRaw} ${subgRaw}`
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-
-  // Versão com pontuação substituída por espaço (facilita palavras isoladas)
-  const combinedSpaced = combinedRaw.replace(/[,./\\_()\-+;:*?#!$[\]{}%&|@^~`'"]/g, ' ')
-
-  // Versão compactada sem nenhuma pontuação ou espaço (facilita trechos alfanuméricos colados: "3x250mm", "vhd1220")
-  const combinedCompact = combinedRaw.replace(/[^a-z0-9]/g, '')
-
-  // Cada palavra digitada pelo usuário deve ser satisfeita
-  for (const rawWord of rawWords) {
-    const wordNorm = rawWord
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-
-    if (!wordNorm) continue
-
-    // 1. Casa direto na string normalizada com diacríticos removidos
-    if (combinedRaw.includes(wordNorm)) {
-      continue
+  // Extrai todas as palavras de todos os campos do produto
+  const productWords: string[] = []
+  for (const field of fields) {
+    if (!field) continue
+    const words = extractProductWords(field)
+    for (const w of words) {
+      productWords.push(w)
     }
+  }
 
-    // 2. Casa na versão onde pontuação virou espaço
-    const wordSpaced = wordNorm.replace(/[,./\\_()\-+;:*?#!$[\]{}%&|@^~`'"]/g, ' ').trim()
-    if (wordSpaced && combinedSpaced.includes(wordSpaced)) {
-      continue
+  if (productWords.length === 0) return false
+
+  // Cada token digitado pelo usuário deve casar como prefixo de ao menos uma palavra do produto
+  for (const token of rawTokens) {
+    const tokenVariants = normalizeQueryTokenVariants(token)
+    if (tokenVariants.length === 0) continue
+
+    const hasMatch = tokenVariants.some((variant) =>
+      productWords.some((word) => word.startsWith(variant)),
+    )
+
+    if (!hasMatch) {
+      return false
     }
-
-    // 3. Casa na versão compactada (removendo pontuações como vírgulas, pontos e traços)
-    // Ex: usuário digita "2,50" -> stripped "250". No produto "3x2,50 mm" -> compact "cabo...3x250mm" -> includes "250"!
-    // Ex: usuário digita "3x2,50mm" -> stripped "3x250mm". No produto "3x2,50 mm" -> compact "3x250mm" -> MATCH!
-    // Ex: usuário digita "3x2.50mm" -> stripped "3x250mm" -> MATCH!
-    const wordCompact = wordNorm.replace(/[^a-z0-9]/g, '')
-    if (wordCompact && combinedCompact.includes(wordCompact)) {
-      continue
-    }
-
-    // Se nenhum dos modos casou para esta palavra, o produto não atende a todos os critérios
-    return false
   }
 
   return true
