@@ -302,6 +302,37 @@ export default function QuoteForm() {
     )
   }
 
+  // Inserção de item manual/avulso dentro do grupo
+  const addManualItemToGroup = (envIndex: number, grpIndex: number) => {
+    const manualItem: FormItem = {
+      produtoId: '',
+      nome: 'Item Avulso / Manual',
+      quantidade: 1,
+      unidade: 'UN',
+      preco: 0,
+      desconto: 0,
+      subtotal: 0,
+      tipo: 'produto',
+      foto_url: '',
+    }
+
+    setEnvironments((prev) =>
+      prev.map((e, i) => {
+        if (i !== envIndex) return e
+        return {
+          ...e,
+          groups: e.groups.map((g, gIdx) => {
+            if (gIdx !== grpIndex) return g
+            return {
+              ...g,
+              items: [...g.items, manualItem],
+            }
+          }),
+        }
+      }),
+    )
+  }
+
   const updateItem = (
     envIndex: number,
     grpIndex: number,
@@ -617,9 +648,9 @@ export default function QuoteForm() {
             </div>
 
             {environments.map((env, envIdx) => (
-              <Card key={env.id} className="border-slate-300 shadow-sm overflow-hidden">
+              <Card key={env.id} className="border-slate-300 shadow-sm">
                 {/* Environment Block Header */}
-                <div className="bg-slate-100/90 px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                <div className="bg-slate-100/90 px-4 py-3 border-b border-slate-200 flex items-center justify-between rounded-t-lg">
                   <div className="flex items-center gap-3 flex-1 max-w-md">
                     <button
                       type="button"
@@ -687,17 +718,19 @@ export default function QuoteForm() {
                       env.groups.map((grp, grpIdx) => {
                         const grpSubtotal = grp.items.reduce((acc, it) => acc + it.subtotal, 0)
                         const prodsInGroup = products.filter(
-                          (p) => !grp.grupoId || p.grupo === grp.grupoId,
+                          (p) =>
+                            !grp.grupoId ||
+                            p.grupo === grp.grupoId ||
+                            (Array.isArray(p.grupos_secundarios) &&
+                              p.grupos_secundarios.includes(grp.grupoId)) ||
+                            p.tipo === 'Serviço',
                         )
 
                         return (
-                          <div
-                            key={grpIdx}
-                            className="border rounded-lg overflow-hidden border-slate-200 bg-white"
-                          >
+                          <div key={grpIdx} className="border rounded-lg border-slate-200 bg-white">
                             {/* Group Header */}
                             <div
-                              className="px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-white"
+                              className="px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-white rounded-t-lg"
                               style={{ backgroundColor: grp.grupoCor || '#0F766E' }}
                             >
                               <div className="flex items-center gap-2">
@@ -807,9 +840,14 @@ export default function QuoteForm() {
                               <div className="flex items-center gap-2 pt-1">
                                 <ProductCombobox
                                   products={prodsInGroup}
+                                  allProducts={products}
                                   onSelectProduct={(pId) => addItemToGroup(envIdx, grpIdx, pId)}
-                                  placeholder="+ Incluir item deste grupo..."
+                                  placeholder="+ Incluir item deste grupo ou serviço..."
                                   className="max-w-md"
+                                  extraAction={{
+                                    label: '+ Inserir Item Avulso / Manual...',
+                                    onSelect: () => addManualItemToGroup(envIdx, grpIdx),
+                                  }}
                                 />
                               </div>
                             </div>
