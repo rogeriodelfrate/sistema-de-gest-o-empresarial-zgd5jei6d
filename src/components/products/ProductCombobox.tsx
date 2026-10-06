@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { ChevronDown, Check, X, Search, Package, Wrench } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
+import { matchProductSearch } from '@/lib/productSearch'
 
 export interface ProductComboboxProps {
   products: ProductModel[]
@@ -133,54 +134,19 @@ export function ProductCombobox({
     return products
   }, [showAllCatalog, allProducts, products])
 
-  // Filtragem multi-termos em tempo real (substring parcial em nome, código, fabricante, descrição)
+  // Filtragem multi-termos em tempo real com normalização avançada de pontuação/decimais/palavras independentes
   const filteredProducts = useMemo(() => {
-    const term = searchFilter.trim().toLowerCase()
+    const term = searchFilter.trim()
     if (!term) return sourceProducts
 
-    // Permite que o usuário digite múltiplas palavras parciais (ex: "cftv intelbras", "cabo rede", "manut preventiva")
-    const searchTokens = term.split(/\s+/).filter(Boolean)
-
-    return sourceProducts.filter((p) => {
-      const codeStr = (p.codigo || '').toLowerCase()
-      const nameStr = (p.nome || '').toLowerCase()
-      const brandStr = (p.fabricante || '').toLowerCase()
-      const descStr = (p.descricao || '').toLowerCase()
-      const typeStr = (p.tipo || '').toLowerCase()
-
-      // Cada token deve casar com pelo menos um dos campos
-      return searchTokens.every(
-        (token) =>
-          codeStr.includes(token) ||
-          nameStr.includes(token) ||
-          brandStr.includes(token) ||
-          descStr.includes(token) ||
-          typeStr.includes(token),
-      )
-    })
+    return sourceProducts.filter((p) => matchProductSearch(p, term))
   }, [sourceProducts, searchFilter])
 
   // Identifica se há itens no catálogo global que atendem à busca atual
   const countInAllCatalog = useMemo(() => {
     if (!allProducts || allProducts.length === 0 || !searchFilter.trim()) return 0
-    const term = searchFilter.trim().toLowerCase()
-    const searchTokens = term.split(/\s+/).filter(Boolean)
-    return allProducts.filter((p) => {
-      const codeStr = (p.codigo || '').toLowerCase()
-      const nameStr = (p.nome || '').toLowerCase()
-      const brandStr = (p.fabricante || '').toLowerCase()
-      const descStr = (p.descricao || '').toLowerCase()
-      const typeStr = (p.tipo || '').toLowerCase()
-
-      return searchTokens.every(
-        (token) =>
-          codeStr.includes(token) ||
-          nameStr.includes(token) ||
-          brandStr.includes(token) ||
-          descStr.includes(token) ||
-          typeStr.includes(token),
-      )
-    }).length
+    const term = searchFilter.trim()
+    return allProducts.filter((p) => matchProductSearch(p, term)).length
   }, [allProducts, searchFilter])
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -311,7 +277,6 @@ export function ProductCombobox({
             {allProducts &&
               allProducts.length > products.length &&
               !showAllCatalog &&
-              searchFilter &&
               filteredProducts.length > 0 && (
                 <div className="px-2.5 py-1 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[11px]">
                   <span className="text-slate-500">Recorte do grupo ativo</span>
@@ -320,7 +285,9 @@ export function ProductCombobox({
                     onClick={() => setShowAllCatalog(true)}
                     className="text-teal-700 hover:text-teal-900 font-semibold underline"
                   >
-                    Ver todo o catálogo ({countInAllCatalog})
+                    {searchFilter
+                      ? `Ver todo o catálogo (${countInAllCatalog})`
+                      : `Ver todo o catálogo (${allProducts.length})`}
                   </button>
                 </div>
               )}
