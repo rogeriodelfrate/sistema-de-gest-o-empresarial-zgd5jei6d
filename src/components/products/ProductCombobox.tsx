@@ -149,6 +149,73 @@ export function ProductCombobox({
     return allProducts.filter((p) => matchProductSearch(p, term)).length
   }, [allProducts, searchFilter])
 
+  // Quando o usuário está digitando um termo de busca e o recorte do grupo não encontra nada,
+  // mas existem itens no catálogo completo que atendem à busca, alterna ou inclui automaticamente
+  // os itens do catálogo completo para que o usuário não fique sem o produto desejado ("cabo pp").
+  // Além disso, ordena os produtos por relevância em relação à busca (ex: se o usuário busca "cabo pp",
+  // o item cujo nome começa com "cabo pp" aparece antes de itens onde as palavras estão espalhadas).
+  const effectiveFilteredProducts = useMemo(() => {
+    const term = searchFilter.trim()
+    // Sem busca: exibe a lista padrão selecionada (recorte ou catálogo se showAllCatalog estiver true)
+    if (!term) return filteredProducts
+
+    let listToRank = filteredProducts
+
+    // Se o usuário já pediu o catálogo completo ou não há allProducts separado
+    if (showAllCatalog || !allProducts || allProducts.length <= products.length) {
+      listToRank = filteredProducts
+    } else if (filteredProducts.length === 0) {
+      // Se o recorte do grupo retornou ZERO resultados e o catálogo completo tem resultados:
+      // FALLBACK AUTOMÁTICO! Mostra os resultados do catálogo completo diretamente!
+      const allMatches = allProducts.filter((p) => matchProductSearch(p, term))
+      if (allMatches.length > 0) {
+        listToRank = allMatches
+      }
+    }
+
+    // Ordenação por relevância:
+    // 1. Nome do produto começa exatamente com o termo buscado (normalizado)
+    // 2. Código começa exatamente com o termo buscado
+    // 3. Ordem alfabética padrão do nome
+    const normalizedTerm = term
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+    return [...listToRank].sort((a, b) => {
+      const aName = (a.nome || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+      const bName = (b.nome || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+      const aStartsWith = aName.startsWith(normalizedTerm)
+      const bStartsWith = bName.startsWith(normalizedTerm)
+
+      if (aStartsWith && !bStartsWith) return -1
+      if (!aStartsWith && bStartsWith) return 1
+
+      return aName.localeCompare(bName)
+    })
+  }, [filteredProducts, searchFilter, showAllCatalog, allProducts, products])
+
+  // Indica se estamos em modo de auto-fallback (grupo retornou 0, mas catálogo completo retornou > 0)
+  const isAutoFallbackActive = useMemo(() => {
+    const term = searchFilter.trim()
+    if (!term || showAllCatalog || !allProducts || allProducts.length <= products.length) {
+      return false
+    }
+    return filteredProducts.length === 0 && effectiveFilteredProducts.length > 0
+  }, [
+    searchFilter,
+    showAllCatalog,
+    allProducts,
+    products.length,
+    filteredProducts.length,
+    effectiveFilteredProducts.length,
+  ])
+
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchFilter(e.target.value)
     if (!isOpen) {
@@ -253,7 +320,7 @@ export function ProductCombobox({
             <div className="px-2.5 py-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-100 flex items-center justify-between">
               <span className="flex items-center gap-1.5">
                 <Search className="h-3 w-3 text-slate-400" /> Itens encontrados (
-                {filteredProducts.length})
+                {effectiveFilteredProducts.length})
               </span>
               <span className="text-slate-400 font-normal">Filtro em tempo real</span>
             </div>
@@ -274,10 +341,19 @@ export function ProductCombobox({
               </div>
             )}
 
+            {isAutoFallbackActive && (
+              <div className="px-2.5 py-1 bg-amber-50/90 border-b border-amber-200 flex items-center justify-between text-[11px] text-amber-900">
+                <span className="font-semibold">
+                  Mostrando resultado do catálogo completo (não presente no grupo ativo)
+                </span>
+              </div>
+            )}
+
             {allProducts &&
               allProducts.length > products.length &&
               !showAllCatalog &&
-              filteredProducts.length > 0 && (
+              !isAutoFallbackActive &&
+              effectiveFilteredProducts.length > 0 && (
                 <div className="px-2.5 py-1 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[11px]">
                   <span className="text-slate-500">Recorte do grupo ativo</span>
                   <button
@@ -305,7 +381,7 @@ export function ProductCombobox({
               </div>
             )}
 
-            {filteredProducts.length === 0 ? (
+            {effectiveFilteredProducts.length === 0 ? (
               <div className="p-4 text-center text-slate-500 space-y-2">
                 <p className="text-xs font-medium">Nenhum item encontrado.</p>
                 <p className="text-[11px] text-slate-400">
@@ -328,7 +404,7 @@ export function ProductCombobox({
               </div>
             ) : (
               <div className="divide-y divide-slate-50 py-1">
-                {filteredProducts.map((p) => {
+                {effectiveFilteredProducts.map((p) => {
                   const isSelected = selectedId === p.id
                   const isServico = p.tipo === 'Serviço'
 

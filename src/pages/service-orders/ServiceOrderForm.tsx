@@ -704,6 +704,7 @@ export default function ServiceOrderForm() {
             <div className="flex items-center gap-2">
               <ProductCombobox
                 products={products}
+                allProducts={products}
                 onSelectProduct={(pId) => addItem(pId)}
                 placeholder="+ Adicionar Material / Peça / Serviço..."
                 className="w-80"

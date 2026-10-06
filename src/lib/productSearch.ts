@@ -54,6 +54,8 @@ export function extractProductWords(text: string | null | undefined): string[] {
     .replace(/(\d)[xX](\d)/g, '$1__dimx__$2')
     // Ex: "2,50" ou "2.50" -> preserva separador decimal
     .replace(/(\d)[,.](\d)/g, '$1__dec__$2')
+    // Ex: "3x2,50" onde não havia espaço antes da vírgula decimal
+    .replace(/__dimx__(\d+)[,.](\d+)/g, '__dimx__$1__dec__$2')
 
   // Agora divide por qualquer caractere não alfanumérico e não sublinhado (dos marcadores)
   const rawParts = protectedText.split(/[^a-z0-9_]+/).filter(Boolean)

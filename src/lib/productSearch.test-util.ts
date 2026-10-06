@@ -189,6 +189,12 @@ function runTests() {
     pass: matchProductSearch(caboPP, 'utp') === false,
   })
 
+  // 9. Teste do caso específico "cabo pp" com e sem espaço em medidas
+  assertions.push({
+    desc: '"cabo pp" acha Cabo PP mesmo com separadores compactos',
+    pass: matchProductSearch(caboPP, 'cabo pp') === true,
+  })
+
   console.log('Words of Cabo PP:', extractProductWords(caboPP.nome))
   console.log('Words of Cabo UTP:', extractProductWords(caboUTP.nome))
 
