@@ -52,6 +52,7 @@ import {
   Package,
 } from 'lucide-react'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
+import { ProductCombobox } from '@/components/products/ProductCombobox'
 
 interface OSItem {
   id?: string
@@ -701,9 +702,14 @@ export default function ServiceOrderForm() {
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <Select
-                onValueChange={(pId) => {
-                  if (pId === 'manual_material') {
+              <ProductCombobox
+                products={products}
+                onSelectProduct={(pId) => addItem(pId)}
+                placeholder="+ Adicionar Material / Peça / Serviço..."
+                className="w-80"
+                extraAction={{
+                  label: '+ Inserir Material / Peça Manual...',
+                  onSelect: () => {
                     setItems((prev) => [
                       ...prev,
                       {
@@ -715,26 +721,9 @@ export default function ServiceOrderForm() {
                         subtotal: 0,
                       },
                     ])
-                  } else {
-                    addItem(pId)
-                  }
+                  },
                 }}
-              >
-                <SelectTrigger className="h-8 text-xs w-64 bg-white">
-                  <SelectValue placeholder="+ Adicionar Material / Peça / Serviço..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="manual_material" className="font-semibold text-blue-900">
-                    + Inserir Material / Peça Manual...
-                  </SelectItem>
-                  {products.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      [{p.tipo === 'Produto' ? 'MAT' : 'SERV'}] {p.nome} (
-                      {formatCurrency(p.preco_venda)})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              />
             </div>
           </CardHeader>
           <CardContent className="pt-4 space-y-3">

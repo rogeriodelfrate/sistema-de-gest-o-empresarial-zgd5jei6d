@@ -49,6 +49,7 @@ import {
   Calendar,
 } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
+import { ProductCombobox } from '@/components/products/ProductCombobox'
 
 interface FormItem {
   id?: string
@@ -1051,25 +1052,12 @@ export default function ProposalForm() {
                               ))}
 
                               <div className="flex items-center gap-2 pt-1">
-                                <Select
-                                  onValueChange={(pId) => addItemToGroup(envIdx, grpIdx, pId)}
-                                >
-                                  <SelectTrigger className="h-8 text-xs max-w-sm bg-white">
-                                    <SelectValue placeholder="+ Incluir item deste grupo..." />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {prodsInGroup.map((p) => (
-                                      <SelectItem key={p.id} value={p.id}>
-                                        {p.codigo} - {p.nome} ({formatCurrency(p.preco_venda)})
-                                      </SelectItem>
-                                    ))}
-                                    {prodsInGroup.length === 0 && (
-                                      <div className="p-2 text-xs text-slate-400">
-                                        Nenhum produto cadastrado neste grupo.
-                                      </div>
-                                    )}
-                                  </SelectContent>
-                                </Select>
+                                <ProductCombobox
+                                  products={prodsInGroup}
+                                  onSelectProduct={(pId) => addItemToGroup(envIdx, grpIdx, pId)}
+                                  placeholder="+ Incluir item deste grupo..."
+                                  className="max-w-md"
+                                />
                               </div>
                             </div>
                           </div>
