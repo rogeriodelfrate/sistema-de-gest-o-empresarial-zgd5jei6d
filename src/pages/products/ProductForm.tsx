@@ -8,8 +8,8 @@ import {
   PriceTableModel,
   getNextSequence,
 } from '@/types/erp'
-import { formatPercent, formatNCM } from '@/lib/formatters'
-import { COMMON_NCMS, COMMON_CFOPS } from '@/lib/fiscalData'
+import { formatPercent } from '@/lib/formatters'
+import { COMMON_CFOPS } from '@/lib/fiscalData'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -27,6 +27,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useToast } from '@/hooks/use-toast'
 import { ArrowLeft, Save, Loader2, Info, Calculator, Image as ImageIcon } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
+import { NcmCombobox } from '@/components/products/NcmCombobox'
 
 const UNIDADES = ['UN', 'Pç', 'CX', 'M', 'BR', 'KG', 'M²', 'H', 'DIA', 'MÊS', 'SERVIÇO']
 
@@ -762,39 +763,16 @@ export default function ProductForm() {
               {formData.tipo === 'Produto' ? (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      NCM (8 dígitos) *
-                    </Label>
+                    <Label className="text-xs font-semibold text-slate-700">NCM (8 dígitos)</Label>
+                    <span className="text-[10px] text-slate-400">
+                      Digite livremente ou selecione
+                    </span>
                   </div>
-                  <div className="space-y-1">
-                    <Input
-                      value={formData.ncm}
-                      onChange={(e) => setFormData({ ...formData, ncm: formatNCM(e.target.value) })}
-                      placeholder="0000.00.00"
-                      maxLength={10}
-                      className="h-9 text-xs font-mono"
-                    />
-                    {/* Item 7: Caixa de seleção para NCM comuns */}
-                    <Select
-                      value={formData.ncm || 'none'}
-                      onValueChange={(val) => {
-                        if (val !== 'none') setFormData({ ...formData, ncm: val })
-                      }}
-                    >
-                      <SelectTrigger className="h-7 text-[11px] bg-slate-50 text-slate-600">
-                        <SelectValue placeholder="Ou selecione da lista de NCMs..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Selecione NCM frequente...</SelectItem>
-                        {COMMON_NCMS.map((n) => (
-                          <SelectItem key={n.code} value={n.code} className="text-xs">
-                            <span className="font-mono font-bold mr-1.5">{n.code}</span> -{' '}
-                            {n.description}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <NcmCombobox
+                    value={formData.ncm}
+                    onChange={(val) => setFormData({ ...formData, ncm: val })}
+                    placeholder="0000.00.00"
+                  />
                 </div>
               ) : (
                 <>
