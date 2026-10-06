@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-06T18:09:07.253Z",
+  "generatedAt": "2026-10-06T18:58:31.957Z",
   "collections": [
     {
       "name": "users",
@@ -731,6 +731,18 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "versao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_versoes",
+          "type": "json",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -1001,6 +1013,25 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "versao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_versoes",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proposta_pai",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "proposals"
         }
       ],
       "indexes": [

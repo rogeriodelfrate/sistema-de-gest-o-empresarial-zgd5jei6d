@@ -102,6 +102,15 @@ export default function RDDocumentLayout({
     quote?.ocultar_valores_servicos ??
     false
 
+  // Resolução da Versão do Documento (Ex: "PRO-124 · ver 1.1")
+  const versaoDoc = proposal?.versao || quote?.versao || ''
+  const versaoExibicao =
+    versaoDoc && versaoDoc !== '1.0' && versaoDoc !== '1'
+      ? `ver ${versaoDoc}`
+      : versaoDoc === '1.0'
+        ? 'ver 1.0'
+        : ''
+
   // Identificação e Dados Completos da Empresa (RD ENGENHARIA E SEGURANÇA LTDA)
   const empresaRazao = company?.nome || 'RD ENGENHARIA E SEGURANÇA LTDA'
   const empresaFantasia = 'RD Engenharia e Segurança'
@@ -306,8 +315,13 @@ export default function RDDocumentLayout({
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
               Documento:
             </span>
-            <span className="font-mono text-blue-950 bg-blue-100/80 border border-blue-200/80 px-2.5 py-0.5 rounded text-xs font-bold">
-              {documentNumber}
+            <span className="font-mono text-blue-950 bg-blue-100/80 border border-blue-200/80 px-2.5 py-0.5 rounded text-xs font-bold flex items-center gap-1.5">
+              <span>{documentNumber}</span>
+              {versaoExibicao && (
+                <span className="text-[10px] bg-blue-900 text-amber-300 px-1.5 py-0.2 rounded font-sans font-bold">
+                  {versaoExibicao}
+                </span>
+              )}
             </span>
           </div>
         </div>
@@ -376,8 +390,13 @@ export default function RDDocumentLayout({
               <div className="flex sm:flex-col items-end justify-between sm:justify-center w-full sm:w-auto border-t sm:border-t-0 border-blue-800/60 pt-2 sm:pt-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-[10px] text-blue-200 uppercase font-semibold">Nº:</span>
-                  <span className="font-mono text-xs sm:text-sm font-black text-amber-400 bg-blue-950/80 px-2 py-0.5 rounded border border-blue-800">
-                    {documentNumber}
+                  <span className="font-mono text-xs sm:text-sm font-black text-amber-400 bg-blue-950/80 px-2 py-0.5 rounded border border-blue-800 flex items-center gap-1.5">
+                    <span>{documentNumber}</span>
+                    {versaoExibicao && (
+                      <span className="text-[10px] font-sans font-bold text-blue-950 bg-amber-400 px-1 py-0.2 rounded">
+                        {versaoExibicao}
+                      </span>
+                    )}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-[11px] text-blue-100 font-medium mt-1">

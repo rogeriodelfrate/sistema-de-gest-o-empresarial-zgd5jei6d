@@ -24,7 +24,19 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, Search, Edit2, Trash2, FileText, CheckCircle2, RefreshCw, Eye } from 'lucide-react'
+import {
+  Plus,
+  Search,
+  Edit2,
+  Trash2,
+  FileText,
+  CheckCircle2,
+  RefreshCw,
+  Eye,
+  Copy,
+  GitBranch,
+} from 'lucide-react'
+import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
 
 export default function ProposalsList() {
   const [proposals, setProposals] = useState<ProposalModel[]>([])
@@ -36,6 +48,7 @@ export default function ProposalsList() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [generatingContractId, setGeneratingContractId] = useState<string | null>(null)
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
+  const [duplicateTarget, setDuplicateTarget] = useState<ProposalModel | null>(null)
 
   const { hasPermission } = useAuth()
   const { toast } = useToast()
@@ -252,7 +265,14 @@ export default function ProposalsList() {
                 {filtered.map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
-                      {p.numero}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span>{p.numero}</span>
+                        {p.versao && (
+                          <span className="text-[10px] bg-teal-50 border border-teal-200 text-teal-800 font-sans font-medium px-1.5 py-0.2 rounded">
+                            ver {p.versao}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3.5 font-medium text-slate-800">
                       {p.expand?.cliente?.nome_razao || '-'}
@@ -316,11 +336,21 @@ export default function ProposalsList() {
                           <Edit2 className="h-3.5 w-3.5" />
                         </Button>
                       </Link>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setDuplicateTarget(p)}
+                        title="Duplicar Proposta (Novo número e cliente)"
+                        className="h-8 w-8 text-slate-500 hover:text-teal-700"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </Button>
                       {hasPermission('propostas', 'delete') && (
                         <Button
                           variant="ghost"
                           size="icon"
                           onClick={() => setDeleteId(p.id)}
+                          title="Excluir Proposta"
                           className="h-8 w-8 text-slate-400 hover:text-rose-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -341,6 +371,17 @@ export default function ProposalsList() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Duplicate Dialog */}
+      <DuplicateProposalDialog
+        open={Boolean(duplicateTarget)}
+        onOpenChange={(open) => !open && setDuplicateTarget(null)}
+        proposal={duplicateTarget}
+        customers={customers}
+        onSuccess={() => {
+          loadData()
+        }}
+      />
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>

@@ -11,6 +11,13 @@ import {
   getNextSequence,
   calculateLocacaoPricing,
 } from '@/types/erp'
+import {
+  getNextProposalNumber,
+  incrementVersion,
+  checkProposalNumberConflict,
+} from '@/services/proposalNumberService'
+import { SaveVersionConfirmDialog } from '@/components/proposals/SaveVersionConfirmDialog'
+import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
 import { formatCurrency } from '@/lib/formatters'
 import DocumentPreviewDialog from '@/components/documents/DocumentPreviewDialog'
@@ -47,6 +54,9 @@ import {
   FileText,
   Building2,
   Calendar,
+  Copy,
+  GitBranch,
+  AlertCircle,
 } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
@@ -108,6 +118,7 @@ export default function ProposalForm() {
   // Form Header State
   const [formData, setFormData] = useState({
     numero: '',
+    versao: '1.0',
     cliente: '',
     descricao: '',
     data: new Date().toISOString().slice(0, 10),
@@ -127,6 +138,13 @@ export default function ProposalForm() {
     // Se veio de um orçamento legado
     orcamento_origem: '',
   })
+
+  // Snapshot inicial para detectar se houve alteração ao salvar edição
+  const [initialSnapshot, setInitialSnapshot] = useState<string>('')
+  const [loadedProposal, setLoadedProposal] = useState<ProposalModel | null>(null)
+  const [versionConfirmOpen, setVersionConfirmOpen] = useState(false)
+  const [duplicateOpen, setDuplicateOpen] = useState(false)
+  const [numberConflict, setNumberConflict] = useState(false)
 
   // Ambientes / Sistemas estruturados (funcionalidade completa de Orçamento)
   const [environments, setEnvironments] = useState<FormEnvironment[]>([
@@ -168,9 +186,11 @@ export default function ProposalForm() {
         if (id) {
           // Pode ser ID de proposal ou de quote (se migrado)
           try {
-            const rec = await pb.collection('proposals').getOne(id)
-            setFormData({
+            const rec = await pb.collection('proposals').getOne<ProposalModel>(id)
+            setLoadedProposal(rec)
+            const initialForm = {
               numero: rec.numero,
+              versao: rec.versao || '1.0',
               cliente: rec.cliente || '',
               descricao: rec.descricao || '',
               data: rec.data ? rec.data.slice(0, 10) : new Date().toISOString().slice(0, 10),
@@ -190,39 +210,51 @@ export default function ProposalForm() {
               prazo_execucao: rec.prazo_execucao || '',
               ocultar_valores_servicos: rec.ocultar_valores_servicos ?? false,
               orcamento_origem: rec.orcamento_origem || '',
-            })
+            }
+            setFormData(initialForm)
 
             // Carregar itens do orçamento vinculado se houver
+            let loadedEnvs: FormEnvironment[] = []
             if (rec.orcamento_origem) {
-              await loadQuoteItems(rec.orcamento_origem)
+              loadedEnvs = await loadQuoteItems(rec.orcamento_origem)
             }
+            setInitialSnapshot(JSON.stringify({ form: initialForm, envs: loadedEnvs }))
           } catch (_) {
             // Se não encontrou em proposals, tentar carregar de quotes
             const q = await pb.collection('quotes').getOne(id)
-            setFormData((prev) => ({
-              ...prev,
-              numero: q.numero.replace('ORC-', 'PROP-'),
+            const fallbackForm = {
+              numero: q.numero.replace('ORC-', 'PRP-'),
+              versao: (q as any).versao || '1.0',
               cliente: q.cliente || '',
               descricao: q.ambiente || '',
-              data: q.data_emissao ? q.data_emissao.slice(0, 10) : prev.data,
-              validade: q.validade ? q.validade.slice(0, 10) : prev.validade,
+              data: q.data_emissao
+                ? q.data_emissao.slice(0, 10)
+                : new Date().toISOString().slice(0, 10),
+              validade: q.validade
+                ? q.validade.slice(0, 10)
+                : new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+              status: 'Rascunho' as ProposalStatus,
               observacoes_padrao_texto: q.observacoes || '',
-              prazo_execucao: (q as any).prazo_execucao || prev.prazo_execucao || '',
+              prazo_execucao: (q as any).prazo_execucao || '',
               orcamento_origem: q.id,
               meios_pagamento:
                 Array.isArray(q.meios_pagamento) && q.meios_pagamento.length > 0
                   ? q.meios_pagamento
-                  : prev.meios_pagamento,
-              forma_pagamento_tipo: q.forma_pagamento_tipo || prev.forma_pagamento_tipo,
+                  : ['Boleto', 'Transferência Bancária'],
+              forma_pagamento_tipo: q.forma_pagamento_tipo || '50% Sinal + 50% ao Término',
               forma_pagamento_detalhe: q.forma_pagamento_detalhe || '',
               contato_aos_cuidados: q.contato_aos_cuidados || '',
+              condicoes_garantia_texto: '',
               ocultar_valores_servicos: (q as any).ocultar_valores_servicos ?? false,
-            }))
-            await loadQuoteItems(q.id)
+            }
+            setFormData(fallbackForm)
+            const loadedEnvs = await loadQuoteItems(q.id)
+            setInitialSnapshot(JSON.stringify({ form: fallbackForm, envs: loadedEnvs }))
           }
         } else {
-          const autoNum = await getNextSequence('proposals', 'PRP')
-          setFormData((prev) => ({ ...prev, numero: autoNum }))
+          // Sequência automática pelo maior número já usado
+          const autoNum = await getNextProposalNumber('PRP')
+          setFormData((prev) => ({ ...prev, numero: autoNum, versao: '1.0' }))
         }
       } catch (err) {
         console.error('Erro na inicialização:', err)
@@ -233,7 +265,7 @@ export default function ProposalForm() {
   }, [id])
 
   // Reconstruir árvore de ambientes e grupos a partir dos itens do orçamento
-  const loadQuoteItems = async (quoteId: string) => {
+  const loadQuoteItems = async (quoteId: string): Promise<FormEnvironment[]> => {
     try {
       const items = await pb.collection('quote_items').getFullList({
         filter: `orcamento = "${quoteId}"`,
@@ -241,7 +273,7 @@ export default function ProposalForm() {
         expand: 'produto',
       })
 
-      if (items.length === 0) return
+      if (items.length === 0) return []
 
       const envMap: Record<string, FormEnvironment> = {}
       items.forEach((it: any) => {
@@ -284,9 +316,12 @@ export default function ProposalForm() {
       const reconstructed = Object.values(envMap)
       if (reconstructed.length > 0) {
         setEnvironments(reconstructed)
+        return reconstructed
       }
+      return []
     } catch (err) {
       console.error(err)
+      return []
     }
   }
 
@@ -549,8 +584,32 @@ export default function ProposalForm() {
     }))
   }
 
-  // Salvar Proposta Comercial Completa
-  const handleSave = async (e?: React.FormEvent) => {
+  // Próxima versão calculada
+  const nextCalculatedVersion = useMemo(() => {
+    return incrementVersion(formData.versao || '1.0')
+  }, [formData.versao])
+
+  // Checagem de alteração em relação ao estado inicial
+  const hasChanges = useMemo(() => {
+    if (!isEditing || !initialSnapshot) return false
+    const current = JSON.stringify({ form: formData, envs: environments })
+    return current !== initialSnapshot
+  }, [isEditing, initialSnapshot, formData, environments])
+
+  // Checar conflito ao editar o número da proposta manualmente
+  const handleProposalNumberChange = async (val: string) => {
+    setFormData((prev) => ({ ...prev, numero: val }))
+    if (!val.trim()) {
+      setNumberConflict(false)
+      return
+    }
+    const conflict = await checkProposalNumberConflict(val, id)
+    setNumberConflict(conflict)
+  }
+
+  // Ponto de entrada do clique em Salvar:
+  // Se for edição e houver alterações, exibe o modal de confirmação de versão
+  const initiateSave = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
     if (!formData.cliente) {
       toast({
@@ -561,12 +620,37 @@ export default function ProposalForm() {
       return
     }
 
+    if (numberConflict) {
+      toast({
+        title: 'Número em conflito',
+        description: `O número ${formData.numero} já está em uso por outra proposta.`,
+        variant: 'destructive',
+      })
+      return
+    }
+
+    // Regra: "Ao salvar uma alteração, o sistema deve perguntar se o documento será:
+    // Salvo ou Mantido e gerada uma nova versão."
+    // Apenas quando for edição e houver modificações. Criar proposta nova não pergunta.
+    if (isEditing && hasChanges) {
+      setVersionConfirmOpen(true)
+      return
+    }
+
+    // Criação nova ou edição sem alterações: salvar diretamente com versão atual
+    await executeSave(formData.versao || '1.0', false)
+  }
+
+  // Execução real do salvamento no backend
+  const executeSave = async (targetVersion: string, isNewVersion: boolean) => {
     setSaving(true)
+    setVersionConfirmOpen(false)
     try {
       // 1. Criar ou atualizar o registro de quotes correspondente (para manter retrocompatibilidade e itens)
       let quoteId = formData.orcamento_origem
-      const quotePayload = {
+      const quotePayload: any = {
         numero: formData.numero,
+        versao: targetVersion,
         cliente: formData.cliente,
         ambiente: formData.descricao || 'Geral',
         data_emissao: formData.data,
@@ -619,9 +703,34 @@ export default function ProposalForm() {
         }
       }
 
-      // 3. Salvar registro na coleção proposals
-      const proposalPayload = {
+      // 3. Montar histórico de versões
+      const existingHistory = Array.isArray(loadedProposal?.historico_versoes)
+        ? [...loadedProposal.historico_versoes]
+        : []
+
+      if (isNewVersion) {
+        existingHistory.unshift({
+          versao: targetVersion,
+          data_alteracao: new Date().toISOString(),
+          descricao_resumo: `Versão ${targetVersion} gerada em ${new Date().toLocaleDateString('pt-BR')}`,
+          valor: summary.totalGeral,
+          numero: formData.numero,
+        })
+      } else if (existingHistory.length === 0) {
+        existingHistory.push({
+          versao: targetVersion,
+          data_alteracao: new Date().toISOString(),
+          descricao_resumo: 'Versão inicial',
+          valor: summary.totalGeral,
+          numero: formData.numero,
+        })
+      }
+
+      // 4. Salvar registro na coleção proposals
+      const proposalPayload: any = {
         numero: formData.numero,
+        versao: targetVersion,
+        historico_versoes: existingHistory,
         cliente: formData.cliente,
         descricao: formData.descricao,
         valor: summary.totalGeral,
@@ -650,7 +759,14 @@ export default function ProposalForm() {
           // Se o id pertencia a quote, cria em proposal
           savedProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload)
         }
-        toast({ title: 'Proposta comercial atualizada com sucesso!' })
+        if (isNewVersion) {
+          toast({
+            title: `Nova versão ${targetVersion} gerada!`,
+            description: `A proposta ${formData.numero} foi atualizada para a versão ${targetVersion}.`,
+          })
+        } else {
+          toast({ title: 'Proposta comercial atualizada com sucesso!' })
+        }
       } else {
         savedProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload)
         toast({ title: 'Proposta comercial salva com sucesso!' })
@@ -716,6 +832,9 @@ export default function ProposalForm() {
               <span>
                 {isEditing ? `Editar Proposta ${formData.numero}` : 'Nova Proposta Comercial'}
               </span>
+              <span className="bg-teal-100 border border-teal-300 text-teal-900 font-mono text-xs px-2 py-0.5 rounded font-bold">
+                ver {formData.versao || '1.0'}
+              </span>
               <Badge variant="outline" className="text-slate-600 bg-slate-100 text-xs">
                 Orçamento Integrado
               </Badge>
@@ -727,7 +846,19 @@ export default function ProposalForm() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {isEditing && loadedProposal && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDuplicateOpen(true)}
+              className="text-xs border-slate-300 bg-white shadow-2xs font-medium text-slate-800"
+              title="Duplicar proposta com novo número e opção de alterar cliente"
+            >
+              <Copy className="mr-1.5 h-3.5 w-3.5 text-teal-700" /> Duplicar Documento
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -738,8 +869,8 @@ export default function ProposalForm() {
           </Button>
           <Button
             type="button"
-            disabled={saving}
-            onClick={() => handleSave()}
+            disabled={saving || numberConflict}
+            onClick={() => initiateSave()}
             className="bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs shadow-xs"
           >
             {saving ? (
@@ -768,13 +899,30 @@ export default function ProposalForm() {
             </CardHeader>
             <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Número da Proposta</Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">Número da Proposta</Label>
+                  <span className="text-[10px] text-slate-500 font-mono font-semibold bg-slate-100 px-1.5 py-0.2 rounded">
+                    ver {formData.versao || '1.0'}
+                  </span>
+                </div>
                 <Input
                   value={formData.numero}
-                  onChange={(e) => setFormData({ ...formData, numero: e.target.value })}
-                  className="h-9 text-xs font-mono font-bold"
-                  placeholder="392-2024"
+                  onChange={(e) => handleProposalNumberChange(e.target.value)}
+                  className={`h-9 text-xs font-mono font-bold ${
+                    numberConflict ? 'border-rose-500 bg-rose-50/50 text-rose-900' : ''
+                  }`}
+                  placeholder="PRP-001"
                 />
+                {numberConflict ? (
+                  <p className="text-[10px] text-rose-600 flex items-center gap-1 font-medium">
+                    <AlertCircle className="h-3 w-3 shrink-0" />
+                    Número já em uso por outra proposta.
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-slate-400">
+                    Sequencial automático editável. Próximas continuam após o maior número.
+                  </p>
+                )}
               </div>
 
               <div className="sm:col-span-2 space-y-1.5">
@@ -1440,8 +1588,8 @@ export default function ProposalForm() {
                 </Button>
                 <Button
                   type="button"
-                  disabled={saving}
-                  onClick={() => handleSave()}
+                  disabled={saving || numberConflict}
+                  onClick={() => initiateSave()}
                   className="w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs h-10 shadow"
                 >
                   <Save className="mr-2 h-4 w-4" /> Salvar Proposta Comercial
@@ -1451,6 +1599,31 @@ export default function ProposalForm() {
           </Card>
         </div>
       </div>
+
+      {/* Modal de Confirmação de Versão ao Salvar Alteração */}
+      <SaveVersionConfirmDialog
+        open={versionConfirmOpen}
+        onOpenChange={setVersionConfirmOpen}
+        currentVersion={formData.versao || '1.0'}
+        nextVersion={nextCalculatedVersion}
+        proposalNumber={formData.numero}
+        saving={saving}
+        onSaveKeepVersion={() => executeSave(formData.versao || '1.0', false)}
+        onSaveNewVersion={() => executeSave(nextCalculatedVersion, true)}
+      />
+
+      {/* Modal de Duplicação a partir do Formulário */}
+      {loadedProposal && (
+        <DuplicateProposalDialog
+          open={duplicateOpen}
+          onOpenChange={setDuplicateOpen}
+          proposal={loadedProposal}
+          customers={customers}
+          onSuccess={(duplicated) => {
+            navigate(`/propostas-contratos/${duplicated.id}/editar`)
+          }}
+        />
+      )}
 
       {/* Modal de Prévia / Impressão */}
       <DocumentPreviewDialog

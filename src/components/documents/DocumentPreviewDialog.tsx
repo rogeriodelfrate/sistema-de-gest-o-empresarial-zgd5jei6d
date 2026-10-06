@@ -121,6 +121,11 @@ export default function DocumentPreviewDialog({
             <Eye className="h-5 w-5 text-blue-900" />
             <DialogTitle className="text-sm font-bold text-slate-900">
               Prévia de Impressão RD: {documentNumber}
+              {proposal?.versao
+                ? ` · ver ${proposal.versao}`
+                : quote?.versao
+                  ? ` · ver ${quote.versao}`
+                  : ''}
             </DialogTitle>
           </div>
 

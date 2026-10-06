@@ -276,6 +276,8 @@ export interface QuoteItemModel extends RecordModel {
 
 export interface QuoteModel extends RecordModel {
   numero: string
+  versao?: string
+  historico_versoes?: ProposalVersionSnapshot[]
   cliente: string
   ambiente?: string
   data_emissao?: string
@@ -307,8 +309,20 @@ export type ProposalStatus =
   | 'Rejeitada'
   | 'Contrato Gerado'
 
+export interface ProposalVersionSnapshot {
+  versao: string
+  data_alteracao: string
+  usuario?: string
+  descricao_resumo?: string
+  valor?: number
+  numero?: string
+}
+
 export interface ProposalModel extends RecordModel {
   numero: string
+  versao?: string
+  historico_versoes?: ProposalVersionSnapshot[]
+  proposta_pai?: string
   cliente?: string
   descricao?: string
   valor?: number
@@ -333,6 +347,7 @@ export interface ProposalModel extends RecordModel {
   expand?: {
     cliente?: CustomerModel
     orcamento_origem?: QuoteModel
+    proposta_pai?: ProposalModel
   }
 }
 
