@@ -70,6 +70,8 @@ export default function ProductForm() {
     ncm: '',
     cfop: '5.102',
     codigo_emissao: '',
+    lc116: '',
+    cnae: '',
     aliquota_icms: 0,
     aliquota_ipi: 0,
   })
@@ -139,6 +141,8 @@ export default function ProductForm() {
             ncm: rec.ncm || '',
             cfop: rec.cfop || '5.102',
             codigo_emissao: rec.codigo_emissao || '',
+            lc116: rec.lc116 || '',
+            cnae: rec.cnae || '',
             aliquota_icms: rec.aliquota_icms || 0,
             aliquota_ipi: rec.aliquota_ipi || 0,
           })
@@ -793,17 +797,41 @@ export default function ProductForm() {
                   </div>
                 </div>
               ) : (
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Código de Tributação Municipal / LC116
-                  </Label>
-                  <Input
-                    value={formData.codigo_emissao}
-                    onChange={(e) => setFormData({ ...formData, codigo_emissao: e.target.value })}
-                    placeholder="Ex: 14.01"
-                    className="h-9 text-xs font-mono"
-                  />
-                </div>
+                <>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Código de Serviço (Emissão)
+                    </Label>
+                    <Input
+                      value={formData.codigo_emissao}
+                      onChange={(e) => setFormData({ ...formData, codigo_emissao: e.target.value })}
+                      placeholder="Ex: 07498 ou 07285"
+                      className="h-9 text-xs font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Item LC 116 (Lei Complementar 116)
+                    </Label>
+                    <Input
+                      value={formData.lc116}
+                      onChange={(e) => setFormData({ ...formData, lc116: e.target.value })}
+                      placeholder="Ex: 14.06"
+                      className="h-9 text-xs font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">CNAE Fiscal</Label>
+                    <Input
+                      value={formData.cnae}
+                      onChange={(e) => setFormData({ ...formData, cnae: e.target.value })}
+                      placeholder="Ex: 43.21-5-00"
+                      className="h-9 text-xs font-mono"
+                    />
+                  </div>
+                </>
               )}
 
               {/* Item 7: Caixa de seleção para CFOP */}

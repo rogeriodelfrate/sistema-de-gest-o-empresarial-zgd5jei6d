@@ -76,6 +76,8 @@ export interface ProductModel extends RecordModel {
   ncm?: string
   cfop?: string
   codigo_emissao?: string
+  lc116?: string
+  cnae?: string
   aliquota_icms?: number
   aliquota_ipi?: number
   // Novos campos:

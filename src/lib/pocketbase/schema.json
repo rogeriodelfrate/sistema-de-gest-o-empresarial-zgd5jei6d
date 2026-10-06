@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T23:49:17.345Z",
+  "generatedAt": "2026-10-06T00:40:20.603Z",
   "collections": [
     {
       "name": "users",
@@ -386,7 +386,7 @@
         {
           "name": "preco_venda",
           "type": "number",
-          "required": true,
+          "required": false,
           "system": false
         },
         {
@@ -502,6 +502,18 @@
         },
         {
           "name": "unidade_comercial",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lc116",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cnae",
           "type": "text",
           "required": false,
           "system": false

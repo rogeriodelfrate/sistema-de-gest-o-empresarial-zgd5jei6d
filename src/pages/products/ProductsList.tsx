@@ -225,9 +225,16 @@ export default function ProductsList() {
                         >
                           {p.nome}
                         </Link>
-                        {p.ncm && (
+                        {p.tipo === 'Produto' && p.ncm && (
                           <span className="text-[10px] text-slate-400 block font-mono">
                             NCM: {p.ncm} | CFOP: {p.cfop || '-'}
+                          </span>
+                        )}
+                        {p.tipo === 'Serviço' && (p.codigo_emissao || p.lc116) && (
+                          <span className="text-[10px] text-slate-400 block font-mono">
+                            {p.codigo_emissao ? `Cód: ${p.codigo_emissao}` : ''}
+                            {p.lc116 ? ` | LC: ${p.lc116}` : ''}
+                            {p.cnae ? ` | CNAE: ${p.cnae}` : ''}
                           </span>
                         )}
                       </td>
