@@ -26,8 +26,12 @@ import {
   Package,
   Wrench,
   Image as ImageIcon,
+  Check,
+  X,
+  FileText,
 } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
+import { Lc116Combobox } from '@/components/products/Lc116Combobox'
 
 export default function ProductsList() {
   const [products, setProducts] = useState<ProductModel[]>([])
@@ -38,6 +42,21 @@ export default function ProductsList() {
   const [selectedType, setSelectedType] = useState<string>('all')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+
+  // Edição rápida inline de campos fiscais de serviços (LC 116, CNAE, Cód Municipal)
+  const [quickEditId, setQuickEditId] = useState<string | null>(null)
+  const [quickEditFields, setQuickEditFields] = useState<{
+    codigo_emissao: string
+    lc116: string
+    cnae: string
+    codigo_municipal: string
+  }>({
+    codigo_emissao: '',
+    lc116: '',
+    cnae: '',
+    codigo_municipal: '',
+  })
+  const [savingQuickEdit, setSavingQuickEdit] = useState(false)
 
   const { hasPermission, role } = useAuth()
   const { toast } = useToast()
@@ -96,6 +115,45 @@ export default function ProductsList() {
         description: err?.message || 'Falha ao excluir.',
         variant: 'destructive',
       })
+    }
+  }
+
+  const startQuickEdit = (p: ProductModel) => {
+    setQuickEditId(p.id)
+    setQuickEditFields({
+      codigo_emissao: p.codigo_emissao || '',
+      lc116: p.lc116 || '',
+      cnae: p.cnae || '',
+      codigo_municipal: p.codigo_municipal || '',
+    })
+  }
+
+  const cancelQuickEdit = () => {
+    setQuickEditId(null)
+  }
+
+  const saveQuickEdit = async (id: string) => {
+    setSavingQuickEdit(true)
+    try {
+      await pb.collection('products').update(id, {
+        codigo_emissao: quickEditFields.codigo_emissao,
+        lc116: quickEditFields.lc116,
+        cnae: quickEditFields.cnae,
+        codigo_municipal: quickEditFields.codigo_municipal,
+      })
+      toast({ title: 'Dados fiscais atualizados com sucesso!' })
+      setProducts((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, ...quickEditFields } : item)),
+      )
+      setQuickEditId(null)
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao salvar dados fiscais',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingQuickEdit(false)
     }
   }
 
@@ -230,12 +288,127 @@ export default function ProductsList() {
                             NCM: {p.ncm} | CFOP: {p.cfop || '-'}
                           </span>
                         )}
-                        {p.tipo === 'Serviço' && (p.codigo_emissao || p.lc116) && (
-                          <span className="text-[10px] text-slate-400 block font-mono">
-                            {p.codigo_emissao ? `Cód: ${p.codigo_emissao}` : ''}
-                            {p.lc116 ? ` | LC: ${p.lc116}` : ''}
-                            {p.cnae ? ` | CNAE: ${p.cnae}` : ''}
-                          </span>
+                        {p.tipo === 'Serviço' && (
+                          <div className="mt-1">
+                            {quickEditId === p.id ? (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="p-2.5 bg-amber-50/90 rounded border border-amber-300 space-y-2 mt-1 shadow-sm"
+                              >
+                                <div className="text-[10px] font-bold text-amber-900 flex items-center justify-between">
+                                  <span>Edição Rápida Fiscal (NFS-e / Prefeitura / LC 116)</span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                                  <div>
+                                    <label className="text-[9px] font-semibold text-slate-600 uppercase block mb-0.5">
+                                      Cód. LC 116 (GOV)
+                                    </label>
+                                    <Input
+                                      value={quickEditFields.codigo_emissao}
+                                      onChange={(e) =>
+                                        setQuickEditFields({
+                                          ...quickEditFields,
+                                          codigo_emissao: e.target.value,
+                                        })
+                                      }
+                                      placeholder="07498 / 14.06"
+                                      className="h-7 text-[11px] font-mono bg-white"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-[9px] font-semibold text-slate-600 uppercase block mb-0.5">
+                                      Item LC 116
+                                    </label>
+                                    <Input
+                                      value={quickEditFields.lc116}
+                                      onChange={(e) =>
+                                        setQuickEditFields({
+                                          ...quickEditFields,
+                                          lc116: e.target.value,
+                                        })
+                                      }
+                                      placeholder="14.06"
+                                      className="h-7 text-[11px] font-mono bg-white"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-[9px] font-semibold text-slate-600 uppercase block mb-0.5">
+                                      CNAE
+                                    </label>
+                                    <Input
+                                      value={quickEditFields.cnae}
+                                      onChange={(e) =>
+                                        setQuickEditFields({
+                                          ...quickEditFields,
+                                          cnae: e.target.value,
+                                        })
+                                      }
+                                      placeholder="43.21-5-00"
+                                      className="h-7 text-[11px] font-mono bg-white"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-[9px] font-semibold text-amber-900 uppercase block mb-0.5">
+                                      Cód. Municipal (Pref)
+                                    </label>
+                                    <Input
+                                      value={quickEditFields.codigo_municipal}
+                                      onChange={(e) =>
+                                        setQuickEditFields({
+                                          ...quickEditFields,
+                                          codigo_municipal: e.target.value.replace(
+                                            /[^a-zA-Z0-9.\-_/]/g,
+                                            '',
+                                          ),
+                                        })
+                                      }
+                                      placeholder="Cód. Prefeitura"
+                                      className="h-7 text-[11px] font-mono bg-white border-amber-300"
+                                    />
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-end gap-1.5 pt-1">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={cancelQuickEdit}
+                                    className="h-6 text-[10px] px-2 text-slate-600"
+                                  >
+                                    <X className="h-3 w-3 mr-1" /> Cancelar
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={savingQuickEdit}
+                                    onClick={() => saveQuickEdit(p.id)}
+                                    className="h-6 text-[10px] px-2.5 bg-teal-700 hover:bg-teal-800 text-white"
+                                  >
+                                    <Check className="h-3 w-3 mr-1" /> Salvar Códigos
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                                <span className="text-slate-500">
+                                  {p.codigo_emissao ? `LC: ${p.codigo_emissao}` : 'LC: -'}
+                                  {p.lc116 ? ` (${p.lc116})` : ''}
+                                  {p.cnae ? ` | CNAE: ${p.cnae}` : ''}
+                                  {p.codigo_municipal ? ` | Mun: ${p.codigo_municipal}` : ''}
+                                </span>
+                                {hasPermission('produtos', 'update') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => startQuickEdit(p)}
+                                    className="text-teal-700 hover:text-teal-900 hover:underline font-sans text-[10px] ml-1 flex items-center gap-0.5"
+                                    title="Editar códigos fiscais (LC 116, CNAE, Municipal)"
+                                  >
+                                    <FileText className="h-2.5 w-2.5" /> Editar fiscal
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="px-4 py-3.5">

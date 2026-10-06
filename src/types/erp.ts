@@ -78,6 +78,7 @@ export interface ProductModel extends RecordModel {
   codigo_emissao?: string
   lc116?: string
   cnae?: string
+  codigo_municipal?: string
   aliquota_icms?: number
   aliquota_ipi?: number
   // Novos campos:
@@ -416,6 +417,9 @@ export interface InvoiceItemModel extends RecordModel {
   ncm?: string
   cfop?: string
   codigo_emissao?: string
+  codigo_municipal?: string
+  cnae?: string
+  lc116?: string
   aliquota_icms?: number
   aliquota_ipi?: number
 }
@@ -490,6 +494,8 @@ export interface FiscalSettingsModel extends RecordModel {
   simples_anexo?: string
   simples_aliquota_efetiva?: number
   simples_faixa_rbt12?: number
+  cnae_principal?: string
+  cnaes_secundarios?: string[]
 }
 
 export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor'
@@ -526,6 +532,7 @@ export interface CompanySettingsModel extends RecordModel {
   texto_padrao_pagamento?: string
   texto_padrao_observacoes?: string
   meios_pagamento_disponiveis?: string[]
+  cnaes?: string[]
 }
 
 // Helper de cálculo de locação conforme Regra do Item 25:

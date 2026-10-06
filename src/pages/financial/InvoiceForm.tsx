@@ -30,10 +30,12 @@ interface InvItemForm {
   ncm: string
   cfop: string
   codigo_emissao: string
+  codigo_municipal: string
+  cnae: string
+  lc116: string
   aliquota_icms: number
   aliquota_ipi: number
 }
-
 export default function InvoiceForm() {
   const { id } = useParams<{ id: string }>()
   const isEditing = Boolean(id)
@@ -92,6 +94,9 @@ export default function InvoiceForm() {
               ncm: it.ncm || '',
               cfop: it.cfop || '',
               codigo_emissao: it.codigo_emissao || '',
+              codigo_municipal: it.codigo_municipal || '',
+              cnae: it.cnae || '',
+              lc116: it.lc116 || '',
               aliquota_icms: it.aliquota_icms || 0,
               aliquota_ipi: it.aliquota_ipi || 0,
             })),
@@ -123,6 +128,9 @@ export default function InvoiceForm() {
         ncm: p.ncm || '',
         cfop: p.cfop || '5.102',
         codigo_emissao: p.codigo_emissao || '',
+        codigo_municipal: p.codigo_municipal || '',
+        cnae: p.cnae || '',
+        lc116: p.lc116 || '',
         aliquota_icms: p.aliquota_icms || 0,
         aliquota_ipi: p.aliquota_ipi || 0,
       },
@@ -202,6 +210,9 @@ export default function InvoiceForm() {
           ncm: it.ncm,
           cfop: it.cfop,
           codigo_emissao: it.codigo_emissao,
+          codigo_municipal: it.codigo_municipal,
+          cnae: it.cnae,
+          lc116: it.lc116,
           aliquota_icms: it.aliquota_icms,
           aliquota_ipi: it.aliquota_ipi,
         })
@@ -443,11 +454,33 @@ export default function InvoiceForm() {
                     <Label className="text-[10px] text-slate-400">Cód. Tributação / LC116</Label>
                     <Input
                       value={it.codigo_emissao}
-                      onChange={(e) => updateItem(idx, { codigo_emissao: e.target.value })}
-                      placeholder="14.01"
+                      onChange={(e) =>
+                        updateItem(idx, {
+                          codigo_emissao: e.target.value,
+                          lc116: it.lc116 || e.target.value,
+                        })
+                      }
+                      placeholder="07498 / 14.06"
                       className="h-7 text-[11px] bg-white font-mono"
                     />
                   </div>
+                  {tipo === 'servico' && (
+                    <div>
+                      <Label className="text-[10px] text-amber-700 font-semibold">
+                        Cód. Municipal (Prefeitura)
+                      </Label>
+                      <Input
+                        value={it.codigo_municipal || ''}
+                        onChange={(e) =>
+                          updateItem(idx, {
+                            codigo_municipal: e.target.value.replace(/[^a-zA-Z0-9.\-_/]/g, ''),
+                          })
+                        }
+                        placeholder="Ex: 01406"
+                        className="h-7 text-[11px] bg-amber-50/40 border-amber-200 font-mono"
+                      />
+                    </div>
+                  )}
                   <div className="text-right flex flex-col justify-end">
                     <span className="text-[10px] text-slate-400">Subtotal:</span>
                     <span className="text-xs font-bold text-slate-900 font-mono">
@@ -455,6 +488,13 @@ export default function InvoiceForm() {
                     </span>
                   </div>
                 </div>
+                {tipo === 'servico' && (it.cnae || it.lc116) && (
+                  <div className="text-[10px] text-slate-400 font-mono pt-1">
+                    {it.lc116 ? `LC 116: ${it.lc116}` : ''}
+                    {it.cnae ? ` | CNAE: ${it.cnae}` : ''}
+                    {it.codigo_municipal ? ` | Mun: ${it.codigo_municipal}` : ''}
+                  </div>
+                )}
               </div>
             ))}
 

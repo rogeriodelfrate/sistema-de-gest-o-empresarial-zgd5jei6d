@@ -30,6 +30,101 @@ export const COMMON_NCMS: NCMOption[] = [
   { code: '8517.62.94', description: 'Switches de rede / roteadores / roteadores PoE' },
 ]
 
+export interface LC116Option {
+  code: string // Ex: "14.06" ou "07498"
+  itemLc: string // Item oficial LC 116/2003 (ex: "14.06")
+  codigoNacional?: string // Código de tributação nacional portal GOV
+  description: string
+  subitem?: string
+}
+
+// Lista oficial consolidada de serviços da LC 116/2003 e Portal GOV NFS-e
+// com foco nas atividades de engenharia, instalações, CFTV, segurança eletrônica,
+// manutenção, cabeamento e demais serviços prestados.
+export const COMMON_LC116: LC116Option[] = [
+  {
+    code: '14.06',
+    itemLc: '14.06',
+    codigoNacional: '14.06.01',
+    description: 'Instalação e montagem de aparelhos, máquinas e equipamentos em geral',
+  },
+  {
+    code: '14.01',
+    itemLc: '14.01',
+    codigoNacional: '14.01.01',
+    description:
+      'Lubrificação, limpeza, lustração, revisão, carga e recarga, conserto, restauração, blindagem, manutenção e conservação de máquinas, veículos, aparelhos, equipamentos',
+  },
+  {
+    code: '14.02',
+    itemLc: '14.02',
+    codigoNacional: '14.02.01',
+    description: 'Assistência técnica (reparação e conserto em garantia ou avulsa)',
+  },
+  {
+    code: '07.02',
+    itemLc: '07.02',
+    codigoNacional: '07.02.01',
+    description:
+      'Execução, por administração, empreitada ou subempreitada, de obras de construção civil, hidráulica ou elétrica e de outras obras semelhantes',
+  },
+  {
+    code: '07.05',
+    itemLc: '07.05',
+    codigoNacional: '07.05.01',
+    description:
+      'Reparação, conservação e reforma de edifícios, estradas, pontes, portos e congêneres',
+  },
+  {
+    code: '07.01',
+    itemLc: '07.01',
+    codigoNacional: '07.01.01',
+    description:
+      'Engenharia, agronomia, agrimensura, arquitetura, geologia, urbanismo, paisagismo e congêneres',
+  },
+  {
+    code: '07.03',
+    itemLc: '07.03',
+    codigoNacional: '07.03.01',
+    description:
+      'Elaboração de planos diretores, estudos de viabilidade, estudos organizacionais e outros, relacionados com obras e serviços de engenharia',
+  },
+  {
+    code: '11.02',
+    itemLc: '11.02',
+    codigoNacional: '11.02.01',
+    description: 'Vigilância, segurança ou monitoramento de bens, pessoas e semoventes',
+  },
+  {
+    code: '01.07',
+    itemLc: '01.07',
+    codigoNacional: '01.07.01',
+    description:
+      'Suporte técnico em informática, inclusive instalação, configuração e manutenção de programas de computação e bancos de dados',
+  },
+  {
+    code: '01.08',
+    itemLc: '01.08',
+    codigoNacional: '01.08.01',
+    description:
+      'Planejamento, confecção, manutenção e atualização de páginas eletrônicas e redes telemáticas',
+  },
+  {
+    code: '17.05',
+    itemLc: '17.05',
+    codigoNacional: '17.05.01',
+    description:
+      'Fornecimento de mão-de-obra, mesmo em caráter temporário, inclusive de empregados ou trabalhadores, avulsos ou temporários',
+  },
+  {
+    code: '31.01',
+    itemLc: '31.01',
+    codigoNacional: '31.01.01',
+    description:
+      'Serviços técnicos em edificações, eletrônica, eletrotécnica, mecânica, telecomunicações e congêneres',
+  },
+]
+
 export const COMMON_CFOPS: CFOPOption[] = [
   {
     code: '5.102',

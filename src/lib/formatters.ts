@@ -77,3 +77,11 @@ export function formatNCM(value: string | null | undefined): string {
   const clean = value.replace(/\D/g, '')
   return clean.replace(/^(\d{4})(\d{2})(\d{2})/, '$1.$2.$3').slice(0, 10)
 }
+
+export function formatCNAE(value: string | null | undefined): string {
+  if (!value) return ''
+  const clean = value.replace(/\D/g, '')
+  if (clean.length <= 4) return clean
+  if (clean.length <= 5) return clean.replace(/^(\d{4})(\d)/, '$1-$2')
+  return clean.replace(/^(\d{4})(\d)(\d{0,2})/, '$1-$2/$3').slice(0, 9)
+}

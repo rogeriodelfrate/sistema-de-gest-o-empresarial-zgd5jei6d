@@ -59,7 +59,10 @@ export default function FiscalModule() {
     simples_anexo: 'Anexo III (Serviços)',
     simples_aliquota_efetiva: 6.0,
     simples_faixa_rbt12: 180000,
+    cnae_principal: '43.21-5-00',
+    cnaes_secundarios: ['43.22-3-01', '43.29-1-04', '71.12-0-00', '80.20-0-01', '95.21-5-00'],
   })
+  const [novoCnae, setNovoCnae] = useState('')
 
   const loadData = async () => {
     setLoading(true)
@@ -97,6 +100,11 @@ export default function FiscalModule() {
           simples_anexo: s.simples_anexo || 'Anexo III (Serviços)',
           simples_aliquota_efetiva: s.simples_aliquota_efetiva ?? 6.0,
           simples_faixa_rbt12: s.simples_faixa_rbt12 ?? 180000,
+          cnae_principal: s.cnae_principal || '43.21-5-00',
+          cnaes_secundarios:
+            Array.isArray(s.cnaes_secundarios) && s.cnaes_secundarios.length > 0
+              ? s.cnaes_secundarios
+              : ['43.22-3-01', '43.29-1-04', '71.12-0-00', '80.20-0-01', '95.21-5-00'],
         })
       }
       setDraftInvoices(draftsRes)
@@ -604,6 +612,91 @@ export default function FiscalModule() {
                 }
                 className="h-9 text-xs"
               />
+            </div>
+
+            {/* CNAEs da Empresa Emissora para vinculação nos Serviços */}
+            <div className="md:col-span-3 space-y-3 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label className="text-xs font-semibold text-slate-900">
+                    CNAEs Cadastrados da Empresa (Atividades Econômicas)
+                  </Label>
+                  <p className="text-[11px] text-slate-500">
+                    CNAEs autorizados no CNPJ para emissão de NFS-e municipal. Aparecerão como
+                    sugestão rápida no cadastro de serviços.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-teal-800">CNAE Principal</Label>
+                  <Input
+                    value={formData.cnae_principal}
+                    onChange={(e) => setFormData({ ...formData, cnae_principal: e.target.value })}
+                    placeholder="Ex: 43.21-5-00"
+                    className="h-9 text-xs font-mono font-bold text-teal-900 border-teal-300"
+                  />
+                  <span className="text-[10px] text-slate-400">Atividade principal do CNPJ</span>
+                </div>
+
+                <div className="md:col-span-2 space-y-2">
+                  <Label className="text-xs font-semibold text-slate-700">CNAEs Secundários</Label>
+                  <div className="flex flex-wrap gap-1.5 items-center">
+                    {formData.cnaes_secundarios.map((c, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1 bg-slate-100 text-slate-800 text-xs px-2.5 py-1 rounded font-mono border border-slate-200"
+                      >
+                        {c}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormData({
+                              ...formData,
+                              cnaes_secundarios: formData.cnaes_secundarios.filter(
+                                (_, i) => i !== idx,
+                              ),
+                            })
+                          }}
+                          className="text-slate-400 hover:text-rose-600 ml-1"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-2 items-center pt-1">
+                    <Input
+                      value={novoCnae}
+                      onChange={(e) => setNovoCnae(e.target.value)}
+                      placeholder="Ex: 80.20-0-01"
+                      className="h-8 text-xs font-mono max-w-[200px]"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        if (
+                          novoCnae.trim() &&
+                          !formData.cnaes_secundarios.includes(novoCnae.trim())
+                        ) {
+                          setFormData({
+                            ...formData,
+                            cnaes_secundarios: [...formData.cnaes_secundarios, novoCnae.trim()],
+                          })
+                          setNovoCnae('')
+                        }
+                      }}
+                      className="h-8 text-xs"
+                    >
+                      + Adicionar CNAE
+                    </Button>
+                  </div>
+                </div>
+              </div>
             </div>
           </CardContent>
         </Card>

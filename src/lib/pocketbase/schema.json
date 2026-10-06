@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-06T16:12:41.514Z",
+  "generatedAt": "2026-10-06T18:09:07.253Z",
   "collections": [
     {
       "name": "users",
@@ -514,6 +514,12 @@
         },
         {
           "name": "cnae",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "codigo_municipal",
           "type": "text",
           "required": false,
           "system": false
@@ -1644,6 +1650,24 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "codigo_municipal",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cnae",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lc116",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE INDEX idx_invoice_items_fatura ON invoice_items (fatura)"]
@@ -1907,6 +1931,18 @@
           "type": "number",
           "required": false,
           "system": false
+        },
+        {
+          "name": "cnae_principal",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cnaes_secundarios",
+          "type": "json",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_fiscal_singleton ON fiscal_settings (singleton_key)"]
@@ -2053,6 +2089,12 @@
         {
           "name": "assinatura_url",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cnaes",
+          "type": "json",
           "required": false,
           "system": false
         }

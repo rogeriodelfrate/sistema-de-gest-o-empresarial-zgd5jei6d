@@ -28,6 +28,7 @@ import { useToast } from '@/hooks/use-toast'
 import { ArrowLeft, Save, Loader2, Info, Calculator, Image as ImageIcon } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { NcmCombobox } from '@/components/products/NcmCombobox'
+import { Lc116Combobox } from '@/components/products/Lc116Combobox'
 
 const UNIDADES = ['UN', 'Pç', 'CX', 'M', 'BR', 'KG', 'M²', 'H', 'DIA', 'MÊS', 'SERVIÇO']
 
@@ -42,6 +43,7 @@ export default function ProductForm() {
   const [suppliers, setSuppliers] = useState<SupplierModel[]>([])
   const [priceTables, setPriceTables] = useState<PriceTableModel[]>([])
   const [manufacturers, setManufacturers] = useState<string[]>([])
+  const [companyCnaes, setCompanyCnaes] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
 
   // Modo de formação de preço: 'manual', 'markup', 'margem'
@@ -73,6 +75,7 @@ export default function ProductForm() {
     codigo_emissao: '',
     lc116: '',
     cnae: '',
+    codigo_municipal: '',
     aliquota_icms: 0,
     aliquota_ipi: 0,
   })
@@ -81,17 +84,48 @@ export default function ProductForm() {
   useEffect(() => {
     const init = async () => {
       try {
-        const [groupsRes, subRes, suppRes, ptRes, prodsRes] = await Promise.all([
-          pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
-          pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({ sort: 'nome' }),
-          pb.collection('suppliers').getFullList<SupplierModel>({ sort: 'nome_razao' }),
-          pb.collection('price_tables').getFullList<PriceTableModel>({ sort: 'nome' }),
-          pb.collection('products').getFullList({ fields: 'fabricante' }),
-        ])
+        const [groupsRes, subRes, suppRes, ptRes, prodsRes, fiscalRes, compRes] = await Promise.all(
+          [
+            pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
+            pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({ sort: 'nome' }),
+            pb.collection('suppliers').getFullList<SupplierModel>({ sort: 'nome_razao' }),
+            pb.collection('price_tables').getFullList<PriceTableModel>({ sort: 'nome' }),
+            pb.collection('products').getFullList({ fields: 'fabricante' }),
+            pb
+              .collection('fiscal_settings')
+              .getFullList({ filter: 'singleton_key = "only"' })
+              .catch(() => []),
+            pb
+              .collection('company_settings')
+              .getFullList({ filter: 'singleton_key = "only"' })
+              .catch(() => []),
+          ],
+        )
         setGroups(groupsRes)
         setSubgroups(subRes)
         setSuppliers(suppRes)
         setPriceTables(ptRes)
+
+        // Carregar CNAEs configurados na empresa
+        const foundCnaes: string[] = []
+        if (fiscalRes.length > 0) {
+          const fs = fiscalRes[0] as any
+          if (fs.cnae_principal) foundCnaes.push(fs.cnae_principal)
+          if (Array.isArray(fs.cnaes_secundarios)) {
+            fs.cnaes_secundarios.forEach((c: string) => {
+              if (c && !foundCnaes.includes(c)) foundCnaes.push(c)
+            })
+          }
+        }
+        if (compRes.length > 0) {
+          const cs = compRes[0] as any
+          if (Array.isArray(cs.cnaes)) {
+            cs.cnaes.forEach((c: string) => {
+              if (c && !foundCnaes.includes(c)) foundCnaes.push(c)
+            })
+          }
+        }
+        setCompanyCnaes(foundCnaes)
 
         // Extrair fabricantes existentes do banco + defaults do setor
         const existingMfs = new Set<string>([
@@ -144,6 +178,7 @@ export default function ProductForm() {
             codigo_emissao: rec.codigo_emissao || '',
             lc116: rec.lc116 || '',
             cnae: rec.cnae || '',
+            codigo_municipal: rec.codigo_municipal || '',
             aliquota_icms: rec.aliquota_icms || 0,
             aliquota_ipi: rec.aliquota_ipi || 0,
           })
@@ -747,20 +782,21 @@ export default function ProductForm() {
             <CardTitle className="text-sm font-semibold text-slate-900">
               {formData.tipo === 'Produto'
                 ? '4. Critérios Fiscais (NFe)'
-                : '3. Critérios Fiscais (NFSe)'}
+                : '3. Tributação do Serviço / NFS-e'}
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
             <Alert className="bg-teal-50/70 border-teal-200 text-teal-800 text-xs py-2">
               <Info className="h-4 w-4 text-teal-700" />
               <AlertDescription>
-                Campos fiscais obrigatórios para emissão automática de notas fiscais reais pelo
-                provedor.
+                {formData.tipo === 'Produto'
+                  ? 'Campos fiscais para circulação de mercadorias e emissão de NF-e via SEFAZ.'
+                  : 'Configuração tributária do serviço para emissão de NFS-e municipal (Prefeitura e Portal GOV / LC 116).'}
               </AlertDescription>
             </Alert>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {formData.tipo === 'Produto' ? (
+            {formData.tipo === 'Produto' ? (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <Label className="text-xs font-semibold text-slate-700">NCM (8 dígitos)</Label>
@@ -774,69 +810,30 @@ export default function ProductForm() {
                     placeholder="0000.00.00"
                   />
                 </div>
-              ) : (
-                <>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      Código de Serviço (Emissão)
-                    </Label>
-                    <Input
-                      value={formData.codigo_emissao}
-                      onChange={(e) => setFormData({ ...formData, codigo_emissao: e.target.value })}
-                      placeholder="Ex: 07498 ou 07285"
-                      className="h-9 text-xs font-mono"
-                    />
-                  </div>
 
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      Item LC 116 (Lei Complementar 116)
-                    </Label>
-                    <Input
-                      value={formData.lc116}
-                      onChange={(e) => setFormData({ ...formData, lc116: e.target.value })}
-                      placeholder="Ex: 14.06"
-                      className="h-9 text-xs font-mono"
-                    />
-                  </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">CFOP Padrão</Label>
+                  <Select
+                    value={formData.cfop}
+                    onValueChange={(val) => setFormData({ ...formData, cfop: val })}
+                  >
+                    <SelectTrigger className="h-9 text-xs font-mono">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {COMMON_CFOPS.filter((c) => c.type === 'saida').map((c) => (
+                        <SelectItem key={c.code} value={c.code} className="text-xs">
+                          <span className="font-mono font-bold mr-1.5">{c.code}</span> -{' '}
+                          {c.description}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">CNAE Fiscal</Label>
-                    <Input
-                      value={formData.cnae}
-                      onChange={(e) => setFormData({ ...formData, cnae: e.target.value })}
-                      placeholder="Ex: 43.21-5-00"
-                      className="h-9 text-xs font-mono"
-                    />
-                  </div>
-                </>
-              )}
-
-              {/* Item 7: Caixa de seleção para CFOP */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">CFOP Padrão (Item 7)</Label>
-                <Select
-                  value={formData.cfop}
-                  onValueChange={(val) => setFormData({ ...formData, cfop: val })}
-                >
-                  <SelectTrigger className="h-9 text-xs font-mono">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {COMMON_CFOPS.map((c) => (
-                      <SelectItem key={c.code} value={c.code} className="text-xs">
-                        <span className="font-mono font-bold mr-1.5">{c.code}</span> -{' '}
-                        {c.description}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {formData.tipo === 'Produto' && (
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-slate-700">
-                    Código de Emissão / EAN
+                    Código de Barras / EAN
                   </Label>
                   <Input
                     value={formData.codigo_emissao}
@@ -845,24 +842,22 @@ export default function ProductForm() {
                     className="h-9 text-xs font-mono"
                   />
                 </div>
-              )}
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Alíquota ICMS (%)</Label>
-                <Input
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  value={formData.aliquota_icms || ''}
-                  onChange={(e) =>
-                    setFormData({ ...formData, aliquota_icms: parseFloat(e.target.value) || 0 })
-                  }
-                  placeholder="Ex: 18"
-                  className="h-9 text-xs"
-                />
-              </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">Alíquota ICMS (%)</Label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    value={formData.aliquota_icms || ''}
+                    onChange={(e) =>
+                      setFormData({ ...formData, aliquota_icms: parseFloat(e.target.value) || 0 })
+                    }
+                    placeholder="Ex: 18"
+                    className="h-9 text-xs"
+                  />
+                </div>
 
-              {formData.tipo === 'Produto' && (
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-slate-700">Alíquota IPI (%)</Label>
                   <Input
@@ -877,11 +872,195 @@ export default function ProductForm() {
                     className="h-9 text-xs"
                   />
                 </div>
-              )}
-            </div>
+              </div>
+            ) : (
+              /* SEÇÃO TRIBUTAÇÃO DO SERVIÇO / NFS-E */
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* 1. Código de Serviço LC 116 / Portal GOV (caixa de seleção híbrida) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold text-slate-900">
+                        Código de Serviço LC 116 (Portal GOV) *
+                      </Label>
+                      <span className="text-[10px] text-teal-700 font-medium">
+                        LC 116/2003 • Seleção ou digitação
+                      </span>
+                    </div>
+                    <Lc116Combobox
+                      value={formData.codigo_emissao}
+                      onChange={(val, opt) => {
+                        const newFields: any = { codigo_emissao: val }
+                        if (opt && opt.itemLc && !formData.lc116) {
+                          newFields.lc116 = opt.itemLc
+                        }
+                        setFormData((prev) => ({ ...prev, ...newFields }))
+                      }}
+                      onSelectOption={(opt) => {
+                        setFormData((prev) => ({
+                          ...prev,
+                          codigo_emissao: opt.code,
+                          lc116: opt.itemLc || prev.lc116,
+                        }))
+                      }}
+                      placeholder="Ex: 07498, 07285, 14.06 ou busque por descrição..."
+                    />
+                    <p className="text-[10px] text-slate-500">
+                      Código de serviço utilizado para transmissão nacional / portal GOV (ex: 07498,
+                      07285 ou subitem LC).
+                    </p>
+                  </div>
+
+                  {/* 2. Item LC 116 (campo mantido) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold text-slate-900">
+                        Item LC 116 (Subitem Complementar)
+                      </Label>
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        Ex: 14.06 ou 07.02
+                      </span>
+                    </div>
+                    <Input
+                      value={formData.lc116}
+                      onChange={(e) => setFormData({ ...formData, lc116: e.target.value })}
+                      placeholder="Ex: 14.06"
+                      className="h-9 text-xs font-mono"
+                    />
+                    <p className="text-[10px] text-slate-500">
+                      Alíquota ou enquadramento na Lei Complementar 116/2003 para retenção e
+                      apuração de ISS.
+                    </p>
+                  </div>
+
+                  {/* 3. NOVO: Código de Serviço Municipal (Prefeitura) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold text-slate-900">
+                        Código de Serviço Municipal (Prefeitura)
+                      </Label>
+                      <span className="text-[10px] text-amber-700 font-medium">
+                        Tabela do Município
+                      </span>
+                    </div>
+                    <Input
+                      value={formData.codigo_municipal}
+                      onChange={(e) => {
+                        // Máscara alfanumérica limpa (letras, dígitos, pontos, hífens e barras)
+                        const cleaned = e.target.value.replace(/[^a-zA-Z0-9.\-_/]/g, '')
+                        setFormData({ ...formData, codigo_municipal: cleaned })
+                      }}
+                      placeholder="Ex: 01406, 1406, 04321 ou código municipal específico"
+                      className="h-9 text-xs font-mono font-semibold text-slate-900 bg-amber-50/30 border-amber-200 focus:border-amber-400"
+                    />
+                    <p className="text-[10px] text-slate-500">
+                      Código exigido pela prefeitura do município emissor (cada município possui
+                      tabela própria de tributação).
+                    </p>
+                  </div>
+
+                  {/* 4. CNAE Fiscal do Serviço */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold text-slate-900">CNAE Fiscal</Label>
+                      {companyCnaes.length > 0 && (
+                        <span className="text-[10px] text-teal-700">
+                          {companyCnaes.length} CNAE(s) da empresa
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Input
+                        value={formData.cnae}
+                        onChange={(e) => setFormData({ ...formData, cnae: e.target.value })}
+                        placeholder="Ex: 43.21-5-00"
+                        className="h-9 text-xs font-mono"
+                      />
+
+                      {companyCnaes.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          <span className="text-[10px] text-slate-400 mr-1">CNAEs da empresa:</span>
+                          {companyCnaes.map((c) => {
+                            // Extrai a parte inicial do código (ex: "43.21-5-00")
+                            const cnaeCode = c.split(' - ')[0].trim()
+                            const isSelected = formData.cnae === cnaeCode
+                            return (
+                              <button
+                                key={c}
+                                type="button"
+                                onClick={() => setFormData({ ...formData, cnae: cnaeCode })}
+                                className={`text-[10px] px-2 py-0.5 rounded border font-mono transition-colors ${
+                                  isSelected
+                                    ? 'bg-teal-700 text-white border-teal-700 font-bold'
+                                    : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                                }`}
+                                title={c}
+                              >
+                                {cnaeCode}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-slate-500">
+                      Classificação Nacional de Atividades Econômicas vinculada ao serviço prestado.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                  {/* CFOP para serviços */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      CFOP Padrão (Serviço)
+                    </Label>
+                    <Select
+                      value={formData.cfop}
+                      onValueChange={(val) => setFormData({ ...formData, cfop: val })}
+                    >
+                      <SelectTrigger className="h-9 text-xs font-mono">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {COMMON_CFOPS.filter(
+                          (c) => c.code.endsWith('.933') || c.type === 'saida',
+                        ).map((c) => (
+                          <SelectItem key={c.code} value={c.code} className="text-xs">
+                            <span className="font-mono font-bold mr-1.5">{c.code}</span> -{' '}
+                            {c.description}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Alíquota ISSQN Municipal (%)
+                    </Label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="10"
+                      value={formData.aliquota_icms || ''}
+                      onChange={(e) =>
+                        setFormData({ ...formData, aliquota_icms: parseFloat(e.target.value) || 0 })
+                      }
+                      placeholder="Ex: 2.00% a 5.00% (ou 0 se Simples Nacional)"
+                      className="h-9 text-xs"
+                    />
+                    <p className="text-[10px] text-slate-400">
+                      Para optantes pelo Simples Nacional, o ISS é recolhido pelo DAS unificado.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
-
         {/* Actions */}
         <div className="flex items-center justify-end gap-3 pt-2">
           <Link to="/produtos-servicos">
