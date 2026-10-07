@@ -29,6 +29,8 @@ import {
   Edit2,
   ExternalLink,
   Loader2,
+  RotateCcw,
+  History,
 } from 'lucide-react'
 
 export default function InvoicesList() {
@@ -41,7 +43,22 @@ export default function InvoicesList() {
   const [emittingId, setEmittingId] = useState<string | null>(null)
   const [warningModalOpen, setWarningModalOpen] = useState(false)
 
-  const { hasPermission } = useAuth()
+  // Reversão de status e histórico
+  const [revertModalOpen, setRevertModalOpen] = useState(false)
+  const [selectedInvoiceForRevert, setSelectedInvoiceForRevert] = useState<InvoiceModel | null>(
+    null,
+  )
+  const [targetStatus, setTargetStatus] = useState<string>('Rascunho')
+  const [revertReason, setRevertReason] = useState<string>('')
+  const [savingRevert, setSavingRevert] = useState(false)
+
+  // Visualização de histórico
+  const [historyModalOpen, setHistoryModalOpen] = useState(false)
+  const [selectedInvoiceForHistory, setSelectedInvoiceForHistory] = useState<InvoiceModel | null>(
+    null,
+  )
+
+  const { user, hasPermission } = useAuth()
   const { toast } = useToast()
 
   const loadData = async () => {
@@ -110,11 +127,75 @@ export default function InvoicesList() {
 
   const handleMarkPaid = async (inv: InvoiceModel) => {
     try {
-      await pb.collection('invoices').update(inv.id, { status: 'Paga' })
+      const prevStatus = inv.status || 'Rascunho'
+      const existingHistory = Array.isArray(inv.historico_status) ? [...inv.historico_status] : []
+      existingHistory.unshift({
+        data: new Date().toISOString(),
+        usuario: user?.id,
+        usuario_nome: user?.name || user?.email || 'Usuário',
+        status_anterior: prevStatus,
+        novo_status: 'Paga',
+        motivo: 'Baixa efetuada / Pagamento confirmado',
+      })
+
+      await pb.collection('invoices').update(inv.id, {
+        status: 'Paga',
+        historico_status: existingHistory,
+      })
       toast({ title: 'Fatura marcada como Paga!' })
       loadData()
     } catch (err: any) {
       toast({ title: 'Erro', description: err?.message, variant: 'destructive' })
+    }
+  }
+
+  const handleOpenRevert = (inv: InvoiceModel) => {
+    setSelectedInvoiceForRevert(inv)
+    // Definir fallback para status anterior comum
+    if (inv.status === 'Paga') {
+      setTargetStatus('Emitida')
+    } else if (inv.status === 'Emitida' || inv.status === 'Vencida') {
+      setTargetStatus('Rascunho')
+    } else {
+      setTargetStatus('Rascunho')
+    }
+    setRevertReason('')
+    setRevertModalOpen(true)
+  }
+
+  const handleExecuteRevert = async () => {
+    if (!selectedInvoiceForRevert) return
+    setSavingRevert(true)
+    try {
+      const prevStatus = selectedInvoiceForRevert.status || 'Rascunho'
+      const existingHistory = Array.isArray(selectedInvoiceForRevert.historico_status)
+        ? [...selectedInvoiceForRevert.historico_status]
+        : []
+
+      existingHistory.unshift({
+        data: new Date().toISOString(),
+        usuario: user?.id,
+        usuario_nome: user?.name || user?.email || 'Usuário',
+        status_anterior: prevStatus,
+        novo_status: targetStatus,
+        motivo: revertReason.trim() || 'Reversão manual de status solicitada pelo usuário',
+      })
+
+      await pb.collection('invoices').update(selectedInvoiceForRevert.id, {
+        status: targetStatus,
+        historico_status: existingHistory,
+      })
+
+      toast({
+        title: 'Status revertido com sucesso!',
+        description: `Status alterado de "${prevStatus}" para "${targetStatus}".`,
+      })
+      setRevertModalOpen(false)
+      loadData()
+    } catch (err: any) {
+      toast({ title: 'Erro ao reverter status', description: err?.message, variant: 'destructive' })
+    } finally {
+      setSavingRevert(false)
     }
   }
 
@@ -322,9 +403,26 @@ export default function InvoicesList() {
                         <span className="text-slate-400 text-[11px]">Manual / Rascunho</span>
                       )}
                     </td>
-                    <td className="px-4 py-3.5 text-center">{getStatusBadge(inv.status)}</td>
+                    <td className="px-4 py-3.5 text-center">
+                      <div className="flex items-center justify-center gap-1.5">
+                        {getStatusBadge(inv.status)}
+                        {Array.isArray(inv.historico_status) && inv.historico_status.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedInvoiceForHistory(inv)
+                              setHistoryModalOpen(true)
+                            }}
+                            title="Ver histórico de alterações de status"
+                            className="text-slate-400 hover:text-teal-700 p-0.5 rounded"
+                          >
+                            <History className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-4 py-3.5 text-right space-x-1">
-                      {inv.status === 'Rascunho' && (
+                      {inv.status === 'Rascunho' && hasPermission('financeiro', 'editar') && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -339,32 +437,50 @@ export default function InvoicesList() {
                           )}
                         </Button>
                       )}
-                      {inv.status !== 'Paga' && inv.status !== 'Cancelada' && (
+                      {inv.status !== 'Paga' &&
+                        inv.status !== 'Cancelada' &&
+                        hasPermission('financeiro', 'alterar_status') && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleMarkPaid(inv)}
+                            title="Marcar como Paga"
+                            className="h-7 text-xs text-emerald-700 hover:bg-emerald-50"
+                          >
+                            <CheckCircle className="h-3.5 w-3.5 mr-1" /> Paga
+                          </Button>
+                        )}
+                      {/* Botão de Reverter Status (FRENTE 1) */}
+                      {hasPermission('financeiro', 'alterar_status') && (
                         <Button
                           size="sm"
-                          variant="ghost"
-                          onClick={() => handleMarkPaid(inv)}
-                          title="Marcar como Paga"
-                          className="h-7 text-xs text-emerald-700 hover:bg-emerald-50"
+                          variant="outline"
+                          onClick={() => handleOpenRevert(inv)}
+                          title="Reverter ou alterar status do pagamento a qualquer momento"
+                          className="h-7 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
                         >
-                          <CheckCircle className="h-3.5 w-3.5 mr-1" /> Paga
+                          <RotateCcw className="h-3 w-3 mr-1" /> Reverter
                         </Button>
                       )}
-                      <Link to={`/financeiro/faturas/${inv.id}/editar`}>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-slate-600 hover:text-teal-700"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </Link>
-                      {hasPermission('financeiro', 'delete') && (
+                      {hasPermission('financeiro', 'editar') && (
+                        <Link to={`/financeiro/faturas/${inv.id}/editar`}>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                            title="Editar Fatura"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
+                      )}
+                      {hasPermission('financeiro', 'excluir') && (
                         <Button
                           variant="ghost"
                           size="icon"
                           onClick={() => setDeleteId(inv.id)}
                           className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                          title="Excluir Fatura"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -416,6 +532,132 @@ export default function InvoicesList() {
                 Ir para Configurações Fiscais
               </Button>
             </Link>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Reversão de Status (FRENTE 1) */}
+      <Dialog open={revertModalOpen} onOpenChange={setRevertModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <RotateCcw className="h-5 w-5 text-amber-600" />
+              Reverter Status da Fatura {selectedInvoiceForRevert?.numero}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Permite reverter ou alterar o status do lançamento financeiro (ex.: de Pago para
+              Aberto/Rascunho ou Emitida), mantendo registro histórico da operação.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            <div className="p-2.5 bg-slate-50 rounded border border-slate-200 space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Cliente:</span>
+                <span className="font-semibold text-slate-800">
+                  {selectedInvoiceForRevert?.expand?.cliente?.nome_razao || '-'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Valor:</span>
+                <span className="font-bold text-slate-900 font-mono">
+                  {formatCurrency(selectedInvoiceForRevert?.valor)}
+                </span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Status Atual:</span>
+                <span>{getStatusBadge(selectedInvoiceForRevert?.status)}</span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">Novo Status Desejado *</label>
+              <select
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
+                value={targetStatus}
+                onChange={(e) => setTargetStatus(e.target.value)}
+              >
+                <option value="Rascunho">Rascunho (Aberto / Não Faturado)</option>
+                <option value="Emitida">Emitida (Aguardando Pagamento)</option>
+                <option value="Paga">Paga (Liquidada)</option>
+                <option value="Vencida">Vencida (Inadimplente)</option>
+                <option value="Cancelada">Cancelada</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">
+                Motivo da Reversão / Justificativa
+              </label>
+              <Input
+                placeholder="Ex: Pagamento estornado pelo banco, erro de baixa etc."
+                value={revertReason}
+                onChange={(e) => setRevertReason(e.target.value)}
+                className="h-9 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setRevertModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              className="bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+              disabled={savingRevert}
+              onClick={handleExecuteRevert}
+            >
+              {savingRevert ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+              Confirmar Reversão
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Histórico de Alterações de Status */}
+      <Dialog open={historyModalOpen} onOpenChange={setHistoryModalOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <History className="h-5 w-5 text-teal-700" />
+              Histórico de Status — {selectedInvoiceForHistory?.numero}
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-2 py-2 max-h-80 overflow-y-auto">
+            {Array.isArray(selectedInvoiceForHistory?.historico_status) &&
+            selectedInvoiceForHistory.historico_status.length > 0 ? (
+              <div className="divide-y divide-slate-100 text-xs">
+                {selectedInvoiceForHistory.historico_status.map((log, idx) => (
+                  <div key={idx} className="py-2.5 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 font-medium text-slate-800">
+                        <span className="text-slate-500">{log.status_anterior}</span>
+                        <span>&rarr;</span>
+                        <span className="font-bold text-teal-900">{log.novo_status}</span>
+                      </div>
+                      <span className="text-[10px] text-slate-400">
+                        {new Date(log.data).toLocaleString('pt-BR')}
+                      </span>
+                    </div>
+                    {log.motivo && <div className="text-slate-600 text-[11px]">{log.motivo}</div>}
+                    {log.usuario_nome && (
+                      <div className="text-[10px] text-slate-400">Por: {log.usuario_nome}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400 text-center py-4">
+                Nenhum histórico de alterações registrado para este lançamento.
+              </p>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setHistoryModalOpen(false)}>
+              Fechar
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

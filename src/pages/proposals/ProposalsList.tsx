@@ -51,7 +51,7 @@ export default function ProposalsList() {
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
   const [duplicateTarget, setDuplicateTarget] = useState<ProposalModel | null>(null)
 
-  const { hasPermission } = useAuth()
+  const { user, isAdmin, isGestor, isSupervisor, isConsultor, hasPermission } = useAuth()
   const { toast } = useToast()
 
   const loadData = async () => {
@@ -60,10 +60,12 @@ export default function ProposalsList() {
       const [propsRes, custsRes, contsRes] = await Promise.all([
         pb.collection('proposals').getFullList<ProposalModel>({
           sort: '-created',
-          expand: 'cliente,orcamento_origem',
+          expand: 'cliente,orcamento_origem,vendedor',
         }),
         pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
-        pb.collection('contracts').getFullList<ContractModel>(),
+        pb.collection('contracts').getFullList<ContractModel>({
+          expand: 'vendedor',
+        }),
       ])
       setProposals(propsRes)
       setCustomers(custsRes)
@@ -175,6 +177,16 @@ export default function ProposalsList() {
   }
 
   const filtered = proposals.filter((p) => {
+    // Regra de Acesso Personalizado para Vendedor / Consultor Comercial:
+    // "E o vendedor terá acesso somente às propostas e contratos criados por ele.
+    // No meu caso, como administrador, acesso tudo..."
+    if (!isAdmin && !isGestor && !isSupervisor && isConsultor) {
+      // Se não for admin/gestor/supervisor, vendedor só vê propostas atribuídas a ele
+      if (p.vendedor && p.vendedor !== user?.id) {
+        return false
+      }
+    }
+
     const matchesSearch =
       p.numero.toLowerCase().includes(search.toLowerCase()) ||
       (p.expand?.cliente?.nome_razao || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -317,36 +329,41 @@ export default function ProposalsList() {
                       </select>
                     </td>
                     <td className="px-4 py-3.5 text-right space-x-1">
-                      {p.status !== 'Contrato Gerado' && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleGenerateContract(p)}
-                          disabled={generatingContractId === p.id}
-                          className="h-7 text-xs border-teal-200 text-teal-800 hover:bg-teal-50"
-                        >
-                          <CheckCircle2 className="mr-1 h-3 w-3" /> Gerar Contrato
-                        </Button>
+                      {p.status !== 'Contrato Gerado' &&
+                        hasPermission('propostas_contratos', 'incluir') && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleGenerateContract(p)}
+                            disabled={generatingContractId === p.id}
+                            className="h-7 text-xs border-teal-200 text-teal-800 hover:bg-teal-50"
+                          >
+                            <CheckCircle2 className="mr-1 h-3 w-3" /> Gerar Contrato
+                          </Button>
+                        )}
+                      {hasPermission('propostas_contratos', 'editar') && (
+                        <Link to={`/propostas-contratos/${p.id}/editar`} title="Editar Proposta">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
                       )}
-                      <Link to={`/propostas-contratos/${p.id}/editar`} title="Editar Proposta">
+                      {hasPermission('propostas_contratos', 'incluir') && (
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                          onClick={() => setDuplicateTarget(p)}
+                          title="Duplicar Proposta (Novo número e cliente)"
+                          className="h-8 w-8 text-slate-500 hover:text-teal-700"
                         >
-                          <Edit2 className="h-3.5 w-3.5" />
+                          <Copy className="h-3.5 w-3.5" />
                         </Button>
-                      </Link>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setDuplicateTarget(p)}
-                        title="Duplicar Proposta (Novo número e cliente)"
-                        className="h-8 w-8 text-slate-500 hover:text-teal-700"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                      </Button>
-                      {hasPermission('propostas', 'delete') && (
+                      )}
+                      {hasPermission('propostas_contratos', 'excluir') && (
                         <Button
                           variant="ghost"
                           size="icon"

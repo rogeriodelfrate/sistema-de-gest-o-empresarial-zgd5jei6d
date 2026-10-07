@@ -43,11 +43,32 @@ import {
   PenTool,
 } from 'lucide-react'
 
+import {
+  AccessLevel,
+  DEFAULT_PERMISSIONS_BY_LEVEL,
+  ModulePermissionActions,
+  PermissionsMatrix,
+  SYSTEM_MODULES,
+} from '@/contexts/AuthContext'
+
+const ACCESS_LEVELS_LIST: AccessLevel[] = [
+  'Administrador',
+  'Gestor',
+  'Consultor Comercial',
+  'Supervisor',
+  'Técnico',
+  'Operacional',
+  'Administrativo',
+]
+
 interface UserItem {
   id: string
   name: string
   email: string
   role: UserRole
+  nivelAcesso?: AccessLevel
+  roles?: AccessLevel[]
+  permissions?: PermissionsMatrix
   roleId?: string
 }
 
@@ -100,7 +121,11 @@ export default function SettingsPage() {
     name: '',
     email: '',
     password: '',
-    role: 'Operador' as UserRole,
+    nivelAcesso: 'Operacional' as AccessLevel,
+    roles: ['Operacional'] as AccessLevel[],
+    permissions: JSON.parse(
+      JSON.stringify(DEFAULT_PERMISSIONS_BY_LEVEL['Operacional']),
+    ) as PermissionsMatrix,
   })
 
   // Carregar dados gerais da empresa
@@ -161,13 +186,27 @@ export default function SettingsPage() {
 
       const mapped: UserItem[] = usersRes.map((u: any) => {
         const r = rolesRes.find((roleRec: any) => roleRec.user === u.id)
+        const isMaster = u.email === 'rogeriodelfrate@gmail.com'
+        const nivel = (r?.nivel_acesso ||
+          (r?.role === 'Admin' || isMaster ? 'Administrador' : 'Operacional')) as AccessLevel
+        const userRolesArr =
+          Array.isArray(r?.roles) && r.roles.length > 0
+            ? r.roles
+            : isMaster
+              ? ['Administrador', 'Técnico', 'Consultor Comercial']
+              : [nivel]
+
         return {
           id: u.id,
           name: u.name || '',
           email: u.email || '',
-          role:
-            (r?.role as UserRole) ||
-            (u.email === 'rogeriodelfrate@gmail.com' ? 'Admin' : 'Operador'),
+          role: (r?.role as UserRole) || (isMaster ? 'Admin' : 'Operador'),
+          nivelAcesso: nivel,
+          roles: userRolesArr,
+          permissions:
+            r?.permissions ||
+            DEFAULT_PERMISSIONS_BY_LEVEL[nivel] ||
+            DEFAULT_PERMISSIONS_BY_LEVEL['Administrador'],
           roleId: r?.id,
         }
       })
@@ -207,22 +246,38 @@ export default function SettingsPage() {
 
   const handleOpenCreateUser = () => {
     setEditingUser(null)
+    const initialLevel: AccessLevel = 'Consultor Comercial'
     setUserFormData({
       name: '',
       email: '',
       password: '',
-      role: 'Operador',
+      nivelAcesso: initialLevel,
+      roles: [initialLevel],
+      permissions: JSON.parse(JSON.stringify(DEFAULT_PERMISSIONS_BY_LEVEL[initialLevel])),
     })
     setUserModalOpen(true)
   }
 
   const handleOpenEditUser = (u: UserItem) => {
     setEditingUser(u)
+    const level: AccessLevel =
+      u.nivelAcesso || (u.role === 'Admin' ? 'Administrador' : 'Operacional')
+    const userRoles = Array.isArray(u.roles) && u.roles.length > 0 ? [...u.roles] : [level]
+    const currentPerms = u.permissions
+      ? JSON.parse(JSON.stringify(u.permissions))
+      : JSON.parse(
+          JSON.stringify(
+            DEFAULT_PERMISSIONS_BY_LEVEL[level] || DEFAULT_PERMISSIONS_BY_LEVEL['Administrador'],
+          ),
+        )
+
     setUserFormData({
       name: u.name,
       email: u.email,
       password: '',
-      role: u.role,
+      nivelAcesso: level,
+      roles: userRoles,
+      permissions: currentPerms,
     })
     setUserModalOpen(true)
   }
@@ -230,6 +285,8 @@ export default function SettingsPage() {
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault()
     setSubmittingUser(true)
+
+    const roleName = userFormData.nivelAcesso === 'Administrador' ? 'Admin' : 'Operador'
 
     try {
       if (editingUser) {
@@ -239,18 +296,23 @@ export default function SettingsPage() {
           email: userFormData.email,
         })
 
-        // Atualizar papel
+        const rolePayload = {
+          role: roleName,
+          nivel_acesso: userFormData.nivelAcesso,
+          roles: userFormData.roles,
+          permissions: userFormData.permissions,
+        }
+
+        // Atualizar ou criar user_roles
         if (editingUser.roleId) {
-          await pb.collection('user_roles').update(editingUser.roleId, {
-            role: userFormData.role,
-          })
+          await pb.collection('user_roles').update(editingUser.roleId, rolePayload)
         } else {
           await pb.collection('user_roles').create({
             user: editingUser.id,
-            role: userFormData.role,
+            ...rolePayload,
           })
         }
-        toast({ title: 'Usuário atualizado com sucesso!' })
+        toast({ title: 'Usuário e permissões atualizados com sucesso!' })
       } else {
         // Criar novo usuário
         const newUser = await pb.collection('users').create({
@@ -260,10 +322,13 @@ export default function SettingsPage() {
           passwordConfirm: userFormData.password || 'Mudar@123',
         })
 
-        // Criar papel
+        // Criar papel com matriz de permissões
         await pb.collection('user_roles').create({
           user: newUser.id,
-          role: userFormData.role,
+          role: roleName,
+          nivel_acesso: userFormData.nivelAcesso,
+          roles: userFormData.roles,
+          permissions: userFormData.permissions,
         })
         toast({ title: 'Novo usuário criado com sucesso!' })
       }
@@ -289,19 +354,26 @@ export default function SettingsPage() {
     }
   }
 
-  const getRoleBadge = (role: UserRole) => {
-    switch (role) {
-      case 'Admin':
-        return (
-          <Badge className="bg-teal-100 text-teal-800 border-teal-200">Admin (Acesso Total)</Badge>
-        )
-      case 'Financeiro':
-        return <Badge className="bg-blue-100 text-blue-800 border-blue-200">Financeiro</Badge>
-      case 'Operador':
-        return <Badge className="bg-amber-100 text-amber-800 border-amber-200">Operador</Badge>
-      default:
-        return <Badge className="bg-slate-100 text-slate-700">Consultor (Leitura)</Badge>
-    }
+  const getRoleBadge = (u: UserItem) => {
+    const level = u.nivelAcesso || (u.role === 'Admin' ? 'Administrador' : 'Operacional')
+    const extraRoles = (u.roles || []).filter((r) => r !== level)
+    return (
+      <div className="flex flex-col items-center gap-1">
+        <Badge className="bg-teal-100 text-teal-900 border-teal-200 font-semibold">{level}</Badge>
+        {extraRoles.length > 0 && (
+          <div className="flex flex-wrap gap-1 justify-center max-w-[220px]">
+            {extraRoles.map((r, i) => (
+              <span
+                key={i}
+                className="text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.2 rounded border border-slate-200"
+              >
+                +{r}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -778,7 +850,7 @@ export default function SettingsPage() {
                           )}
                         </td>
                         <td className="px-4 py-3.5 text-slate-600 font-mono">{u.email}</td>
-                        <td className="px-4 py-3.5 text-center">{getRoleBadge(u.role)}</td>
+                        <td className="px-4 py-3.5 text-center">{getRoleBadge(u)}</td>
                         <td className="px-4 py-3.5 text-right space-x-1">
                           <Button
                             variant="ghost"
@@ -815,88 +887,378 @@ export default function SettingsPage() {
         </TabsContent>
       </Tabs>
 
-      {/* User Create/Edit Dialog */}
+      {/* User Create/Edit Dialog com Matriz de Permissões e Multi-Perfis */}
       <Dialog open={userModalOpen} onOpenChange={setUserModalOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <form onSubmit={handleSaveUser}>
             <DialogHeader>
-              <DialogTitle>
-                {editingUser ? 'Editar Usuário & Papel' : 'Cadastrar Novo Usuário'}
+              <DialogTitle className="text-base font-bold text-slate-900">
+                {editingUser
+                  ? `Editar Usuário: ${editingUser.name || editingUser.email}`
+                  : 'Cadastrar Novo Membro'}
               </DialogTitle>
+              <DialogDescription className="text-xs text-slate-500">
+                Configure os níveis de acesso, perfis múltiplos acumuláveis (Técnico, Consultor,
+                etc.) e a matriz detalhada de permissões (5 ações por recurso).
+              </DialogDescription>
             </DialogHeader>
 
-            <div className="space-y-4 py-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Nome Completo *</Label>
-                <Input
-                  value={userFormData.name}
-                  onChange={(e) => setUserFormData({ ...userFormData, name: e.target.value })}
-                  placeholder="Ex: Ana Paula"
-                  required
-                  className="h-9 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">E-mail de Login *</Label>
-                <Input
-                  type="email"
-                  value={userFormData.email}
-                  onChange={(e) => setUserFormData({ ...userFormData, email: e.target.value })}
-                  placeholder="ana@empresa.com.br"
-                  required
-                  className="h-9 text-xs"
-                />
-              </div>
-
-              {!editingUser && (
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">Senha Inicial</Label>
+            <div className="space-y-5 py-3">
+              {/* Informações Básicas */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">Nome Completo *</Label>
                   <Input
-                    type="password"
-                    value={userFormData.password}
-                    onChange={(e) => setUserFormData({ ...userFormData, password: e.target.value })}
-                    placeholder="Mínimo 8 caracteres"
-                    className="h-9 text-xs"
+                    value={userFormData.name}
+                    onChange={(e) => setUserFormData({ ...userFormData, name: e.target.value })}
+                    placeholder="Ex: Carlos Eduardo"
+                    required
+                    className="h-8 text-xs"
                   />
                 </div>
-              )}
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Nível de Acesso (Papel)
-                </Label>
-                <Select
-                  value={userFormData.role}
-                  onValueChange={(val: UserRole) => setUserFormData({ ...userFormData, role: val })}
-                >
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Admin">Admin (Acesso Total & Gestão de Usuários)</SelectItem>
-                    <SelectItem value="Financeiro">
-                      Financeiro (Faturas, Despesas, Fiscal, Vendas)
-                    </SelectItem>
-                    <SelectItem value="Operador">
-                      Operador (Orçamentos, Ordens de Serviço, Estoque)
-                    </SelectItem>
-                    <SelectItem value="Consultor">Consultor (Somente Visualização)</SelectItem>
-                  </SelectContent>
-                </Select>
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">E-mail de Acesso *</Label>
+                  <Input
+                    type="email"
+                    value={userFormData.email}
+                    onChange={(e) => setUserFormData({ ...userFormData, email: e.target.value })}
+                    placeholder="carlos@rd-engseg.com"
+                    required
+                    className="h-8 text-xs"
+                  />
+                </div>
+
+                {!editingUser ? (
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold text-slate-700">Senha Inicial</Label>
+                    <Input
+                      type="password"
+                      value={userFormData.password}
+                      onChange={(e) =>
+                        setUserFormData({ ...userFormData, password: e.target.value })
+                      }
+                      placeholder="Mínimo 8 caracteres"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Redefinição de Senha
+                    </Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleSendResetEmail(userFormData.email)}
+                      className="h-8 w-full text-xs text-slate-600"
+                    >
+                      <KeyRound className="h-3 w-3 mr-1 text-slate-500" /> Enviar Link de Senha
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {/* Seção 1: Nível Hierárquico Principal */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className="text-xs font-bold text-slate-900 uppercase">
+                      1. Nível de Acesso Hierárquico Principal
+                    </Label>
+                    <p className="text-[11px] text-slate-500">
+                      Define a base hierárquica e pré-carrega as permissões recomendadas.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-1.5 pt-1">
+                  {ACCESS_LEVELS_LIST.map((lvl) => {
+                    const isSelected = userFormData.nivelAcesso === lvl
+                    return (
+                      <button
+                        type="button"
+                        key={lvl}
+                        onClick={() => {
+                          const basePerms =
+                            DEFAULT_PERMISSIONS_BY_LEVEL[lvl] ||
+                            DEFAULT_PERMISSIONS_BY_LEVEL['Operacional']
+                          const newRoles = userFormData.roles.includes(lvl)
+                            ? userFormData.roles
+                            : [...userFormData.roles, lvl]
+
+                          setUserFormData({
+                            ...userFormData,
+                            nivelAcesso: lvl,
+                            roles: newRoles,
+                            permissions: JSON.parse(JSON.stringify(basePerms)),
+                          })
+                        }}
+                        className={`px-2 py-1.5 rounded-md text-xs font-medium text-center border transition-all ${
+                          isSelected
+                            ? 'bg-teal-700 text-white border-teal-800 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {lvl}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Seção 2: Perfis / Tipos Marcáveis (Múltipla Escolha) */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                <div>
+                  <Label className="text-xs font-bold text-slate-900 uppercase">
+                    2. Perfis / Atribuições Acumuladas (Multi-Perfil)
+                  </Label>
+                  <p className="text-[11px] text-slate-500">
+                    O usuário pode ter mais de um perfil assinalado (ex: Administrador + Técnico +
+                    Consultor Comercial para executar OS e ser responsável por propostas).
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                  {ACCESS_LEVELS_LIST.map((profile) => {
+                    const checked = userFormData.roles.includes(profile)
+                    return (
+                      <label
+                        key={profile}
+                        className={`flex items-center gap-2 p-2 rounded-md border text-xs cursor-pointer select-none transition-colors ${
+                          checked
+                            ? 'bg-amber-50 border-amber-300 text-amber-950 font-medium'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(c) => {
+                            if (c) {
+                              setUserFormData({
+                                ...userFormData,
+                                roles: [...userFormData.roles, profile],
+                              })
+                            } else {
+                              // Não permite desmarcar se for o único perfil
+                              const filtered = userFormData.roles.filter((r) => r !== profile)
+                              if (filtered.length > 0) {
+                                setUserFormData({
+                                  ...userFormData,
+                                  roles: filtered,
+                                })
+                              }
+                            }
+                          }}
+                        />
+                        <span>{profile}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Seção 3: Matriz de Permissões (11 Recursos x 5 Ações) */}
+              <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-2">
+                  <div>
+                    <Label className="text-xs font-bold text-slate-900 uppercase">
+                      3. Matriz de Permissões por Recurso do Sistema
+                    </Label>
+                    <p className="text-[11px] text-slate-500">
+                      Indique as opções: Consultar, Incluir, Editar, Alterar Status e Excluir para
+                      cada módulo.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px] border-slate-300"
+                      onClick={() => {
+                        const newPerms: PermissionsMatrix = {}
+                        SYSTEM_MODULES.forEach((m) => {
+                          newPerms[m.id] = {
+                            consultar: true,
+                            incluir: true,
+                            editar: true,
+                            alterar_status: true,
+                            excluir: true,
+                          }
+                        })
+                        setUserFormData({ ...userFormData, permissions: newPerms })
+                      }}
+                    >
+                      Marcar Tudo
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px] border-slate-300"
+                      onClick={() => {
+                        const newPerms: PermissionsMatrix = {}
+                        SYSTEM_MODULES.forEach((m) => {
+                          newPerms[m.id] = {
+                            consultar: true,
+                            incluir: false,
+                            editar: false,
+                            alterar_status: false,
+                            excluir: false,
+                          }
+                        })
+                        setUserFormData({ ...userFormData, permissions: newPerms })
+                      }}
+                    >
+                      Somente Leitura
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px] border-slate-300 text-rose-700 hover:text-rose-800"
+                      onClick={() => {
+                        const newPerms: PermissionsMatrix = {}
+                        SYSTEM_MODULES.forEach((m) => {
+                          newPerms[m.id] = {
+                            consultar: false,
+                            incluir: false,
+                            editar: false,
+                            alterar_status: false,
+                            excluir: false,
+                          }
+                        })
+                        setUserFormData({ ...userFormData, permissions: newPerms })
+                      }}
+                    >
+                      Desmarcar Tudo
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="px-3 py-2">Recurso / Módulo</th>
+                        <th className="px-2 py-2 text-center w-24">Consultar</th>
+                        <th className="px-2 py-2 text-center w-24">Incluir</th>
+                        <th className="px-2 py-2 text-center w-24">Editar</th>
+                        <th className="px-2 py-2 text-center w-28">Alterar Status</th>
+                        <th className="px-2 py-2 text-center w-24">Excluir</th>
+                        <th className="px-2 py-2 text-center w-20">Linha</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {SYSTEM_MODULES.map((mod) => {
+                        const currentModPerms: ModulePermissionActions = userFormData.permissions?.[
+                          mod.id
+                        ] || {
+                          consultar: false,
+                          incluir: false,
+                          editar: false,
+                          alterar_status: false,
+                          excluir: false,
+                        }
+
+                        const toggleAction = (actionKey: keyof ModulePermissionActions) => {
+                          const updated = {
+                            ...userFormData.permissions,
+                            [mod.id]: {
+                              ...currentModPerms,
+                              [actionKey]: !currentModPerms[actionKey],
+                            },
+                          }
+                          setUserFormData({ ...userFormData, permissions: updated })
+                        }
+
+                        const allRowChecked =
+                          currentModPerms.consultar &&
+                          currentModPerms.incluir &&
+                          currentModPerms.editar &&
+                          currentModPerms.alterar_status &&
+                          currentModPerms.excluir
+
+                        const toggleAllRow = () => {
+                          const val = !allRowChecked
+                          const updated = {
+                            ...userFormData.permissions,
+                            [mod.id]: {
+                              consultar: val,
+                              incluir: val,
+                              editar: val,
+                              alterar_status: val,
+                              excluir: val,
+                            },
+                          }
+                          setUserFormData({ ...userFormData, permissions: updated })
+                        }
+
+                        return (
+                          <tr key={mod.id} className="hover:bg-slate-50/70">
+                            <td className="px-3 py-2 font-semibold text-slate-800">{mod.label}</td>
+                            <td className="px-2 py-2 text-center">
+                              <Checkbox
+                                checked={!!currentModPerms.consultar}
+                                onCheckedChange={() => toggleAction('consultar')}
+                              />
+                            </td>
+                            <td className="px-2 py-2 text-center">
+                              <Checkbox
+                                checked={!!currentModPerms.incluir}
+                                onCheckedChange={() => toggleAction('incluir')}
+                              />
+                            </td>
+                            <td className="px-2 py-2 text-center">
+                              <Checkbox
+                                checked={!!currentModPerms.editar}
+                                onCheckedChange={() => toggleAction('editar')}
+                              />
+                            </td>
+                            <td className="px-2 py-2 text-center">
+                              <Checkbox
+                                checked={!!currentModPerms.alterar_status}
+                                onCheckedChange={() => toggleAction('alterar_status')}
+                              />
+                            </td>
+                            <td className="px-2 py-2 text-center">
+                              <Checkbox
+                                checked={!!currentModPerms.excluir}
+                                onCheckedChange={() => toggleAction('excluir')}
+                              />
+                            </td>
+                            <td className="px-2 py-2 text-center">
+                              <button
+                                type="button"
+                                onClick={toggleAllRow}
+                                className="text-[10px] text-slate-500 hover:text-teal-700 underline"
+                              >
+                                {allRowChecked ? 'Nenhum' : 'Todos'}
+                              </button>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
 
-            <DialogFooter>
+            <DialogFooter className="gap-2">
               <Button type="button" variant="outline" onClick={() => setUserModalOpen(false)}>
                 Cancelar
               </Button>
               <Button
                 type="submit"
                 disabled={submittingUser}
-                className="bg-teal-700 hover:bg-teal-800 text-white"
+                className="bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs"
               >
-                {submittingUser ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Salvar Usuário'}
+                {submittingUser ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+                Salvar Usuário & Permissões
               </Button>
             </DialogFooter>
           </form>

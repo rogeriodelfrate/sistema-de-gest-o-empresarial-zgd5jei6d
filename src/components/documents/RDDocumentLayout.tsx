@@ -226,9 +226,12 @@ export default function RDDocumentLayout({
     }
     if (formaTipoResolvida === 'Parcelas _____') {
       const parcelas = formaDetalheResolvido || '3x'
+      const matchN = parcelas.match(/(\d+)/)
+      const nParc = matchN ? parseInt(matchN[1], 10) : 3
+      const valorParc = nParc > 0 ? Math.round((totalGeral / nParc) * 100) / 100 : totalGeral
       return {
         titulo: `Parcelado em ${parcelas}`,
-        descricao: `Pagamento parcelado em ${parcelas} mensais sucessivas, com vencimentos a cada 30 dias após o aceite.`,
+        descricao: `Pagamento parcelado em ${nParc} parcelas mensais de ${formatCurrency(valorParc)} a cada 30 dias após o aceite formal.`,
         badge: parcelas,
         isLocacao: false,
       }
@@ -243,11 +246,25 @@ export default function RDDocumentLayout({
       }
     }
     if (formaTipoResolvida.startsWith('Sinal') || formaTipoResolvida.includes('Sinal')) {
+      let desc = formaDetalheResolvido
+      // Se tiver parâmetros estruturados ou texto livre
+      const matchPct = formaDetalheResolvido.match(/(\d{1,2})\s*%/)
+      const matchParc = formaDetalheResolvido.match(/(\d+)\s*(?:x|vezes|parcelas?)/i)
+      if (matchPct && matchParc) {
+        const pct = parseInt(matchPct[1], 10)
+        const nParc = parseInt(matchParc[1], 10)
+        const valorSinal = Math.round(totalGeral * (pct / 100) * 100) / 100
+        const valorRestante = totalGeral - valorSinal
+        const valorParc = nParc > 0 ? Math.round((valorRestante / nParc) * 100) / 100 : 0
+        desc = `Sinal de ${pct}% (${formatCurrency(valorSinal)}) no aceite formal da proposta + ${nParc} parcelas mensais de ${formatCurrency(valorParc)} a cada 30 dias.`
+      } else if (!desc) {
+        desc =
+          'Sinal de 30% na confirmação e saldo em 3 parcelas sucessivas com vencimentos a cada 30 dias.'
+      }
+
       return {
         titulo: 'Sinal + Parcelas',
-        descricao: formaDetalheResolvido
-          ? `${formaTipoResolvida} — ${formaDetalheResolvido}`
-          : 'Sinal de 40% na confirmação e saldo em 3 parcelas sucessivas com vencimentos a 30, 60 e 90 dias.',
+        descricao: desc,
         badge: 'Sinal + Parcelas',
         isLocacao: false,
       }

@@ -16,19 +16,43 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, Search, Edit2, Trash2, ArrowLeft, TrendingDown, CheckCircle } from 'lucide-react'
+import {
+  Plus,
+  Search,
+  Edit2,
+  Trash2,
+  ArrowLeft,
+  TrendingDown,
+  CheckCircle,
+  RotateCcw,
+  History,
+  Loader2,
+} from 'lucide-react'
 
 export default function ExpensesList() {
   const [expenses, setExpenses] = useState<ExpenseModel[]>([])
+  const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
 
-  const { hasPermission } = useAuth()
-  const { toast } = useToast()
+  // Reversão e histórico (FRENTE 1)
+  const [revertModalOpen, setRevertModalOpen] = useState(false)
+  const [selectedExpenseForRevert, setSelectedExpenseForRevert] = useState<ExpenseModel | null>(
+    null,
+  )
+  const [targetStatus, setTargetStatus] = useState<string>('Pendente')
+  const [revertReason, setRevertReason] = useState<string>('')
+  const [savingRevert, setSavingRevert] = useState(false)
 
+  const [historyModalOpen, setHistoryModalOpen] = useState(false)
+  const [selectedExpenseForHistory, setSelectedExpenseForHistory] = useState<ExpenseModel | null>(
+    null,
+  )
+
+  const { user, hasPermission } = useAuth()
+  const { toast } = useToast()
   const loadExpenses = async () => {
     setLoading(true)
     try {
@@ -61,16 +85,72 @@ export default function ExpensesList() {
   }
 
   const handleToggleStatus = async (exp: ExpenseModel) => {
-    const nextStatus = exp.status === 'Paga' ? 'Pendente' : 'Paga'
     try {
-      await pb.collection('expenses').update(exp.id, { status: nextStatus })
-      toast({ title: `Despesa marcada como ${nextStatus}` })
-      loadExpenses()
+      const prevStatus = exp.status || 'Pendente'
+      const newStatus = prevStatus === 'Paga' ? 'Pendente' : 'Paga'
+      const existingHistory = Array.isArray(exp.historico_status) ? [...exp.historico_status] : []
+      existingHistory.unshift({
+        data: new Date().toISOString(),
+        usuario: user?.id,
+        usuario_nome: user?.name || user?.email || 'Usuário',
+        status_anterior: prevStatus,
+        novo_status: newStatus,
+        motivo: newStatus === 'Pendente' ? 'Status revertido para Pendente' : 'Pagamento efetuado',
+      })
+
+      await pb.collection('expenses').update(exp.id, {
+        status: newStatus,
+        historico_status: existingHistory,
+      })
+      toast({ title: `Status alterado para ${newStatus}!` })
+      loadData()
     } catch (err: any) {
       toast({ title: 'Erro', description: err?.message, variant: 'destructive' })
     }
   }
 
+  const handleOpenRevert = (exp: ExpenseModel) => {
+    setSelectedExpenseForRevert(exp)
+    setTargetStatus(exp.status === 'Paga' ? 'Pendente' : 'Paga')
+    setRevertReason('')
+    setRevertModalOpen(true)
+  }
+
+  const handleExecuteRevert = async () => {
+    if (!selectedExpenseForRevert) return
+    setSavingRevert(true)
+    try {
+      const prevStatus = selectedExpenseForRevert.status || 'Pendente'
+      const existingHistory = Array.isArray(selectedExpenseForRevert.historico_status)
+        ? [...selectedExpenseForRevert.historico_status]
+        : []
+
+      existingHistory.unshift({
+        data: new Date().toISOString(),
+        usuario: user?.id,
+        usuario_nome: user?.name || user?.email || 'Usuário',
+        status_anterior: prevStatus,
+        novo_status: targetStatus,
+        motivo: revertReason.trim() || 'Reversão de status da despesa solicitada pelo usuário',
+      })
+
+      await pb.collection('expenses').update(selectedExpenseForRevert.id, {
+        status: targetStatus,
+        historico_status: existingHistory,
+      })
+
+      toast({
+        title: 'Status revertido com sucesso!',
+        description: `Status alterado de "${prevStatus}" para "${targetStatus}".`,
+      })
+      setRevertModalOpen(false)
+      loadData()
+    } catch (err: any) {
+      toast({ title: 'Erro ao reverter status', description: err?.message, variant: 'destructive' })
+    } finally {
+      setSavingRevert(false)
+    }
+  }
   const currentMonth = new Date().toISOString().slice(0, 7)
 
   const kpis = useMemo(() => {
@@ -240,39 +320,69 @@ export default function ExpensesList() {
                       {e.forma_pagamento || '-'}
                     </td>
                     <td className="px-4 py-3.5 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleStatus(e)}
-                        className="cursor-pointer"
-                        title="Clique para alternar status"
-                      >
-                        {e.status === 'Paga' ? (
-                          <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-200">
-                            Paga
-                          </Badge>
-                        ) : (
-                          <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-200">
-                            Pendente
-                          </Badge>
+                      <div className="flex items-center justify-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleStatus(e)}
+                          className="cursor-pointer"
+                          title="Clique para alternar status rapidamente"
+                        >
+                          {e.status === 'Paga' ? (
+                            <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-200">
+                              Paga
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-200">
+                              Pendente
+                            </Badge>
+                          )}
+                        </button>
+                        {Array.isArray(e.historico_status) && e.historico_status.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedExpenseForHistory(e)
+                              setHistoryModalOpen(true)
+                            }}
+                            title="Ver histórico de status"
+                            className="text-slate-400 hover:text-teal-700 p-0.5 rounded"
+                          >
+                            <History className="h-3.5 w-3.5" />
+                          </button>
                         )}
-                      </button>
+                      </div>
                     </td>
                     <td className="px-4 py-3.5 text-right space-x-1">
-                      <Link to={`/financeiro/despesas/${e.id}/editar`}>
+                      {hasPermission('financeiro', 'alterar_status') && (
                         <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleOpenRevert(e)}
+                          title="Reverter status da despesa"
+                          className="h-7 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
                         >
-                          <Edit2 className="h-3.5 w-3.5" />
+                          <RotateCcw className="h-3 w-3 mr-1" /> Reverter
                         </Button>
-                      </Link>
-                      {hasPermission('financeiro', 'delete') && (
+                      )}
+                      {hasPermission('financeiro', 'editar') && (
+                        <Link to={`/financeiro/despesas/${e.id}/editar`}>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                            title="Editar Despesa"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
+                      )}
+                      {hasPermission('financeiro', 'excluir') && (
                         <Button
                           variant="ghost"
                           size="icon"
                           onClick={() => setDeleteId(e.id)}
                           className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                          title="Excluir Despesa"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -292,6 +402,137 @@ export default function ExpensesList() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Modal de Reversão de Status da Despesa */}
+      <Dialog open={revertModalOpen} onOpenChange={setRevertModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <RotateCcw className="h-5 w-5 text-amber-600" />
+              Reverter Status da Despesa
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Permite reverter ou alterar o status da despesa (ex.: de Paga para Pendente),
+              registrando a justificativa no histórico.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            <div className="p-2.5 bg-slate-50 rounded border border-slate-200 space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Descrição:</span>
+                <span className="font-semibold text-slate-800">
+                  {selectedExpenseForRevert?.descricao || '-'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Valor:</span>
+                <span className="font-bold text-slate-900 font-mono">
+                  {formatCurrency(selectedExpenseForRevert?.valor)}
+                </span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Status Atual:</span>
+                <Badge
+                  className={
+                    selectedExpenseForRevert?.status === 'Paga'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }
+                >
+                  {selectedExpenseForRevert?.status || 'Pendente'}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">Novo Status *</label>
+              <select
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
+                value={targetStatus}
+                onChange={(e) => setTargetStatus(e.target.value)}
+              >
+                <option value="Pendente">Pendente (Em aberto / A pagar)</option>
+                <option value="Paga">Paga (Liquidada)</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">
+                Motivo da Reversão / Justificativa
+              </label>
+              <Input
+                placeholder="Ex: Pagamento cancelado pelo banco, erro de digitação etc."
+                value={revertReason}
+                onChange={(e) => setRevertReason(e.target.value)}
+                className="h-9 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setRevertModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              className="bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+              disabled={savingRevert}
+              onClick={handleExecuteRevert}
+            >
+              {savingRevert ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+              Confirmar Reversão
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Histórico de Alterações de Status */}
+      <Dialog open={historyModalOpen} onOpenChange={setHistoryModalOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <History className="h-5 w-5 text-teal-700" />
+              Histórico de Status da Despesa
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-2 py-2 max-h-80 overflow-y-auto">
+            {Array.isArray(selectedExpenseForHistory?.historico_status) &&
+            selectedExpenseForHistory.historico_status.length > 0 ? (
+              <div className="divide-y divide-slate-100 text-xs">
+                {selectedExpenseForHistory.historico_status.map((log, idx) => (
+                  <div key={idx} className="py-2.5 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 font-medium text-slate-800">
+                        <span className="text-slate-500">{log.status_anterior}</span>
+                        <span>&rarr;</span>
+                        <span className="font-bold text-teal-900">{log.novo_status}</span>
+                      </div>
+                      <span className="text-[10px] text-slate-400">
+                        {new Date(log.data).toLocaleString('pt-BR')}
+                      </span>
+                    </div>
+                    {log.motivo && <div className="text-slate-600 text-[11px]">{log.motivo}</div>}
+                    {log.usuario_nome && (
+                      <div className="text-[10px] text-slate-400">Por: {log.usuario_nome}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400 text-center py-4">
+                Nenhum histórico de alterações registrado para esta despesa.
+              </p>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setHistoryModalOpen(false)}>
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>

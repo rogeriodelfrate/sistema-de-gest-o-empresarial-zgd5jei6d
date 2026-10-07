@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T13:03:07.982Z",
+  "generatedAt": "2026-10-07T14:58:50.017Z",
   "collections": [
     {
       "name": "users",
@@ -82,6 +82,24 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "roles",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "permissions",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nivel_acesso",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_user_roles_user ON user_roles (user)"]
@@ -742,6 +760,13 @@
           "type": "json",
           "required": false,
           "system": false
+        },
+        {
+          "name": "vendedor",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
         }
       ],
       "indexes": [
@@ -1044,6 +1069,13 @@
           "required": false,
           "system": false,
           "collectionRef": "proposals"
+        },
+        {
+          "name": "vendedor",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
         }
       ],
       "indexes": [
@@ -1197,6 +1229,13 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "vendedor",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
         }
       ],
       "indexes": [
@@ -1586,6 +1625,12 @@
           "required": false,
           "system": false,
           "collectionRef": "proposals"
+        },
+        {
+          "name": "historico_status",
+          "type": "json",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -1817,6 +1862,12 @@
         {
           "name": "fornecedor",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_status",
+          "type": "json",
           "required": false,
           "system": false
         }

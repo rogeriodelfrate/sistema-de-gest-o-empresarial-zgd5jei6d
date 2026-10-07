@@ -2,16 +2,551 @@ import React, { createContext, useContext, useEffect, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { RecordModel } from 'pocketbase'
 
-export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor'
+export type AccessLevel =
+  | 'Administrador'
+  | 'Gestor'
+  | 'Consultor Comercial'
+  | 'Supervisor'
+  | 'Técnico'
+  | 'Operacional'
+  | 'Administrativo'
+
+export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor' | AccessLevel
+
+export interface ModulePermissionActions {
+  consultar: boolean
+  incluir: boolean
+  editar: boolean
+  alterar_status: boolean
+  excluir: boolean
+}
+
+export type PermissionsMatrix = Record<string, ModulePermissionActions>
+
+export type PermissionActionKey =
+  | 'consultar'
+  | 'incluir'
+  | 'editar'
+  | 'alterar_status'
+  | 'excluir'
+  | 'view'
+  | 'create'
+  | 'update'
+  | 'delete'
+  | 'emit'
+
+export const SYSTEM_MODULES = [
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'clientes', label: 'Clientes' },
+  { id: 'produtos', label: 'Produtos & Serviços' },
+  { id: 'grupos', label: 'Grupos & Subgrupos' },
+  { id: 'ambientes_sistemas', label: 'Ambientes / Sistemas' },
+  { id: 'propostas_contratos', label: 'Propostas & Contratos' },
+  { id: 'ordens_servico', label: 'Ordens de Serviço' },
+  { id: 'estoque', label: 'Estoque' },
+  { id: 'financeiro', label: 'Financeiro' },
+  { id: 'fiscal', label: 'Fiscal' },
+  { id: 'configuracoes', label: 'Usuários & Configurações' },
+] as const
+
+export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix> = {
+  Administrador: {
+    dashboard: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
+    },
+    clientes: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
+    produtos: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
+    grupos: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
+    ambientes_sistemas: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
+    },
+    propostas_contratos: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
+    },
+    ordens_servico: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
+    },
+    estoque: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
+    financeiro: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
+    },
+    fiscal: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
+    configuracoes: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
+    },
+  },
+  Gestor: {
+    dashboard: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    clientes: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    produtos: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    grupos: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
+    ambientes_sistemas: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    propostas_contratos: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    ordens_servico: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    estoque: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
+    financeiro: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    fiscal: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
+    configuracoes: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+  },
+  'Consultor Comercial': {
+    dashboard: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    clientes: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: false,
+      excluir: false,
+    },
+    produtos: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    grupos: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ambientes_sistemas: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    propostas_contratos: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    ordens_servico: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    estoque: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    financeiro: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    fiscal: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    configuracoes: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+  },
+  Supervisor: {
+    dashboard: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    clientes: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: false,
+      excluir: false,
+    },
+    produtos: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    grupos: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ambientes_sistemas: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: false,
+      excluir: false,
+    },
+    propostas_contratos: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ordens_servico: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    estoque: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
+    financeiro: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    fiscal: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    configuracoes: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+  },
+  Técnico: {
+    dashboard: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    clientes: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    produtos: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    grupos: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ambientes_sistemas: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    propostas_contratos: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ordens_servico: {
+      consultar: true,
+      incluir: false,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    estoque: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    financeiro: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    fiscal: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    configuracoes: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+  },
+  Operacional: {
+    dashboard: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    clientes: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    produtos: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    grupos: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ambientes_sistemas: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    propostas_contratos: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ordens_servico: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    estoque: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: false,
+      excluir: false,
+    },
+    financeiro: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    fiscal: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    configuracoes: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+  },
+  Administrativo: {
+    dashboard: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    clientes: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: false,
+      excluir: false,
+    },
+    produtos: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: false,
+      excluir: false,
+    },
+    grupos: { consultar: true, incluir: true, editar: true, alterar_status: false, excluir: false },
+    ambientes_sistemas: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: false,
+      excluir: false,
+    },
+    propostas_contratos: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    ordens_servico: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    estoque: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
+    financeiro: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    fiscal: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
+    configuracoes: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+  },
+}
 
 export interface AuthContextType {
   user: RecordModel | null
   role: UserRole
+  nivelAcesso: AccessLevel | null
+  roles: AccessLevel[]
+  permissions: PermissionsMatrix | null
   isLoading: boolean
-  hasPermission: (
-    module: string,
-    action?: 'view' | 'create' | 'update' | 'delete' | 'emit',
-  ) => boolean
+  hasPermission: (module: string, action?: PermissionActionKey) => boolean
+  hasRole: (role: AccessLevel) => boolean
+  isAdmin: boolean
+  isGestor: boolean
+  isSupervisor: boolean
+  isTecnico: boolean
+  isConsultor: boolean
   login: (email: string, pass: string) => Promise<void>
   logout: () => void
   refreshUser: () => Promise<void>
@@ -22,6 +557,9 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<RecordModel | null>(pb.authStore.record)
   const [role, setRole] = useState<UserRole>('Operador')
+  const [nivelAcesso, setNivelAcesso] = useState<AccessLevel | null>(null)
+  const [userRolesList, setUserRolesList] = useState<AccessLevel[]>([])
+  const [permissionsMatrix, setPermissionsMatrix] = useState<PermissionsMatrix | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
 
   const fetchRole = async (userId: string) => {
@@ -30,17 +568,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         filter: `user = "${userId}"`,
       })
       if (records.items.length > 0) {
-        setRole(records.items[0].role as UserRole)
+        const item = records.items[0]
+        setRole(item.role as UserRole)
+        const lvl = (item.nivel_acesso ||
+          (item.role === 'Admin' ? 'Administrador' : 'Gestor')) as AccessLevel
+        setNivelAcesso(lvl)
+        const rawRoles = Array.isArray(item.roles) && item.roles.length > 0 ? item.roles : [lvl]
+        setUserRolesList(rawRoles as AccessLevel[])
+        if (item.permissions && typeof item.permissions === 'object') {
+          setPermissionsMatrix(item.permissions)
+        } else {
+          setPermissionsMatrix(
+            DEFAULT_PERMISSIONS_BY_LEVEL[lvl] || DEFAULT_PERMISSIONS_BY_LEVEL['Administrador'],
+          )
+        }
       } else {
-        // Padrão se for o usuário mestre inicial
+        // Padrão se for o usuário mestre inicial ou sem papel ainda
         if (pb.authStore.record?.email === 'rogeriodelfrate@gmail.com') {
           setRole('Admin')
+          setNivelAcesso('Administrador')
+          setUserRolesList(['Administrador', 'Técnico', 'Consultor Comercial'])
+          setPermissionsMatrix(DEFAULT_PERMISSIONS_BY_LEVEL['Administrador'])
         } else {
           setRole('Operador')
+          setNivelAcesso('Operacional')
+          setUserRolesList(['Operacional'])
+          setPermissionsMatrix(DEFAULT_PERMISSIONS_BY_LEVEL['Operacional'])
         }
       }
     } catch {
       setRole('Operador')
+      setNivelAcesso('Operacional')
+      setUserRolesList(['Operacional'])
+      setPermissionsMatrix(DEFAULT_PERMISSIONS_BY_LEVEL['Operacional'])
     }
   }
 
@@ -51,6 +611,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } else {
       setUser(null)
       setRole('Operador')
+      setNivelAcesso(null)
+      setUserRolesList([])
+      setPermissionsMatrix(null)
     }
     setIsLoading(false)
   }
@@ -79,39 +642,73 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     pb.authStore.clear()
     setUser(null)
     setRole('Operador')
+    setNivelAcesso(null)
+    setUserRolesList([])
+    setPermissionsMatrix(null)
   }
 
-  // Regras de RBAC descritas no PRD:
-  // Admin: acesso total
-  // Financeiro: Financeiro, Fiscal (view/emit), Orçamentos, Propostas/Contratos, Clientes, Produtos — sem Configurações/Usuários
-  // Operador: Orçamentos, Ordens de Serviço, Estoque (movimentação), Propostas/Contratos — sem Configurações, Financeiro, Fiscal
-  // Consultor: somente leitura em módulos exceto Configurações e Fiscal
-  const hasPermission = (
-    module: string,
-    action: 'view' | 'create' | 'update' | 'delete' | 'emit' = 'view',
-  ): boolean => {
+  const isAdmin =
+    role === 'Admin' ||
+    nivelAcesso === 'Administrador' ||
+    userRolesList.includes('Administrador') ||
+    user?.email === 'rogeriodelfrate@gmail.com'
+
+  const isGestor = isAdmin || nivelAcesso === 'Gestor' || userRolesList.includes('Gestor')
+  const isSupervisor =
+    isAdmin || isGestor || nivelAcesso === 'Supervisor' || userRolesList.includes('Supervisor')
+  const isTecnico = isAdmin || userRolesList.includes('Técnico')
+  const isConsultor =
+    isAdmin || userRolesList.includes('Consultor Comercial') || role === 'Consultor'
+
+  const hasRole = (r: AccessLevel): boolean => {
+    if (isAdmin) return true
+    return userRolesList.includes(r) || nivelAcesso === r
+  }
+
+  const normalizeModule = (module: string): string => {
+    const m = module.toLowerCase().trim()
+    if (
+      m === 'propostas' ||
+      m === 'contratos' ||
+      m === 'propostas_contratos' ||
+      m === 'propostas-contratos'
+    )
+      return 'propostas_contratos'
+    if (m === 'ordens_servico' || m === 'ordens-servico' || m === 'os' || m === 'servicos_ordens')
+      return 'ordens_servico'
+    if (m === 'ambientes' || m === 'sistemas' || m === 'ambientes_sistemas')
+      return 'ambientes_sistemas'
+    if (m === 'produtos' || m === 'servicos') return 'produtos'
+    if (m === 'grupos' || m === 'subgrupos') return 'grupos'
+    if (m === 'usuarios' || m === 'configuracoes' || m === 'settings') return 'configuracoes'
+    return m
+  }
+
+  const normalizeAction = (action: PermissionActionKey): keyof ModulePermissionActions => {
+    if (action === 'view') return 'consultar'
+    if (action === 'create') return 'incluir'
+    if (action === 'update') return 'editar'
+    if (action === 'delete') return 'excluir'
+    if (action === 'emit') return 'alterar_status'
+    return action
+  }
+
+  const hasPermission = (module: string, action: PermissionActionKey = 'consultar'): boolean => {
     if (!user) return false
-    if (role === 'Admin') return true
+    // Administrador tem acesso total a tudo
+    if (isAdmin) return true
 
-    if (action === 'delete') {
-      // Somente admin deleta dados críticos
-      return false
+    const normMod = normalizeModule(module)
+    const normAct = normalizeAction(action)
+
+    if (permissionsMatrix && permissionsMatrix[normMod]) {
+      return !!permissionsMatrix[normMod][normAct]
     }
 
-    if (role === 'Financeiro') {
-      if (['configuracoes', 'usuarios'].includes(module)) return false
-      return true
-    }
-
-    if (role === 'Operador') {
-      if (['financeiro', 'fiscal', 'configuracoes', 'usuarios'].includes(module)) return false
-      return true
-    }
-
-    if (role === 'Consultor') {
-      if (['configuracoes', 'fiscal'].includes(module)) return false
-      // Consultor só visualiza
-      return action === 'view'
+    // Fallback para as permissões do nível principal do usuário
+    const levelDefaults = DEFAULT_PERMISSIONS_BY_LEVEL[nivelAcesso || 'Operacional']
+    if (levelDefaults && levelDefaults[normMod]) {
+      return !!levelDefaults[normMod][normAct]
     }
 
     return false
@@ -123,7 +720,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         role,
         isLoading,
+        nivelAcesso,
+        roles: userRolesList,
+        permissions: permissionsMatrix,
         hasPermission,
+        hasRole,
+        isAdmin,
+        isGestor,
+        isSupervisor,
+        isTecnico,
+        isConsultor,
         login,
         logout,
         refreshUser,

@@ -124,6 +124,8 @@ export default function ProposalForm() {
   // Meios disponíveis (configuráveis)
   const [availableMeios, setAvailableMeios] = useState<string[]>(DEFAULT_MEIOS)
 
+  const [usersList, setUsersList] = useState<any[]>([])
+
   // Form Header State
   const [formData, setFormData] = useState({
     numero: '',
@@ -134,6 +136,7 @@ export default function ProposalForm() {
     validade: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     status: 'Rascunho' as ProposalStatus,
     contato_aos_cuidados: '',
+    vendedor: '',
     // Meios de Pagamento (Múltipla seleção)
     meios_pagamento: ['Boleto', 'Transferência Bancária'] as string[],
     // Forma de Pagamento (Única opção)
@@ -169,20 +172,23 @@ export default function ProposalForm() {
   useEffect(() => {
     const init = async () => {
       try {
-        const [custRes, prodRes, grpRes, sysRes, envRes, subRes, compRes] = await Promise.all([
-          pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
-          pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
-          pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
-          pb.collection('systems').getFullList<SystemModel>({ sort: 'ordem,nome' }),
-          pb.collection('environments').getFullList<EnvironmentModel>({ sort: 'ordem,nome' }),
-          pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({
-            sort: 'nome',
-            expand: 'system_id',
-          }),
-          pb.collection('company_settings').getFullList<CompanySettingsModel>({
-            filter: 'singleton_key = "only"',
-          }),
-        ])
+        const [custRes, prodRes, grpRes, sysRes, envRes, subRes, compRes, usersRes, rolesRes] =
+          await Promise.all([
+            pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
+            pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
+            pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
+            pb.collection('systems').getFullList<SystemModel>({ sort: 'ordem,nome' }),
+            pb.collection('environments').getFullList<EnvironmentModel>({ sort: 'ordem,nome' }),
+            pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({
+              sort: 'nome',
+              expand: 'system_id',
+            }),
+            pb.collection('company_settings').getFullList<CompanySettingsModel>({
+              filter: 'singleton_key = "only"',
+            }),
+            pb.collection('users').getFullList(),
+            pb.collection('user_roles').getFullList(),
+          ])
 
         setCustomers(custRes)
         setProducts(prodRes)
@@ -190,6 +196,21 @@ export default function ProposalForm() {
         setSystemsList(sysRes)
         setEnvironmentsList(envRes)
         setSubgroupsList(subRes)
+
+        // Usuários que são consultores ou administradores
+        const consultores = usersRes.filter((u: any) => {
+          const r = rolesRes.find((roleRec: any) => roleRec.user === u.id)
+          const roles = Array.isArray(r?.roles) ? r.roles : []
+          return (
+            u.email === 'rogeriodelfrate@gmail.com' ||
+            r?.role === 'Admin' ||
+            r?.nivel_acesso === 'Consultor Comercial' ||
+            r?.nivel_acesso === 'Administrador' ||
+            roles.includes('Consultor Comercial') ||
+            roles.includes('Administrador')
+          )
+        })
+        setUsersList(consultores.length > 0 ? consultores : usersRes)
 
         if (compRes.length > 0) {
           setCompanySettings(compRes[0])
@@ -217,6 +238,7 @@ export default function ProposalForm() {
                 : new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
               status: rec.status || 'Rascunho',
               contato_aos_cuidados: rec.contato_aos_cuidados || '',
+              vendedor: rec.vendedor || '',
               meios_pagamento:
                 Array.isArray(rec.meios_pagamento) && rec.meios_pagamento.length > 0
                   ? rec.meios_pagamento
@@ -909,6 +931,7 @@ export default function ProposalForm() {
         status: formData.status,
         orcamento_origem: quoteId,
         contato_aos_cuidados: formData.contato_aos_cuidados,
+        vendedor: formData.vendedor || null,
         meios_pagamento: formData.meios_pagamento,
         forma_pagamento_tipo: formData.forma_pagamento_tipo,
         forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
@@ -1183,6 +1206,32 @@ export default function ProposalForm() {
                     <SelectItem value="Concluída">Concluída</SelectItem>
                     <SelectItem value="Rejeitada">Rejeitada</SelectItem>
                     <SelectItem value="Contrato Gerado">Contrato Gerado</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Consultor / Vendedor Responsável */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Consultor / Vendedor Responsável
+                </Label>
+                <Select
+                  value={formData.vendedor || 'none'}
+                  onValueChange={(val) =>
+                    setFormData({ ...formData, vendedor: val === 'none' ? '' : val })
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Selecione o vendedor responsável..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Nenhum responsável direto</SelectItem>
+                    {usersList.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.name || u.email}{' '}
+                        {u.email === 'rogeriodelfrate@gmail.com' ? '(Admin/Consultor)' : ''}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -1584,15 +1633,13 @@ export default function ProposalForm() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="À Vista">À Vista</SelectItem>
-                        <SelectItem value="Faturado _____ dias">Faturado _____ dias</SelectItem>
-                        <SelectItem value="Parcelas _____">
-                          Parcelas _____ (2x, 3x, 4x, 5x - cada 30 dias)
-                        </SelectItem>
+                        <SelectItem value="Faturado _____ dias">Faturado em _____ dias</SelectItem>
+                        <SelectItem value="Parcelas _____">Parcelas (a cada 30 dias)</SelectItem>
                         <SelectItem value="50% Sinal + 50% ao Término">
                           50% Sinal + 50% ao Término
                         </SelectItem>
                         <SelectItem value="Sinal (30% a 50%) + Parcelas (2 a 5)">
-                          Sinal (30% a 50%) + Parcelas (2 a 5)
+                          Sinal + Parcelas
                         </SelectItem>
                         <SelectItem value="Locação (12, 24, 36, 48, 60 meses)">
                           Locação ______ meses (CFTV)
@@ -1604,25 +1651,36 @@ export default function ProposalForm() {
                   {/* Campos Dinâmicos da Forma de Pagamento */}
                   <div className="space-y-1.5">
                     {formData.forma_pagamento_tipo === 'Faturado _____ dias' && (
-                      <>
-                        <Label className="text-xs font-medium text-slate-700">
-                          Prazo de Faturamento (dias)
+                      <div className="space-y-1.5 p-2.5 bg-amber-50/50 border border-amber-200 rounded-md">
+                        <Label className="text-xs font-semibold text-slate-800">
+                          Faturamento em _____ dias
                         </Label>
-                        <Input
-                          type="number"
-                          value={formData.forma_pagamento_detalhe}
-                          onChange={(e) =>
-                            setFormData({ ...formData, forma_pagamento_detalhe: e.target.value })
-                          }
-                          placeholder="Ex: 30 (dias)"
-                          className="h-9 text-xs"
-                        />
-                      </>
+                        <div className="flex items-center gap-2">
+                          <Input
+                            type="number"
+                            min={1}
+                            max={365}
+                            value={formData.forma_pagamento_detalhe || '30'}
+                            onChange={(e) =>
+                              setFormData({ ...formData, forma_pagamento_detalhe: e.target.value })
+                            }
+                            placeholder="30"
+                            className="h-9 text-xs font-mono font-bold w-28 bg-white"
+                          />
+                          <span className="text-xs text-slate-600 font-medium">
+                            dias após aceite e NF
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-500">
+                          Esta quantidade de dias será descrita na proposta impressa e gerará a
+                          fatura com vencimento para {formData.forma_pagamento_detalhe || 30} dias.
+                        </p>
+                      </div>
                     )}
 
                     {formData.forma_pagamento_tipo === 'Parcelas _____' && (
-                      <>
-                        <Label className="text-xs font-medium text-slate-700">
+                      <div className="space-y-1.5 p-2.5 bg-amber-50/50 border border-amber-200 rounded-md">
+                        <Label className="text-xs font-semibold text-slate-800">
                           Quantidade de Parcelas
                         </Label>
                         <Select
@@ -1631,32 +1689,103 @@ export default function ProposalForm() {
                             setFormData({ ...formData, forma_pagamento_detalhe: val })
                           }
                         >
-                          <SelectTrigger className="h-9 text-xs">
+                          <SelectTrigger className="h-9 text-xs bg-white font-medium">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="2x">2x (a cada 30 dias)</SelectItem>
-                            <SelectItem value="3x">3x (a cada 30 dias)</SelectItem>
-                            <SelectItem value="4x">4x (a cada 30 dias)</SelectItem>
-                            <SelectItem value="5x">5x (a cada 30 dias)</SelectItem>
+                            <SelectItem value="2x">2 parcelas (a cada 30 dias)</SelectItem>
+                            <SelectItem value="3x">3 parcelas (a cada 30 dias)</SelectItem>
+                            <SelectItem value="4x">4 parcelas (a cada 30 dias)</SelectItem>
+                            <SelectItem value="5x">5 parcelas (a cada 30 dias)</SelectItem>
+                            <SelectItem value="6x">6 parcelas (a cada 30 dias)</SelectItem>
+                            <SelectItem value="10x">10 parcelas (a cada 30 dias)</SelectItem>
+                            <SelectItem value="12x">12 parcelas (a cada 30 dias)</SelectItem>
                           </SelectContent>
                         </Select>
-                      </>
+                        <p className="text-[10px] text-slate-500">
+                          O valor total será dividido em parcelas mensais iguais sucessivas.
+                        </p>
+                      </div>
                     )}
 
                     {formData.forma_pagamento_tipo === 'Sinal (30% a 50%) + Parcelas (2 a 5)' && (
-                      <div className="space-y-2">
-                        <Label className="text-xs font-medium text-slate-700">
-                          Configuração de Sinal e Parcelas
+                      <div className="space-y-2.5 p-2.5 bg-amber-50/50 border border-amber-200 rounded-md">
+                        <Label className="text-xs font-semibold text-slate-800">
+                          Definir Sinal e Quantidade de Parcelas
                         </Label>
-                        <Input
-                          value={formData.forma_pagamento_detalhe}
-                          onChange={(e) =>
-                            setFormData({ ...formData, forma_pagamento_detalhe: e.target.value })
-                          }
-                          placeholder="Ex: Sinal de 40% e o valor restante em 3 parcelas"
-                          className="h-9 text-xs"
-                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <span className="text-[11px] font-medium text-slate-600 block">
+                              Sinal (%)
+                            </span>
+                            <Select
+                              value={(() => {
+                                const match =
+                                  formData.forma_pagamento_detalhe.match(/(\d{1,2})\s*%/)
+                                return match ? `${match[1]}%` : '30%'
+                              })()}
+                              onValueChange={(pct) => {
+                                const matchParc = formData.forma_pagamento_detalhe.match(
+                                  /(\d+)\s*(?:x|vezes|parcelas?)/i,
+                                )
+                                const parc = matchParc ? matchParc[1] : '3'
+                                setFormData({
+                                  ...formData,
+                                  forma_pagamento_detalhe: `Sinal de ${pct} + ${parc} parcelas mensais`,
+                                })
+                              }}
+                            >
+                              <SelectTrigger className="h-8 text-xs bg-white font-medium">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="20%">20% de Sinal</SelectItem>
+                                <SelectItem value="30%">30% de Sinal</SelectItem>
+                                <SelectItem value="40%">40% de Sinal</SelectItem>
+                                <SelectItem value="50%">50% de Sinal</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="space-y-1">
+                            <span className="text-[11px] font-medium text-slate-600 block">
+                              Nº Parcelas
+                            </span>
+                            <Select
+                              value={(() => {
+                                const matchParc = formData.forma_pagamento_detalhe.match(
+                                  /(\d+)\s*(?:x|vezes|parcelas?)/i,
+                                )
+                                return matchParc ? `${matchParc[1]}x` : '3x'
+                              })()}
+                              onValueChange={(parcStr) => {
+                                const matchPct =
+                                  formData.forma_pagamento_detalhe.match(/(\d{1,2})\s*%/)
+                                const pct = matchPct ? matchPct[1] : '30'
+                                const parc = parcStr.replace('x', '')
+                                setFormData({
+                                  ...formData,
+                                  forma_pagamento_detalhe: `Sinal de ${pct}% + ${parc} parcelas mensais`,
+                                })
+                              }}
+                            >
+                              <SelectTrigger className="h-8 text-xs bg-white font-medium">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="2x">2 parcelas</SelectItem>
+                                <SelectItem value="3x">3 parcelas</SelectItem>
+                                <SelectItem value="4x">4 parcelas</SelectItem>
+                                <SelectItem value="5x">5 parcelas</SelectItem>
+                                <SelectItem value="6x">6 parcelas</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+
+                        <div className="text-[11px] font-medium text-blue-950 bg-white p-2 rounded border border-slate-200">
+                          {formData.forma_pagamento_detalhe || 'Sinal de 30% + 3 parcelas mensais'}
+                        </div>
                       </div>
                     )}
 

@@ -42,6 +42,8 @@ export default function ContractForm() {
   const [markupCalc, setMarkupCalc] = useState<number>(1.5)
   const [servicosTaxaCalc, setServicosTaxaCalc] = useState<number>(3500)
 
+  const [usersList, setUsersList] = useState<any[]>([])
+
   const [formData, setFormData] = useState({
     numero: '',
     nome: '',
@@ -62,19 +64,36 @@ export default function ContractForm() {
     status: 'Ativo' as 'Ativo' | 'Pausado' | 'Encerrado' | 'Cancelado',
     proposta_id: '',
     descricao: '',
+    vendedor: '',
   })
 
   useEffect(() => {
     const init = async () => {
       try {
-        const [custRes, propRes, ccRes] = await Promise.all([
+        const [custRes, propRes, ccRes, usersRes, rolesRes] = await Promise.all([
           pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
           pb.collection('proposals').getFullList<ProposalModel>({ sort: '-created' }),
           pb.collection('cost_centers').getFullList<CostCenterModel>({ sort: 'codigo' }),
+          pb.collection('users').getFullList(),
+          pb.collection('user_roles').getFullList(),
         ])
         setCustomers(custRes)
         setProposals(propRes)
         setCostCenters(ccRes)
+
+        const consultores = usersRes.filter((u: any) => {
+          const r = rolesRes.find((roleRec: any) => roleRec.user === u.id)
+          const roles = Array.isArray(r?.roles) ? r.roles : []
+          return (
+            u.email === 'rogeriodelfrate@gmail.com' ||
+            r?.role === 'Admin' ||
+            r?.nivel_acesso === 'Consultor Comercial' ||
+            r?.nivel_acesso === 'Administrador' ||
+            roles.includes('Consultor Comercial') ||
+            roles.includes('Administrador')
+          )
+        })
+        setUsersList(consultores.length > 0 ? consultores : usersRes)
 
         if (id) {
           const rec = await pb.collection('contracts').getOne(id)
@@ -98,6 +117,7 @@ export default function ContractForm() {
             periodo_reajuste: rec.periodo_reajuste || 'Anual',
             centro_custo: rec.centro_custo || '',
             descricao: rec.descricao || '',
+            vendedor: rec.vendedor || '',
           })
         } else {
           const num = await getNextSequence('contracts', 'CON')
@@ -146,6 +166,7 @@ export default function ContractForm() {
         ...formData,
         data_fim: formData.data_fim || null,
         proposta_id: formData.proposta_id || null,
+        vendedor: formData.vendedor || null,
       }
 
       if (isEditing && id) {
@@ -345,6 +366,32 @@ export default function ContractForm() {
                   {costCenters.map((cc) => (
                     <SelectItem key={cc.id} value={cc.nome}>
                       {cc.codigo} - {cc.nome}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Consultor / Vendedor Responsável */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Consultor / Vendedor Responsável
+              </Label>
+              <Select
+                value={formData.vendedor || 'none'}
+                onValueChange={(val) =>
+                  setFormData({ ...formData, vendedor: val === 'none' ? '' : val })
+                }
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue placeholder="Selecione o vendedor responsável..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Nenhum vendedor direto</SelectItem>
+                  {usersList.map((u) => (
+                    <SelectItem key={u.id} value={u.id}>
+                      {u.name || u.email}{' '}
+                      {u.email === 'rogeriodelfrate@gmail.com' ? '(Admin/Consultor)' : ''}
                     </SelectItem>
                   ))}
                 </SelectContent>

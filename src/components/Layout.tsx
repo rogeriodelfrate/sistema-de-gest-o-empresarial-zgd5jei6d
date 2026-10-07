@@ -46,16 +46,23 @@ const navItems: NavItem[] = [
   { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, module: 'dashboard' },
   { label: 'Clientes', path: '/clientes', icon: Users, module: 'clientes' },
   { label: 'Produtos & Serviços', path: '/produtos-servicos', icon: Package, module: 'produtos' },
+  { label: 'Grupos & Subgrupos', path: '/produtos-grupos', icon: Tags, module: 'grupos' },
   {
-    label: 'Propostas Comerciais',
+    label: 'Ambientes / Sistemas',
+    path: '/ambientes-sistemas',
+    icon: Building2,
+    module: 'ambientes_sistemas',
+  },
+  {
+    label: 'Propostas & Contratos',
     path: '/propostas-contratos',
     icon: FileText,
-    module: 'propostas',
+    module: 'propostas_contratos',
   },
   { label: 'Ordens de Serviço', path: '/ordens-servico', icon: Wrench, module: 'ordens_servico' },
   { label: 'Números de Série', path: '/numeros-serie', icon: QrCode, module: 'estoque' },
+  { label: 'Estoque', path: '/estoque', icon: Boxes, module: 'estoque' },
   { label: 'Fornecedores', path: '/fornecedores', icon: Truck, module: 'produtos' },
-  { label: 'Ambientes / Sistemas', path: '/ambientes-sistemas', icon: Tags, module: 'produtos' },
   { label: 'Tabelas de Preço', path: '/tabelas-preco', icon: TableProperties, module: 'produtos' },
   { label: 'Controle de Frota', path: '/frota', icon: Car, module: 'ordens_servico' },
   {
@@ -66,14 +73,13 @@ const navItems: NavItem[] = [
   },
   { label: 'Centros de Custo', path: '/centros-custo', icon: PieChart, module: 'financeiro' },
   { label: 'Notas de Compra (XML)', path: '/notas-compra', icon: FileUp, module: 'fiscal' },
-  { label: 'Estoque', path: '/estoque', icon: Boxes, module: 'estoque' },
   { label: 'Financeiro', path: '/financeiro', icon: DollarSign, module: 'financeiro' },
   { label: 'Fiscal', path: '/fiscal', icon: Receipt, module: 'fiscal' },
   { label: 'Configurações', path: '/configuracoes', icon: Settings, module: 'configuracoes' },
 ]
 
 export default function Layout() {
-  const { user, role, logout, hasPermission } = useAuth()
+  const { user, role, nivelAcesso, logout, hasPermission } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -181,7 +187,7 @@ export default function Layout() {
 
   const userInitials = (user?.name || user?.email || 'U').slice(0, 2).toUpperCase()
 
-  const visibleNavItems = navItems.filter((item) => hasPermission(item.module, 'view'))
+  const visibleNavItems = navItems.filter((item) => hasPermission(item.module, 'consultar'))
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
@@ -252,7 +258,7 @@ export default function Layout() {
                     variant="outline"
                     className="text-[10px] px-1.5 py-0 border-teal-500/30 text-teal-300 bg-teal-950/50"
                   >
-                    {role}
+                    {nivelAcesso || role}
                   </Badge>
                 </div>
               </div>
@@ -341,7 +347,7 @@ export default function Layout() {
                     <span className="text-xs font-semibold text-white truncate max-w-[140px]">
                       {user?.name || user?.email}
                     </span>
-                    <span className="text-[10px] text-teal-400">{role}</span>
+                    <span className="text-[10px] text-teal-400">{nivelAcesso || role}</span>
                   </div>
                 </div>
                 <Button

@@ -16,17 +16,27 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, Search, Edit2, Trash2, Wrench, Eye } from 'lucide-react'
+import { Plus, Search, Edit2, Trash2, Wrench, Eye, UserCheck, Loader2 } from 'lucide-react'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
 
 export default function ServiceOrdersList() {
   const [orders, setOrders] = useState<ServiceOrderModel[]>([])
   const [customers, setCustomers] = useState<CustomerModel[]>([])
+  const [usersList, setUsersList] = useState<any[]>([])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [priorityFilter, setPriorityFilter] = useState('all')
+  const [assignFilter, setAssignFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+
+  // Modal para atribuir a um técnico diretamente pela lista
+  const [quickAssignModalOpen, setQuickAssignModalOpen] = useState(false)
+  const [selectedOrderForAssign, setSelectedOrderForAssign] = useState<ServiceOrderModel | null>(
+    null,
+  )
+  const [selectedTecnicoId, setSelectedTecnicoId] = useState('')
+  const [savingAssign, setSavingAssign] = useState(false)
 
   // Estados para prévia rápida de documento na lista
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -35,26 +45,71 @@ export default function ServiceOrdersList() {
   )
   const [previewItems, setPreviewItems] = useState<any[]>([])
 
-  const { hasPermission } = useAuth()
+  const { user, isAdmin, isGestor, isSupervisor, isTecnico, hasPermission } = useAuth()
   const { toast } = useToast()
 
   const loadData = async () => {
     setLoading(true)
     try {
-      const [soRes, custRes] = await Promise.all([
+      const [soRes, custRes, usersRes, rolesRes] = await Promise.all([
         pb.collection('service_orders').getFullList<ServiceOrderModel>({
           sort: '-created',
           expand: 'cliente,responsavel',
         }),
         pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
+        pb.collection('users').getFullList(),
+        pb.collection('user_roles').getFullList(),
       ])
       setOrders(soRes)
       setCustomers(custRes)
+
+      // Filtrar usuários técnicos
+      const tecnicos = usersRes.filter((u: any) => {
+        const r = rolesRes.find((roleRec: any) => roleRec.user === u.id)
+        const roles = Array.isArray(r?.roles) ? r.roles : []
+        return (
+          u.email === 'rogeriodelfrate@gmail.com' ||
+          r?.role === 'Admin' ||
+          r?.nivel_acesso === 'Técnico' ||
+          roles.includes('Técnico') ||
+          roles.includes('Administrador')
+        )
+      })
+      setUsersList(tecnicos.length > 0 ? tecnicos : usersRes)
     } catch (err) {
       console.error(err)
       toast({ title: 'Erro ao carregar Ordens de Serviço', variant: 'destructive' })
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleOpenQuickAssign = (o: ServiceOrderModel) => {
+    setSelectedOrderForAssign(o)
+    setSelectedTecnicoId(o.responsavel || '')
+    setQuickAssignModalOpen(true)
+  }
+
+  const handleSaveQuickAssign = async () => {
+    if (!selectedOrderForAssign) return
+    setSavingAssign(true)
+    try {
+      await pb.collection('service_orders').update(selectedOrderForAssign.id, {
+        responsavel: selectedTecnicoId || null,
+      })
+      toast({
+        title: selectedTecnicoId ? 'OS atribuída ao técnico com sucesso!' : 'Atribuição removida.',
+      })
+      setQuickAssignModalOpen(false)
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao atribuir técnico',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingAssign(false)
     }
   }
 
@@ -75,13 +130,32 @@ export default function ServiceOrdersList() {
   }
 
   const filtered = orders.filter((o) => {
+    // Regra de Acesso Personalizado:
+    // - Técnicos e consultores veem SOMENTE as OSs atribuídas a eles.
+    // - Ordens não atribuídas ficam acessíveis SOMENTE a supervisores e gestores (e administradores).
+    if (!isAdmin && !isGestor && !isSupervisor) {
+      // Se for apenas técnico / consultor / operacional sem cargo de gestão:
+      if (!o.responsavel || o.responsavel !== user?.id) {
+        return false
+      }
+    }
+
     const matchesSearch =
       o.numero.toLowerCase().includes(search.toLowerCase()) ||
       (o.descricao || '').toLowerCase().includes(search.toLowerCase()) ||
       (o.expand?.cliente?.nome_razao || '').toLowerCase().includes(search.toLowerCase())
     const matchesStatus = statusFilter === 'all' || o.status === statusFilter
     const matchesPriority = priorityFilter === 'all' || o.prioridade === priorityFilter
-    return matchesSearch && matchesStatus && matchesPriority
+    const matchesAssign =
+      assignFilter === 'all'
+        ? true
+        : assignFilter === 'unassigned'
+          ? !o.responsavel
+          : assignFilter === 'my'
+            ? o.responsavel === user?.id
+            : true
+
+    return matchesSearch && matchesStatus && matchesPriority && matchesAssign
   })
 
   const getPriorityBadge = (p?: string) => {
@@ -177,6 +251,50 @@ export default function ServiceOrdersList() {
                 <option value="Baixa">Baixa</option>
               </select>
             </div>
+            {(isAdmin || isGestor || isSupervisor) && (
+              <div className="sm:col-span-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-700">
+                    Filtro de Atribuição:
+                  </span>
+                  <div className="flex gap-1.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setAssignFilter('all')}
+                      className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                        assignFilter === 'all'
+                          ? 'bg-teal-700 text-white border-teal-800'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Todas as OSs
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssignFilter('unassigned')}
+                      className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                        assignFilter === 'unassigned'
+                          ? 'bg-amber-600 text-white border-amber-700'
+                          : 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50'
+                      }`}
+                    >
+                      Não Atribuídas (Pendente de Técnico)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssignFilter('my')}
+                      className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                        assignFilter === 'my'
+                          ? 'bg-blue-700 text-white border-blue-800'
+                          : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
+                      }`}
+                    >
+                      Minhas OSs
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -211,9 +329,30 @@ export default function ServiceOrdersList() {
                       {o.descricao || 'Atendimento técnico'}
                     </td>
                     <td className="px-4 py-3.5 text-slate-500">
-                      {o.expand?.responsavel?.name ||
-                        o.expand?.responsavel?.email ||
-                        'Não atribuído'}
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={
+                            o.responsavel
+                              ? 'text-slate-700 font-medium'
+                              : 'text-amber-700 font-semibold italic'
+                          }
+                        >
+                          {o.expand?.responsavel?.name ||
+                            o.expand?.responsavel?.email ||
+                            'Não atribuída'}
+                        </span>
+                        {(isAdmin || isGestor || isSupervisor) && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleOpenQuickAssign(o)}
+                            title="Atribuir a um Técnico"
+                            className="h-6 w-6 text-slate-400 hover:text-teal-700"
+                          >
+                            <UserCheck className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3.5 text-center">{getPriorityBadge(o.prioridade)}</td>
                     <td className="px-4 py-3.5 text-slate-500">{formatDate(o.data_abertura)}</td>
@@ -305,6 +444,57 @@ export default function ServiceOrdersList() {
           }
         />
       )}
+
+      {/* Modal de Atribuição a um Técnico */}
+      <Dialog open={quickAssignModalOpen} onOpenChange={setQuickAssignModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <UserCheck className="h-5 w-5 text-teal-700" />
+              Atribuir OS {selectedOrderForAssign?.numero} a um Técnico
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Ordens de serviço não atribuídas ficam restritas a supervisores e gestores. Ao
+              atribuir a um técnico, ele passa a ter acesso para executar o serviço.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">
+                Selecione o Técnico Responsável *
+              </label>
+              <select
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
+                value={selectedTecnicoId}
+                onChange={(e) => setSelectedTecnicoId(e.target.value)}
+              >
+                <option value="">Não atribuído (Deixar pendente)</option>
+                {usersList.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name || u.email}{' '}
+                    {u.email === 'rogeriodelfrate@gmail.com' ? '(Admin/Técnico)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setQuickAssignModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              className="bg-teal-700 hover:bg-teal-800 text-white font-semibold"
+              disabled={savingAssign}
+              onClick={handleSaveQuickAssign}
+            >
+              {savingAssign ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+              Confirmar Atribuição
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>

@@ -391,10 +391,12 @@ export interface ProposalModel extends RecordModel {
   contato_aos_cuidados?: string
   prazo_execucao?: string
   ocultar_valores_servicos?: boolean
+  vendedor?: string
   expand?: {
     cliente?: CustomerModel
     orcamento_origem?: QuoteModel
     proposta_pai?: ProposalModel
+    vendedor?: { id: string; name?: string; email: string }
   }
 }
 
@@ -418,9 +420,11 @@ export interface ContractModel extends RecordModel {
   indice_reajuste?: 'IPCA' | 'IGP-M' | 'INPC' | 'Fixo' | 'Outro'
   periodo_reajuste?: 'Anual' | 'Semestral' | 'Bienal' | 'Nenhum'
   centro_custo?: string
+  vendedor?: string
   expand?: {
     cliente?: CustomerModel
     proposta_id?: ProposalModel
+    vendedor?: { id: string; name?: string; email: string }
   }
 }
 
@@ -486,6 +490,15 @@ export interface InvoiceItemModel extends RecordModel {
   aliquota_ipi?: number
 }
 
+export interface StatusChangeLog {
+  data: string
+  usuario?: string
+  usuario_nome?: string
+  status_anterior: string
+  novo_status: string
+  motivo?: string
+}
+
 export interface InvoiceModel extends RecordModel {
   numero: string
   cliente: string
@@ -504,6 +517,7 @@ export interface InvoiceModel extends RecordModel {
   link_orcamento?: string
   link_proposta?: string
   observacoes?: string
+  historico_status?: StatusChangeLog[]
   expand?: {
     cliente?: CustomerModel
     link_proposta?: ProposalModel
@@ -531,6 +545,7 @@ export interface ExpenseModel extends RecordModel {
   link_nota_entrada?: string
   numero_nota?: string
   fornecedor?: string
+  historico_status?: StatusChangeLog[]
   expand?: {
     link_nota_entrada?: InboundInvoiceModel
   }

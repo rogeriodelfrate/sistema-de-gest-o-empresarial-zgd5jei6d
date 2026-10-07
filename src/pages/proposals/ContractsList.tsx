@@ -25,7 +25,7 @@ export default function ContractsList() {
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
 
-  const { hasPermission } = useAuth()
+  const { user, isAdmin, isGestor, isSupervisor, isConsultor, hasPermission } = useAuth()
   const { toast } = useToast()
 
   const loadContracts = async () => {
@@ -33,7 +33,7 @@ export default function ContractsList() {
     try {
       const res = await pb.collection('contracts').getFullList<ContractModel>({
         sort: '-created',
-        expand: 'cliente',
+        expand: 'cliente,vendedor',
       })
       setContracts(res)
     } catch (err) {
@@ -61,6 +61,13 @@ export default function ContractsList() {
   }
 
   const filtered = contracts.filter((c) => {
+    // Regra de Acesso Personalizado para Consultor Comercial:
+    if (!isAdmin && !isGestor && !isSupervisor && isConsultor) {
+      if (c.vendedor && c.vendedor !== user?.id) {
+        return false
+      }
+    }
+
     const matchesSearch =
       c.numero.toLowerCase().includes(search.toLowerCase()) ||
       (c.nome || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -88,7 +95,7 @@ export default function ContractsList() {
             </p>
           </div>
         </div>
-        {hasPermission('propostas', 'create') && (
+        {hasPermission('propostas_contratos', 'incluir') && (
           <Link to="/propostas-contratos/contratos/novo">
             <Button
               size="sm"
@@ -199,21 +206,25 @@ export default function ContractsList() {
                       </Badge>
                     </td>
                     <td className="px-4 py-3.5 text-right space-x-1">
-                      <Link to={`/propostas-contratos/contratos/${c.id}/editar`}>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-slate-600 hover:text-teal-700"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </Link>
-                      {hasPermission('propostas', 'delete') && (
+                      {hasPermission('propostas_contratos', 'editar') && (
+                        <Link to={`/propostas-contratos/contratos/${c.id}/editar`}>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                            title="Editar Contrato"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
+                      )}
+                      {hasPermission('propostas_contratos', 'excluir') && (
                         <Button
                           variant="ghost"
                           size="icon"
                           onClick={() => setDeleteId(c.id)}
                           className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                          title="Excluir Contrato"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>

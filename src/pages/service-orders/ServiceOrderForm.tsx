@@ -109,15 +109,31 @@ export default function ServiceOrderForm() {
   useEffect(() => {
     const init = async () => {
       try {
-        const [custRes, usersRes, prodRes, vehRes, serRes] = await Promise.all([
+        const [custRes, usersRes, rolesRes, prodRes, vehRes, serRes] = await Promise.all([
           pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
           pb.collection('users').getFullList(),
+          pb.collection('user_roles').getFullList(),
           pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
           pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa' }),
           pb.collection('serial_numbers').getFullList<SerialNumberModel>({ sort: 'numero_serie' }),
         ])
         setCustomers(custRes)
-        setUsersList(usersRes as any)
+
+        // Filtrar ou destacar usuários com perfil de Técnico
+        const tecnicosOuAdmin = usersRes.filter((u: any) => {
+          const r = rolesRes.find((roleRec: any) => roleRec.user === u.id)
+          const roles = Array.isArray(r?.roles) ? r.roles : []
+          return (
+            u.email === 'rogeriodelfrate@gmail.com' ||
+            r?.role === 'Admin' ||
+            r?.nivel_acesso === 'Técnico' ||
+            r?.nivel_acesso === 'Administrador' ||
+            roles.includes('Técnico') ||
+            roles.includes('Administrador')
+          )
+        })
+
+        setUsersList((tecnicosOuAdmin.length > 0 ? tecnicosOuAdmin : usersRes) as any)
         setProducts(prodRes)
         setVehicles(vehRes)
         setSerials(serRes)
@@ -433,23 +449,51 @@ export default function ServiceOrderForm() {
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Técnico Responsável</Label>
-              <Select
-                value={responsavel || 'none'}
-                onValueChange={(val) => setResponsavel(val === 'none' ? '' : val)}
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Selecione..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Nenhum Responsável</SelectItem>
-                  {usersList.map((u) => (
-                    <SelectItem key={u.id} value={u.id}>
-                      {u.name || u.email}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Atribuir a um Técnico
+                </Label>
+                {responsavel && (
+                  <span className="text-[10px] text-teal-700 font-semibold bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200">
+                    Atribuída
+                  </span>
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                <Select
+                  value={responsavel || 'none'}
+                  onValueChange={(val) => setResponsavel(val === 'none' ? '' : val)}
+                >
+                  <SelectTrigger className="h-9 text-xs flex-1">
+                    <SelectValue placeholder="Selecione o técnico responsável..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Não atribuída (Pendente de atribuição)</SelectItem>
+                    {usersList.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.name || u.email}{' '}
+                        {u.email === 'rogeriodelfrate@gmail.com' ? '(Admin/Técnico)' : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {user && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9 text-[11px] border-slate-300 shrink-0"
+                    onClick={() => setResponsavel(user.id)}
+                    title="Atribuir esta OS a mim mesmo"
+                  >
+                    Atribuir a mim
+                  </Button>
+                )}
+              </div>
+              <p className="text-[10px] text-slate-500">
+                Ordens não atribuídas ficam visíveis somente para supervisores, gestores e
+                administradores.
+              </p>
             </div>
 
             <div className="space-y-1.5">

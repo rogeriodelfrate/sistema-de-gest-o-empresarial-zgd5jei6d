@@ -154,23 +154,23 @@ export async function generateReceivablesForProposal(
   // Regra 5: "Sinal (30% a 50%) + Parcelas (2 a 5)"
   // sinal de X% na aceitação e o restante em N parcelas a cada 30 dias
   else if (formaTipo.startsWith('Sinal')) {
-    // Tentar extrair % de sinal do texto livre (ex: "Sinal 40% e 3 parcelas")
-    let percentualSinal = 40
+    // Tentar extrair % de sinal do texto ou campos (ex: "Sinal de 30% + 3 parcelas", "30%|3x")
+    let percentualSinal = 30
     const matchPercent = formaDetalhe.match(/(\d{1,2})\s*%/)
     if (matchPercent) {
-      percentualSinal = Math.min(90, Math.max(10, parseInt(matchPercent[1], 10)))
+      percentualSinal = Math.min(95, Math.max(5, parseInt(matchPercent[1], 10)))
     }
 
     // Tentar extrair qtd de parcelas
     let numParcelas = 3
     const matchParc = formaDetalhe.match(/(\d+)\s*(?:x|vezes|parcelas?)/i)
     if (matchParc) {
-      numParcelas = Math.min(12, Math.max(1, parseInt(matchParc[1], 10)))
+      numParcelas = Math.min(24, Math.max(1, parseInt(matchParc[1], 10)))
     } else {
-      // Se tiver só dígitos adicionais
+      // Se tiver formato "30% + 3 parcelas" ou só dígitos adicionais
       const nums = formaDetalhe.match(/\d+/g)
       if (nums && nums.length >= 2) {
-        numParcelas = Math.min(12, Math.max(1, parseInt(nums[1], 10)))
+        numParcelas = Math.min(24, Math.max(1, parseInt(nums[1], 10)))
       }
     }
 

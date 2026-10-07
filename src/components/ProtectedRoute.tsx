@@ -3,8 +3,11 @@ import { Navigate, Outlet } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { Loader2 } from 'lucide-react'
 
-export const ProtectedRoute: React.FC = () => {
-  const { user, isLoading } = useAuth()
+export const ProtectedRoute: React.FC<{
+  requiredModule?: string
+  requiredAction?: 'consultar' | 'incluir' | 'editar' | 'alterar_status' | 'excluir'
+}> = ({ requiredModule, requiredAction = 'consultar' }) => {
+  const { user, isLoading, hasPermission } = useAuth()
 
   if (isLoading) {
     return (
@@ -19,6 +22,10 @@ export const ProtectedRoute: React.FC = () => {
 
   if (!user) {
     return <Navigate to="/login" replace />
+  }
+
+  if (requiredModule && !hasPermission(requiredModule, requiredAction)) {
+    return <Navigate to="/dashboard" replace />
   }
 
   return <Outlet />
