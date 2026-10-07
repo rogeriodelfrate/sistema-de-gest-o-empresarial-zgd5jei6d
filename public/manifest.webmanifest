@@ -1,0 +1,82 @@
+{
+  "name": "Sistema de Gestão Empresarial — RD",
+  "short_name": "RD Gestão",
+  "description": "Sistema de Gestão Empresarial RD Engenharia & Segurança — Propostas, Ordens de Serviço, Estoque, Clientes e Financeiro",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "window-controls-overlay", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/pwa-icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-icon-maskable.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/pwa-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Dashboard",
+      "short_name": "Dashboard",
+      "description": "Ver indicadores e resumo operacional",
+      "url": "/dashboard",
+      "icons": [{ "src": "/pwa-icon.svg", "sizes": "96x96" }]
+    },
+    {
+      "name": "Propostas Comerciais",
+      "short_name": "Propostas",
+      "description": "Acessar propostas e orçamentos",
+      "url": "/propostas-contratos",
+      "icons": [{ "src": "/pwa-icon.svg", "sizes": "96x96" }]
+    },
+    {
+      "name": "Ordens de Serviço",
+      "short_name": "OS",
+      "description": "Ordens de serviço em andamento",
+      "url": "/ordens-servico",
+      "icons": [{ "src": "/pwa-icon.svg", "sizes": "96x96" }]
+    },
+    {
+      "name": "Clientes",
+      "short_name": "Clientes",
+      "description": "Consultar cadastro de clientes",
+      "url": "/clientes",
+      "icons": [{ "src": "/pwa-icon.svg", "sizes": "96x96" }]
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgMask" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="50%" stop-color="#0F243A" />
+      <stop offset="100%" stop-color="#0A192F" />
+    </linearGradient>
+    <linearGradient id="accentMask" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+    <linearGradient id="tealMask" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14B8A6" />
+      <stop offset="100%" stop-color="#0F766E" />
+    </linearGradient>
+  </defs>
+
+  <!-- Full 100% bleed square for maskable safe zone (Android adapts circle/squircle) -->
+  <rect width="512" height="512" fill="url(#bgMask)" />
+
+  <!-- Shield scaled to sit strictly within inner 80% safe zone (center 410x410) -->
+  <g transform="translate(51.2, 51.2) scale(0.8)">
+    <circle cx="256" cy="256" r="192" fill="none" stroke="url(#tealMask)" stroke-width="3" stroke-dasharray="16 10" opacity="0.35" />
+
+    <path d="M256 96 L376 148 V264 C376 340 256 404 256 404 C256 404 136 340 136 264 V148 Z" 
+          fill="#0F1E36" 
+          stroke="url(#accentMask)" 
+          stroke-width="6" />
+
+    <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="900" font-size="142" text-anchor="middle" dominant-baseline="central">
+      <text x="256" y="246" fill="#FFFFFF" letter-spacing="4">RD</text>
+    </g>
+
+    <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="800" font-size="20" text-anchor="middle" dominant-baseline="central" letter-spacing="5">
+      <rect x="180" y="324" width="152" height="26" rx="6" fill="#F59E0B" />
+      <text x="256" y="337" fill="#0F172A">GESTÃO</text>
+    </g>
+
+    <path d="M256 116 L248 138 H258 L252 156 L266 134 H256 Z" fill="#F59E0B" />
+  </g>
+</svg>

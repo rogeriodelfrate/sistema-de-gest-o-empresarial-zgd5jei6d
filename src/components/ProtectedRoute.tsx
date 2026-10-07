@@ -4,9 +4,10 @@ import { useAuth } from '@/contexts/AuthContext'
 import { Loader2 } from 'lucide-react'
 
 export const ProtectedRoute: React.FC<{
+  children?: React.ReactNode
   requiredModule?: string
   requiredAction?: 'consultar' | 'incluir' | 'editar' | 'alterar_status' | 'excluir'
-}> = ({ requiredModule, requiredAction = 'consultar' }) => {
+}> = ({ children, requiredModule, requiredAction = 'consultar' }) => {
   const { user, isLoading, hasPermission } = useAuth()
 
   if (isLoading) {
@@ -28,10 +29,14 @@ export const ProtectedRoute: React.FC<{
     return <Navigate to="/dashboard" replace />
   }
 
+  if (children) {
+    return <>{children}</>
+  }
+
   return <Outlet />
 }
 
-export const PublicRoute: React.FC = () => {
+export const PublicRoute: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const { user, isLoading } = useAuth()
 
   if (isLoading) {
@@ -44,6 +49,10 @@ export const PublicRoute: React.FC = () => {
 
   if (user) {
     return <Navigate to="/dashboard" replace />
+  }
+
+  if (children) {
+    return <>{children}</>
   }
 
   return <Outlet />

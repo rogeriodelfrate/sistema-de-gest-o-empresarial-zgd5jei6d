@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -103,7 +104,7 @@ export default function ExpensesList() {
         historico_status: existingHistory,
       })
       toast({ title: `Status alterado para ${newStatus}!` })
-      loadData()
+      loadExpenses()
     } catch (err: any) {
       toast({ title: 'Erro', description: err?.message, variant: 'destructive' })
     }
@@ -144,7 +145,7 @@ export default function ExpensesList() {
         description: `Status alterado de "${prevStatus}" para "${targetStatus}".`,
       })
       setRevertModalOpen(false)
-      loadData()
+      loadExpenses()
     } catch (err: any) {
       toast({ title: 'Erro ao reverter status', description: err?.message, variant: 'destructive' })
     } finally {

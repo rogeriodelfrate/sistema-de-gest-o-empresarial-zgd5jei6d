@@ -15,10 +15,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Select,
   SelectContent,
@@ -28,6 +30,7 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import FiscalModule from '@/pages/fiscal/FiscalModule'
+import { PwaSettingsCard } from '@/components/pwa/PwaSettingsCard'
 import {
   Settings,
   Building,
@@ -42,6 +45,7 @@ import {
   CreditCard,
   PenTool,
   Layers,
+  Smartphone,
 } from 'lucide-react'
 
 import {
@@ -430,7 +434,15 @@ export default function SettingsPage() {
           <TabsTrigger value="fiscal" className="text-xs flex items-center gap-1.5">
             <Receipt className="h-3.5 w-3.5" /> Parâmetros Fiscais
           </TabsTrigger>
+          <TabsTrigger value="app-pwa" className="text-xs flex items-center gap-1.5">
+            <Smartphone className="h-3.5 w-3.5" /> App Celular &amp; PWA
+          </TabsTrigger>
         </TabsList>
+
+        {/* TAB: APP CELULAR & PWA */}
+        <TabsContent value="app-pwa" className="space-y-6">
+          <PwaSettingsCard />
+        </TabsContent>
 
         {/* TAB 1: DADOS DA EMPRESA */}
         <TabsContent value="geral" className="space-y-6">

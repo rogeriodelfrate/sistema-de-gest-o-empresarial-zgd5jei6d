@@ -286,6 +286,7 @@ export default function ProposalForm() {
               forma_pagamento_tipo: q.forma_pagamento_tipo || '50% Sinal + 50% ao Término',
               forma_pagamento_detalhe: q.forma_pagamento_detalhe || '',
               contato_aos_cuidados: q.contato_aos_cuidados || '',
+              vendedor: (q as any).vendedor || '',
               condicoes_garantia_texto: '',
               ocultar_valores_servicos: (q as any).ocultar_valores_servicos ?? false,
             }
