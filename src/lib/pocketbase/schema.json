@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T09:51:30.309Z",
+  "generatedAt": "2026-10-07T10:17:59.647Z",
   "collections": [
     {
       "name": "users",
@@ -377,13 +377,6 @@
           "system": false
         },
         {
-          "name": "unidade_medida",
-          "type": "select",
-          "required": false,
-          "system": false,
-          "selectValues": ["UN", "CX", "KG", "M", "M²", "H", "DIA", "MÊS", "SERVIÇO"]
-        },
-        {
           "name": "preco_venda",
           "type": "number",
           "required": false,
@@ -520,6 +513,12 @@
         },
         {
           "name": "codigo_municipal",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "unidade_medida",
           "type": "text",
           "required": false,
           "system": false

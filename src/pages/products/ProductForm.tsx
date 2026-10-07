@@ -26,7 +26,16 @@ import {
 } from '@/components/ui/select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useToast } from '@/hooks/use-toast'
-import { ArrowLeft, Save, Loader2, Info, Calculator, Image as ImageIcon } from 'lucide-react'
+import {
+  ArrowLeft,
+  Save,
+  Loader2,
+  Info,
+  Calculator,
+  Image as ImageIcon,
+  AlertCircle,
+} from 'lucide-react'
+import { extractFieldErrors, getErrorMessage } from '@/lib/pocketbase/errors'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { NcmCombobox } from '@/components/products/NcmCombobox'
 import { Lc116Combobox } from '@/components/products/Lc116Combobox'
@@ -47,6 +56,8 @@ export default function ProductForm() {
   const [manufacturers, setManufacturers] = useState<string[]>([])
   const [companyCnaes, setCompanyCnaes] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   // Modo de formação de preço: 'manual', 'markup', 'margem'
   const [pricingMode, setPricingMode] = useState<'markup' | 'margem' | 'manual'>('markup')
@@ -243,10 +254,26 @@ export default function ProductForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!formData.nome.trim() || !formData.codigo.trim() || formData.preco_venda <= 0) {
+    setFormError(null)
+    setFieldErrors({})
+
+    if (!formData.nome.trim() || !formData.codigo.trim()) {
+      const msg = 'Código e Nome do item são obrigatórios.'
+      setFormError(msg)
       toast({
-        title: 'Atenção',
-        description: 'Código, Nome e Preço de Venda são obrigatórios.',
+        title: 'Campos Obrigatórios',
+        description: msg,
+        variant: 'destructive',
+      })
+      return
+    }
+
+    if (formData.preco_venda <= 0) {
+      const msg = 'O Preço de Venda deve ser maior que zero (R$ 0,00).'
+      setFormError(msg)
+      toast({
+        title: 'Preço Inválido',
+        description: msg,
         variant: 'destructive',
       })
       return
@@ -254,24 +281,78 @@ export default function ProductForm() {
 
     setLoading(true)
     try {
+      // Monta payload limpo e devidamente sanitizado
       const payload = {
-        ...formData,
-        grupo: formData.grupo || null,
+        codigo: formData.codigo.trim(),
+        nome: formData.nome.trim(),
+        tipo: formData.tipo,
+        grupo: formData.grupo?.trim() ? formData.grupo : null,
+        subgrupo: formData.subgrupo?.trim() || '',
+        grupos_secundarios: Array.isArray(formData.grupos_secundarios)
+          ? formData.grupos_secundarios.filter((g) => g && g !== formData.grupo)
+          : [],
+        descricao: formData.descricao?.trim() || '',
+        unidade_medida:
+          formData.unidade_medida?.trim() || (formData.tipo === 'Serviço' ? 'SERVIÇO' : 'UN'),
+        unidade_comercial: formData.unidade_comercial?.trim() || 'Pç',
+        preco_venda: Number(formData.preco_venda) || 0,
+        custo_unitario: Number(formData.custo_unitario) || 0,
+        markup: Number(formData.markup) || 1,
+        desconto_maximo: Number(formData.desconto_maximo) || 0,
+        fabricante: formData.fabricante?.trim() || '',
+        fornecedor_padrao: formData.fornecedor_padrao?.trim() || '',
+        ultimo_preco_pago: Number(formData.ultimo_preco_pago) || 0,
+        foto_url: formData.foto_url?.trim() || '',
+        estoque_minimo: Number(formData.estoque_minimo) || 0,
+        status: formData.status || 'Ativo',
+        ncm: formData.ncm?.trim() || '',
+        cfop: formData.cfop?.trim() || (formData.tipo === 'Serviço' ? '5.933' : '5.102'),
+        codigo_emissao: formData.codigo_emissao?.trim() || '',
+        lc116: formData.lc116?.trim() || '',
+        cnae: formData.cnae?.trim() || '',
+        codigo_municipal: formData.codigo_municipal?.trim() || '',
+        aliquota_icms: Number(formData.aliquota_icms) || 0,
+        aliquota_ipi: Number(formData.aliquota_ipi) || 0,
       }
 
       if (isEditing && id) {
         await pb.collection('products').update(id, payload)
         toast({ title: 'Item atualizado com sucesso!' })
       } else {
-        await pb.collection('products').create(payload)
+        // Se já existir produto com o mesmo código, detecta e gera sufixo ou avisa
+        try {
+          await pb.collection('products').create(payload)
+        } catch (createErr: any) {
+          // Se for conflito de código único (idx_products_codigo)
+          const fErrors = extractFieldErrors(createErr)
+          if (
+            fErrors.codigo ||
+            createErr?.message?.includes('codigo') ||
+            createErr?.message?.includes('UNIQUE')
+          ) {
+            const nextCode = await getNextSequence(
+              'products',
+              formData.tipo === 'Produto' ? 'PRO' : 'SVC',
+            )
+            payload.codigo = nextCode
+            setFormData((prev) => ({ ...prev, codigo: nextCode }))
+            await pb.collection('products').create(payload)
+          } else {
+            throw createErr
+          }
+        }
         toast({ title: 'Item cadastrado com sucesso!' })
       }
       navigate('/produtos-servicos')
     } catch (err: any) {
-      console.error(err)
+      console.error('Erro ao salvar produto:', err)
+      const extracted = extractFieldErrors(err)
+      setFieldErrors(extracted)
+      const errorMsg = getErrorMessage(err)
+      setFormError(errorMsg)
       toast({
-        title: 'Erro ao salvar',
-        description: err?.message || 'Falha ao gravar item.',
+        title: 'Não foi possível salvar',
+        description: errorMsg || 'Verifique os dados preenchidos no formulário.',
         variant: 'destructive',
       })
     } finally {
@@ -296,6 +377,16 @@ export default function ProductForm() {
           </p>
         </div>
       </div>
+
+      {formError && (
+        <Alert variant="destructive" className="bg-rose-50 border-rose-300 text-rose-900">
+          <AlertCircle className="h-4 w-4 text-rose-600" />
+          <AlertDescription className="text-xs">
+            <span className="font-bold mr-1">Erro ao salvar:</span>
+            {formError}
+          </AlertDescription>
+        </Alert>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Seção 1: Identificação */}
@@ -367,12 +458,62 @@ export default function ProductForm() {
                   <SelectContent>
                     <SelectItem value="none">Nenhum Grupo</SelectItem>
                     {groups.map((g) => (
-                      <SelectItem key={g.id} value={g.id}>
+                      <SelectItem key={g.id} value={g.id || 'none'}>
                         {g.nome}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                {fieldErrors.grupo && (
+                  <p className="text-[10px] text-rose-600 font-medium">{fieldErrors.grupo}</p>
+                )}
+              </div>
+
+              {/* Grupos Secundários (Múltiplos Grupos) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Grupos Secundários (Opcional)
+                  </Label>
+                  <span className="text-[10px] text-slate-400">Pertence a outros grupos</span>
+                </div>
+                <div className="flex flex-wrap gap-1 p-1.5 bg-slate-50 border border-slate-200 rounded-md min-h-[36px] max-h-24 overflow-y-auto">
+                  {groups
+                    .filter((g) => g.id !== formData.grupo)
+                    .map((g) => {
+                      const isSelected = formData.grupos_secundarios.includes(g.id)
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => {
+                            setFormData((prev) => ({
+                              ...prev,
+                              grupos_secundarios: isSelected
+                                ? prev.grupos_secundarios.filter((id) => id !== g.id)
+                                : [...prev.grupos_secundarios, g.id],
+                            }))
+                          }}
+                          className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors flex items-center gap-1 ${
+                            isSelected
+                              ? 'bg-teal-700 text-white border-teal-700 font-semibold'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: g.cor || '#0F766E' }}
+                          />
+                          {g.nome}
+                        </button>
+                      )
+                    })}
+                  {groups.filter((g) => g.id !== formData.grupo).length === 0 && (
+                    <span className="text-[11px] text-slate-400 p-1">
+                      Nenhum outro grupo cadastrado
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Item 13: Subgrupo de Produto */}
@@ -410,7 +551,7 @@ export default function ProductForm() {
                   </Link>
                 </div>
                 <Select
-                  value={formData.unidade_medida}
+                  value={formData.unidade_medida || (formData.tipo === 'Serviço' ? 'H' : 'UN')}
                   onValueChange={(val) => setFormData({ ...formData, unidade_medida: val })}
                 >
                   <SelectTrigger className="h-9 text-xs">
@@ -427,19 +568,31 @@ export default function ProductForm() {
                         </SelectItem>
                       )
                     })}
+                    {/* Opções padrões de segurança caso a coleção units ainda esteja vazia ou incompleta */}
+                    {UNIDADES.map((u) => (
+                      <SelectItem key={`fallback-${u}`} value={u}>
+                        {u}
+                      </SelectItem>
+                    ))}
                     {/* Mantém compatibilidade com unidades já salvas que não estejam na lista */}
                     {formData.unidade_medida &&
                       !units.some(
                         (u) =>
                           u.sigla?.toLowerCase() === formData.unidade_medida?.toLowerCase() ||
                           u.nome.toLowerCase() === formData.unidade_medida?.toLowerCase(),
-                      ) && (
+                      ) &&
+                      !UNIDADES.includes(formData.unidade_medida) && (
                         <SelectItem value={formData.unidade_medida}>
                           {formData.unidade_medida} (Atual)
                         </SelectItem>
                       )}
                   </SelectContent>
                 </Select>
+                {fieldErrors.unidade_medida && (
+                  <p className="text-[10px] text-rose-600 font-medium">
+                    {fieldErrors.unidade_medida}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -756,6 +909,17 @@ export default function ProductForm() {
                   placeholder="https://exemplo.com/fotos/camera-ip.jpg"
                   className="h-9 text-xs flex-1 bg-white"
                 />
+                {formData.foto_url && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setFormData({ ...formData, foto_url: '' })}
+                    className="text-xs text-slate-500 hover:text-rose-600"
+                  >
+                    Remover
+                  </Button>
+                )}
                 <div className="shrink-0">
                   <SafeProductImage
                     src={formData.foto_url}
@@ -1092,6 +1256,17 @@ export default function ProductForm() {
             )}
           </CardContent>
         </Card>
+        {/* Alerta de erro na base inferior também, facilitando a visibilidade */}
+        {formError && (
+          <Alert variant="destructive" className="bg-rose-50 border-rose-300 text-rose-900">
+            <AlertCircle className="h-4 w-4 text-rose-600" />
+            <AlertDescription className="text-xs">
+              <span className="font-bold mr-1">Erro ao salvar:</span>
+              {formError}
+            </AlertDescription>
+          </Alert>
+        )}
+
         {/* Actions */}
         <div className="flex items-center justify-end gap-3 pt-2">
           <Link to="/produtos-servicos">
@@ -1102,7 +1277,7 @@ export default function ProductForm() {
           <Button
             type="submit"
             disabled={loading}
-            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
+            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium px-5"
           >
             {loading ? (
               <>

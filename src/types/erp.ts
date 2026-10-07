@@ -565,11 +565,40 @@ export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor'
 export async function getNextSequence(collection: string, prefix: string): Promise<string> {
   try {
     const { default: pb } = await import('@/lib/pocketbase/client')
-    const list = await pb.collection(collection).getList(1, 1, { sort: '-created' })
-    const count = list.totalItems + 1
+    // Busca registros que comecem com o prefixo para encontrar o maior número sequencial real
+    const records = await pb
+      .collection(collection)
+      .getFullList({
+        filter: `codigo ~ "${prefix}-"`,
+        fields: 'codigo',
+      })
+      .catch(() => [])
+
+    let maxNum = 0
+    const regex = new RegExp(`^${prefix}-(\\d+)`, 'i')
+    records.forEach((r: any) => {
+      const match = r.codigo?.match(regex)
+      if (match && match[1]) {
+        const val = parseInt(match[1], 10)
+        if (!isNaN(val) && val > maxNum) {
+          maxNum = val
+        }
+      }
+    })
+
+    if (maxNum > 0) {
+      return `${prefix}-${String(maxNum + 1).padStart(3, '0')}`
+    }
+
+    // Fallback: se não encontrou com prefixo, tenta contar registros gerais
+    const list = await pb
+      .collection(collection)
+      .getList(1, 1, { sort: '-created' })
+      .catch(() => null)
+    const count = (list?.totalItems ?? 0) + 1
     return `${prefix}-${String(count).padStart(3, '0')}`
   } catch (_) {
-    return `${prefix}-${Math.floor(100 + Math.random() * 900)}`
+    return `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`
   }
 }
 
