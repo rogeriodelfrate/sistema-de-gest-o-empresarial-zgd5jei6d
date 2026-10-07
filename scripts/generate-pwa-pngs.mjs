@@ -93,18 +93,70 @@ function decodePng(buf) {
   return { width, height, rgba }
 }
 
+/**
+ * Recorta pixels transparentes ao redor da logo original para que o dimensionamento
+ * e alinhamento fiquem perfeitos e centralizados no ícone.
+ */
+function cropTransparent(sourceImg, alphaThreshold = 8) {
+  let minX = sourceImg.width
+  let maxX = 0
+  let minY = sourceImg.height
+  let maxY = 0
+  let hasPixels = false
+
+  for (let y = 0; y < sourceImg.height; y++) {
+    for (let x = 0; x < sourceImg.width; x++) {
+      const idx = (y * sourceImg.width + x) * 4
+      const a = sourceImg.rgba[idx + 3]
+      if (a > alphaThreshold) {
+        hasPixels = true
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+
+  if (!hasPixels) {
+    return sourceImg
+  }
+
+  // Margem leve de 8px para não cortar anti-aliasing fino
+  minX = Math.max(0, minX - 8)
+  minY = Math.max(0, minY - 8)
+  maxX = Math.min(sourceImg.width - 1, maxX + 8)
+  maxY = Math.min(sourceImg.height - 1, maxY + 8)
+
+  const croppedW = maxX - minX + 1
+  const croppedH = maxY - minY + 1
+  const croppedRgba = Buffer.alloc(croppedW * croppedH * 4)
+
+  for (let y = 0; y < croppedH; y++) {
+    const srcY = minY + y
+    const srcStart = (srcY * sourceImg.width + minX) * 4
+    const srcEnd = srcStart + croppedW * 4
+    const dstStart = y * croppedW * 4
+    sourceImg.rgba.copy(croppedRgba, dstStart, srcStart, srcEnd)
+  }
+
+  return { width: croppedW, height: croppedH, rgba: croppedRgba }
+}
+
 function createPwaIcon({
   targetSize,
   sourceImg,
   bgR = 15,
   bgG = 23,
   bgB = 42,
-  paddingPercent = 0.12,
+  paddingPercent = 0.08,
   maskable = false,
-  cornerRadius = 0,
+  badgeBg = true, // Adiciona sutileza/fundo de contraste para a logo se destacar perfeitamente
 }) {
   const targetBuffer = Buffer.alloc(targetSize * targetSize * 4)
 
+  // Para maskable: safe zone é os 80% centrais (10% de padding nas bordas pelo menos, usamos 18% para respiro visual)
+  // Para ícone normal: ~9% de padding dá um visual imponente e legível na tela do celular
   const effectivePadding = maskable ? 0.2 : paddingPercent
   const availableWidth = targetSize * (1 - 2 * effectivePadding)
   const availableHeight = targetSize * (1 - 2 * effectivePadding)
@@ -116,39 +168,62 @@ function createPwaIcon({
   const offsetX = Math.round((targetSize - scaledW) / 2)
   const offsetY = Math.round((targetSize - scaledH) / 2)
 
-  // Preenche fundo com cor corporativa #0F172A
+  // Preenche fundo com cor corporativa #0F172A (azul noite profundo) ou sutil gradiente
+  const cx = targetSize / 2
+  const cy = targetSize / 2
+  const maxDist = Math.sqrt(cx * cx + cy * cy)
+
   for (let y = 0; y < targetSize; y++) {
     for (let x = 0; x < targetSize; x++) {
       const idx = (y * targetSize + x) * 4
 
-      let alpha = 255
-      if (cornerRadius > 0 && !maskable) {
-        let dx = 0
-        let dy = 0
-        if (x < cornerRadius) dx = cornerRadius - x
-        else if (x >= targetSize - cornerRadius) dx = x - (targetSize - 1 - cornerRadius)
+      // Gradiente radial muito sutil para valorizar a logo em 3D
+      const dx = x - cx
+      const dy = y - cy
+      const dist = Math.sqrt(dx * dx + dy * dy) / maxDist
 
-        if (y < cornerRadius) dy = cornerRadius - y
-        else if (y >= targetSize - cornerRadius) dy = y - (targetSize - 1 - cornerRadius)
+      // Centro ligeiramente mais iluminado (#1E293B -> #0F172A)
+      const r = Math.round(bgR + (1 - dist) * 10)
+      const g = Math.round(bgG + (1 - dist) * 12)
+      const b = Math.round(bgB + (1 - dist) * 16)
 
-        if (dx > 0 && dy > 0) {
-          const dist = Math.sqrt(dx * dx + dy * dy)
-          if (dist > cornerRadius) {
-            alpha = 0
-          } else if (dist > cornerRadius - 1) {
-            alpha = Math.round((cornerRadius - dist) * 255)
-          }
-        }
-      }
-
-      targetBuffer[idx] = bgR
-      targetBuffer[idx + 1] = bgG
-      targetBuffer[idx + 2] = bgB
-      targetBuffer[idx + 3] = alpha
+      targetBuffer[idx] = Math.min(255, r)
+      targetBuffer[idx + 1] = Math.min(255, g)
+      targetBuffer[idx + 2] = Math.min(255, b)
+      targetBuffer[idx + 3] = 255
     }
   }
 
-  // Desenha logo centralizada com interpolação bilinear
+  // Opcional: disco de apoio branco translúcido sutil atrás do miolo da logo
+  // para garantir legibilidade impecável dos tons escuros da engrenagem e texto "SEGURANÇA"
+  if (badgeBg) {
+    const badgeRadius = Math.min(scaledW, scaledH) * 0.44
+    for (let y = 0; y < targetSize; y++) {
+      for (let x = 0; x < targetSize; x++) {
+        const dx = x - cx
+        const dy = y - cy
+        const dist = Math.sqrt(dx * dx + dy * dy)
+        if (dist <= badgeRadius + 24) {
+          const idx = (y * targetSize + x) * 4
+          let badgeAlpha = 0.95
+          if (dist > badgeRadius) {
+            badgeAlpha = 0.95 * (1 - (dist - badgeRadius) / 24)
+          }
+          if (badgeAlpha > 0) {
+            // Mistura suave de fundo branco (#FFFFFF) atrás da logo
+            const curR = targetBuffer[idx]
+            const curG = targetBuffer[idx + 1]
+            const curB = targetBuffer[idx + 2]
+            targetBuffer[idx] = Math.round(255 * badgeAlpha + curR * (1 - badgeAlpha))
+            targetBuffer[idx + 1] = Math.round(255 * badgeAlpha + curG * (1 - badgeAlpha))
+            targetBuffer[idx + 2] = Math.round(255 * badgeAlpha + curB * (1 - badgeAlpha))
+          }
+        }
+      }
+    }
+  }
+
+  // Desenha a logo oficial centralizada com interpolação bilinear
   for (let dstY = 0; dstY < scaledH; dstY++) {
     const py = dstY / scale
     const y0 = Math.floor(py)
@@ -197,9 +272,10 @@ function createPwaIcon({
         fx * fy * sourceImg.rgba[idx11 + 3]
 
       const normalizedAlpha = a / 255
+      if (normalizedAlpha <= 0) continue
+
       const targetIdx = (targetY * targetSize + targetX) * 4
       const currentBgA = targetBuffer[targetIdx + 3] / 255
-      if (currentBgA <= 0) continue
 
       const outA = normalizedAlpha + currentBgA * (1 - normalizedAlpha)
       if (outA > 0) {
@@ -255,9 +331,15 @@ function verifyGeneratedPngs() {
 }
 
 function run() {
-  const logoBuf = fs.readFileSync('src/assets/logo-2d-e6fbd.png')
-  const logo = decodePng(logoBuf)
-  console.log(`Logo decoded successfully: ${logo.width}x${logo.height}`)
+  const officialLogoPath = 'src/assets/logo-3d-trasnparente-84129.png'
+  const logoBuf = fs.readFileSync(officialLogoPath)
+  const rawLogo = decodePng(logoBuf)
+  console.log(`Official logo decoded successfully: ${rawLogo.width}x${rawLogo.height}`)
+
+  const logo = cropTransparent(rawLogo)
+  console.log(
+    `Logo tightly cropped to content: ${logo.width}x${logo.height} (aspect ratio: ${(logo.width / logo.height).toFixed(2)})`,
+  )
 
   const targets = [
     // Padrões do pedido do usuário
@@ -281,8 +363,9 @@ function run() {
       bgR: 15,
       bgG: 23,
       bgB: 42,
-      paddingPercent: 0.12,
+      paddingPercent: 0.08,
       maskable: t.maskable,
+      badgeBg: true,
     })
 
     // Validação da imagem gerada: decodificar novamente para garantir integridade
@@ -305,6 +388,78 @@ function run() {
       base64Len: png.toString('base64').length,
     }
   }
+
+  // Gera também favicon-32.png e favicon.ico (compatibilidade direta com PNG 32x32 em formato ICO)
+  const fav32 = createPwaIcon({
+    targetSize: 32,
+    sourceImg: logo,
+    bgR: 15,
+    bgG: 23,
+    bgB: 42,
+    paddingPercent: 0.06,
+    maskable: false,
+    badgeBg: true,
+  })
+  fs.writeFileSync('public/favicon-32x32.png', fav32)
+
+  // Criar ICO com cabeçalho ICO e corpo PNG 32x32
+  const icoHeader = Buffer.alloc(6)
+  icoHeader.writeUInt16LE(0, 0) // Reserved
+  icoHeader.writeUInt16LE(1, 2) // Type 1 = ICO
+  icoHeader.writeUInt16LE(1, 4) // 1 image
+
+  const icoEntry = Buffer.alloc(16)
+  icoEntry.writeUInt8(32, 0) // Width 32
+  icoEntry.writeUInt8(32, 1) // Height 32
+  icoEntry.writeUInt8(0, 2) // Color palette
+  icoEntry.writeUInt8(0, 3) // Reserved
+  icoEntry.writeUInt16LE(1, 4) // Color planes
+  icoEntry.writeUInt16LE(32, 6) // Bits per pixel
+  icoEntry.writeUInt32LE(fav32.length, 8) // Size of image data
+  icoEntry.writeUInt32LE(22, 12) // Offset of image data (6 + 16 = 22)
+
+  fs.writeFileSync('public/favicon.ico', Buffer.concat([icoHeader, icoEntry, fav32]))
+
+  // Gerar SVG que incorpora a imagem oficial em base64 garantindo nitidez e fallback
+  const logoBase64 = fs.readFileSync(officialLogoPath).toString('base64')
+  const logoDataUri = `data:image/png;base64,${logoBase64}`
+
+  const pwaIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="pwaBg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1E293B" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </radialGradient>
+    <filter id="pwaShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.4" />
+    </filter>
+  </defs>
+  <!-- Background rounded rect -->
+  <rect width="512" height="512" rx="108" fill="url(#pwaBg)" />
+  <rect x="8" y="8" width="496" height="496" rx="100" fill="none" stroke="#334155" stroke-width="3" opacity="0.4" />
+  <!-- Contrast badge behind 3D official logo -->
+  <circle cx="256" cy="256" r="190" fill="#FFFFFF" opacity="0.96" filter="url(#pwaShadow)" />
+  <!-- Official RD Engenharia & Segurança Logo -->
+  <image href="${logoDataUri}" x="40" y="40" width="432" height="432" preserveAspectRatio="xMidYMid meet" />
+</svg>
+`
+  fs.writeFileSync('public/pwa-icon.svg', pwaIconSvg)
+
+  const pwaMaskableSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="pwaMaskBg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1E293B" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </radialGradient>
+  </defs>
+  <!-- Full bleed for maskable canvas -->
+  <rect width="512" height="512" fill="url(#pwaMaskBg)" />
+  <!-- Safe zone badge and official logo scaled to fit in central 80% (radius 160) -->
+  <circle cx="256" cy="256" r="162" fill="#FFFFFF" opacity="0.96" />
+  <image href="${logoDataUri}" x="76" y="76" width="360" height="360" preserveAspectRatio="xMidYMid meet" />
+</svg>
+`
+  fs.writeFileSync('public/pwa-icon-maskable.svg', pwaMaskableSvg)
 
   fs.writeFileSync('public/pwa-icons-manifest.json', JSON.stringify(results, null, 2))
   console.log('Todos os ícones PNG PWA gerados e verificados com sucesso!')

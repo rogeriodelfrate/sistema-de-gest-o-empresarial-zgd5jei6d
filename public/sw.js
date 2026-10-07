@@ -8,7 +8,7 @@
  * 4. Navegação offline: serve index.html (App Shell SPA) para navegação caso a rede caia
  */
 
-const CACHE_VERSION = 'rd-gestao-v3-manifest-id'
+const CACHE_VERSION = 'rd-gestao-v4-official-logo'
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`
 
@@ -18,7 +18,7 @@ const STATIC_ASSETS = [
   '/?rd_pwa=1',
   '/index.html',
   '/manifest.webmanifest',
-  '/manifest.webmanifest?v=0.0.41',
+  '/manifest.webmanifest?v=0.0.43',
   '/pwa-icon.svg',
   '/pwa-icon-maskable.svg',
   '/pwa-icon-192.png',
@@ -29,8 +29,8 @@ const STATIC_ASSETS = [
   '/pwa-512-maskable.png',
   '/apple-touch-icon.png',
   '/favicon.ico',
+  '/favicon-32x32.png',
 ]
-
 // Instalação do Service Worker
 self.addEventListener('install', (event) => {
   event.waitUntil(

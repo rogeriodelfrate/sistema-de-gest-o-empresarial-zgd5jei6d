@@ -3,7 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Building2, Loader2, CheckCircle2, AlertCircle } from 'lucide-react'
+import { Loader2, CheckCircle2, AlertCircle } from 'lucide-react'
+import { rdLogoUrl } from '@/assets/logo'
 
 export default function VerifyEmail() {
   const [searchParams] = useSearchParams()
@@ -37,8 +38,12 @@ export default function VerifyEmail() {
       <Card className="w-full max-w-md border-slate-200 shadow-xl bg-white text-center">
         <CardHeader className="space-y-1 pb-4">
           <div className="flex justify-center mb-2">
-            <div className="h-10 w-10 rounded-xl bg-teal-600 flex items-center justify-center text-white font-bold">
-              <Building2 className="h-6 w-6" />
+            <div className="h-12 w-12 rounded-xl bg-white p-1 flex items-center justify-center border border-slate-200 shadow-xs overflow-hidden">
+              <img
+                src={rdLogoUrl}
+                alt="Logo RD Engenharia & Segurança"
+                className="max-h-full max-w-full object-contain"
+              />
             </div>
           </div>
           <CardTitle className="text-xl font-bold tracking-tight text-slate-900">

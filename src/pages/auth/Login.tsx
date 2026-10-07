@@ -13,7 +13,8 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Building2, Eye, EyeOff, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Eye, EyeOff, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { rdLogoUrl } from '@/assets/logo'
 
 export default function Login() {
   const [email, setEmail] = useState('rogeriodelfrate@gmail.com')
@@ -46,13 +47,19 @@ export default function Login() {
     <div className="flex min-h-screen bg-slate-900">
       {/* Left Banner (Desktop) */}
       <div className="hidden lg:flex lg:w-1/2 flex-col justify-between bg-gradient-to-br from-slate-950 via-teal-950 to-slate-900 p-12 text-white border-r border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-teal-600 flex items-center justify-center text-white font-bold shadow-lg shadow-teal-500/20">
-            <Building2 className="h-6 w-6" />
+        <div className="flex items-center gap-3.5">
+          <div className="h-12 w-12 rounded-xl bg-white p-1 flex items-center justify-center shadow-lg shadow-black/40 border border-slate-700/80 overflow-hidden shrink-0">
+            <img
+              src={rdLogoUrl}
+              alt="Logo RD Engenharia & Segurança"
+              className="max-h-full max-w-full object-contain"
+            />
           </div>
           <div>
-            <h2 className="text-xl font-bold tracking-tight">SGE Gestão Empresarial</h2>
-            <p className="text-xs text-teal-400">Controle Operacional & Fiscal Completo</p>
+            <h2 className="text-xl font-bold tracking-tight text-white">
+              RD Engenharia &amp; Segurança
+            </h2>
+            <p className="text-xs text-teal-400 font-medium">Sistema de Gestão Integrada</p>
           </div>
         </div>
 
@@ -94,11 +101,20 @@ export default function Login() {
       <div className="flex w-full lg:w-1/2 items-center justify-center p-6 bg-slate-50">
         <Card className="w-full max-w-md border-slate-200 shadow-xl bg-white">
           <CardHeader className="space-y-1 pb-4">
-            <div className="flex items-center gap-2 lg:hidden mb-2">
-              <div className="h-8 w-8 rounded-lg bg-teal-600 flex items-center justify-center text-white font-bold">
-                <Building2 className="h-5 w-5" />
+            <div className="flex items-center gap-2.5 lg:hidden mb-2">
+              <div className="h-10 w-10 rounded-lg bg-white p-1 flex items-center justify-center border border-slate-200 shadow-xs overflow-hidden shrink-0">
+                <img
+                  src={rdLogoUrl}
+                  alt="Logo RD Engenharia & Segurança"
+                  className="max-h-full max-w-full object-contain"
+                />
               </div>
-              <span className="font-bold text-slate-900">SGE Gestão</span>
+              <div className="flex flex-col">
+                <span className="font-bold text-slate-900 text-sm leading-tight">
+                  RD Engenharia &amp; Segurança
+                </span>
+                <span className="text-[10px] text-slate-500 font-medium">Sistema de Gestão</span>
+              </div>
             </div>
             <CardTitle className="text-2xl font-bold tracking-tight text-slate-900">
               Bem-vindo de volta

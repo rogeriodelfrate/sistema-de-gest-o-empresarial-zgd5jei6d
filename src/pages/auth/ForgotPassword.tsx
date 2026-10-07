@@ -13,7 +13,8 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Building2, Loader2, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react'
+import { Loader2, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react'
+import { rdLogoUrl } from '@/assets/logo'
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('')
@@ -41,11 +42,20 @@ export default function ForgotPassword() {
     <div className="flex min-h-screen bg-slate-50 items-center justify-center p-6">
       <Card className="w-full max-w-md border-slate-200 shadow-xl bg-white">
         <CardHeader className="space-y-1 pb-4">
-          <div className="flex items-center gap-2 mb-2">
-            <div className="h-8 w-8 rounded-lg bg-teal-600 flex items-center justify-center text-white font-bold">
-              <Building2 className="h-5 w-5" />
+          <div className="flex items-center gap-2.5 mb-2">
+            <div className="h-10 w-10 rounded-lg bg-white p-1 flex items-center justify-center border border-slate-200 shadow-xs overflow-hidden shrink-0">
+              <img
+                src={rdLogoUrl}
+                alt="Logo RD Engenharia & Segurança"
+                className="max-h-full max-w-full object-contain"
+              />
             </div>
-            <span className="font-bold text-slate-900">SGE Gestão</span>
+            <div className="flex flex-col">
+              <span className="font-bold text-slate-900 text-sm leading-tight">
+                RD Engenharia &amp; Segurança
+              </span>
+              <span className="text-[10px] text-slate-500 font-medium">Sistema de Gestão</span>
+            </div>
           </div>
           <CardTitle className="text-xl font-bold tracking-tight text-slate-900">
             Recuperação de Senha
