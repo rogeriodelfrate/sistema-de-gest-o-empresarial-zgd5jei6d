@@ -267,7 +267,11 @@ describe('proposalNumberService', () => {
       } as any)
 
       // 001/27 não conflita com 001/26
-      const conflict = await checkProposalNumberConflict('001/27', undefined, new Date('2027-01-01'))
+      const conflict = await checkProposalNumberConflict(
+        '001/27',
+        undefined,
+        new Date('2027-01-01'),
+      )
       expect(conflict).toBe(false)
     })
   })
