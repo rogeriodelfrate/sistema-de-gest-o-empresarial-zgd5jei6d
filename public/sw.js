@@ -8,7 +8,7 @@
  * 4. Navegação offline: serve index.html (App Shell SPA) para navegação caso a rede caia
  */
 
-const CACHE_VERSION = 'rd-gestao-v1'
+const CACHE_VERSION = 'rd-gestao-v2'
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`
 
@@ -19,6 +19,13 @@ const STATIC_ASSETS = [
   '/manifest.webmanifest',
   '/pwa-icon.svg',
   '/pwa-icon-maskable.svg',
+  '/pwa-icon-192.png',
+  '/pwa-icon-512.png',
+  '/pwa-icon-maskable-512.png',
+  '/pwa-192.png',
+  '/pwa-512.png',
+  '/pwa-512-maskable.png',
+  '/apple-touch-icon.png',
   '/favicon.ico',
 ]
 
@@ -134,13 +141,15 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 5. Assets estáticos do Vite (JS, CSS, Imagens, Fontes): Cache-First / Stale-While-Revalidate
+  // 5. Assets estáticos do Vite e PWA (JS, CSS, Imagens, Fontes, Manifest): Cache-First / Stale-While-Revalidate
   const isStaticAsset =
     url.pathname.startsWith('/assets/') ||
     url.pathname.endsWith('.js') ||
     url.pathname.endsWith('.css') ||
     url.pathname.endsWith('.svg') ||
     url.pathname.endsWith('.png') ||
+    url.pathname.endsWith('.ico') ||
+    url.pathname.endsWith('.webmanifest') ||
     url.pathname.endsWith('.woff2') ||
     url.pathname.endsWith('.woff') ||
     url.hostname.includes('fonts.googleapis.com') ||

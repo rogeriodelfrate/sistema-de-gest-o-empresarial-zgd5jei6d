@@ -1,0 +1,37 @@
+{
+  "public/pwa-icon-192.png": {
+    "size": "192x192",
+    "bytes": 9186,
+    "valid": true
+  },
+  "public/pwa-icon-512.png": {
+    "size": "512x512",
+    "bytes": 54358,
+    "valid": true
+  },
+  "public/pwa-icon-maskable-512.png": {
+    "size": "512x512",
+    "bytes": 36351,
+    "valid": true
+  },
+  "public/pwa-192.png": {
+    "size": "192x192",
+    "bytes": 9186,
+    "valid": true
+  },
+  "public/pwa-512.png": {
+    "size": "512x512",
+    "bytes": 54358,
+    "valid": true
+  },
+  "public/pwa-512-maskable.png": {
+    "size": "512x512",
+    "bytes": 36351,
+    "valid": true
+  },
+  "public/apple-touch-icon.png": {
+    "size": "180x180",
+    "bytes": 8078,
+    "valid": true
+  }
+}

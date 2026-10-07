@@ -46,24 +46,20 @@ function decodePng(buf) {
     }
 
     if (filter === 1) {
-      // Sub
       for (let i = bytesPerPixel; i < stride; i++) {
         currLine[i] = (currLine[i] + currLine[i - bytesPerPixel]) & 0xff
       }
     } else if (filter === 2) {
-      // Up
       for (let i = 0; i < stride; i++) {
         currLine[i] = (currLine[i] + prevLine[i]) & 0xff
       }
     } else if (filter === 3) {
-      // Average
       for (let i = 0; i < stride; i++) {
         const left = i >= bytesPerPixel ? currLine[i - bytesPerPixel] : 0
         const up = prevLine[i]
         currLine[i] = (currLine[i] + Math.floor((left + up) / 2)) & 0xff
       }
     } else if (filter === 4) {
-      // Paeth
       for (let i = 0; i < stride; i++) {
         const a = i >= bytesPerPixel ? currLine[i - bytesPerPixel] : 0
         const b = prevLine[i]
@@ -81,13 +77,10 @@ function decodePng(buf) {
 
     currLine.copy(prevLine)
 
-    // Convert to RGBA
     const dstRow = y * width * 4
     if (colorType === 6) {
-      // RGBA
       currLine.copy(rgba, dstRow)
     } else if (colorType === 2) {
-      // RGB
       for (let x = 0; x < width; x++) {
         rgba[dstRow + x * 4] = currLine[x * 3]
         rgba[dstRow + x * 4 + 1] = currLine[x * 3 + 1]
@@ -100,22 +93,18 @@ function decodePng(buf) {
   return { width, height, rgba }
 }
 
-// Bilinear resize and compositing onto a background
 function createPwaIcon({
   targetSize,
   sourceImg,
-  bgR,
-  bgG,
-  bgB,
-  paddingPercent = 0.15,
+  bgR = 15,
+  bgG = 23,
+  bgB = 42,
+  paddingPercent = 0.12,
   maskable = false,
   cornerRadius = 0,
 }) {
   const targetBuffer = Buffer.alloc(targetSize * targetSize * 4)
 
-  // Calculate scaled dimensions for inner logo
-  // For maskable icon: safe zone is central 80% (padding ~ 18%)
-  // For regular app icon: nice padding around logo ~ 12%-15%
   const effectivePadding = maskable ? 0.2 : paddingPercent
   const availableWidth = targetSize * (1 - 2 * effectivePadding)
   const availableHeight = targetSize * (1 - 2 * effectivePadding)
@@ -127,14 +116,13 @@ function createPwaIcon({
   const offsetX = Math.round((targetSize - scaledW) / 2)
   const offsetY = Math.round((targetSize - scaledH) / 2)
 
-  // Fill background
+  // Preenche fundo com cor corporativa #0F172A
   for (let y = 0; y < targetSize; y++) {
     for (let x = 0; x < targetSize; x++) {
       const idx = (y * targetSize + x) * 4
 
       let alpha = 255
       if (cornerRadius > 0 && !maskable) {
-        // Compute distance from rounded corners
         let dx = 0
         let dy = 0
         if (x < cornerRadius) dx = cornerRadius - x
@@ -153,7 +141,6 @@ function createPwaIcon({
         }
       }
 
-      // Elegant dark theme background #0F172A (r: 15, g: 23, b: 42)
       targetBuffer[idx] = bgR
       targetBuffer[idx + 1] = bgG
       targetBuffer[idx + 2] = bgB
@@ -161,7 +148,7 @@ function createPwaIcon({
     }
   }
 
-  // Draw logo with bilinear interpolation
+  // Desenha logo centralizada com interpolação bilinear
   for (let dstY = 0; dstY < scaledH; dstY++) {
     const py = dstY / scale
     const y0 = Math.floor(py)
@@ -180,13 +167,11 @@ function createPwaIcon({
       const targetX = offsetX + dstX
       if (targetX < 0 || targetX >= targetSize) continue
 
-      // Bilinear sample
       const idx00 = (y0 * sourceImg.width + x0) * 4
       const idx10 = (y0 * sourceImg.width + x1) * 4
       const idx01 = (y1 * sourceImg.width + x0) * 4
       const idx11 = (y1 * sourceImg.width + x1) * 4
 
-      // Sample components
       const r =
         (1 - fx) * (1 - fy) * sourceImg.rgba[idx00] +
         fx * (1 - fy) * sourceImg.rgba[idx10] +
@@ -212,8 +197,6 @@ function createPwaIcon({
         fx * fy * sourceImg.rgba[idx11 + 3]
 
       const normalizedAlpha = a / 255
-
-      // Alpha compositing over background
       const targetIdx = (targetY * targetSize + targetX) * 4
       const currentBgA = targetBuffer[targetIdx + 3] / 255
       if (currentBgA <= 0) continue
@@ -240,57 +223,92 @@ function createPwaIcon({
   return encodePng(targetSize, targetSize, targetBuffer)
 }
 
-const logo = decodePng(fs.readFileSync('src/assets/logo-2d-e6fbd.png'))
-console.log('Logo decoded:', logo.width, 'x', logo.height)
+function verifyGeneratedPngs() {
+  const checkFiles = [
+    { file: 'public/pwa-icon-192.png', size: 192 },
+    { file: 'public/pwa-icon-512.png', size: 512 },
+    { file: 'public/pwa-icon-maskable-512.png', size: 512 },
+    { file: 'public/pwa-192.png', size: 192 },
+    { file: 'public/pwa-512.png', size: 512 },
+    { file: 'public/pwa-512-maskable.png', size: 512 },
+    { file: 'public/apple-touch-icon.png', size: 180 },
+  ]
+  const report = {}
+  for (const item of checkFiles) {
+    if (!fs.existsSync(item.file)) {
+      throw new Error(`File ${item.file} missing!`)
+    }
+    const buf = fs.readFileSync(item.file)
+    const decoded = decodePng(buf)
+    if (decoded.width !== item.size || decoded.height !== item.size) {
+      throw new Error(
+        `Dimensions mismatch for ${item.file}: expected ${item.size}, got ${decoded.width}`,
+      )
+    }
+    report[item.file] = {
+      size: `${decoded.width}x${decoded.height}`,
+      bytes: buf.length,
+      valid: true,
+    }
+  }
+  fs.writeFileSync('public/pwa-icons-manifest.json', JSON.stringify(report, null, 2))
+}
 
-// 1. pwa-192.png (192x192, any purpose)
-// Theme background #0F172A = 15, 23, 42
-const png192 = createPwaIcon({
-  targetSize: 192,
-  sourceImg: logo,
-  bgR: 15,
-  bgG: 23,
-  bgB: 42,
-  paddingPercent: 0.12,
-  maskable: false,
-})
-fs.writeFileSync('public/pwa-192.png', png192)
-console.log('Generated public/pwa-192.png, size:', png192.length)
+function run() {
+  const logoBuf = fs.readFileSync('src/assets/logo-2d-e6fbd.png')
+  const logo = decodePng(logoBuf)
+  console.log(`Logo decoded successfully: ${logo.width}x${logo.height}`)
 
-// 2. pwa-512.png (512x512, any purpose)
-const png512 = createPwaIcon({
-  targetSize: 512,
-  sourceImg: logo,
-  bgR: 15,
-  bgG: 23,
-  bgB: 42,
-  paddingPercent: 0.12,
-  maskable: false,
-})
-fs.writeFileSync('public/pwa-512.png', png512)
-console.log('Generated public/pwa-512.png, size:', png512.length)
+  const targets = [
+    // Padrões do pedido do usuário
+    { file: 'public/pwa-icon-192.png', size: 192, maskable: false },
+    { file: 'public/pwa-icon-512.png', size: 512, maskable: false },
+    { file: 'public/pwa-icon-maskable-512.png', size: 512, maskable: true },
+    // Aliases compatíveis com manifest anterior
+    { file: 'public/pwa-192.png', size: 192, maskable: false },
+    { file: 'public/pwa-512.png', size: 512, maskable: false },
+    { file: 'public/pwa-512-maskable.png', size: 512, maskable: true },
+    // Ícone para dispositivos Apple iOS
+    { file: 'public/apple-touch-icon.png', size: 180, maskable: false },
+  ]
 
-// 3. pwa-512-maskable.png (512x512, maskable purpose: safe zone 80% circle/squircle)
-const png512Maskable = createPwaIcon({
-  targetSize: 512,
-  sourceImg: logo,
-  bgR: 15,
-  bgG: 23,
-  bgB: 42,
-  maskable: true,
-})
-fs.writeFileSync('public/pwa-512-maskable.png', png512Maskable)
-console.log('Generated public/pwa-512-maskable.png, size:', png512Maskable.length)
+  const results = {}
 
-// 4. apple-touch-icon.png (180x180, iOS home screen)
-const appleTouchIcon = createPwaIcon({
-  targetSize: 180,
-  sourceImg: logo,
-  bgR: 15,
-  bgG: 23,
-  bgB: 42,
-  paddingPercent: 0.12,
-  maskable: false,
-})
-fs.writeFileSync('public/apple-touch-icon.png', appleTouchIcon)
-console.log('Generated public/apple-touch-icon.png, size:', appleTouchIcon.length)
+  for (const t of targets) {
+    const png = createPwaIcon({
+      targetSize: t.size,
+      sourceImg: logo,
+      bgR: 15,
+      bgG: 23,
+      bgB: 42,
+      paddingPercent: 0.12,
+      maskable: t.maskable,
+    })
+
+    // Validação da imagem gerada: decodificar novamente para garantir integridade
+    const decodedVerification = decodePng(png)
+    if (decodedVerification.width !== t.size || decodedVerification.height !== t.size) {
+      throw new Error(
+        `Erro na validação do PNG ${t.file}: dimensões esperadas ${t.size}x${t.size}, obtidas ${decodedVerification.width}x${decodedVerification.height}`,
+      )
+    }
+
+    fs.writeFileSync(t.file, png)
+    console.log(
+      `Gerado e validado: ${t.file} (${t.size}x${t.size}), tamanho em bytes: ${png.length}`,
+    )
+
+    // Armazenar base64 caso queiramos exportar em JS/TS
+    results[t.file] = {
+      size: t.size,
+      bytes: png.length,
+      base64Len: png.toString('base64').length,
+    }
+  }
+
+  fs.writeFileSync('public/pwa-icons-manifest.json', JSON.stringify(results, null, 2))
+  console.log('Todos os ícones PNG PWA gerados e verificados com sucesso!')
+  verifyGeneratedPngs()
+}
+
+run()
