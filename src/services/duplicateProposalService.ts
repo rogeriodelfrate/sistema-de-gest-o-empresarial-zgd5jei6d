@@ -43,7 +43,7 @@ export async function duplicateProposal(
     }
   }
 
-  // 3. Determinar o novo número sequencial (sem quebrar a sequência)
+  // 3. Determinar o novo número sequencial com base no ano corrente (sem quebrar a sequência)
   const nextNum = customNumber?.trim() || (await getNextProposalNumber())
 
   // 4. Copiar os itens do orçamento de origem (se houver)

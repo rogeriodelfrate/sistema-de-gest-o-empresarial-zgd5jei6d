@@ -9,6 +9,7 @@ import {
   QuoteModel,
   getNextSequence,
 } from '@/types/erp'
+import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
@@ -266,7 +267,7 @@ export default function ProposalsList() {
                   <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span>{p.numero}</span>
+                        <span>{formatProposalNumberDisplay(p.numero)}</span>
                         {p.versao && (
                           <span className="text-[10px] bg-teal-50 border border-teal-200 text-teal-800 font-sans font-medium px-1.5 py-0.2 rounded">
                             ver {p.versao}

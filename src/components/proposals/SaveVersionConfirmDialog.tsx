@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Save, GitBranch, AlertCircle, History } from 'lucide-react'
+import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 
 interface SaveVersionConfirmDialogProps {
   open: boolean
@@ -64,7 +65,8 @@ export function SaveVersionConfirmDialog({
                     </span>
                   </h4>
                   <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                    Mantém o mesmo número ({proposalNumber}), avança a versão de{' '}
+                    Mantém o mesmo número ({formatProposalNumberDisplay(proposalNumber)}), avança a
+                    versão de{' '}
                     <strong className="font-mono text-slate-800">ver {currentVersion}</strong> para{' '}
                     <strong className="font-mono text-teal-700">ver {nextVersion}</strong> e
                     preserva o registro histórico.

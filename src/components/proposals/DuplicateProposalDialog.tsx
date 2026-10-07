@@ -202,7 +202,7 @@ export function DuplicateProposalDialog({
               <Input
                 value={newNumber}
                 onChange={(e) => handleNumberChange(e.target.value)}
-                placeholder="Ex: PRP-002"
+                placeholder="Ex: PRP-001/26 ou 001/26"
                 className="h-9 text-xs font-mono font-bold"
                 disabled={loadingNumber}
               />
@@ -212,12 +212,13 @@ export function DuplicateProposalDialog({
             </div>
             {numberConflict ? (
               <p className="text-[11px] text-rose-600 flex items-center gap-1 font-medium">
-                <AlertCircle className="h-3 w-3" /> Este número já está em uso por outra proposta.
+                <AlertCircle className="h-3 w-3" /> Este número já está em uso por outra proposta
+                neste ano.
               </p>
             ) : (
               <p className="text-[10px] text-slate-500 flex items-center gap-1">
                 <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                Sequência automática baseada no maior número existente (você pode editar).
+                Sequência automática do ano corrente (reseta a cada virada de ano, ex: 001/27).
               </p>
             )}
           </div>

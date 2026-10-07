@@ -10,6 +10,7 @@ import {
   DocTemplateModel,
 } from '@/types/erp'
 import RDDocumentLayout from './RDDocumentLayout'
+import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -120,7 +121,7 @@ export default function DocumentPreviewDialog({
           <div className="flex items-center gap-2">
             <Eye className="h-5 w-5 text-blue-900" />
             <DialogTitle className="text-sm font-bold text-slate-900">
-              Prévia de Impressão RD: {documentNumber}
+              Prévia de Impressão RD: {formatProposalNumberDisplay(documentNumber)}
               {proposal?.versao
                 ? ` · ver ${proposal.versao}`
                 : quote?.versao
@@ -149,7 +150,7 @@ export default function DocumentPreviewDialog({
           ) : (
             <RDDocumentLayout
               type={type}
-              documentNumber={documentNumber}
+              documentNumber={formatProposalNumberDisplay(documentNumber)}
               title={title}
               client={client}
               items={items}

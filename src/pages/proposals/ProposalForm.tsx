@@ -18,6 +18,7 @@ import {
   getNextProposalNumber,
   incrementVersion,
   checkProposalNumberConflict,
+  formatProposalNumberDisplay,
 } from '@/services/proposalNumberService'
 import { SaveVersionConfirmDialog } from '@/components/proposals/SaveVersionConfirmDialog'
 import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
@@ -206,7 +207,7 @@ export default function ProposalForm() {
             const rec = await pb.collection('proposals').getOne<ProposalModel>(id)
             setLoadedProposal(rec)
             const initialForm = {
-              numero: rec.numero,
+              numero: formatProposalNumberDisplay(rec.numero),
               versao: rec.versao || '1.0',
               cliente: rec.cliente || '',
               descricao: rec.descricao || '',
@@ -240,7 +241,9 @@ export default function ProposalForm() {
             // Se não encontrou em proposals, tentar carregar de quotes
             const q = await pb.collection('quotes').getOne(id)
             const fallbackForm = {
-              numero: q.numero.replace('ORC-', 'PRP-'),
+              numero: q.numero.includes('/')
+                ? q.numero.replace('ORC-', 'PRP-')
+                : `${q.numero.replace('ORC-', 'PRP-')}/${String(new Date().getFullYear()).slice(-2)}`,
               versao: (q as any).versao || '1.0',
               cliente: q.cliente || '',
               descricao: q.ambiente || '',
@@ -269,8 +272,8 @@ export default function ProposalForm() {
             setInitialSnapshot(JSON.stringify({ form: fallbackForm, envs: loadedEnvs }))
           }
         } else {
-          // Sequência automática pelo maior número já usado
-          const autoNum = await getNextProposalNumber('PRP')
+          // Sequência automática pelo maior número já usado do ano corrente
+          const autoNum = await getNextProposalNumber()
           setFormData((prev) => ({ ...prev, numero: autoNum, versao: '1.0' }))
         }
       } catch (err) {
@@ -652,7 +655,7 @@ export default function ProposalForm() {
     if (numberConflict) {
       toast({
         title: 'Número em conflito',
-        description: `O número ${formData.numero} já está em uso por outra proposta.`,
+        description: `O número ${formData.numero} já está em uso por outra proposta neste ano.`,
         variant: 'destructive',
       })
       return
@@ -861,7 +864,9 @@ export default function ProposalForm() {
           <div>
             <h2 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
               <span>
-                {isEditing ? `Editar Proposta ${formData.numero}` : 'Nova Proposta Comercial'}
+                {isEditing
+                  ? `Editar Proposta ${formatProposalNumberDisplay(formData.numero)}`
+                  : 'Nova Proposta Comercial'}
               </span>
               <span className="bg-teal-100 border border-teal-300 text-teal-900 font-mono text-xs px-2 py-0.5 rounded font-bold">
                 ver {formData.versao || '1.0'}
@@ -942,7 +947,7 @@ export default function ProposalForm() {
                   className={`h-9 text-xs font-mono font-bold ${
                     numberConflict ? 'border-rose-500 bg-rose-50/50 text-rose-900' : ''
                   }`}
-                  placeholder="PRP-001"
+                  placeholder="001/26"
                 />
                 {numberConflict ? (
                   <p className="text-[10px] text-rose-600 flex items-center gap-1 font-medium">
@@ -951,9 +956,10 @@ export default function ProposalForm() {
                   </p>
                 ) : (
                   <p className="text-[10px] text-slate-400">
-                    Sequencial automático editável. Próximas continuam após o maior número.
+                    Formato NNN/AA (sequencial anual com reset a cada virada de ano). Editável com
+                    checagem de duplicidade.
                   </p>
-                )}
+                )}{' '}
               </div>
 
               <div className="sm:col-span-2 space-y-1.5">

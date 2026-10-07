@@ -12,6 +12,7 @@ import {
   calculateLocacaoPricing,
 } from '@/types/erp'
 import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone, formatCEP } from '@/lib/formatters'
+import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { Button } from '@/components/ui/button'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import {
@@ -58,7 +59,7 @@ export interface RDDocumentLayoutProps {
 }
 
 export default function RDDocumentLayout({
-  documentNumber,
+  documentNumber: rawDocumentNumber,
   title,
   client,
   items = [],
@@ -78,6 +79,7 @@ export default function RDDocumentLayout({
   onBack,
 }: RDDocumentLayoutProps) {
   const printRef = useRef<HTMLDivElement>(null)
+  const documentNumber = formatProposalNumberDisplay(rawDocumentNumber)
 
   const handlePrint = () => {
     window.print()
