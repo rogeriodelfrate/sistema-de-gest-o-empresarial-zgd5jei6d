@@ -1,10 +1,10 @@
 {
   "$schema": "https://json.schemastore.org/web-manifest-combined.json",
-  "id": "/",
+  "id": "/?rd_pwa=1",
   "name": "Sistema de Gestão Empresarial — RD",
   "short_name": "RD Gestão",
   "description": "Sistema de Gestão Empresarial RD Engenharia & Segurança — Propostas, Ordens de Serviço, Estoque, Clientes e Financeiro",
-  "start_url": "/",
+  "start_url": "/?rd_pwa=1",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "window-controls-overlay", "minimal-ui"],

@@ -93,6 +93,15 @@ export function usePwaInstall(): UsePwaInstallReturn {
     }
     promptListeners.add(handlePromptUpdate)
 
+    // Se houver um novo SW esperando ativação, instruir para ativar imediatamente
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistration().then((reg) => {
+        if (reg?.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' })
+        }
+      })
+    }
+
     // Ouvir evento de app instalado
     const handleAppInstalled = () => {
       setIsInstalled(true)

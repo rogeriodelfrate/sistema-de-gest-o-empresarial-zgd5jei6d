@@ -8,15 +8,17 @@
  * 4. Navegação offline: serve index.html (App Shell SPA) para navegação caso a rede caia
  */
 
-const CACHE_VERSION = 'rd-gestao-v2'
+const CACHE_VERSION = 'rd-gestao-v3-manifest-id'
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`
 
 // App shell essencial inicial
 const STATIC_ASSETS = [
   '/',
+  '/?rd_pwa=1',
   '/index.html',
   '/manifest.webmanifest',
+  '/manifest.webmanifest?v=0.0.41',
   '/pwa-icon.svg',
   '/pwa-icon-maskable.svg',
   '/pwa-icon-192.png',
@@ -141,7 +143,24 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 5. Assets estáticos do Vite e PWA (JS, CSS, Imagens, Fontes, Manifest): Cache-First / Stale-While-Revalidate
+  // 5. Manifest webmanifest: SEMPRE buscar na rede primeiro para garantir que alterações
+  // de nome, ícones ou id sejam atualizadas imediatamente pelo navegador
+  if (url.pathname.endsWith('.webmanifest') || url.pathname.includes('manifest')) {
+    event.respondWith(
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const copy = networkResponse.clone()
+            caches.open(CACHE_RUNTIME_NAME).then((cache) => cache.put(request, copy))
+          }
+          return networkResponse
+        })
+        .catch(() => caches.match(request)),
+    )
+    return
+  }
+
+  // 6. Assets estáticos do Vite e PWA (JS, CSS, Imagens, Fontes): Cache-First / Stale-While-Revalidate
   const isStaticAsset =
     url.pathname.startsWith('/assets/') ||
     url.pathname.endsWith('.js') ||
@@ -149,7 +168,6 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('.svg') ||
     url.pathname.endsWith('.png') ||
     url.pathname.endsWith('.ico') ||
-    url.pathname.endsWith('.webmanifest') ||
     url.pathname.endsWith('.woff2') ||
     url.pathname.endsWith('.woff') ||
     url.hostname.includes('fonts.googleapis.com') ||
@@ -175,7 +193,7 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 6. Demais requisições GET padrão: buscar na rede com fallback de cache
+  // 7. Demais requisições GET padrão: buscar na rede com fallback de cache
   event.respondWith(
     fetch(request)
       .then((networkResponse) => {
