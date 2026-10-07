@@ -55,7 +55,7 @@ const navItems: NavItem[] = [
   { label: 'Ordens de Serviço', path: '/ordens-servico', icon: Wrench, module: 'ordens_servico' },
   { label: 'Números de Série', path: '/numeros-serie', icon: QrCode, module: 'estoque' },
   { label: 'Fornecedores', path: '/fornecedores', icon: Truck, module: 'produtos' },
-  { label: 'Subgrupos', path: '/subgrupos-produtos', icon: Tags, module: 'produtos' },
+  { label: 'Ambientes / Sistemas', path: '/ambientes-sistemas', icon: Tags, module: 'produtos' },
   { label: 'Tabelas de Preço', path: '/tabelas-preco', icon: TableProperties, module: 'produtos' },
   { label: 'Controle de Frota', path: '/frota', icon: Car, module: 'ordens_servico' },
   {

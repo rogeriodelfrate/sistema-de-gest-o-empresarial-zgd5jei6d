@@ -695,6 +695,11 @@ export default function RDDocumentLayout({
                           {p.ambiente && (
                             <span className="text-blue-900 font-medium">• Local: {p.ambiente}</span>
                           )}
+                          {(p.sistema_nome || p.grupo_nome) && (
+                            <span className="text-slate-700 font-medium">
+                              • Sistema: <strong>{p.sistema_nome || p.grupo_nome}</strong>
+                            </span>
+                          )}
                         </div>
                       </td>
 

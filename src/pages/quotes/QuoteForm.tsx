@@ -460,6 +460,8 @@ export default function QuoteForm() {
               orcamento: quoteRecordId,
               ambiente: env.nome,
               grupo_nome: grp.grupoNome,
+              sistema_id: (it as any).sistema_id || null,
+              sistema_nome: (it as any).sistema_nome || grp.grupoNome || '',
               produto: it.produtoId || null,
               nome_item: it.nome,
               quantidade: it.quantidade,

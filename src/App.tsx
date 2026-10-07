@@ -48,6 +48,7 @@ import NotFound from '@/pages/NotFound'
 
 // Novos Módulos RD
 import SuppliersList from '@/pages/suppliers/SuppliersList'
+import EnvironmentsSystems from '@/pages/products/EnvironmentsSystems'
 import ProductSubgroups from '@/pages/products/ProductSubgroups'
 import PriceTables from '@/pages/products/PriceTables'
 import FleetModule from '@/pages/fleet/FleetModule'
@@ -87,7 +88,11 @@ export default function App() {
               <Route path="/produtos-servicos/novo" element={<ProductForm />} />
               <Route path="/produtos-servicos/:id/editar" element={<ProductForm />} />
               <Route path="/produtos-servicos/grupos" element={<ProductGroups />} />
-              <Route path="/subgrupos-produtos" element={<ProductSubgroups />} />
+              <Route path="/ambientes-sistemas" element={<EnvironmentsSystems />} />
+              <Route
+                path="/subgrupos-produtos"
+                element={<Navigate to="/ambientes-sistemas" replace />}
+              />
               <Route path="/fornecedores" element={<SuppliersList />} />
               <Route path="/tabelas-preco" element={<PriceTables />} />
 

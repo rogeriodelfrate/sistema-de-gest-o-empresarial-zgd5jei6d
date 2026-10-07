@@ -32,13 +32,30 @@ export interface ProductGroupModel extends RecordModel {
   cor?: string
 }
 
+export interface SystemModel extends RecordModel {
+  nome: string
+  descricao?: string
+  cor?: string
+  ativo?: boolean
+  ordem?: number
+}
+
+export interface EnvironmentModel extends RecordModel {
+  nome: string
+  descricao?: string
+  tipo?: string
+  ordem?: number
+}
+
 export interface ProductSubgroupModel extends RecordModel {
   nome: string
   grupo?: string
   descricao?: string
   cor?: string
+  system_id?: string
   expand?: {
     grupo?: ProductGroupModel
+    system_id?: SystemModel
   }
 }
 
@@ -269,8 +286,11 @@ export interface QuoteItemModel extends RecordModel {
   desconto_percentual?: number
   subtotal?: number
   tipo_item?: 'produto' | 'servico'
+  sistema_id?: string
+  sistema_nome?: string
   expand?: {
     produto?: ProductModel
+    sistema_id?: SystemModel
   }
 }
 

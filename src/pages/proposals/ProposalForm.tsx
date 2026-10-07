@@ -5,6 +5,9 @@ import {
   CustomerModel,
   ProductModel,
   ProductGroupModel,
+  SystemModel,
+  EnvironmentModel,
+  ProductSubgroupModel,
   CompanySettingsModel,
   ProposalStatus,
   ProposalModel,
@@ -72,12 +75,14 @@ interface FormItem {
   subtotal: number
   tipo: 'produto' | 'servico'
   foto_url?: string
+  sistema_id?: string
+  sistema_nome?: string
 }
 
-interface FormGroup {
-  grupoId: string
-  grupoNome: string
-  grupoCor: string
+interface FormSystemGroup {
+  sistemaId: string
+  sistemaNome: string
+  sistemaCor: string
   items: FormItem[]
 }
 
@@ -85,7 +90,7 @@ interface FormEnvironment {
   id: string
   nome: string
   collapsed: boolean
-  groups: FormGroup[]
+  systems: FormSystemGroup[]
 }
 
 const DEFAULT_MEIOS = [
@@ -107,6 +112,9 @@ export default function ProposalForm() {
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
   const [productGroups, setProductGroups] = useState<ProductGroupModel[]>([])
+  const [systemsList, setSystemsList] = useState<SystemModel[]>([])
+  const [environmentsList, setEnvironmentsList] = useState<EnvironmentModel[]>([])
+  const [subgroupsList, setSubgroupsList] = useState<ProductSubgroupModel[]>([])
   const [companySettings, setCompanySettings] = useState<CompanySettingsModel | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -150,9 +158,9 @@ export default function ProposalForm() {
   const [environments, setEnvironments] = useState<FormEnvironment[]>([
     {
       id: 'env-1',
-      nome: 'Geral',
+      nome: 'Portaria / Guarita',
       collapsed: false,
-      groups: [],
+      systems: [],
     },
   ])
 
@@ -160,10 +168,16 @@ export default function ProposalForm() {
   useEffect(() => {
     const init = async () => {
       try {
-        const [custRes, prodRes, grpRes, compRes] = await Promise.all([
+        const [custRes, prodRes, grpRes, sysRes, envRes, subRes, compRes] = await Promise.all([
           pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
           pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
           pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
+          pb.collection('systems').getFullList<SystemModel>({ sort: 'ordem,nome' }),
+          pb.collection('environments').getFullList<EnvironmentModel>({ sort: 'ordem,nome' }),
+          pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({
+            sort: 'nome',
+            expand: 'system_id',
+          }),
           pb.collection('company_settings').getFullList<CompanySettingsModel>({
             filter: 'singleton_key = "only"',
           }),
@@ -172,6 +186,9 @@ export default function ProposalForm() {
         setCustomers(custRes)
         setProducts(prodRes)
         setProductGroups(grpRes)
+        setSystemsList(sysRes)
+        setEnvironmentsList(envRes)
+        setSubgroupsList(subRes)
 
         if (compRes.length > 0) {
           setCompanySettings(compRes[0])
@@ -277,29 +294,30 @@ export default function ProposalForm() {
 
       const envMap: Record<string, FormEnvironment> = {}
       items.forEach((it: any) => {
-        const envName = it.ambiente || 'Geral'
+        const envName = it.ambiente || 'Portaria / Guarita'
         if (!envMap[envName]) {
           envMap[envName] = {
             id: 'env-' + Math.random().toString(36).substr(2, 9),
             nome: envName,
             collapsed: false,
-            groups: [],
+            systems: [],
           }
         }
 
-        const grpName = it.grupo_nome || 'Geral'
-        let g = envMap[envName].groups.find((grp) => grp.grupoNome === grpName)
-        if (!g) {
-          g = {
-            grupoId: it.expand?.produto?.grupo || '',
-            grupoNome: grpName,
-            grupoCor: '#0F766E',
+        // Sistema (se gravado em sistema_nome / grupo_nome)
+        const sysName = it.sistema_nome || it.grupo_nome || 'Geral'
+        let sys = envMap[envName].systems.find((s) => s.sistemaNome === sysName)
+        if (!sys) {
+          sys = {
+            sistemaId: it.sistema_id || '',
+            sistemaNome: sysName,
+            sistemaCor: '#0284c7',
             items: [],
           }
-          envMap[envName].groups.push(g)
+          envMap[envName].systems.push(sys)
         }
 
-        g.items.push({
+        sys.items.push({
           id: it.id,
           produtoId: it.produto || '',
           nome: it.nome_item || '',
@@ -310,6 +328,8 @@ export default function ProposalForm() {
           subtotal: it.subtotal || 0,
           tipo: it.tipo_item || 'produto',
           foto_url: it.expand?.produto?.foto_url || '',
+          sistema_id: it.sistema_id || sys.sistemaId || '',
+          sistema_nome: it.sistema_nome || sysName,
         })
       })
 
@@ -326,14 +346,15 @@ export default function ProposalForm() {
   }
 
   // Environment operations
-  const addEnvironment = () => {
+  const addEnvironment = (customName?: string) => {
+    const defaultName = customName || `Ambiente ${environments.length + 1}`
     setEnvironments((prev) => [
       ...prev,
       {
         id: 'env-' + Date.now(),
-        nome: `Ambiente ${prev.length + 1}`,
+        nome: defaultName,
         collapsed: false,
-        groups: [],
+        systems: [],
       },
     ])
   }
@@ -352,23 +373,23 @@ export default function ProposalForm() {
     setEnvironments((prev) => prev.map((e, i) => (i === envIndex ? { ...e, nome: newName } : e)))
   }
 
-  // Group operations within Environment
-  const addGroupToEnv = (envIndex: number, grupoId: string) => {
-    const grpObj = productGroups.find((g) => g.id === grupoId)
-    const grpNome = grpObj ? grpObj.nome : 'Grupo de Produtos'
-    const grpCor = grpObj ? grpObj.cor || '#0F766E' : '#0F766E'
+  // System operations within Environment
+  const addSystemToEnv = (envIndex: number, sistemaId: string) => {
+    const sysObj = systemsList.find((s) => s.id === sistemaId)
+    const sysNome = sysObj ? sysObj.nome : 'Sistema de Segurança'
+    const sysCor = sysObj ? sysObj.cor || '#0284c7' : '#0284c7'
 
     setEnvironments((prev) =>
       prev.map((e, i) => {
         if (i !== envIndex) return e
         return {
           ...e,
-          groups: [
-            ...e.groups,
+          systems: [
+            ...e.systems,
             {
-              grupoId,
-              grupoNome: grpNome,
-              grupoCor: grpCor,
+              sistemaId,
+              sistemaNome: sysNome,
+              sistemaCor: sysCor,
               items: [],
             },
           ],
@@ -377,22 +398,23 @@ export default function ProposalForm() {
     )
   }
 
-  const removeGroupFromEnv = (envIndex: number, grpIndex: number) => {
+  const removeSystemFromEnv = (envIndex: number, sysIndex: number) => {
     setEnvironments((prev) =>
       prev.map((e, i) => {
         if (i !== envIndex) return e
         return {
           ...e,
-          groups: e.groups.filter((_, gIdx) => gIdx !== grpIndex),
+          systems: e.systems.filter((_, sIdx) => sIdx !== sysIndex),
         }
       }),
     )
   }
 
-  // Item operations within Group
-  const addItemToGroup = (envIndex: number, grpIndex: number, produtoId: string) => {
+  // Item operations within System
+  const addItemToSystem = (envIndex: number, sysIndex: number, produtoId: string) => {
     const prod = products.find((p) => p.id === produtoId)
     if (!prod) return
+    const curSys = environments[envIndex]?.systems[sysIndex]
 
     const newItem: FormItem = {
       produtoId: prod.id,
@@ -404,6 +426,8 @@ export default function ProposalForm() {
       subtotal: prod.preco_venda || 0,
       tipo: prod.tipo === 'Produto' ? 'produto' : 'servico',
       foto_url: prod.foto_url || '',
+      sistema_id: curSys?.sistemaId || '',
+      sistema_nome: curSys?.sistemaNome || '',
     }
 
     setEnvironments((prev) =>
@@ -411,11 +435,11 @@ export default function ProposalForm() {
         if (i !== envIndex) return e
         return {
           ...e,
-          groups: e.groups.map((g, gIdx) => {
-            if (gIdx !== grpIndex) return g
+          systems: e.systems.map((s, sIdx) => {
+            if (sIdx !== sysIndex) return s
             return {
-              ...g,
-              items: [...g.items, newItem],
+              ...s,
+              items: [...s.items, newItem],
             }
           }),
         }
@@ -423,8 +447,9 @@ export default function ProposalForm() {
     )
   }
 
-  // Inserção de item manual/avulso dentro do grupo
-  const addManualItemToGroup = (envIndex: number, grpIndex: number) => {
+  // Inserção de item manual/avulso dentro do sistema
+  const addManualItemToSystem = (envIndex: number, sysIndex: number) => {
+    const curSys = environments[envIndex]?.systems[sysIndex]
     const manualItem: FormItem = {
       produtoId: '',
       nome: 'Item Avulso / Manual',
@@ -435,6 +460,8 @@ export default function ProposalForm() {
       subtotal: 0,
       tipo: 'produto',
       foto_url: '',
+      sistema_id: curSys?.sistemaId || '',
+      sistema_nome: curSys?.sistemaNome || '',
     }
 
     setEnvironments((prev) =>
@@ -442,11 +469,11 @@ export default function ProposalForm() {
         if (i !== envIndex) return e
         return {
           ...e,
-          groups: e.groups.map((g, gIdx) => {
-            if (gIdx !== grpIndex) return g
+          systems: e.systems.map((s, sIdx) => {
+            if (sIdx !== sysIndex) return s
             return {
-              ...g,
-              items: [...g.items, manualItem],
+              ...s,
+              items: [...s.items, manualItem],
             }
           }),
         }
@@ -456,7 +483,7 @@ export default function ProposalForm() {
 
   const updateItem = (
     envIndex: number,
-    grpIndex: number,
+    sysIndex: number,
     itemIndex: number,
     fields: Partial<FormItem>,
   ) => {
@@ -465,11 +492,11 @@ export default function ProposalForm() {
         if (i !== envIndex) return e
         return {
           ...e,
-          groups: e.groups.map((g, gIdx) => {
-            if (gIdx !== grpIndex) return g
+          systems: e.systems.map((s, sIdx) => {
+            if (sIdx !== sysIndex) return s
             return {
-              ...g,
-              items: g.items.map((it, itIdx) => {
+              ...s,
+              items: s.items.map((it, itIdx) => {
                 if (itIdx !== itemIndex) return it
                 const updated = { ...it, ...fields }
                 const bruto = updated.quantidade * updated.preco
@@ -484,17 +511,17 @@ export default function ProposalForm() {
     )
   }
 
-  const removeItem = (envIndex: number, grpIndex: number, itemIndex: number) => {
+  const removeItem = (envIndex: number, sysIndex: number, itemIndex: number) => {
     setEnvironments((prev) =>
       prev.map((e, i) => {
         if (i !== envIndex) return e
         return {
           ...e,
-          groups: e.groups.map((g, gIdx) => {
-            if (gIdx !== grpIndex) return g
+          systems: e.systems.map((s, sIdx) => {
+            if (sIdx !== sysIndex) return s
             return {
-              ...g,
-              items: g.items.filter((_, itIdx) => itIdx !== itemIndex),
+              ...s,
+              items: s.items.filter((_, itIdx) => itIdx !== itemIndex),
             }
           }),
         }
@@ -509,8 +536,8 @@ export default function ProposalForm() {
     let totalDescontos = 0
 
     environments.forEach((env) => {
-      env.groups.forEach((grp) => {
-        grp.items.forEach((it) => {
+      env.systems.forEach((sys) => {
+        sys.items.forEach((it) => {
           const bruto = it.quantidade * it.preco
           const desc = (bruto * (it.desconto || 0)) / 100
           totalDescontos += desc
@@ -533,13 +560,15 @@ export default function ProposalForm() {
   const flatItemsForPreview = useMemo(() => {
     const list: any[] = []
     environments.forEach((env) => {
-      env.groups.forEach((grp) => {
-        grp.items.forEach((it) => {
+      env.systems.forEach((sys) => {
+        sys.items.forEach((it) => {
           const prodObj = products.find((p) => p.id === it.produtoId)
           list.push({
             id: it.id || Math.random().toString(),
             ambiente: env.nome,
-            grupo_nome: grp.grupoNome,
+            grupo_nome: sys.sistemaNome,
+            sistema_id: sys.sistemaId || it.sistema_id,
+            sistema_nome: sys.sistemaNome || it.sistema_nome,
             produto: it.produtoId,
             nome_item: it.nome,
             quantidade: it.quantidade,
@@ -685,12 +714,14 @@ export default function ProposalForm() {
       }
 
       for (const env of environments) {
-        for (const grp of env.groups) {
-          for (const it of grp.items) {
+        for (const sys of env.systems) {
+          for (const it of sys.items) {
             await pb.collection('quote_items').create({
               orcamento: quoteId,
               ambiente: env.nome,
-              grupo_nome: grp.grupoNome,
+              grupo_nome: sys.sistemaNome,
+              sistema_id: sys.sistemaId || it.sistema_id || null,
+              sistema_nome: sys.sistemaNome || it.sistema_nome || '',
               produto: it.produtoId || null,
               nome_item: it.nome,
               quantidade: it.quantidade,
@@ -1042,29 +1073,52 @@ export default function ProposalForm() {
 
           {/* BLOCO 3: AMBIENTES, SISTEMAS E PRODUTOS/SERVIÇOS (TABELAS DE VALORES) */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Layers className="h-4 w-4 text-slate-800" />
+                <Layers className="h-4 w-4 text-blue-900" />
                 <h3 className="text-sm font-bold text-slate-900">
-                  3. Itens, Serviços & Materiais ({environments.length}{' '}
+                  3. Ambientes & Sistemas ({environments.length}{' '}
                   {environments.length === 1 ? 'ambiente' : 'ambientes'})
                 </h3>
               </div>
-              <Button
-                type="button"
-                onClick={addEnvironment}
-                size="sm"
-                variant="outline"
-                className="text-xs border-slate-300 text-slate-800 bg-white"
-              >
-                <Plus className="mr-1.5 h-3.5 w-3.5" /> Adicionar Ambiente/Sistema
-              </Button>
+              <div className="flex items-center gap-2">
+                {environmentsList.length > 0 && (
+                  <Select
+                    onValueChange={(val) => {
+                      if (val) {
+                        const envObj = environmentsList.find((e) => e.id === val)
+                        addEnvironment(envObj?.nome)
+                      }
+                    }}
+                  >
+                    <SelectTrigger className="h-8 text-xs bg-white border-slate-300 w-44">
+                      <SelectValue placeholder="+ Sugestão de Local..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {environmentsList.map((env) => (
+                        <SelectItem key={env.id} value={env.id}>
+                          {env.nome} {env.tipo ? `(${env.tipo})` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <Button
+                  type="button"
+                  onClick={() => addEnvironment()}
+                  size="sm"
+                  variant="outline"
+                  className="text-xs border-slate-300 text-slate-800 bg-white shadow-2xs"
+                >
+                  <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Ambiente
+                </Button>
+              </div>
             </div>
 
             {environments.map((env, envIdx) => (
-              <Card key={env.id} className="border-slate-300 shadow-sm">
-                <div className="bg-slate-100/90 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between rounded-t-lg">
-                  <div className="flex items-center gap-2 flex-1 max-w-md">
+              <Card key={env.id} className="border-slate-300 shadow-sm overflow-hidden">
+                <div className="bg-slate-100/95 px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-1 min-w-[240px]">
                     <button
                       type="button"
                       onClick={() => toggleCollapse(envIdx)}
@@ -1076,28 +1130,32 @@ export default function ProposalForm() {
                         <ChevronUp className="h-4 w-4" />
                       )}
                     </button>
+                    <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+                      Ambiente {envIdx + 1}:
+                    </span>
                     <Input
                       value={env.nome}
                       onChange={(e) => updateEnvironmentName(envIdx, e.target.value)}
-                      placeholder="Nome do Ambiente / Sistema"
-                      className="h-8 text-xs font-bold bg-white max-w-xs"
+                      placeholder="Ex: Portaria / Guarita, Garagem, Perímetro..."
+                      className="h-8 text-xs font-bold bg-white max-w-xs text-slate-900"
                     />
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <Select onValueChange={(val) => addGroupToEnv(envIdx, val)}>
-                      <SelectTrigger className="h-8 text-xs w-48 bg-white border-slate-300">
-                        <SelectValue placeholder="+ Adicionar Grupo..." />
+                    {/* Seletor de Sistema dentro do Ambiente */}
+                    <Select onValueChange={(val) => addSystemToEnv(envIdx, val)}>
+                      <SelectTrigger className="h-8 text-xs w-48 bg-white border-blue-300 text-blue-950 font-semibold shadow-2xs">
+                        <SelectValue placeholder="+ Adicionar Sistema..." />
                       </SelectTrigger>
                       <SelectContent>
-                        {productGroups.map((g) => (
-                          <SelectItem key={g.id} value={g.id}>
+                        {systemsList.map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
                             <div className="flex items-center gap-2">
                               <span
                                 className="h-2 w-2 rounded-full inline-block"
-                                style={{ backgroundColor: g.cor || '#0F766E' }}
+                                style={{ backgroundColor: s.cor || '#0284c7' }}
                               />
-                              <span>{g.nome}</span>
+                              <span className="font-semibold">{s.nome}</span>
                             </div>
                           </SelectItem>
                         ))}
@@ -1111,6 +1169,7 @@ export default function ProposalForm() {
                         size="icon"
                         onClick={() => removeEnvironment(envIdx)}
                         className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                        title="Remover Ambiente"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
@@ -1120,39 +1179,78 @@ export default function ProposalForm() {
 
                 {!env.collapsed && (
                   <CardContent className="p-4 space-y-4">
-                    {env.groups.length === 0 ? (
-                      <div className="py-6 text-center border-2 border-dashed border-slate-200 rounded-lg text-slate-400 text-xs">
-                        Nenhum grupo incluído neste ambiente ainda. Clique em "+ Adicionar Grupo..."
-                        acima.
+                    {env.systems.length === 0 ? (
+                      <div className="py-6 text-center border-2 border-dashed border-slate-200 rounded-lg text-slate-500 text-xs bg-slate-50/50">
+                        Nenhum sistema adicionado a este ambiente ainda. Clique em{' '}
+                        <strong className="text-blue-900">+ Adicionar Sistema...</strong> acima (ex:{' '}
+                        {systemsList
+                          .slice(0, 3)
+                          .map((s) => s.nome)
+                          .join(', ') || 'CFTV, Alarme'}
+                        ).
                       </div>
                     ) : (
-                      env.groups.map((grp, grpIdx) => {
-                        const grpSubtotal = grp.items.reduce((acc, it) => acc + it.subtotal, 0)
-                        const prodsInGroup = products.filter(
-                          (p) =>
-                            !grp.grupoId ||
-                            p.grupo === grp.grupoId ||
-                            (Array.isArray(p.grupos_secundarios) &&
-                              p.grupos_secundarios.includes(grp.grupoId)) ||
-                            p.tipo === 'Serviço',
-                        )
+                      env.systems.map((sys, sysIdx) => {
+                        const sysSubtotal = sys.items.reduce((acc, it) => acc + it.subtotal, 0)
+
+                        // Identificar subgrupos associados a este sistema para priorização
+                        const sysSubgroupNames = subgroupsList
+                          .filter((sg) => sg.system_id === sys.sistemaId)
+                          .map((sg) => sg.nome.toLowerCase().trim())
+
+                        // Produtos recortados para este sistema:
+                        // 1. Produtos cujo subgrupo está atrelado ao sistema selecionado
+                        // 2. OU produtos cujo grupo bate com o sistema (retrocompatibilidade)
+                        // 3. OU todos os serviços (mão de obra/instalação sempre acessível)
+                        const prioritizedProducts = products.filter((p) => {
+                          if (p.tipo === 'Serviço') return true
+                          const pSub = (p.subgrupo || '').toLowerCase().trim()
+                          if (pSub && sysSubgroupNames.includes(pSub)) return true
+
+                          // Fallback por nome aproximado do sistema se não houver match direto
+                          const sysNameLower = sys.sistemaNome.toLowerCase()
+                          if (sysNameLower.includes('cftv') && pSub.includes('cftv')) return true
+                          if (
+                            sysNameLower.includes('alarme') &&
+                            (pSub.includes('alarme') || pSub.includes('sensor'))
+                          )
+                            return true
+                          if (sysNameLower.includes('acesso') && pSub.includes('acesso'))
+                            return true
+                          if (sysNameLower.includes('cerca') && pSub.includes('cerca')) return true
+                          if (sysNameLower.includes('interf') && pSub.includes('interf'))
+                            return true
+                          if (
+                            sysNameLower.includes('rede') &&
+                            (pSub.includes('rede') || pSub.includes('cabo'))
+                          )
+                            return true
+
+                          return false
+                        })
 
                         return (
-                          <div key={grpIdx} className="border rounded-lg border-slate-200 bg-white">
-                            <div className="px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-white bg-slate-800 rounded-t-lg">
+                          <div
+                            key={sysIdx}
+                            className="border rounded-lg border-slate-200 bg-white shadow-2xs overflow-hidden"
+                          >
+                            <div
+                              className="px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-white"
+                              style={{ backgroundColor: sys.sistemaCor || '#0f172a' }}
+                            >
                               <div className="flex items-center gap-2">
                                 <Boxes className="h-3.5 w-3.5" />
-                                <span>Grupo: {grp.grupoNome}</span>
+                                <span>Sistema: {sys.sistemaNome}</span>
                               </div>
                               <div className="flex items-center gap-3">
-                                <span className="font-mono">
-                                  Subtotal: {formatCurrency(grpSubtotal)}
+                                <span className="font-mono bg-black/20 px-2 py-0.5 rounded">
+                                  Subtotal: {formatCurrency(sysSubtotal)}
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => removeGroupFromEnv(envIdx, grpIdx)}
+                                  onClick={() => removeSystemFromEnv(envIdx, sysIdx)}
                                   className="text-white/80 hover:text-white"
-                                  title="Remover Grupo"
+                                  title="Remover Sistema do Ambiente"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
@@ -1160,7 +1258,7 @@ export default function ProposalForm() {
                             </div>
 
                             <div className="p-3 space-y-2">
-                              {grp.items.map((it, itIdx) => (
+                              {sys.items.map((it, itIdx) => (
                                 <div
                                   key={itIdx}
                                   className="grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded border border-slate-100"
@@ -1176,7 +1274,7 @@ export default function ProposalForm() {
                                     <Input
                                       value={it.nome}
                                       onChange={(e) =>
-                                        updateItem(envIdx, grpIdx, itIdx, { nome: e.target.value })
+                                        updateItem(envIdx, sysIdx, itIdx, { nome: e.target.value })
                                       }
                                       placeholder="Descrição do item..."
                                       className="h-8 text-xs bg-white font-medium flex-1"
@@ -1190,12 +1288,12 @@ export default function ProposalForm() {
                                       step="any"
                                       value={it.quantidade}
                                       onChange={(e) =>
-                                        updateItem(envIdx, grpIdx, itIdx, {
+                                        updateItem(envIdx, sysIdx, itIdx, {
                                           quantidade: parseFloat(e.target.value) || 0,
                                         })
                                       }
                                       placeholder="Qtd"
-                                      className="h-8 text-xs bg-white text-center"
+                                      className="h-8 text-xs bg-white text-center font-mono"
                                     />
                                   </div>
 
@@ -1205,7 +1303,7 @@ export default function ProposalForm() {
                                       step="0.01"
                                       value={it.preco}
                                       onChange={(e) =>
-                                        updateItem(envIdx, grpIdx, itIdx, {
+                                        updateItem(envIdx, sysIdx, itIdx, {
                                           preco: parseFloat(e.target.value) || 0,
                                         })
                                       }
@@ -1223,7 +1321,7 @@ export default function ProposalForm() {
                                       type="button"
                                       variant="ghost"
                                       size="icon"
-                                      onClick={() => removeItem(envIdx, grpIdx, itIdx)}
+                                      onClick={() => removeItem(envIdx, sysIdx, itIdx)}
                                       className="h-7 w-7 text-slate-400 hover:text-rose-600"
                                     >
                                       <Trash2 className="h-3 w-3" />
@@ -1234,14 +1332,14 @@ export default function ProposalForm() {
 
                               <div className="flex items-center gap-2 pt-1">
                                 <ProductCombobox
-                                  products={prodsInGroup}
+                                  products={prioritizedProducts}
                                   allProducts={products}
-                                  onSelectProduct={(pId) => addItemToGroup(envIdx, grpIdx, pId)}
-                                  placeholder="+ Incluir item deste grupo ou serviço..."
-                                  className="max-w-md"
+                                  onSelectProduct={(pId) => addItemToSystem(envIdx, sysIdx, pId)}
+                                  placeholder={`+ Incluir equipamento ou serviço de ${sys.sistemaNome}...`}
+                                  className="max-w-lg"
                                   extraAction={{
                                     label: '+ Inserir Item Avulso / Manual...',
-                                    onSelect: () => addManualItemToGroup(envIdx, grpIdx),
+                                    onSelect: () => addManualItemToSystem(envIdx, sysIdx),
                                   }}
                                 />
                               </div>
