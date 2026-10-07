@@ -32,6 +32,13 @@ export interface ProductGroupModel extends RecordModel {
   cor?: string
 }
 
+export interface UnitModel extends RecordModel {
+  nome: string
+  sigla?: string
+  ativo?: boolean
+  ordem?: number
+}
+
 export interface SystemModel extends RecordModel {
   nome: string
   descricao?: string
@@ -222,6 +229,26 @@ export interface SerialNumberModel extends RecordModel {
   }
 }
 
+export interface InboundInvoiceItemDesmembramento {
+  ativo: boolean
+  fator_conversao: number // ex: 100 para rolo de 100m, 50 para pacote de 50un
+  unidade_destino: string // ex: "m" ou "un" ou "Metro"
+  quantidade_final: number // quantidade original * fator
+}
+
+export interface InboundInvoiceItem {
+  codigo: string
+  descricao: string
+  ncm?: string
+  cfop?: string
+  unidade?: string
+  quantidade: number
+  preco_unitario: number
+  subtotal: number
+  movimentar_estoque?: boolean
+  desmembramento?: InboundInvoiceItemDesmembramento
+}
+
 export interface InboundInvoiceModel extends RecordModel {
   chave_acesso: string
   numero_nota: string
@@ -241,7 +268,7 @@ export interface InboundInvoiceModel extends RecordModel {
     | 'Cancelada'
   origem?: 'Upload XML Manual' | 'DF-e Automático Contra Empresa' | 'Digitação Manual'
   xml_raw?: string
-  itens_json?: any[]
+  itens_json?: InboundInvoiceItem[]
   nao_movimentar_estoque?: boolean
   observacoes?: string
 }

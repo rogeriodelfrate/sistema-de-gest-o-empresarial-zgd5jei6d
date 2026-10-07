@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { SystemModel, EnvironmentModel, ProductSubgroupModel, ProductGroupModel } from '@/types/erp'
+import { SystemModel, EnvironmentModel } from '@/types/erp'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,44 +14,33 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
 import {
   Layers,
   Cpu,
   MapPin,
-  Tags,
   Plus,
   Edit2,
   Trash2,
   CheckCircle2,
   XCircle,
   HelpCircle,
+  FolderTree,
 } from 'lucide-react'
 
 export default function EnvironmentsSystems() {
-  const [activeTab, setActiveTab] = useState<'environments' | 'systems' | 'subgroups'>(
-    'environments',
-  )
+  const [activeTab, setActiveTab] = useState<'environments' | 'systems'>('environments')
   const { toast } = useToast()
 
   // Dados
   const [environments, setEnvironments] = useState<EnvironmentModel[]>([])
   const [systems, setSystems] = useState<SystemModel[]>([])
-  const [subgroups, setSubgroups] = useState<ProductSubgroupModel[]>([])
-  const [groups, setGroups] = useState<ProductGroupModel[]>([])
   const [loading, setLoading] = useState(true)
 
   // Modais de exclusão
   const [deleteTarget, setDeleteTarget] = useState<{
-    type: 'env' | 'sys' | 'sub'
+    type: 'env' | 'sys'
     id: string
     nome: string
   } | null>(null)
@@ -76,33 +66,15 @@ export default function EnvironmentsSystems() {
     ordem: 1,
   })
 
-  // Dialog de Subgrupo
-  const [subDialogOpen, setSubDialogOpen] = useState(false)
-  const [editingSub, setEditingSub] = useState<ProductSubgroupModel | null>(null)
-  const [subForm, setSubForm] = useState({
-    nome: '',
-    grupo: '',
-    system_id: '',
-    descricao: '',
-    cor: '#0284c7',
-  })
-
   const loadAll = async () => {
     try {
       setLoading(true)
-      const [envRes, sysRes, subRes, grpRes] = await Promise.all([
+      const [envRes, sysRes] = await Promise.all([
         pb.collection('environments').getFullList<EnvironmentModel>({ sort: 'ordem,nome' }),
         pb.collection('systems').getFullList<SystemModel>({ sort: 'ordem,nome' }),
-        pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({
-          sort: 'nome',
-          expand: 'grupo,system_id',
-        }),
-        pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
       ])
       setEnvironments(envRes)
       setSystems(sysRes)
-      setSubgroups(subRes)
-      setGroups(grpRes)
     } catch (err: any) {
       console.error(err)
       toast({
@@ -230,63 +202,6 @@ export default function EnvironmentsSystems() {
     }
   }
 
-  // ===================== CRUD SUBGRUPOS (VINCULADOS A SISTEMAS) =====================
-  const handleOpenSubDialog = (sub?: ProductSubgroupModel) => {
-    if (sub) {
-      setEditingSub(sub)
-      setSubForm({
-        nome: sub.nome,
-        grupo: sub.grupo || '',
-        system_id: sub.system_id || '',
-        descricao: sub.descricao || '',
-        cor: sub.cor || '#0284c7',
-      })
-    } else {
-      setEditingSub(null)
-      setSubForm({
-        nome: '',
-        grupo: groups[0]?.id || '',
-        system_id: systems[0]?.id || '',
-        descricao: '',
-        cor: '#0284c7',
-      })
-    }
-    setSubDialogOpen(true)
-  }
-
-  const handleSaveSub = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!subForm.nome.trim()) {
-      toast({
-        title: 'Atenção',
-        description: 'Nome do subgrupo é obrigatório.',
-        variant: 'destructive',
-      })
-      return
-    }
-
-    try {
-      const payload = {
-        nome: subForm.nome.trim(),
-        grupo: subForm.grupo || null,
-        system_id: subForm.system_id || null,
-        descricao: subForm.descricao.trim(),
-        cor: subForm.cor || '#0284c7',
-      }
-      if (editingSub) {
-        await pb.collection('product_subgroups').update(editingSub.id, payload)
-        toast({ title: 'Subgrupo atualizado!' })
-      } else {
-        await pb.collection('product_subgroups').create(payload)
-        toast({ title: 'Subgrupo criado com sucesso!' })
-      }
-      setSubDialogOpen(false)
-      loadAll()
-    } catch (err: any) {
-      toast({ title: 'Erro ao salvar subgrupo', description: err?.message, variant: 'destructive' })
-    }
-  }
-
   // ===================== EXCLUSÃO =====================
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return
@@ -297,9 +212,6 @@ export default function EnvironmentsSystems() {
       } else if (deleteTarget.type === 'sys') {
         await pb.collection('systems').delete(deleteTarget.id)
         toast({ title: 'Sistema excluído com sucesso.' })
-      } else if (deleteTarget.type === 'sub') {
-        await pb.collection('product_subgroups').delete(deleteTarget.id)
-        toast({ title: 'Subgrupo excluído com sucesso.' })
       }
       setDeleteTarget(null)
       loadAll()
@@ -317,8 +229,8 @@ export default function EnvironmentsSystems() {
             <Layers className="h-5 w-5 text-blue-900" /> Ambientes / Sistemas
           </h2>
           <p className="text-xs text-slate-500">
-            Estruture os locais de instalação, os sistemas de segurança e os subgrupos de
-            detalhamento dos itens.
+            Estruture os locais de instalação física e os sistemas de engenharia e segurança
+            eletrônica da RD.
           </p>
         </div>
 
@@ -341,32 +253,34 @@ export default function EnvironmentsSystems() {
               <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Sistema
             </Button>
           )}
-          {activeTab === 'subgroups' && (
-            <Button
-              size="sm"
-              onClick={() => handleOpenSubDialog()}
-              className="bg-blue-900 hover:bg-blue-950 text-white font-medium text-xs shadow-xs"
-            >
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Subgrupo
-            </Button>
-          )}
         </div>
       </div>
 
       {/* Card explicativo da hierarquia solicitada pelo usuário */}
       <Card className="border-blue-200 bg-blue-50/40">
-        <CardContent className="p-3 text-xs text-blue-950 flex items-start gap-2.5">
-          <HelpCircle className="h-4 w-4 text-blue-800 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <p className="font-semibold text-blue-900">Hierarquia das Propostas Comerciais:</p>
-            <p className="text-blue-800 text-[11px] leading-relaxed">
-              <strong>1. Ambientes:</strong> locais onde serão instalados os equipamentos (Portaria,
-              Garagem, Perímetro etc). &bull; <strong>2. Sistemas:</strong> selecionados dentro de
-              cada ambiente (CFTV, Alarme, Controle de Acesso etc). &bull;{' '}
-              <strong>3. Subgrupos:</strong> detalhes e categorias de itens vinculados aos sistemas
-              (Câmeras IP, Gravadores, Infraestrutura).
-            </p>
+        <CardContent className="p-3 text-xs text-blue-950 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <HelpCircle className="h-4 w-4 text-blue-800 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-semibold text-blue-900">Hierarquia das Propostas Comerciais:</p>
+              <p className="text-blue-800 text-[11px] leading-relaxed">
+                <strong>1. Ambientes:</strong> locais onde serão instalados os equipamentos
+                (Portaria, Garagem, Perímetro etc). &bull; <strong>2. Sistemas:</strong>{' '}
+                selecionados dentro de cada ambiente (CFTV, Alarme, Controle de Acesso etc). &bull;{' '}
+                <strong>3. Subgrupos:</strong> agora integrados na tela de Grupos de Produtos para
+                detalhamento do catálogo.
+              </p>
+            </div>
           </div>
+          <Link to="/produtos-servicos/grupos?tab=subgroups" className="shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-xs border-blue-300 text-blue-900 bg-white hover:bg-blue-50"
+            >
+              <FolderTree className="h-3.5 w-3.5 mr-1" /> Ir para Subgrupos &amp; Unidades
+            </Button>
+          </Link>
         </CardContent>
       </Card>
 
@@ -376,7 +290,7 @@ export default function EnvironmentsSystems() {
         onValueChange={(val) => setActiveTab(val as any)}
         className="w-full space-y-4"
       >
-        <TabsList className="bg-slate-100 p-1 rounded-lg grid grid-cols-3 max-w-md">
+        <TabsList className="bg-slate-100 p-1 rounded-lg grid grid-cols-2 max-w-xs">
           <TabsTrigger
             value="environments"
             className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-blue-950 data-[state=active]:shadow-xs flex items-center gap-1.5"
@@ -388,12 +302,6 @@ export default function EnvironmentsSystems() {
             className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-blue-950 data-[state=active]:shadow-xs flex items-center gap-1.5"
           >
             <Cpu className="h-3.5 w-3.5" /> Sistemas ({systems.length})
-          </TabsTrigger>
-          <TabsTrigger
-            value="subgroups"
-            className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-blue-950 data-[state=active]:shadow-xs flex items-center gap-1.5"
-          >
-            <Tags className="h-3.5 w-3.5" /> Subgrupos ({subgroups.length})
           </TabsTrigger>
         </TabsList>
 
@@ -571,111 +479,6 @@ export default function EnvironmentsSystems() {
             </CardContent>
           </Card>
         </TabsContent>
-
-        {/* ===================== ABA 3: SUBGRUPOS (ATRELADOS AOS SISTEMAS) ===================== */}
-        <TabsContent value="subgroups" className="space-y-4 m-0">
-          <Card className="border-slate-200 shadow-sm">
-            <CardHeader className="py-3 px-4 border-b border-slate-100 flex flex-row items-center justify-between">
-              <div>
-                <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Tags className="h-4 w-4 text-indigo-800" /> Subgrupos Vinculados a Sistemas
-                </CardTitle>
-                <CardDescription className="text-xs text-slate-500">
-                  Detalham e refinam os equipamentos e serviços pertencentes a cada sistema de
-                  segurança.
-                </CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-3 w-12 text-center">Cor</th>
-                      <th className="px-4 py-3">Nome do Subgrupo</th>
-                      <th className="px-4 py-3">Sistema Vinculado</th>
-                      <th className="px-4 py-3">Grupo Pai</th>
-                      <th className="px-4 py-3">Descrição</th>
-                      <th className="px-4 py-3 text-right">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {subgroups.map((sg) => {
-                      const linkedSys =
-                        sg.expand?.system_id || systems.find((s) => s.id === sg.system_id)
-                      const linkedGrp = sg.expand?.grupo || groups.find((g) => g.id === sg.grupo)
-
-                      return (
-                        <tr key={sg.id} className="hover:bg-slate-50/80">
-                          <td className="px-4 py-3 text-center">
-                            <div
-                              className="h-4 w-4 rounded-full border shadow-2xs mx-auto"
-                              style={{ backgroundColor: sg.cor || '#0284c7' }}
-                            />
-                          </td>
-                          <td className="px-4 py-3 font-semibold text-slate-900">{sg.nome}</td>
-                          <td className="px-4 py-3">
-                            {linkedSys ? (
-                              <Badge
-                                variant="outline"
-                                className="font-semibold"
-                                style={{
-                                  borderColor: linkedSys.cor || '#0284c7',
-                                  color: linkedSys.cor || '#0284c7',
-                                }}
-                              >
-                                {linkedSys.nome}
-                              </Badge>
-                            ) : (
-                              <span className="text-slate-400">Nenhum</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3">
-                            {linkedGrp ? (
-                              <span className="text-slate-700 font-medium">{linkedGrp.nome}</span>
-                            ) : (
-                              <span className="text-slate-400">Geral</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-slate-600">{sg.descricao || '-'}</td>
-                          <td className="px-4 py-3 text-right space-x-1">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleOpenSubDialog(sg)}
-                              className="h-8 w-8 text-slate-600 hover:text-blue-900"
-                              title="Editar Subgrupo"
-                            >
-                              <Edit2 className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() =>
-                                setDeleteTarget({ type: 'sub', id: sg.id, nome: sg.nome })
-                              }
-                              className="h-8 w-8 text-slate-400 hover:text-rose-600"
-                              title="Excluir Subgrupo"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                    {!loading && subgroups.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="py-8 text-center text-slate-400">
-                          Nenhum subgrupo cadastrado. Clique em &quot;Novo Subgrupo&quot; acima.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
       </Tabs>
 
       {/* ===================== MODAL DE AMBIENTE ===================== */}
@@ -841,125 +644,6 @@ export default function EnvironmentsSystems() {
               </Button>
               <Button type="submit" className="bg-blue-900 hover:bg-blue-950 text-white text-xs">
                 {editingSys ? 'Atualizar Sistema' : 'Salvar Sistema'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ===================== MODAL DE SUBGRUPO ===================== */}
-      <Dialog open={subDialogOpen} onOpenChange={setSubDialogOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Tags className="h-4 w-4 text-indigo-800" />
-              {editingSub ? 'Editar Subgrupo' : 'Novo Subgrupo'}
-            </DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSaveSub} className="space-y-4 pt-2">
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">Nome do Subgrupo *</Label>
-              <Input
-                value={subForm.nome}
-                onChange={(e) => setSubForm({ ...subForm, nome: e.target.value })}
-                placeholder="Ex: Câmeras IP e Analógicas"
-                required
-                className="h-9 text-xs"
-              />
-            </div>
-
-            {/* Vínculo com Sistema */}
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">Sistema Vinculado *</Label>
-              <Select
-                value={subForm.system_id || 'none'}
-                onValueChange={(val) =>
-                  setSubForm({ ...subForm, system_id: val === 'none' ? '' : val })
-                }
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Selecione o sistema..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Nenhum / Não Atrelado</SelectItem>
-                  {systems.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-2 w-2 rounded-full inline-block"
-                          style={{ backgroundColor: s.cor || '#0284c7' }}
-                        />
-                        <span>{s.nome}</span>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-[10px] text-slate-500">
-                Atrela os produtos deste subgrupo ao sistema selecionado no editor de propostas.
-              </p>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">
-                Grupo Pai Vinculado (Opcional)
-              </Label>
-              <Select
-                value={subForm.grupo || 'none'}
-                onValueChange={(val) =>
-                  setSubForm({ ...subForm, grupo: val === 'none' ? '' : val })
-                }
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Selecione o grupo..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Nenhum / Geral</SelectItem>
-                  {groups.map((g) => (
-                    <SelectItem key={g.id} value={g.id}>
-                      {g.nome}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">Cor</Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="color"
-                    value={subForm.cor}
-                    onChange={(e) => setSubForm({ ...subForm, cor: e.target.value })}
-                    className="h-9 w-14 p-1 cursor-pointer"
-                  />
-                  <span className="text-xs font-mono text-slate-600">{subForm.cor}</span>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">Descrição Breve</Label>
-                <Input
-                  value={subForm.descricao}
-                  onChange={(e) => setSubForm({ ...subForm, descricao: e.target.value })}
-                  placeholder="Ex: Para gravação e vigilância"
-                  className="h-9 text-xs"
-                />
-              </div>
-            </div>
-
-            <DialogFooter className="gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setSubDialogOpen(false)}
-                className="text-xs"
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" className="bg-blue-900 hover:bg-blue-950 text-white text-xs">
-                {editingSub ? 'Atualizar Subgrupo' : 'Salvar Subgrupo'}
               </Button>
             </DialogFooter>
           </form>

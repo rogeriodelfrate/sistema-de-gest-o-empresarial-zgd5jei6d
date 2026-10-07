@@ -6,6 +6,7 @@ import {
   ProductSubgroupModel,
   SupplierModel,
   PriceTableModel,
+  UnitModel,
   getNextSequence,
 } from '@/types/erp'
 import { formatPercent } from '@/lib/formatters'
@@ -40,6 +41,7 @@ export default function ProductForm() {
 
   const [groups, setGroups] = useState<ProductGroupModel[]>([])
   const [subgroups, setSubgroups] = useState<ProductSubgroupModel[]>([])
+  const [units, setUnits] = useState<UnitModel[]>([])
   const [suppliers, setSuppliers] = useState<SupplierModel[]>([])
   const [priceTables, setPriceTables] = useState<PriceTableModel[]>([])
   const [manufacturers, setManufacturers] = useState<string[]>([])
@@ -80,14 +82,18 @@ export default function ProductForm() {
     aliquota_ipi: 0,
   })
 
-  // Carregar grupos, subgrupos, fornecedores e dados se for edição
+  // Carregar grupos, subgrupos, unidades, fornecedores e dados se for edição
   useEffect(() => {
     const init = async () => {
       try {
-        const [groupsRes, subRes, suppRes, ptRes, prodsRes, fiscalRes, compRes] = await Promise.all(
-          [
+        const [groupsRes, subRes, unitsRes, suppRes, ptRes, prodsRes, fiscalRes, compRes] =
+          await Promise.all([
             pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
             pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({ sort: 'nome' }),
+            pb
+              .collection('units')
+              .getFullList<UnitModel>({ sort: 'ordem,nome' })
+              .catch(() => []),
             pb.collection('suppliers').getFullList<SupplierModel>({ sort: 'nome_razao' }),
             pb.collection('price_tables').getFullList<PriceTableModel>({ sort: 'nome' }),
             pb.collection('products').getFullList({ fields: 'fabricante' }),
@@ -99,10 +105,10 @@ export default function ProductForm() {
               .collection('company_settings')
               .getFullList({ filter: 'singleton_key = "only"' })
               .catch(() => []),
-          ],
-        )
+          ])
         setGroups(groupsRes)
         setSubgroups(subRes)
+        setUnits(unitsRes)
         setSuppliers(suppRes)
         setPriceTables(ptRes)
 
@@ -393,7 +399,16 @@ export default function ProductForm() {
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Unidade de Medida</Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">Unidade de Medida</Label>
+                  <Link
+                    to="/produtos-servicos/grupos?tab=units"
+                    target="_blank"
+                    className="text-[10px] text-teal-700 hover:underline"
+                  >
+                    Gerenciar unidades
+                  </Link>
+                </div>
                 <Select
                   value={formData.unidade_medida}
                   onValueChange={(val) => setFormData({ ...formData, unidade_medida: val })}
@@ -402,11 +417,27 @@ export default function ProductForm() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {UNIDADES.map((u) => (
-                      <SelectItem key={u} value={u}>
-                        {u}
-                      </SelectItem>
-                    ))}
+                    {/* Exibe unidades cadastradas na collection units */}
+                    {units.map((u) => {
+                      const display = u.sigla ? `${u.nome} (${u.sigla})` : u.nome
+                      const val = u.sigla || u.nome
+                      return (
+                        <SelectItem key={u.id} value={val}>
+                          {display}
+                        </SelectItem>
+                      )
+                    })}
+                    {/* Mantém compatibilidade com unidades já salvas que não estejam na lista */}
+                    {formData.unidade_medida &&
+                      !units.some(
+                        (u) =>
+                          u.sigla?.toLowerCase() === formData.unidade_medida?.toLowerCase() ||
+                          u.nome.toLowerCase() === formData.unidade_medida?.toLowerCase(),
+                      ) && (
+                        <SelectItem value={formData.unidade_medida}>
+                          {formData.unidade_medida} (Atual)
+                        </SelectItem>
+                      )}
                   </SelectContent>
                 </Select>
               </div>

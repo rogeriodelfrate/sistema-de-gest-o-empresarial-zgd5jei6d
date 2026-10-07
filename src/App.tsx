@@ -91,7 +91,7 @@ export default function App() {
               <Route path="/ambientes-sistemas" element={<EnvironmentsSystems />} />
               <Route
                 path="/subgrupos-produtos"
-                element={<Navigate to="/ambientes-sistemas" replace />}
+                element={<Navigate to="/produtos-servicos/grupos?tab=subgroups" replace />}
               />
               <Route path="/fornecedores" element={<SuppliersList />} />
               <Route path="/tabelas-preco" element={<PriceTables />} />
