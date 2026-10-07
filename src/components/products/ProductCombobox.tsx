@@ -64,10 +64,23 @@ export function ProductCombobox({
   const updatePosition = () => {
     if (containerRef.current) {
       const rect = containerRef.current.getBoundingClientRect()
-      setCoords({
-        top: rect.bottom + window.scrollY,
-        left: rect.left + window.scrollX,
-        width: rect.width,
+      const newTop = rect.bottom + window.scrollY
+      const newLeft = rect.left + window.scrollX
+      const newWidth = rect.width
+
+      setCoords((prev) => {
+        if (
+          Math.abs(prev.top - newTop) < 0.5 &&
+          Math.abs(prev.left - newLeft) < 0.5 &&
+          Math.abs(prev.width - newWidth) < 0.5
+        ) {
+          return prev
+        }
+        return {
+          top: newTop,
+          left: newLeft,
+          width: newWidth,
+        }
       })
     }
   }
@@ -75,10 +88,22 @@ export function ProductCombobox({
   useEffect(() => {
     if (isOpen) {
       updatePosition()
-      const handleResizeOrScroll = () => updatePosition()
+      let animFrameId: number | null = null
+
+      const handleResizeOrScroll = () => {
+        if (animFrameId !== null) return
+        animFrameId = window.requestAnimationFrame(() => {
+          updatePosition()
+          animFrameId = null
+        })
+      }
+
       window.addEventListener('resize', handleResizeOrScroll)
       window.addEventListener('scroll', handleResizeOrScroll, true)
       return () => {
+        if (animFrameId !== null) {
+          window.cancelAnimationFrame(animFrameId)
+        }
         window.removeEventListener('resize', handleResizeOrScroll)
         window.removeEventListener('scroll', handleResizeOrScroll, true)
       }

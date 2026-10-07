@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import {
@@ -621,23 +621,159 @@ export default function ProposalForm() {
     return incrementVersion(formData.versao || '1.0')
   }, [formData.versao])
 
-  // Checagem de alteração em relação ao estado inicial
-  const hasChanges = useMemo(() => {
-    if (!isEditing || !initialSnapshot) return false
-    const current = JSON.stringify({ form: formData, envs: environments })
-    return current !== initialSnapshot
+  // Cache memoizado de produtos priorizados indexado por sistemaId (ou sistemaNome)
+  // Recalculado apenas quando products, subgroupsList ou systemsList mudarem.
+  const prioritizedProductsMap = useMemo(() => {
+    const map = new Map<string, ProductModel[]>()
+
+    // Criar lista de chaves únicas dos sistemas conhecidos
+    const allKnownSystems = systemsList.map((s) => ({ id: s.id, nome: s.nome }))
+
+    // Também coletar sistemas atualmente em uso nos ambientes que possam não estar na lista oficial
+    environments.forEach((env) => {
+      env.systems.forEach((sys) => {
+        if (!allKnownSystems.some((s) => s.id === sys.sistemaId && s.nome === sys.sistemaNome)) {
+          allKnownSystems.push({ id: sys.sistemaId, nome: sys.sistemaNome })
+        }
+      })
+    })
+
+    allKnownSystems.forEach((sys) => {
+      const sysSubgroupNames = subgroupsList
+        .filter((sg) => sg.system_id === sys.id)
+        .map((sg) => sg.nome.toLowerCase().trim())
+
+      const sysNameLower = (sys.nome || '').toLowerCase()
+
+      const filtered = products.filter((p) => {
+        if (p.tipo === 'Serviço') return true
+        const pSub = (p.subgrupo || '').toLowerCase().trim()
+        if (pSub && sysSubgroupNames.includes(pSub)) return true
+
+        if (sysNameLower.includes('cftv') && pSub.includes('cftv')) return true
+        if (sysNameLower.includes('alarme') && (pSub.includes('alarme') || pSub.includes('sensor')))
+          return true
+        if (sysNameLower.includes('acesso') && pSub.includes('acesso')) return true
+        if (sysNameLower.includes('cerca') && pSub.includes('cerca')) return true
+        if (sysNameLower.includes('interf') && pSub.includes('interf')) return true
+        if (sysNameLower.includes('rede') && (pSub.includes('rede') || pSub.includes('cabo')))
+          return true
+
+        return false
+      })
+
+      const cacheKey = `${sys.id}___${sys.nome}`
+      map.set(cacheKey, filtered)
+      if (sys.id) map.set(sys.id, filtered)
+    })
+
+    return map
+  }, [products, subgroupsList, systemsList, environments])
+
+  // Helper estável para obter lista memoizada de produtos para cada sistema
+  const getPrioritizedProducts = useCallback(
+    (sistemaId: string, sistemaNome: string): ProductModel[] => {
+      const key = `${sistemaId}___${sistemaNome}`
+      const cached =
+        prioritizedProductsMap.get(key) ||
+        (sistemaId ? prioritizedProductsMap.get(sistemaId) : undefined)
+      if (cached) return cached
+
+      // Fallback sob demanda se for um sistema novo ainda não indexado
+      const sysSubgroupNames = subgroupsList
+        .filter((sg) => sg.system_id === sistemaId)
+        .map((sg) => sg.nome.toLowerCase().trim())
+      const sysNameLower = (sistemaNome || '').toLowerCase()
+
+      return products.filter((p) => {
+        if (p.tipo === 'Serviço') return true
+        const pSub = (p.subgrupo || '').toLowerCase().trim()
+        if (pSub && sysSubgroupNames.includes(pSub)) return true
+        if (sysNameLower.includes('cftv') && pSub.includes('cftv')) return true
+        if (sysNameLower.includes('alarme') && (pSub.includes('alarme') || pSub.includes('sensor')))
+          return true
+        if (sysNameLower.includes('acesso') && pSub.includes('acesso')) return true
+        if (sysNameLower.includes('cerca') && pSub.includes('cerca')) return true
+        if (sysNameLower.includes('interf') && pSub.includes('interf')) return true
+        if (sysNameLower.includes('rede') && (pSub.includes('rede') || pSub.includes('cabo')))
+          return true
+        return false
+      })
+    },
+    [prioritizedProductsMap, subgroupsList, products],
+  )
+
+  // Checagem de alteração com debounce leve (300ms) sem serializar em cada pulso de render
+  const [hasChanges, setHasChanges] = useState(false)
+  const hasChangesTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (!isEditing || !initialSnapshot) {
+      setHasChanges(false)
+      return
+    }
+
+    if (hasChangesTimerRef.current) {
+      clearTimeout(hasChangesTimerRef.current)
+    }
+
+    hasChangesTimerRef.current = setTimeout(() => {
+      try {
+        const current = JSON.stringify({ form: formData, envs: environments })
+        setHasChanges(current !== initialSnapshot)
+      } catch (_) {
+        setHasChanges(true)
+      }
+    }, 350)
+
+    return () => {
+      if (hasChangesTimerRef.current) {
+        clearTimeout(hasChangesTimerRef.current)
+      }
+    }
   }, [isEditing, initialSnapshot, formData, environments])
 
-  // Checar conflito ao editar o número da proposta manualmente
-  const handleProposalNumberChange = async (val: string) => {
+  // Checar conflito ao editar o número da proposta com debounce de 350ms
+  const conflictTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const latestCheckingNumberRef = useRef<string>('')
+
+  const handleProposalNumberChange = (val: string) => {
+    // 1. Atualizar formData.numero imediatamente para digitação fluida
     setFormData((prev) => ({ ...prev, numero: val }))
-    if (!val.trim()) {
+
+    if (conflictTimerRef.current) {
+      clearTimeout(conflictTimerRef.current)
+    }
+
+    const trimmed = val.trim()
+    if (!trimmed) {
       setNumberConflict(false)
       return
     }
-    const conflict = await checkProposalNumberConflict(val, id)
-    setNumberConflict(conflict)
+
+    latestCheckingNumberRef.current = trimmed
+
+    // 2. Rodar checagem de conflito com debounce de 350ms
+    conflictTimerRef.current = setTimeout(async () => {
+      try {
+        const conflict = await checkProposalNumberConflict(trimmed, id)
+        // Garantir que a resposta corresponde ao último valor digitado
+        if (latestCheckingNumberRef.current === trimmed) {
+          setNumberConflict(conflict)
+        }
+      } catch (err) {
+        console.error('Erro na checagem de conflito de número:', err)
+      }
+    }, 350)
   }
+
+  useEffect(() => {
+    return () => {
+      if (conflictTimerRef.current) {
+        clearTimeout(conflictTimerRef.current)
+      }
+    }
+  }, [])
 
   // Ponto de entrada do clique em Salvar:
   // Se for edição e houver alterações, exibe o modal de confirmação de versão
@@ -1199,41 +1335,10 @@ export default function ProposalForm() {
                       env.systems.map((sys, sysIdx) => {
                         const sysSubtotal = sys.items.reduce((acc, it) => acc + it.subtotal, 0)
 
-                        // Identificar subgrupos associados a este sistema para priorização
-                        const sysSubgroupNames = subgroupsList
-                          .filter((sg) => sg.system_id === sys.sistemaId)
-                          .map((sg) => sg.nome.toLowerCase().trim())
-
-                        // Produtos recortados para este sistema:
-                        // 1. Produtos cujo subgrupo está atrelado ao sistema selecionado
-                        // 2. OU produtos cujo grupo bate com o sistema (retrocompatibilidade)
-                        // 3. OU todos os serviços (mão de obra/instalação sempre acessível)
-                        const prioritizedProducts = products.filter((p) => {
-                          if (p.tipo === 'Serviço') return true
-                          const pSub = (p.subgrupo || '').toLowerCase().trim()
-                          if (pSub && sysSubgroupNames.includes(pSub)) return true
-
-                          // Fallback por nome aproximado do sistema se não houver match direto
-                          const sysNameLower = sys.sistemaNome.toLowerCase()
-                          if (sysNameLower.includes('cftv') && pSub.includes('cftv')) return true
-                          if (
-                            sysNameLower.includes('alarme') &&
-                            (pSub.includes('alarme') || pSub.includes('sensor'))
-                          )
-                            return true
-                          if (sysNameLower.includes('acesso') && pSub.includes('acesso'))
-                            return true
-                          if (sysNameLower.includes('cerca') && pSub.includes('cerca')) return true
-                          if (sysNameLower.includes('interf') && pSub.includes('interf'))
-                            return true
-                          if (
-                            sysNameLower.includes('rede') &&
-                            (pSub.includes('rede') || pSub.includes('cabo'))
-                          )
-                            return true
-
-                          return false
-                        })
+                        const prioritizedProducts = getPrioritizedProducts(
+                          sys.sistemaId,
+                          sys.sistemaNome,
+                        )
 
                         return (
                           <div
