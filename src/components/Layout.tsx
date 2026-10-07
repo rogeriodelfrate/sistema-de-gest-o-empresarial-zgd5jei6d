@@ -35,6 +35,9 @@ import { Input } from '@/components/ui/input'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { PwaInstallBanner } from '@/components/pwa/PwaInstallBanner'
+import { usePwaInstall } from '@/hooks/use-pwa-install'
+import { PwaInstallDialog } from '@/components/pwa/PwaInstallDialog'
+import { Download } from 'lucide-react'
 
 interface NavItem {
   label: string
@@ -83,6 +86,16 @@ export default function Layout() {
   const { user, role, nivelAcesso, logout, hasPermission } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
+  const {
+    canInstall,
+    isInstalled,
+    isStandalone,
+    hasNativePrompt,
+    deviceInfo,
+    promptInstall,
+    isInstructionOpen,
+    setIsInstructionOpen,
+  } = usePwaInstall()
 
   const [companyLogo, setCompanyLogo] = useState<string>(rdLogoUrl)
   const [companyName, setCompanyName] = useState<string>('RD ENGENHARIA')
@@ -239,6 +252,32 @@ export default function Layout() {
               </Link>
             )
           })}
+
+          {/* Atalho rápido para Instalar App no Menu Lateral (some quando já estiver instalado) */}
+          {!isStandalone && !isInstalled && (
+            <div className="pt-2 mt-2 border-t border-slate-800/80">
+              <button
+                type="button"
+                onClick={() => {
+                  if (canInstall) {
+                    promptInstall().catch(() => setIsInstructionOpen(true))
+                  } else {
+                    setIsInstructionOpen(true)
+                  }
+                }}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-amber-400 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 transition-all text-left shadow-xs"
+                title="Instalar aplicativo RD Gestão no computador ou celular"
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <Download className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span className="truncate">Instalar app</span>
+                </span>
+                <span className="text-[10px] bg-amber-400/20 text-amber-300 px-1.5 py-0.5 rounded font-mono">
+                  PWA
+                </span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* User profile & Logout footer */}
@@ -336,6 +375,32 @@ export default function Layout() {
                   </Link>
                 )
               })}
+
+              {/* Atalho rápido para Instalar App no Drawer Mobile */}
+              {!isStandalone && !isInstalled && (
+                <div className="pt-2 mt-2 border-t border-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false)
+                      if (canInstall) {
+                        promptInstall().catch(() => setIsInstructionOpen(true))
+                      } else {
+                        setIsInstructionOpen(true)
+                      }
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-amber-400 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 transition-all text-left shadow-xs"
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Download className="h-4 w-4 shrink-0 text-amber-400" />
+                      <span className="truncate">Instalar app RD</span>
+                    </span>
+                    <span className="text-[10px] bg-amber-400/20 text-amber-300 px-1.5 py-0.5 rounded font-mono">
+                      PWA
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="p-4 border-t border-slate-800 bg-[#0c1322]">
@@ -369,6 +434,15 @@ export default function Layout() {
       <div className="flex-1 lg:pl-64 flex flex-col min-h-screen print:pl-0 print:min-h-0 print:block">
         {/* PWA INSTALL BANNER DISCRETO */}
         <PwaInstallBanner />
+
+        {/* Modal Global de Instruções do PWA para acionamentos via menu lateral */}
+        <PwaInstallDialog
+          open={isInstructionOpen}
+          onOpenChange={setIsInstructionOpen}
+          deviceInfo={deviceInfo}
+          onTryNativePrompt={canInstall ? promptInstall : undefined}
+          hasNativePrompt={hasNativePrompt}
+        />
 
         {/* TOPBAR */}
         <header className="sticky top-0 z-20 flex h-16 w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 lg:px-8 backdrop-blur">

@@ -1,29 +1,49 @@
 import React, { useState } from 'react'
-import { Smartphone, Download, CheckCircle2, Info, Laptop, Apple, ArrowUpRight } from 'lucide-react'
+import {
+  Smartphone,
+  Download,
+  CheckCircle2,
+  Info,
+  Laptop,
+  Apple,
+  ArrowUpRight,
+  HelpCircle,
+  Sparkles,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { usePwaInstall } from '@/hooks/use-pwa-install'
-import { IosInstallDialog } from './IosInstallDialog'
+import { PwaInstallDialog } from './PwaInstallDialog'
 
 export const PwaSettingsCard: React.FC = () => {
-  const { canInstall, isInstalled, isIOS, isStandalone, promptInstall } = usePwaInstall()
-  const [iosModalOpen, setIosModalOpen] = useState(false)
+  const {
+    canInstall,
+    isInstalled,
+    isStandalone,
+    hasNativePrompt,
+    deviceInfo,
+    promptInstall,
+    isInstructionOpen,
+    setIsInstructionOpen,
+  } = usePwaInstall()
+
   const [installing, setInstalling] = useState(false)
 
-  const handleInstall = async () => {
-    if (isIOS) {
-      setIosModalOpen(true)
-      return
-    }
-
+  const handleInstallClick = async () => {
     if (canInstall) {
       setInstalling(true)
       try {
-        await promptInstall()
+        const outcome = await promptInstall()
+        if (outcome === 'unsupported') {
+          setIsInstructionOpen(true)
+        }
       } finally {
         setInstalling(false)
       }
+    } else {
+      // Abre o diálogo instrucional completo com aba pré-selecionada no navegador atual
+      setIsInstructionOpen(true)
     }
   }
 
@@ -110,6 +130,7 @@ export const PwaSettingsCard: React.FC = () => {
             </div>
           </div>
 
+          {/* Bloco de Instalação Permanente: NUNCA some, mesmo sem evento nativo */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-lg bg-teal-50/70 border border-teal-200 text-teal-950">
             <div className="flex items-center gap-2.5">
               <Info className="h-5 w-5 text-teal-700 shrink-0" />
@@ -119,12 +140,15 @@ export const PwaSettingsCard: React.FC = () => {
                     Você já está utilizando o aplicativo em modo instalado!
                   </p>
                 ) : (
-                  <p className="font-semibold text-teal-900">Instalação instantânea em 1 clique:</p>
+                  <p className="font-semibold text-teal-900 flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-amber-600 inline" />
+                    Instalar aplicativo no seu dispositivo:
+                  </p>
                 )}
                 <p className="text-[11px] text-teal-800">
                   {isStandalone
                     ? 'O sistema conta com cache inteligente do App Shell e sincronia contínua de dados em tempo real.'
-                    : 'Clique no botão ao lado para adicionar o ícone à sua tela de início ou área de trabalho.'}
+                    : `Detectamos que você está usando ${deviceInfo.browserName} no ${deviceInfo.platformName}. Clique para prosseguir com a instalação.`}
                 </p>
               </div>
             </div>
@@ -135,42 +159,48 @@ export const PwaSettingsCard: React.FC = () => {
                   <CheckCircle2 className="h-4 w-4 text-teal-600" />
                   App Instalado
                 </div>
-              ) : isIOS ? (
-                <Button
-                  size="sm"
-                  onClick={() => setIosModalOpen(true)}
-                  className="w-full sm:w-auto bg-slate-900 hover:bg-slate-800 text-white text-xs h-9 flex items-center gap-2 shadow-sm"
-                >
-                  <Apple className="h-4 w-4" />
-                  Instruções para iPhone/iPad
-                </Button>
-              ) : canInstall ? (
-                <Button
-                  size="sm"
-                  onClick={handleInstall}
-                  disabled={installing}
-                  className="w-full sm:w-auto bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs h-9 flex items-center gap-2 shadow-sm"
-                >
-                  <Download className="h-4 w-4" />
-                  {installing ? 'Instalando...' : 'Instalar aplicativo agora'}
-                </Button>
               ) : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setIosModalOpen(true)}
-                  className="w-full sm:w-auto text-xs h-9 bg-white border-slate-300 text-slate-700 flex items-center gap-1.5"
-                >
-                  <span>Como instalar no celular</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </Button>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                  <Button
+                    size="sm"
+                    onClick={handleInstallClick}
+                    disabled={installing}
+                    className="w-full sm:w-auto bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs h-9 flex items-center justify-center gap-2 shadow-sm"
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>
+                      {installing
+                        ? 'Instalando...'
+                        : canInstall
+                          ? 'Instalar aplicativo agora'
+                          : 'Instalar agora'}
+                    </span>
+                  </Button>
+
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsInstructionOpen(true)}
+                    className="w-full sm:w-auto text-xs h-9 bg-white border-slate-300 text-slate-700 hover:text-slate-900 flex items-center justify-center gap-1.5"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5 text-slate-500" />
+                    <span>Instruções por navegador</span>
+                  </Button>
+                </div>
               )}
             </div>
           </div>
         </CardContent>
       </Card>
 
-      <IosInstallDialog open={iosModalOpen} onOpenChange={setIosModalOpen} />
+      {/* Modal unificado de instruções passo a passo para todos os navegadores */}
+      <PwaInstallDialog
+        open={isInstructionOpen}
+        onOpenChange={setIsInstructionOpen}
+        deviceInfo={deviceInfo}
+        onTryNativePrompt={canInstall ? promptInstall : undefined}
+        hasNativePrompt={hasNativePrompt}
+      />
     </>
   )
 }

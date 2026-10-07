@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import { detectDeviceAndBrowser, DeviceBrowserInfo } from '@/lib/pwa-device'
 
 // Interface padrão para o evento beforeinstallprompt
 export interface BeforeInstallPromptEvent extends Event {
@@ -16,12 +17,50 @@ declare global {
   }
 }
 
-export function usePwaInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
+// Chave global para salvar evento capturado caso o hook seja montado depois
+let globalDeferredPrompt: BeforeInstallPromptEvent | null = null
+const promptListeners = new Set<(e: BeforeInstallPromptEvent | null) => void>()
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (e: BeforeInstallPromptEvent) => {
+    // Previne banner automático para podermos acionar no momento e locais adequados
+    e.preventDefault()
+    globalDeferredPrompt = e
+    promptListeners.forEach((fn) => fn(e))
+  })
+
+  window.addEventListener('appinstalled', () => {
+    globalDeferredPrompt = null
+    promptListeners.forEach((fn) => fn(null))
+  })
+}
+
+export interface UsePwaInstallReturn {
+  // Estados de instalação
+  canInstall: boolean // verdadeiro quando prompt nativo está pronto para disparo direto
+  isInstalled: boolean // instalado ou rodando em standalone
+  isStandalone: boolean // rodando como app independente (display-mode: standalone)
+  hasNativePrompt: boolean // evento beforeinstallprompt capturado com sucesso
+  isIOS: boolean
+  deviceInfo: DeviceBrowserInfo
+  // Ações
+  promptInstall: () => Promise<'accepted' | 'dismissed' | 'unsupported'>
+  showInstructionModal: () => void
+  isInstructionOpen: boolean
+  setIsInstructionOpen: (open: boolean) => void
+}
+
+export function usePwaInstall(): UsePwaInstallReturn {
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
+    () => globalDeferredPrompt,
+  )
   const [isInstalled, setIsInstalled] = useState(false)
-  const [isIOS, setIsIOS] = useState(false)
   const [isStandalone, setIsStandalone] = useState(false)
-  const [canInstall, setCanInstall] = useState(false)
+  const [isInstructionOpen, setIsInstructionOpen] = useState(false)
+
+  const deviceInfo = useMemo(() => {
+    return detectDeviceAndBrowser()
+  }, [])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -30,6 +69,8 @@ export function usePwaInstall() {
     const checkStandalone = () => {
       const isStandaloneMode =
         window.matchMedia('(display-mode: standalone)').matches ||
+        window.matchMedia('(display-mode: window-controls-overlay)').matches ||
+        window.matchMedia('(display-mode: minimal-ui)').matches ||
         // @ts-expect-error iOS Safari standalone indicator
         Boolean(window.navigator?.standalone) ||
         document.referrer.includes('android-app://')
@@ -42,30 +83,23 @@ export function usePwaInstall() {
 
     checkStandalone()
 
-    // Detectar iOS / iPadOS
-    const ua = window.navigator.userAgent.toLowerCase()
-    const isAppleDevice =
-      /iphone|ipad|ipod/.test(ua) ||
-      (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1)
-    setIsIOS(isAppleDevice)
-
-    // Capturar o evento beforeinstallprompt
-    const handleBeforeInstallPrompt = (e: BeforeInstallPromptEvent) => {
-      // Prevenir banner automático padrão do navegador para controlarmos o momento
-      e.preventDefault()
-      setDeferredPrompt(e)
-      setCanInstall(true)
+    // Sincronizar deferredPrompt atual ou atualizações futuras
+    if (globalDeferredPrompt && !deferredPrompt) {
+      setDeferredPrompt(globalDeferredPrompt)
     }
+
+    const handlePromptUpdate = (e: BeforeInstallPromptEvent | null) => {
+      setDeferredPrompt(e)
+    }
+    promptListeners.add(handlePromptUpdate)
 
     // Ouvir evento de app instalado
     const handleAppInstalled = () => {
       setIsInstalled(true)
       setDeferredPrompt(null)
-      setCanInstall(false)
-      console.log('[PWA] Aplicativo instalado com sucesso!')
+      globalDeferredPrompt = null
     }
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
     window.addEventListener('appinstalled', handleAppInstalled)
 
     // Ouvir alterações de display-mode
@@ -74,44 +108,61 @@ export function usePwaInstall() {
       if (e.matches) {
         setIsStandalone(true)
         setIsInstalled(true)
-        setCanInstall(false)
       }
     }
     mql.addEventListener('change', handleDisplayModeChange)
 
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+      promptListeners.delete(handlePromptUpdate)
       window.removeEventListener('appinstalled', handleAppInstalled)
       mql.removeEventListener('change', handleDisplayModeChange)
     }
-  }, [])
+  }, [deferredPrompt])
 
-  // Função para disparar a instalação
+  // Função para disparar a instalação nativa quando disponível
   const promptInstall = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unsupported'> => {
-    if (!deferredPrompt) {
+    const promptEvent = deferredPrompt || globalDeferredPrompt
+    if (!promptEvent) {
+      // Se não há prompt nativo disponível, abre as instruções passo a passo
+      setIsInstructionOpen(true)
       return 'unsupported'
     }
 
     try {
-      await deferredPrompt.prompt()
-      const choice = await deferredPrompt.userChoice
+      await promptEvent.prompt()
+      const choice = await promptEvent.userChoice
       if (choice.outcome === 'accepted') {
         setIsInstalled(true)
-        setCanInstall(false)
       }
       setDeferredPrompt(null)
+      globalDeferredPrompt = null
       return choice.outcome
     } catch (err) {
-      console.warn('[PWA] Erro ao invocar prompt de instalação:', err)
+      console.warn('[PWA] Erro ao invocar prompt nativo de instalação:', err)
+      setIsInstructionOpen(true)
       return 'unsupported'
     }
   }, [deferredPrompt])
 
+  const showInstructionModal = useCallback(() => {
+    setIsInstructionOpen(true)
+  }, [])
+
+  const hasNativePrompt = Boolean(deferredPrompt || globalDeferredPrompt)
+  const isInstalledFinal = isInstalled || isStandalone
+  // canInstall é true se o prompt nativo puder ser chamado diretamente
+  const canInstall = hasNativePrompt && !isInstalledFinal
+
   return {
-    canInstall: canInstall && !isStandalone,
-    isInstalled: isInstalled || isStandalone,
-    isIOS,
+    canInstall,
+    isInstalled: isInstalledFinal,
     isStandalone,
+    hasNativePrompt,
+    isIOS: deviceInfo.isIOS,
+    deviceInfo,
     promptInstall,
+    showInstructionModal,
+    isInstructionOpen,
+    setIsInstructionOpen,
   }
 }
