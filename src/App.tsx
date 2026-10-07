@@ -79,22 +79,92 @@ export default function App() {
               <Route path="/dashboard" element={<Dashboard />} />
 
               {/* Clientes */}
-              <Route path="/clientes" element={<CustomersList />} />
-              <Route path="/clientes/novo" element={<CustomerForm />} />
-              <Route path="/clientes/:id/editar" element={<CustomerForm />} />
+              <Route
+                path="/clientes"
+                element={
+                  <ProtectedRoute requiredModule="clientes" requiredAction="consultar">
+                    <CustomersList />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/clientes/novo"
+                element={
+                  <ProtectedRoute requiredModule="clientes" requiredAction="incluir">
+                    <CustomerForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/clientes/:id/editar"
+                element={
+                  <ProtectedRoute requiredModule="clientes" requiredAction="editar">
+                    <CustomerForm />
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Produtos & Serviços */}
-              <Route path="/produtos-servicos" element={<ProductsList />} />
-              <Route path="/produtos-servicos/novo" element={<ProductForm />} />
-              <Route path="/produtos-servicos/:id/editar" element={<ProductForm />} />
-              <Route path="/produtos-servicos/grupos" element={<ProductGroups />} />
-              <Route path="/ambientes-sistemas" element={<EnvironmentsSystems />} />
+              <Route
+                path="/produtos-servicos"
+                element={
+                  <ProtectedRoute requiredModule="produtos" requiredAction="consultar">
+                    <ProductsList />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/produtos-servicos/novo"
+                element={
+                  <ProtectedRoute requiredModule="produtos" requiredAction="incluir">
+                    <ProductForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/produtos-servicos/:id/editar"
+                element={
+                  <ProtectedRoute requiredModule="produtos" requiredAction="editar">
+                    <ProductForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/produtos-servicos/grupos"
+                element={
+                  <ProtectedRoute requiredModule="grupos" requiredAction="consultar">
+                    <ProductGroups />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/ambientes-sistemas"
+                element={
+                  <ProtectedRoute requiredModule="ambientes_sistemas" requiredAction="consultar">
+                    <EnvironmentsSystems />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/subgrupos-produtos"
                 element={<Navigate to="/produtos-servicos/grupos?tab=subgroups" replace />}
               />
-              <Route path="/fornecedores" element={<SuppliersList />} />
-              <Route path="/tabelas-preco" element={<PriceTables />} />
+              <Route
+                path="/fornecedores"
+                element={
+                  <ProtectedRoute requiredModule="produtos" requiredAction="consultar">
+                    <SuppliersList />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/tabelas-preco"
+                element={
+                  <ProtectedRoute requiredModule="produtos" requiredAction="consultar">
+                    <PriceTables />
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Propostas Comerciais & Orçamentos Unificados */}
               <Route path="/orcamentos" element={<Navigate to="/propostas-contratos" replace />} />
@@ -102,44 +172,226 @@ export default function App() {
                 path="/orcamentos/novo"
                 element={<Navigate to="/propostas-contratos/novo" replace />}
               />
-              <Route path="/orcamentos/:id/editar" element={<ProposalForm />} />
+              <Route
+                path="/orcamentos/:id/editar"
+                element={
+                  <ProtectedRoute requiredModule="propostas_contratos" requiredAction="editar">
+                    <ProposalForm />
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Propostas Comerciais & Contratos */}
-              <Route path="/propostas-contratos" element={<ProposalsList />} />
-              <Route path="/propostas-contratos/novo" element={<ProposalForm />} />
-              <Route path="/propostas-contratos/:id/editar" element={<ProposalForm />} />
-              <Route path="/propostas-contratos/contratos" element={<ContractsList />} />
-              <Route path="/propostas-contratos/contratos/novo" element={<ContractForm />} />
-              <Route path="/propostas-contratos/contratos/:id/editar" element={<ContractForm />} />
+              <Route
+                path="/propostas-contratos"
+                element={
+                  <ProtectedRoute requiredModule="propostas_contratos" requiredAction="consultar">
+                    <ProposalsList />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/propostas-contratos/novo"
+                element={
+                  <ProtectedRoute requiredModule="propostas_contratos" requiredAction="incluir">
+                    <ProposalForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/propostas-contratos/:id/editar"
+                element={
+                  <ProtectedRoute requiredModule="propostas_contratos" requiredAction="editar">
+                    <ProposalForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/propostas-contratos/contratos"
+                element={
+                  <ProtectedRoute requiredModule="propostas_contratos" requiredAction="consultar">
+                    <ContractsList />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/propostas-contratos/contratos/novo"
+                element={
+                  <ProtectedRoute requiredModule="propostas_contratos" requiredAction="incluir">
+                    <ContractForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/propostas-contratos/contratos/:id/editar"
+                element={
+                  <ProtectedRoute requiredModule="propostas_contratos" requiredAction="editar">
+                    <ContractForm />
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Ordens de Serviço */}
-              <Route path="/ordens-servico" element={<ServiceOrdersList />} />
-              <Route path="/ordens-servico/novo" element={<ServiceOrderForm />} />
-              <Route path="/ordens-servico/:id/editar" element={<ServiceOrderForm />} />
-              <Route path="/frota" element={<FleetModule />} />
-              <Route path="/funcionarios" element={<EmployeesModule />} />
+              <Route
+                path="/ordens-servico"
+                element={
+                  <ProtectedRoute requiredModule="ordens_servico" requiredAction="consultar">
+                    <ServiceOrdersList />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/ordens-servico/novo"
+                element={
+                  <ProtectedRoute requiredModule="ordens_servico" requiredAction="incluir">
+                    <ServiceOrderForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/ordens-servico/:id/editar"
+                element={
+                  <ProtectedRoute requiredModule="ordens_servico" requiredAction="editar">
+                    <ServiceOrderForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/frota"
+                element={
+                  <ProtectedRoute requiredModule="ordens_servico" requiredAction="consultar">
+                    <FleetModule />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/funcionarios"
+                element={
+                  <ProtectedRoute requiredModule="configuracoes" requiredAction="consultar">
+                    <EmployeesModule />
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Estoque */}
-              <Route path="/estoque" element={<InventoryOverview />} />
-              <Route path="/estoque/movimentacoes" element={<StockMovements />} />
-              <Route path="/numeros-serie" element={<SerialNumbersModule />} />
+              <Route
+                path="/estoque"
+                element={
+                  <ProtectedRoute requiredModule="estoque" requiredAction="consultar">
+                    <InventoryOverview />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/estoque/movimentacoes"
+                element={
+                  <ProtectedRoute requiredModule="estoque" requiredAction="consultar">
+                    <StockMovements />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/numeros-serie"
+                element={
+                  <ProtectedRoute requiredModule="estoque" requiredAction="consultar">
+                    <SerialNumbersModule />
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Financeiro */}
-              <Route path="/financeiro" element={<FinancialOverview />} />
-              <Route path="/financeiro/faturas" element={<InvoicesList />} />
-              <Route path="/financeiro/faturas/novo" element={<InvoiceForm />} />
-              <Route path="/financeiro/faturas/:id/editar" element={<InvoiceForm />} />
-              <Route path="/financeiro/despesas" element={<ExpensesList />} />
-              <Route path="/financeiro/despesas/novo" element={<ExpenseForm />} />
-              <Route path="/financeiro/despesas/:id/editar" element={<ExpenseForm />} />
-              <Route path="/centros-custo" element={<CostCenters />} />
-              <Route path="/notas-compra" element={<InboundInvoicesModule />} />
+              <Route
+                path="/financeiro"
+                element={
+                  <ProtectedRoute requiredModule="financeiro" requiredAction="consultar">
+                    <FinancialOverview />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/financeiro/faturas"
+                element={
+                  <ProtectedRoute requiredModule="financeiro" requiredAction="consultar">
+                    <InvoicesList />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/financeiro/faturas/novo"
+                element={
+                  <ProtectedRoute requiredModule="financeiro" requiredAction="incluir">
+                    <InvoiceForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/financeiro/faturas/:id/editar"
+                element={
+                  <ProtectedRoute requiredModule="financeiro" requiredAction="editar">
+                    <InvoiceForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/financeiro/despesas"
+                element={
+                  <ProtectedRoute requiredModule="financeiro" requiredAction="consultar">
+                    <ExpensesList />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/financeiro/despesas/novo"
+                element={
+                  <ProtectedRoute requiredModule="financeiro" requiredAction="incluir">
+                    <ExpenseForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/financeiro/despesas/:id/editar"
+                element={
+                  <ProtectedRoute requiredModule="financeiro" requiredAction="editar">
+                    <ExpenseForm />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/centros-custo"
+                element={
+                  <ProtectedRoute requiredModule="financeiro" requiredAction="consultar">
+                    <CostCenters />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/notas-compra"
+                element={
+                  <ProtectedRoute requiredModule="fiscal" requiredAction="consultar">
+                    <InboundInvoicesModule />
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Fiscal */}
-              <Route path="/fiscal" element={<FiscalModule />} />
+              <Route
+                path="/fiscal"
+                element={
+                  <ProtectedRoute requiredModule="fiscal" requiredAction="consultar">
+                    <FiscalModule />
+                  </ProtectedRoute>
+                }
+              />
 
               {/* Configurações */}
-              <Route path="/configuracoes" element={<SettingsPage />} />
+              <Route
+                path="/configuracoes"
+                element={
+                  <ProtectedRoute requiredModule="configuracoes" requiredAction="consultar">
+                    <SettingsPage />
+                  </ProtectedRoute>
+                }
+              />
             </Route>
           </Route>
 

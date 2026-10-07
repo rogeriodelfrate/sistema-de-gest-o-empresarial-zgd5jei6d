@@ -477,20 +477,24 @@ export default function ProductsList() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3.5 text-right space-x-1">
-                        <Link to={`/produtos-servicos/${p.id}/editar`}>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-slate-600 hover:text-teal-700"
-                          >
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </Link>
+                        {hasPermission('produtos', 'update') && (
+                          <Link to={`/produtos-servicos/${p.id}/editar`}>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Editar Produto/Serviço"
+                              className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </Link>
+                        )}
                         {hasPermission('produtos', 'delete') && (
                           <Button
                             variant="ghost"
                             size="icon"
                             onClick={() => setDeleteId(p.id)}
+                            title="Excluir Produto/Serviço"
                             className="h-8 w-8 text-slate-400 hover:text-rose-600"
                           >
                             <Trash2 className="h-3.5 w-3.5" />

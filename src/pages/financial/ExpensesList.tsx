@@ -321,22 +321,32 @@ export default function ExpensesList() {
                     </td>
                     <td className="px-4 py-3.5 text-center">
                       <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(e)}
-                          className="cursor-pointer"
-                          title="Clique para alternar status rapidamente"
-                        >
-                          {e.status === 'Paga' ? (
-                            <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-200">
-                              Paga
-                            </Badge>
-                          ) : (
-                            <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-200">
-                              Pendente
-                            </Badge>
-                          )}
-                        </button>
+                        {hasPermission('financeiro', 'alterar_status') ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(e)}
+                            className="cursor-pointer"
+                            title="Clique para alternar status rapidamente"
+                          >
+                            {e.status === 'Paga' ? (
+                              <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-200">
+                                Paga
+                              </Badge>
+                            ) : (
+                              <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-200">
+                                Pendente
+                              </Badge>
+                            )}
+                          </button>
+                        ) : (
+                          <span>
+                            {e.status === 'Paga' ? (
+                              <Badge className="bg-emerald-100 text-emerald-800">Paga</Badge>
+                            ) : (
+                              <Badge className="bg-amber-100 text-amber-800">Pendente</Badge>
+                            )}
+                          </span>
+                        )}
                         {Array.isArray(e.historico_status) && e.historico_status.length > 0 && (
                           <button
                             type="button"

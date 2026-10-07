@@ -41,6 +41,7 @@ import {
   Trash2,
   CreditCard,
   PenTool,
+  Layers,
 } from 'lucide-react'
 
 import {
@@ -116,6 +117,10 @@ export default function SettingsPage() {
   const [userModalOpen, setUserModalOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<UserItem | null>(null)
   const [submittingUser, setSubmittingUser] = useState(false)
+  const [selectedModuleKey, setSelectedModuleKey] = useState<string>('dashboard')
+  const [deleteUserDialogOpen, setDeleteUserDialogOpen] = useState(false)
+  const [userToDelete, setUserToDelete] = useState<UserItem | null>(null)
+  const [deletingUser, setDeletingUser] = useState(false)
 
   const [userFormData, setUserFormData] = useState({
     name: '',
@@ -255,6 +260,7 @@ export default function SettingsPage() {
       roles: [initialLevel],
       permissions: JSON.parse(JSON.stringify(DEFAULT_PERMISSIONS_BY_LEVEL[initialLevel])),
     })
+    setSelectedModuleKey('dashboard')
     setUserModalOpen(true)
   }
 
@@ -279,7 +285,31 @@ export default function SettingsPage() {
       roles: userRoles,
       permissions: currentPerms,
     })
+    setSelectedModuleKey('dashboard')
     setUserModalOpen(true)
+  }
+
+  const handleDeleteUser = async () => {
+    if (!userToDelete) return
+    setDeletingUser(true)
+    try {
+      if (userToDelete.roleId) {
+        try {
+          await pb.collection('user_roles').delete(userToDelete.roleId)
+        } catch {
+          // ignora se já excluído
+        }
+      }
+      await pb.collection('users').delete(userToDelete.id)
+      toast({ title: 'Usuário excluído com sucesso!' })
+      setDeleteUserDialogOpen(false)
+      setUserToDelete(null)
+      loadUsersData()
+    } catch (err: any) {
+      toast({ title: 'Erro ao excluir usuário', description: err?.message, variant: 'destructive' })
+    } finally {
+      setDeletingUser(false)
+    }
   }
 
   const handleSaveUser = async (e: React.FormEvent) => {
@@ -866,9 +896,24 @@ export default function SettingsPage() {
                               variant="ghost"
                               size="icon"
                               onClick={() => handleOpenEditUser(u)}
+                              title="Editar Usuário e Permissões"
                               className="h-8 w-8 text-slate-600 hover:text-teal-700"
                             >
                               <Edit2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                          {hasPermission('usuarios', 'delete') && u.id !== currentUser?.id && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                setUserToDelete(u)
+                                setDeleteUserDialogOpen(true)
+                              }}
+                              title="Excluir Usuário"
+                              className="h-8 w-8 text-rose-600 hover:text-rose-800 hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           )}
                         </td>
@@ -1059,16 +1104,17 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              {/* Seção 3: Matriz de Permissões (11 Recursos x 5 Ações) */}
+              {/* Seção 3: Permissões em Botões por Recurso e Matriz Detalhada */}
               <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-2">
                   <div>
                     <Label className="text-xs font-bold text-slate-900 uppercase">
-                      3. Matriz de Permissões por Recurso do Sistema
+                      3. Itens do Sistema &amp; Opções de Acesso
                     </Label>
                     <p className="text-[11px] text-slate-500">
-                      Indique as opções: Consultar, Incluir, Editar, Alterar Status e Excluir para
-                      cada módulo.
+                      Selecione um recurso abaixo pelos botões para ajuste rápido, ou configure a
+                      matriz completa com as 5 ações (Consultar, Incluir, Editar, Alterar Status,
+                      Excluir).
                     </p>
                   </div>
 
@@ -1139,7 +1185,130 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
+                {/* Seletor em forma de Botões dos Itens do Sistema */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
+                    <Layers className="h-3.5 w-3.5 text-teal-700" />
+                    <span>
+                      Recursos do Sistema (Clique para inspecionar e alternar ações rápidas):
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SYSTEM_MODULES.map((mod) => {
+                      const modPerm = userFormData.permissions?.[mod.id]
+                      const hasAny =
+                        modPerm?.consultar ||
+                        modPerm?.incluir ||
+                        modPerm?.editar ||
+                        modPerm?.alterar_status ||
+                        modPerm?.excluir
+                      const isSelected = selectedModuleKey === mod.id
+
+                      return (
+                        <button
+                          key={mod.id}
+                          type="button"
+                          onClick={() => setSelectedModuleKey(mod.id)}
+                          className={`px-2.5 py-1 text-xs rounded-md font-medium border flex items-center gap-1.5 transition-all ${
+                            isSelected
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                              : hasAny
+                                ? 'bg-teal-50 text-teal-800 border-teal-300 hover:bg-teal-100'
+                                : 'bg-slate-100 text-slate-400 border-slate-200 line-through'
+                          }`}
+                        >
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              hasAny ? 'bg-teal-500' : 'bg-slate-300'
+                            }`}
+                          />
+                          <span>{mod.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Card de Ações Rápidas para o Recurso Ativo */}
+                {selectedModuleKey && (
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
+                    {(() => {
+                      const activeMod = SYSTEM_MODULES.find((m) => m.id === selectedModuleKey)
+                      if (!activeMod) return null
+                      const curPerm = userFormData.permissions?.[activeMod.id] || {
+                        consultar: false,
+                        incluir: false,
+                        editar: false,
+                        alterar_status: false,
+                        excluir: false,
+                      }
+
+                      const toggleAction = (actionKey: keyof ModulePermissionActions) => {
+                        const updated = {
+                          ...userFormData.permissions,
+                          [activeMod.id]: {
+                            ...curPerm,
+                            [actionKey]: !curPerm[actionKey],
+                          },
+                        }
+                        setUserFormData({ ...userFormData, permissions: updated })
+                      }
+
+                      return (
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                          <div>
+                            <span className="text-xs font-bold text-slate-800">
+                              Recurso: {activeMod.label}
+                            </span>
+                            <p className="text-[11px] text-slate-500">
+                              Marque individualmente as 5 opções de acesso permitidas neste recurso:
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                              <Checkbox
+                                checked={!!curPerm.consultar}
+                                onCheckedChange={() => toggleAction('consultar')}
+                              />
+                              <span>Consultar</span>
+                            </label>
+                            <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                              <Checkbox
+                                checked={!!curPerm.incluir}
+                                onCheckedChange={() => toggleAction('incluir')}
+                              />
+                              <span>Incluir</span>
+                            </label>
+                            <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                              <Checkbox
+                                checked={!!curPerm.editar}
+                                onCheckedChange={() => toggleAction('editar')}
+                              />
+                              <span>Editar</span>
+                            </label>
+                            <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                              <Checkbox
+                                checked={!!curPerm.alterar_status}
+                                onCheckedChange={() => toggleAction('alterar_status')}
+                              />
+                              <span>Alterar Status</span>
+                            </label>
+                            <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                              <Checkbox
+                                checked={!!curPerm.excluir}
+                                onCheckedChange={() => toggleAction('excluir')}
+                              />
+                              <span>Excluir</span>
+                            </label>
+                          </div>
+                        </div>
+                      )
+                    })()}
+                  </div>
+                )}
+
+                {/* Tabela Matriz Completa */}
+                <div className="overflow-x-auto border border-slate-200 rounded-md">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                       <tr>
@@ -1197,40 +1366,73 @@ export default function SettingsPage() {
                           setUserFormData({ ...userFormData, permissions: updated })
                         }
 
+                        const isHighlighted = selectedModuleKey === mod.id
+
                         return (
-                          <tr key={mod.id} className="hover:bg-slate-50/70">
-                            <td className="px-3 py-2 font-semibold text-slate-800">{mod.label}</td>
-                            <td className="px-2 py-2 text-center">
+                          <tr
+                            key={mod.id}
+                            onClick={() => setSelectedModuleKey(mod.id)}
+                            className={`cursor-pointer transition-colors ${
+                              isHighlighted ? 'bg-teal-50/70 font-semibold' : 'hover:bg-slate-50/70'
+                            }`}
+                          >
+                            <td className="px-3 py-2 text-slate-800">
+                              <span className="flex items-center gap-1.5">
+                                {isHighlighted && (
+                                  <span className="h-1.5 w-1.5 rounded-full bg-teal-600 shrink-0" />
+                                )}
+                                {mod.label}
+                              </span>
+                            </td>
+                            <td
+                              className="px-2 py-2 text-center"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <Checkbox
                                 checked={!!currentModPerms.consultar}
                                 onCheckedChange={() => toggleAction('consultar')}
                               />
                             </td>
-                            <td className="px-2 py-2 text-center">
+                            <td
+                              className="px-2 py-2 text-center"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <Checkbox
                                 checked={!!currentModPerms.incluir}
                                 onCheckedChange={() => toggleAction('incluir')}
                               />
                             </td>
-                            <td className="px-2 py-2 text-center">
+                            <td
+                              className="px-2 py-2 text-center"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <Checkbox
                                 checked={!!currentModPerms.editar}
                                 onCheckedChange={() => toggleAction('editar')}
                               />
                             </td>
-                            <td className="px-2 py-2 text-center">
+                            <td
+                              className="px-2 py-2 text-center"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <Checkbox
                                 checked={!!currentModPerms.alterar_status}
                                 onCheckedChange={() => toggleAction('alterar_status')}
                               />
                             </td>
-                            <td className="px-2 py-2 text-center">
+                            <td
+                              className="px-2 py-2 text-center"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <Checkbox
                                 checked={!!currentModPerms.excluir}
                                 onCheckedChange={() => toggleAction('excluir')}
                               />
                             </td>
-                            <td className="px-2 py-2 text-center">
+                            <td
+                              className="px-2 py-2 text-center"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <button
                                 type="button"
                                 onClick={toggleAllRow}
@@ -1262,6 +1464,44 @@ export default function SettingsPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete User Confirmation Dialog */}
+      <Dialog open={deleteUserDialogOpen} onOpenChange={setDeleteUserDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-bold text-slate-900">
+              Confirmar Exclusão de Usuário
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Tem certeza de que deseja remover o usuário{' '}
+              <strong className="text-slate-800">
+                {userToDelete?.name || userToDelete?.email}
+              </strong>
+              ? Esta ação revogará imediatamente o acesso ao sistema.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDeleteUserDialogOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={deletingUser}
+              onClick={handleDeleteUser}
+              className="bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs"
+            >
+              {deletingUser ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
+              Excluir Usuário
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

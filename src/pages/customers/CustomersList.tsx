@@ -217,20 +217,24 @@ export default function CustomersList() {
                       </Badge>
                     </td>
                     <td className="px-4 py-3.5 text-right space-x-1">
-                      <Link to={`/clientes/${c.id}/editar`}>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-slate-600 hover:text-teal-700"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </Link>
+                      {hasPermission('clientes', 'update') && (
+                        <Link to={`/clientes/${c.id}/editar`}>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Editar Cliente"
+                            className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
+                      )}
                       {hasPermission('clientes', 'delete') && (
                         <Button
                           variant="ghost"
                           size="icon"
                           onClick={() => setDeleteId(c.id)}
+                          title="Excluir Cliente"
                           className="h-8 w-8 text-slate-400 hover:text-rose-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />

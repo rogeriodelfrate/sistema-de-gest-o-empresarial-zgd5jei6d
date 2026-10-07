@@ -668,19 +668,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const normalizeModule = (module: string): string => {
     const m = module.toLowerCase().trim()
     if (
+      m === 'proposta' ||
       m === 'propostas' ||
+      m === 'contrato' ||
       m === 'contratos' ||
+      m === 'orcamento' ||
+      m === 'orcamentos' ||
       m === 'propostas_contratos' ||
       m === 'propostas-contratos'
     )
       return 'propostas_contratos'
-    if (m === 'ordens_servico' || m === 'ordens-servico' || m === 'os' || m === 'servicos_ordens')
+    if (
+      m === 'ordens_servico' ||
+      m === 'ordens-servico' ||
+      m === 'ordem_servico' ||
+      m === 'os' ||
+      m === 'servicos_ordens' ||
+      m === 'frota'
+    )
       return 'ordens_servico'
-    if (m === 'ambientes' || m === 'sistemas' || m === 'ambientes_sistemas')
+    if (
+      m === 'ambientes' ||
+      m === 'sistemas' ||
+      m === 'ambientes_sistemas' ||
+      m === 'ambientes-sistemas'
+    )
       return 'ambientes_sistemas'
-    if (m === 'produtos' || m === 'servicos') return 'produtos'
-    if (m === 'grupos' || m === 'subgrupos') return 'grupos'
-    if (m === 'usuarios' || m === 'configuracoes' || m === 'settings') return 'configuracoes'
+    if (
+      m === 'produtos' ||
+      m === 'servicos' ||
+      m === 'produtos-servicos' ||
+      m === 'fornecedores' ||
+      m === 'tabelas-preco'
+    )
+      return 'produtos'
+    if (
+      m === 'grupos' ||
+      m === 'subgrupos' ||
+      m === 'produtos-grupos' ||
+      m === 'subgrupos-produtos'
+    )
+      return 'grupos'
+    if (m === 'usuarios' || m === 'configuracoes' || m === 'settings' || m === 'funcionarios')
+      return 'configuracoes'
+    if (m === 'centros-custo' || m === 'financeiro') return 'financeiro'
+    if (m === 'notas-compra' || m === 'fiscal') return 'fiscal'
+    if (m === 'numeros-serie' || m === 'estoque') return 'estoque'
+    if (m === 'cliente' || m === 'clientes') return 'clientes'
+    if (m === 'dashboard') return 'dashboard'
     return m
   }
 
