@@ -3,7 +3,27 @@ routerAdd(
   '/backend/v1/rd/propostas/{id}/variacao',
   (e) => {
     try {
-      const id = e.requestInfo().pathParams.id
+      let id = ''
+      try {
+        if (e.request && typeof e.request.pathValue === 'function') {
+          id = e.request.pathValue('id') || ''
+        }
+      } catch (_) {}
+      if (!id) {
+        try {
+          const reqInfo = e.requestInfo()
+          id = (reqInfo && reqInfo.pathParams && reqInfo.pathParams.id) || ''
+        } catch (_) {}
+      }
+      if (!id) {
+        try {
+          const body = e.requestInfo().body || {}
+          id = body.id || body.proposalId || ''
+        } catch (_) {}
+      }
+
+      console.log('[variacao] Requisição recebida para proposta ID:', id)
+
       if (!id) {
         return e.json(400, { ok: false, error: 'ID da proposta original é obrigatório.' })
       }
@@ -11,8 +31,14 @@ routerAdd(
       // 1. Obter a proposta original
       let originalProposal = null
       try {
-        originalProposal = $app.findFirstRecordByData('proposals', 'id', id)
-      } catch (_) {
+        originalProposal = $app.findRecordById('proposals', id)
+      } catch (errFind) {
+        try {
+          originalProposal = $app.findFirstRecordByData('proposals', 'id', id)
+        } catch (_) {}
+      }
+
+      if (!originalProposal) {
         return e.json(404, { ok: false, error: 'Proposta original não encontrada.' })
       }
 

@@ -386,9 +386,10 @@ export async function archiveOldAndAdvanceNewVersion(params: {
       }
     }
   } catch (errEndp: any) {
-    console.warn('[archiveOldAndAdvanceNewVersion] Endpoint falhou, avaliando fallback...', errEndp)
-    // Se o erro do endpoint foi explícito de negócio, relançar sem criar PATCH
-    throw errEndp
+    console.warn(
+      '[archiveOldAndAdvanceNewVersion] Endpoint atômico indisponível ou falhou, prosseguindo com criação client-side robusta...',
+      errEndp?.message || errEndp,
+    )
   }
 
   // 1. CARREGAR FONTE DA VERDADE DO BANCO DA PROPOSTA ORIGINAL E DOS SEUS QUOTE_ITEMS

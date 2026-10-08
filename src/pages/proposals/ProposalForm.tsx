@@ -895,22 +895,84 @@ export default function ProposalForm() {
 
         const previousVersionNum = loadedProposal.versao || '1.0'
 
-        // Chamar o endpoint atômico do servidor. Se falhar, NUNCA executa PATCH nem fallback destrutivo!
-        const variationResult = await createProposalVariationEndpoint(id)
-
-        if (!variationResult || !variationResult.proposal) {
-          throw new Error('Falha ao criar variação da proposta no servidor.')
+        // Tentar primeiro chamar o endpoint atômico no servidor
+        let variationResult: any = null
+        try {
+          variationResult = await createProposalVariationEndpoint(id)
+        } catch (errEndp: any) {
+          console.warn(
+            '[ProposalForm] Endpoint falhou ou inacessível, executando fallback robusto via client-side transaction...',
+            errEndp,
+          )
         }
 
-        savedProposal = variationResult.proposal
-        const createdVer = variationResult.next_version || targetVersion
+        if (variationResult && variationResult.proposal) {
+          savedProposal = variationResult.proposal
+          const createdVer = variationResult.next_version || targetVersion
+
+          toast({
+            title: `Nova variação criada: ver ${createdVer}!`,
+            description: `A versão anterior (${previousVersionNum}) continua intacta no banco e na listagem. Agora você está editando a nova versão ${createdVer}.`,
+          })
+
+          navigate(`/propostas-contratos/${savedProposal.id}/editar`)
+          return
+        }
+
+        // FALLBACK ROBUSTO: criar a nova versão pelo serviço client-side caso o hook não responda
+        const flatItemsToSave: any[] = []
+        for (const env of environments) {
+          for (const sys of env.systems) {
+            for (const it of sys.items) {
+              flatItemsToSave.push({
+                ambiente: env.nome,
+                grupo_nome: sys.sistemaNome,
+                sistema_id: sys.sistemaId || it.sistema_id || null,
+                sistema_nome: sys.sistemaNome || it.sistema_nome || '',
+                produto: it.produtoId || null,
+                nome_item: it.nome,
+                quantidade: it.quantidade,
+                preco_unitario: it.preco,
+                desconto_percentual: it.desconto,
+                subtotal: it.subtotal,
+                tipo_item: it.tipo,
+              })
+            }
+          }
+        }
+
+        const fallbackRes = await archiveOldAndAdvanceNewVersion({
+          proposalId: id,
+          proposalNumber: formData.numero,
+          currentVersion: previousVersionNum,
+          nextVersion: nextCalculatedVersion,
+          oldProposalData: loadedProposal,
+          oldItems: flatItemsToSave,
+          oldTotalValue: loadedProposal.valor || summary.totalGeral,
+          newFormData: {
+            ...formData,
+            valor: summary.totalGeral,
+            status: 'Rascunho',
+          },
+          newEnvironments: environments,
+          newTotalGeral: summary.totalGeral,
+          userId: user?.id,
+          userName: user?.name || user?.email,
+          observation: `Versão ${nextCalculatedVersion} gerada a partir da ver ${previousVersionNum}`,
+        })
+
+        if (!fallbackRes || !fallbackRes.proposal) {
+          throw new Error('Falha ao gerar nova variação da proposta.')
+        }
+
+        savedProposal = fallbackRes.proposal
+        const createdVer = fallbackRes.newVersion || nextCalculatedVersion
 
         toast({
           title: `Nova variação criada: ver ${createdVer}!`,
           description: `A versão anterior (${previousVersionNum}) continua intacta no banco e na listagem. Agora você está editando a nova versão ${createdVer}.`,
         })
 
-        // Redireciona imediatamente para o formulário da nova proposta irmã criada
         navigate(`/propostas-contratos/${savedProposal.id}/editar`)
         return
       } else {
