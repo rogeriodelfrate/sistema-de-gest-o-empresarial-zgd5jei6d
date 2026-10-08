@@ -251,7 +251,7 @@ export async function archiveOldAndAdvanceNewVersion(params: {
   oldTotalValue: number
   newFormData: any
   newEnvironments: any[]
-  newTotalGeral: number
+  newTotalGeral?: number
   userId?: string
   userName?: string
   observation?: string
@@ -277,80 +277,332 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     observation,
   } = params
 
-  // 1. Snapshot da versão anterior em proposal_versions (preservação de histórico)
+  // 1. CARREGAR FONTE DA VERDADE DO BANCO DA PROPOSTA ORIGINAL E DOS SEUS QUOTE_ITEMS
+  let dbOriginalProposal: any = null
+  let dbOriginalQuote: any = null
+  let dbOriginalItems: any[] = []
+
+  try {
+    dbOriginalProposal = await pb.collection('proposals').getOne(proposalId)
+  } catch (err) {
+    console.warn('Não foi possível obter proposta original do banco:', err)
+  }
+
+  const quoteOrigemId =
+    dbOriginalProposal?.orcamento_origem ||
+    oldProposalData?.orcamento_origem ||
+    newFormData?.orcamento_origem
+
+  if (quoteOrigemId) {
+    try {
+      dbOriginalQuote = await pb.collection('quotes').getOne(quoteOrigemId)
+    } catch (err) {
+      console.warn('Não foi possível obter quote original do banco:', err)
+    }
+
+    try {
+      const fetchedItems = await pb.collection('quote_items').getFullList({
+        filter: `orcamento = "${quoteOrigemId}"`,
+        sort: 'created',
+      })
+      if (fetchedItems && fetchedItems.length > 0) {
+        dbOriginalItems = fetchedItems
+      }
+    } catch (err) {
+      console.warn('Não foi possível buscar quote_items originais do banco:', err)
+    }
+  }
+
+  // Se dbOriginalItems estiver vazio mas tivermos em snapshot_itens em proposal_versions da versão anterior
+  if (dbOriginalItems.length === 0) {
+    try {
+      const snapRec = await pb
+        .collection('proposal_versions')
+        .getFirstListItem(`proposta = "${proposalId}" && versao = "${currentVersion}"`)
+      if (snapRec && Array.isArray(snapRec.snapshot_itens) && snapRec.snapshot_itens.length > 0) {
+        dbOriginalItems = snapRec.snapshot_itens
+      }
+    } catch (_) {
+      // Ignora se não houver snapshot prévio
+    }
+  }
+
+  // Fonte consolidada de itens da versão original
+  const consolidatedOldItems: any[] =
+    dbOriginalItems.length > 0
+      ? dbOriginalItems
+      : Array.isArray(oldItems) && oldItems.length > 0
+        ? oldItems
+        : []
+
+  // Calcular valor consolidado da versão anterior
+  const calculatedOldTotal =
+    consolidatedOldItems.length > 0
+      ? consolidatedOldItems.reduce((acc, it) => acc + (Number(it.subtotal) || 0), 0)
+      : dbOriginalProposal?.valor || oldTotalValue || 0
+
+  // 2. Snapshot da versão anterior em proposal_versions (preservação de histórico fiel)
   await saveProposalVersionSnapshot({
     proposalId,
     version: currentVersion,
     proposalNumber,
-    proposalData: oldProposalData,
-    items: oldItems,
-    totalValue: oldTotalValue,
+    proposalData: {
+      ...(dbOriginalProposal || {}),
+      ...(oldProposalData || {}),
+    },
+    items: consolidatedOldItems,
+    totalValue: calculatedOldTotal,
     userId,
     observation: observation || `Versão ${currentVersion} preservada antes de gerar ${nextVersion}`,
   })
 
-  // 2. Criar nova Quote independente para a nova versão irmã
+  // 3. DEFINIR ITENS PARA A NOVA VERSÃO:
+  // Se o estado de environments do formulário tiver itens válidos (ao menos 1 com nome ou produto ou valor),
+  // significa que o usuário estava editando e queremos usar as alterações dele.
+  // SE O ESTADO ESTIVER VAZIO OU SEM ITENS VÁLIDOS, usar obrigatoriamente os itens do banco da versão original.
+  const formItemsList: any[] = []
+  if (Array.isArray(newEnvironments)) {
+    for (const env of newEnvironments) {
+      for (const sys of env?.systems || []) {
+        for (const it of sys?.items || []) {
+          // Checar se é um item válido e não vazio
+          const hasContent =
+            (it.nome && it.nome.trim() !== '') ||
+            it.produtoId ||
+            (it.preco && Number(it.preco) > 0) ||
+            (it.subtotal && Number(it.subtotal) > 0)
+          if (hasContent) {
+            formItemsList.push({
+              ambiente: env.nome || 'Geral',
+              grupo_nome: sys.sistemaNome || 'Geral',
+              sistema_id: sys.sistemaId || it.sistema_id || null,
+              sistema_nome: sys.sistemaNome || it.sistema_nome || '',
+              produto: it.produtoId || null,
+              nome_item: it.nome || '',
+              quantidade: Number(it.quantidade) || 1,
+              preco_unitario: Number(it.preco) || 0,
+              desconto_percentual: Number(it.desconto) || 0,
+              subtotal:
+                Number(it.subtotal) || (Number(it.preco) || 0) * (Number(it.quantidade) || 1),
+              tipo_item: it.tipo || 'produto',
+            })
+          }
+        }
+      }
+    }
+  }
+
+  // Decidir itens a salvar na nova quote
+  let itemsToCreate: any[] = []
+  if (formItemsList.length > 0) {
+    itemsToCreate = formItemsList
+  } else if (consolidatedOldItems.length > 0) {
+    // Fallback obrigatório do banco original
+    itemsToCreate = consolidatedOldItems.map((it) => ({
+      ambiente: it.ambiente || 'Geral',
+      grupo_nome: it.grupo_nome || it.sistema_nome || 'Geral',
+      sistema_id: it.sistema_id || null,
+      sistema_nome: it.sistema_nome || it.grupo_nome || '',
+      produto: it.produto || it.produtoId || null,
+      nome_item: it.nome_item || it.nome || '',
+      quantidade: Number(it.quantidade) || 1,
+      preco_unitario: Number(it.preco_unitario !== undefined ? it.preco_unitario : it.preco) || 0,
+      desconto_percentual:
+        Number(it.desconto_percentual !== undefined ? it.desconto_percentual : it.desconto) || 0,
+      subtotal: Number(it.subtotal) || 0,
+      tipo_item: it.tipo_item || it.tipo || 'produto',
+    }))
+  }
+
+  // 4. SEGURANÇA EXTRA:
+  // Se a versão original tinha itens mas não conseguimos nenhum item para gravar na nova versão, abortar.
+  if (itemsToCreate.length === 0 && consolidatedOldItems.length > 0) {
+    throw new Error('Não foi possível copiar os itens da versão anterior')
+  }
+
+  // 5. CONSOLIDAR DADOS DO FORMULÁRIO COM O BANCO DA PROPOSTA ORIGINAL (SE FORMDATA VIER VAZIO/INCOMPLETO)
+  const resolvedCliente =
+    newFormData?.cliente ||
+    dbOriginalProposal?.cliente ||
+    oldProposalData?.cliente ||
+    dbOriginalQuote?.cliente ||
+    ''
+
+  const resolvedDescricao =
+    newFormData?.descricao ||
+    dbOriginalProposal?.descricao ||
+    oldProposalData?.descricao ||
+    dbOriginalQuote?.ambiente ||
+    'Geral'
+
+  const resolvedData =
+    newFormData?.data ||
+    dbOriginalProposal?.data ||
+    oldProposalData?.data ||
+    new Date().toISOString().slice(0, 10)
+
+  const resolvedValidade =
+    newFormData?.validade ||
+    dbOriginalProposal?.validade ||
+    oldProposalData?.validade ||
+    new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+
+  const resolvedStatus = newFormData?.status || 'Rascunho'
+
+  const resolvedObs =
+    newFormData?.observacoes_padrao_texto ??
+    dbOriginalProposal?.observacoes_padrao_texto ??
+    oldProposalData?.observacoes_padrao_texto ??
+    dbOriginalQuote?.observacoes ??
+    ''
+
+  const resolvedMeios =
+    Array.isArray(newFormData?.meios_pagamento) && newFormData.meios_pagamento.length > 0
+      ? newFormData.meios_pagamento
+      : Array.isArray(dbOriginalProposal?.meios_pagamento) &&
+          dbOriginalProposal.meios_pagamento.length > 0
+        ? dbOriginalProposal.meios_pagamento
+        : Array.isArray(oldProposalData?.meios_pagamento) &&
+            oldProposalData.meios_pagamento.length > 0
+          ? oldProposalData.meios_pagamento
+          : ['Boleto', 'Transferência Bancária']
+
+  const resolvedFormaTipo =
+    newFormData?.forma_pagamento_tipo ||
+    dbOriginalProposal?.forma_pagamento_tipo ||
+    oldProposalData?.forma_pagamento_tipo ||
+    dbOriginalQuote?.forma_pagamento_tipo ||
+    '50% Sinal + 50% ao Término'
+
+  const resolvedFormaDetalhe =
+    newFormData?.forma_pagamento_detalhe ??
+    dbOriginalProposal?.forma_pagamento_detalhe ??
+    oldProposalData?.forma_pagamento_detalhe ??
+    dbOriginalQuote?.forma_pagamento_detalhe ??
+    ''
+
+  const resolvedContato =
+    newFormData?.contato_aos_cuidados ??
+    dbOriginalProposal?.contato_aos_cuidados ??
+    oldProposalData?.contato_aos_cuidados ??
+    dbOriginalQuote?.contato_aos_cuidados ??
+    ''
+
+  const resolvedPrazo =
+    newFormData?.prazo_execucao ??
+    dbOriginalProposal?.prazo_execucao ??
+    oldProposalData?.prazo_execucao ??
+    dbOriginalQuote?.prazo_execucao ??
+    ''
+
+  const resolvedGarantia =
+    newFormData?.condicoes_garantia_texto ??
+    dbOriginalProposal?.condicoes_garantia_texto ??
+    oldProposalData?.condicoes_garantia_texto ??
+    ''
+
+  const resolvedVendedor =
+    newFormData?.vendedor || dbOriginalProposal?.vendedor || oldProposalData?.vendedor || null
+
+  const resolvedOcultarServicos =
+    newFormData?.ocultar_valores_servicos ??
+    dbOriginalProposal?.ocultar_valores_servicos ??
+    oldProposalData?.ocultar_valores_servicos ??
+    false
+
+  // 6. CRIAR NOVA QUOTE INDEPENDENTE PARA A NOVA VERSÃO IRMÃ
   const newQuotePayload: any = {
     numero: proposalNumber,
     versao: nextVersion,
-    cliente: newFormData.cliente,
-    ambiente: newFormData.descricao || 'Geral',
-    data_emissao: newFormData.data,
-    validade: newFormData.validade,
-    status: newFormData.status === 'Aceita' ? 'Aprovado' : 'Rascunho',
-    observacoes: newFormData.observacoes_padrao_texto || '',
-    meios_pagamento: newFormData.meios_pagamento || [],
-    forma_pagamento_tipo: newFormData.forma_pagamento_tipo || '',
-    forma_pagamento_detalhe: newFormData.forma_pagamento_detalhe || '',
-    contato_aos_cuidados: newFormData.contato_aos_cuidados || '',
-    prazo_execucao: newFormData.prazo_execucao || '',
+    cliente: resolvedCliente,
+    ambiente: resolvedDescricao,
+    data_emissao: resolvedData,
+    validade: resolvedValidade,
+    status: resolvedStatus === 'Aceita' ? 'Aprovado' : 'Rascunho',
+    observacoes: resolvedObs,
+    meios_pagamento: resolvedMeios,
+    forma_pagamento_tipo: resolvedFormaTipo,
+    forma_pagamento_detalhe: resolvedFormaDetalhe,
+    contato_aos_cuidados: resolvedContato,
+    prazo_execucao: resolvedPrazo,
   }
 
   const createdQuote = await pb.collection('quotes').create(newQuotePayload)
   const newQuoteId = createdQuote.id
 
-  // 3. Criar os quote_items vinculados à nova quote isolada
+  // 7. CRIAR OS QUOTE_ITEMS VINCULADOS À NOVA QUOTE
   const flatSavedItems: any[] = []
-  for (const env of newEnvironments) {
-    for (const sys of env.systems || []) {
-      for (const it of sys.items || []) {
-        await pb.collection('quote_items').create({
-          orcamento: newQuoteId,
-          ambiente: env.nome || 'Geral',
-          grupo_nome: sys.sistemaNome || 'Geral',
-          sistema_id: sys.sistemaId || it.sistema_id || null,
-          sistema_nome: sys.sistemaNome || it.sistema_nome || '',
-          produto: it.produtoId || null,
-          nome_item: it.nome || '',
-          quantidade: it.quantidade || 1,
-          preco_unitario: it.preco || 0,
-          desconto_percentual: it.desconto || 0,
-          subtotal: it.subtotal || 0,
-          tipo_item: it.tipo || 'produto',
-        })
+  let calculatedNewTotal = 0
 
-        flatSavedItems.push({
-          orcamento: newQuoteId,
-          ambiente: env.nome,
-          grupo_nome: sys.sistemaNome,
-          sistema_id: sys.sistemaId || it.sistema_id || null,
-          sistema_nome: sys.sistemaNome || it.sistema_nome || '',
-          produto: it.produtoId || null,
-          nome_item: it.nome,
-          quantidade: it.quantidade,
-          preco_unitario: it.preco,
-          desconto_percentual: it.desconto,
-          subtotal: it.subtotal,
-          tipo_item: it.tipo,
-        })
-      }
-    }
+  for (const it of itemsToCreate) {
+    const pu = Number(it.preco_unitario) || 0
+    const qtd = Number(it.quantidade) || 1
+    const desc = Number(it.desconto_percentual) || 0
+    const subtotal =
+      it.subtotal !== undefined && Number(it.subtotal) > 0
+        ? Number(it.subtotal)
+        : pu * qtd * (1 - desc / 100)
+
+    calculatedNewTotal += subtotal
+
+    const createdQi = await pb.collection('quote_items').create({
+      orcamento: newQuoteId,
+      ambiente: it.ambiente || 'Geral',
+      grupo_nome: it.grupo_nome || it.sistema_nome || 'Geral',
+      sistema_id: it.sistema_id || null,
+      sistema_nome: it.sistema_nome || it.grupo_nome || '',
+      produto: it.produto || null,
+      nome_item: it.nome_item || '',
+      quantidade: qtd,
+      preco_unitario: pu,
+      desconto_percentual: desc,
+      subtotal: subtotal,
+      tipo_item: it.tipo_item || 'produto',
+    })
+
+    flatSavedItems.push({
+      id: createdQi.id,
+      orcamento: newQuoteId,
+      ambiente: it.ambiente || 'Geral',
+      grupo_nome: it.grupo_nome || it.sistema_nome || 'Geral',
+      sistema_id: it.sistema_id || null,
+      sistema_nome: it.sistema_nome || it.grupo_nome || '',
+      produto: it.produto || null,
+      nome_item: it.nome_item || '',
+      quantidade: qtd,
+      preco_unitario: pu,
+      desconto_percentual: desc,
+      subtotal: subtotal,
+      tipo_item: it.tipo_item || 'produto',
+    })
   }
 
-  // 4. Montar histórico resumido da nova versão
-  const existingHistory = Array.isArray(oldProposalData.historico_versoes)
+  // Se nenhum item foi gravado mas a versão original tinha itens, abortar e lançar erro claro
+  if (flatSavedItems.length === 0 && consolidatedOldItems.length > 0) {
+    // Tentar limpar a quote recém-criada
+    try {
+      await pb.collection('quotes').delete(newQuoteId)
+    } catch {
+      /* intentionally ignored */
+    }
+    throw new Error('Não foi possível copiar os itens da versão anterior')
+  }
+
+  // Valor da nova versão deve ser recalculado dos itens efetivamente gravados (soma dos subtotals)
+  // Nunca 0 quando há itens gravados
+  const finalNewTotal =
+    flatSavedItems.length > 0
+      ? calculatedNewTotal
+      : newTotalGeral && newTotalGeral > 0
+        ? newTotalGeral
+        : dbOriginalProposal?.valor || oldTotalValue || 0
+
+  // 8. Montar histórico resumido da nova versão
+  const existingHistory = Array.isArray(oldProposalData?.historico_versoes)
     ? [...oldProposalData.historico_versoes]
-    : []
+    : Array.isArray(dbOriginalProposal?.historico_versoes)
+      ? [...dbOriginalProposal.historico_versoes]
+      : []
 
   const hasOldInHist = existingHistory.some((h) => h.versao === currentVersion)
   if (!hasOldInHist) {
@@ -358,7 +610,7 @@ export async function archiveOldAndAdvanceNewVersion(params: {
       versao: currentVersion,
       data_alteracao: new Date().toISOString(),
       descricao_resumo: `Versão ${currentVersion}`,
-      valor: oldTotalValue,
+      valor: calculatedOldTotal,
       numero: proposalNumber,
     })
   }
@@ -369,34 +621,32 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     usuario: userId,
     usuario_nome: userName,
     descricao_resumo: `Versão ${nextVersion} gerada a partir da ver ${currentVersion}`,
-    valor: newTotalGeral,
+    valor: finalNewTotal,
     numero: proposalNumber,
   })
 
-  // 5. CRIAR NOVO REGISTRO AUTÔNOMO NA COLEÇÃO `proposals`
-  // A proposta original (proposalId) continua intacta com versao=currentVersion
-  // Esta nova proposta recebe seu próprio ID, status independente e valores próprios
+  // 9. CRIAR NOVO REGISTRO AUTÔNOMO NA COLEÇÃO `proposals`
   const newProposalPayload: any = {
     numero: proposalNumber,
     versao: nextVersion,
     historico_versoes: existingHistory,
     proposta_pai: proposalId,
-    cliente: newFormData.cliente,
-    descricao: newFormData.descricao,
-    valor: newTotalGeral,
-    data: newFormData.data,
-    validade: newFormData.validade,
-    status: newFormData.status,
+    cliente: resolvedCliente,
+    descricao: resolvedDescricao,
+    valor: finalNewTotal,
+    data: resolvedData,
+    validade: resolvedValidade,
+    status: resolvedStatus,
     orcamento_origem: newQuoteId,
-    contato_aos_cuidados: newFormData.contato_aos_cuidados,
-    vendedor: newFormData.vendedor || null,
-    meios_pagamento: newFormData.meios_pagamento,
-    forma_pagamento_tipo: newFormData.forma_pagamento_tipo,
-    forma_pagamento_detalhe: newFormData.forma_pagamento_detalhe,
-    condicoes_garantia_texto: newFormData.condicoes_garantia_texto,
-    observacoes_padrao_texto: newFormData.observacoes_padrao_texto,
-    prazo_execucao: newFormData.prazo_execucao,
-    ocultar_valores_servicos: newFormData.ocultar_valores_servicos,
+    contato_aos_cuidados: resolvedContato,
+    vendedor: resolvedVendedor,
+    meios_pagamento: resolvedMeios,
+    forma_pagamento_tipo: resolvedFormaTipo,
+    forma_pagamento_detalhe: resolvedFormaDetalhe,
+    condicoes_garantia_texto: resolvedGarantia,
+    observacoes_padrao_texto: resolvedObs,
+    prazo_execucao: resolvedPrazo,
+    ocultar_valores_servicos: resolvedOcultarServicos,
   }
 
   const createdProposal = await pb
@@ -412,7 +662,7 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     proposalNumber,
     proposalData: newProposalPayload,
     items: flatSavedItems,
-    totalValue: newTotalGeral,
+    totalValue: finalNewTotal,
     userId,
     observation: `Versão ativa ${nextVersion} gerada em ${new Date().toLocaleDateString('pt-BR')}`,
   })

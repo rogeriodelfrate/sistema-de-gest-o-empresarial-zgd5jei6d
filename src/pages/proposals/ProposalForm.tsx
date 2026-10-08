@@ -969,20 +969,32 @@ export default function ProposalForm() {
           historico_versoes: loadedProposal.historico_versoes,
         }
 
+        // Se environments da tela não tiver itens mas o banco tem, garantir que previousItems seja usado
+        const hasFormItems = (environments || []).some((env) =>
+          (env.systems || []).some((sys) =>
+            (sys.items || []).some(
+              (it) =>
+                (it.nome && it.nome.trim() !== '') ||
+                it.produtoId ||
+                (it.preco && Number(it.preco) > 0),
+            ),
+          ),
+        )
+
         // Executar o fluxo em 2 passos:
         // Passo 1: Arquiva versão antiga no Hall de Versões
         // Passo 2: Duplica para nova quote independente com novos quote_items e salva proposta na nova versão
         const advResult = await archiveOldAndAdvanceNewVersion({
           proposalId: id,
-          proposalNumber: formData.numero,
+          proposalNumber: formData.numero || loadedProposal.numero,
           currentVersion: previousVersionNum,
           nextVersion: targetVersion,
           oldProposalData: previousProposalData,
           oldItems: previousItems,
           oldTotalValue: loadedProposal.valor || 0,
           newFormData: formData,
-          newEnvironments: environments,
-          newTotalGeral: summary.totalGeral,
+          newEnvironments: hasFormItems ? environments : [],
+          newTotalGeral: hasFormItems ? summary.totalGeral : loadedProposal.valor,
           userId: user?.id,
           userName: user?.name || user?.email,
           observation: `Versão ${previousVersionNum} arquivada antes de gerar ${targetVersion}`,
