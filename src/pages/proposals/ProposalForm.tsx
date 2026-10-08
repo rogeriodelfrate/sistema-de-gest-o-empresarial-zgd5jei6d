@@ -26,8 +26,7 @@ import { ProposalVersionHistoryDialog } from '@/components/proposals/ProposalVer
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
 import {
   saveProposalVersionSnapshot,
-  archiveOldAndAdvanceNewVersion,
-  createProposalVariationEndpoint,
+  createProposalVariation,
   listProposalVersions,
   listSiblingProposalVersions,
 } from '@/services/proposalVersionService'
@@ -890,7 +889,7 @@ export default function ProposalForm() {
     try {
       let savedProposal: ProposalModel
 
-      // SE FOR NOVA VERSÃO: EXECUTAR FLUXO ATÔMICO NO BACKEND VIA ENDPOINT DEDICADO
+      // SE FOR NOVA VERSÃO: EXECUTAR FLUXO 100% NO CLIENTE VIA SDK POCKETBASE
       if (isNewVersion) {
         if (!isEditing || !id || !loadedProposal) {
           throw new Error('Não é possível criar uma nova variação sem um documento base carregado.')
@@ -898,78 +897,26 @@ export default function ProposalForm() {
 
         const previousVersionNum = loadedProposal.versao || '1.0'
 
-        // Tentar primeiro chamar o endpoint atômico no servidor
-        let variationResult: any = null
-        try {
-          variationResult = await createProposalVariationEndpoint(id)
-        } catch (errEndp: any) {
-          console.warn(
-            '[ProposalForm] Endpoint falhou ou inacessível, executando fallback robusto via client-side transaction...',
-            errEndp,
-          )
-        }
-
-        if (variationResult && variationResult.proposal) {
-          savedProposal = variationResult.proposal
-          const createdVer = variationResult.next_version || targetVersion
-
-          toast({
-            title: `Nova variação criada: ver ${createdVer}!`,
-            description: `A versão anterior (${previousVersionNum}) continua intacta no banco e na listagem. Agora você está editando a nova versão ${createdVer}.`,
-          })
-
-          navigate(`/propostas-contratos/${savedProposal.id}/editar`)
-          return
-        }
-
-        // FALLBACK ROBUSTO: criar a nova versão pelo serviço client-side caso o hook não responda
-        const flatItemsToSave: any[] = []
-        for (const env of environments) {
-          for (const sys of env.systems) {
-            for (const it of sys.items) {
-              flatItemsToSave.push({
-                ambiente: env.nome,
-                grupo_nome: sys.sistemaNome,
-                sistema_id: sys.sistemaId || it.sistema_id || null,
-                sistema_nome: sys.sistemaNome || it.sistema_nome || '',
-                produto: it.produtoId || null,
-                nome_item: it.nome,
-                quantidade: it.quantidade,
-                preco_unitario: it.preco,
-                desconto_percentual: it.desconto,
-                subtotal: it.subtotal,
-                tipo_item: it.tipo,
-              })
-            }
-          }
-        }
-
-        const fallbackRes = await archiveOldAndAdvanceNewVersion({
-          proposalId: id,
-          proposalNumber: formData.numero,
-          currentVersion: previousVersionNum,
-          nextVersion: nextCalculatedVersion,
-          oldProposalData: loadedProposal,
-          oldItems: flatItemsToSave,
-          oldTotalValue: loadedProposal.valor || summary.totalGeral,
-          newFormData: {
+        const variationResult = await createProposalVariation({
+          sourceProposalId: id,
+          nextVersion: targetVersion || nextCalculatedVersion,
+          userId: user?.id,
+          userName: user?.name || user?.email,
+          customFormData: {
             ...formData,
             valor: summary.totalGeral,
             status: 'Rascunho',
           },
-          newEnvironments: environments,
-          newTotalGeral: summary.totalGeral,
-          userId: user?.id,
-          userName: user?.name || user?.email,
-          observation: `Versão ${nextCalculatedVersion} gerada a partir da ver ${previousVersionNum}`,
+          customEnvironments: environments,
+          customTotalGeral: summary.totalGeral,
         })
 
-        if (!fallbackRes || !fallbackRes.proposal) {
+        if (!variationResult || !variationResult.proposal) {
           throw new Error('Falha ao gerar nova variação da proposta.')
         }
 
-        savedProposal = fallbackRes.proposal
-        const createdVer = fallbackRes.newVersion || nextCalculatedVersion
+        savedProposal = variationResult.proposal
+        const createdVer = variationResult.nextVersion
 
         toast({
           title: `Nova variação criada: ver ${createdVer}!`,

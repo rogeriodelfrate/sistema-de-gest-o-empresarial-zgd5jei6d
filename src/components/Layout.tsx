@@ -281,58 +281,61 @@ export default function Layout() {
               </button>
             </div>
           )}
+        </div>
 
-          {/* Botão Sobre no Menu Lateral Desktop */}
-          <div className="pt-2 mt-2 border-t border-slate-800/80">
+        {/* Rodapé FIXO da Sidebar Desktop: Sobre o Sistema (com badge) + Perfil & Sair */}
+        <div className="border-t border-slate-800 bg-[#0c1322] shrink-0">
+          {/* Item FIXO "Sobre o Sistema" acima do card de usuário */}
+          <div className="p-3 border-b border-slate-800/70">
             <button
               type="button"
               onClick={() => setAboutOpen(true)}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors text-left group"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-200 hover:text-white bg-slate-800/50 hover:bg-slate-800 transition-colors text-left group border border-slate-700/40"
               title="Informações técnicas e versão do build"
             >
               <span className="flex items-center gap-2.5 truncate">
                 <Info className="h-4 w-4 shrink-0 text-teal-400 group-hover:text-teal-300 transition-colors" />
                 <span className="truncate font-semibold">Sobre o Sistema</span>
               </span>
-              <span className="text-[10px] bg-slate-800 group-hover:bg-slate-700 text-teal-300 px-1.5 py-0.5 rounded font-mono border border-slate-700/60">
+              <span className="text-[10px] bg-slate-900 group-hover:bg-slate-950 text-teal-300 px-1.5 py-0.5 rounded font-mono border border-teal-500/30">
                 v{BUILD_INFO.version}
               </span>
             </button>
           </div>
-        </div>
 
-        {/* User profile & Logout footer */}
-        <div className="p-4 border-t border-slate-800 bg-[#0c1322]">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3 overflow-hidden">
-              <Avatar className="h-9 w-9 border border-teal-500/40 bg-teal-950">
-                <AvatarFallback className="bg-teal-800 text-teal-100 text-xs font-semibold">
-                  {userInitials}
-                </AvatarFallback>
-              </Avatar>
-              <div className="flex flex-col overflow-hidden">
-                <span className="text-xs font-semibold text-white truncate">
-                  {user?.name || user?.email}
-                </span>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <Badge
-                    variant="outline"
-                    className="text-[10px] px-1.5 py-0 border-teal-500/30 text-teal-300 bg-teal-950/50"
-                  >
-                    {nivelAcesso || role}
-                  </Badge>
+          {/* User profile & Logout footer */}
+          <div className="p-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3 overflow-hidden">
+                <Avatar className="h-9 w-9 border border-teal-500/40 bg-teal-950 shrink-0">
+                  <AvatarFallback className="bg-teal-800 text-teal-100 text-xs font-semibold">
+                    {userInitials}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="flex flex-col overflow-hidden">
+                  <span className="text-xs font-semibold text-white truncate">
+                    {user?.name || user?.email}
+                  </span>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] px-1.5 py-0 border-teal-500/30 text-teal-300 bg-teal-950/50"
+                    >
+                      {nivelAcesso || role}
+                    </Badge>
+                  </div>
                 </div>
               </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={logout}
+                title="Sair do sistema"
+                className="text-slate-400 hover:text-rose-400 hover:bg-slate-800/80 h-8 w-8 shrink-0"
+              >
+                <LogOut className="h-4 w-4" />
+              </Button>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={logout}
-              title="Sair do sistema"
-              className="text-slate-400 hover:text-rose-400 hover:bg-slate-800/80 h-8 w-8"
-            >
-              <LogOut className="h-4 w-4" />
-            </Button>
           </div>
         </div>
       </aside>
@@ -422,49 +425,52 @@ export default function Layout() {
                   </button>
                 </div>
               )}
+            </div>
 
-              {/* Botão Sobre no Drawer Mobile (super acessível em telas pequenas) */}
-              <div className="pt-2 mt-2 border-t border-slate-800/80">
+            {/* Rodapé FIXO do Drawer Mobile: Sobre o Sistema (com badge e fecha drawer) + Perfil & Sair */}
+            <div className="border-t border-slate-800 bg-[#0c1322] shrink-0">
+              <div className="p-3 border-b border-slate-800/70">
                 <button
                   type="button"
                   onClick={() => {
                     setMobileOpen(false)
                     setAboutOpen(true)
                   }}
-                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-semibold text-slate-100 hover:text-white bg-slate-800/70 hover:bg-slate-800 transition-colors text-left border border-slate-700/50 shadow-xs"
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-200 hover:text-white bg-slate-800/50 hover:bg-slate-800 transition-colors text-left border border-slate-700/40 shadow-xs"
+                  title="Informações técnicas e versão do build"
                 >
                   <span className="flex items-center gap-2.5 truncate">
-                    <Info className="h-4.5 w-4.5 shrink-0 text-teal-400" />
-                    <span className="truncate">Sobre o Sistema</span>
+                    <Info className="h-4 w-4 shrink-0 text-teal-400" />
+                    <span className="truncate font-semibold">Sobre o Sistema</span>
                   </span>
-                  <span className="text-xs bg-slate-700/90 text-teal-300 px-2 py-0.5 rounded font-mono border border-teal-500/30">
+                  <span className="text-[10px] bg-slate-900 text-teal-300 px-1.5 py-0.5 rounded font-mono border border-teal-500/30">
                     v{BUILD_INFO.version}
                   </span>
                 </button>
               </div>
-            </div>
 
-            <div className="p-4 border-t border-slate-800 bg-[#0c1322]">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <Avatar className="h-9 w-9 bg-teal-800 text-teal-100 text-xs">
-                    <AvatarFallback>{userInitials}</AvatarFallback>
-                  </Avatar>
-                  <div className="flex flex-col">
-                    <span className="text-xs font-semibold text-white truncate max-w-[140px]">
-                      {user?.name || user?.email}
-                    </span>
-                    <span className="text-[10px] text-teal-400">{nivelAcesso || role}</span>
+              <div className="p-3.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3 overflow-hidden">
+                    <Avatar className="h-9 w-9 bg-teal-800 text-teal-100 text-xs shrink-0">
+                      <AvatarFallback>{userInitials}</AvatarFallback>
+                    </Avatar>
+                    <div className="flex flex-col overflow-hidden">
+                      <span className="text-xs font-semibold text-white truncate max-w-[140px]">
+                        {user?.name || user?.email}
+                      </span>
+                      <span className="text-[10px] text-teal-400">{nivelAcesso || role}</span>
+                    </div>
                   </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={logout}
+                    className="text-slate-400 hover:text-rose-400 h-8 w-8 shrink-0"
+                  >
+                    <LogOut className="h-4 w-4" />
+                  </Button>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={logout}
-                  className="text-slate-400 hover:text-rose-400"
-                >
-                  <LogOut className="h-4 w-4" />
-                </Button>
               </div>
             </div>
           </div>

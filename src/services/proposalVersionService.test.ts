@@ -4,8 +4,7 @@ import {
   listProposalVersions,
   getProposalVersionById,
   restoreProposalVersion,
-  archiveOldAndAdvanceNewVersion,
-  createProposalVariationEndpoint,
+  createProposalVariation,
   discardProposalVersion,
   listSiblingProposalVersions,
 } from './proposalVersionService'
@@ -81,7 +80,7 @@ describe('proposalVersionService', () => {
     })
   })
 
-  describe('archiveOldAndAdvanceNewVersion', () => {
+  describe('createProposalVariation (SDK 100% no cliente)', () => {
     it('(a) Nova Variação sem edições → nova proposta criada via create com itens copiados do banco e valores recalculados, original intacta com ID próprio', async () => {
       const dbOrigItems = [
         {
@@ -135,6 +134,7 @@ describe('proposalVersionService', () => {
             orcamento_origem: 'quote-orig-1',
             valor: 1200,
           }),
+          getFullList: vi.fn().mockResolvedValue([]),
           update: vi.fn(), // Nunca deve ser chamado!
         },
       }
@@ -143,26 +143,9 @@ describe('proposalVersionService', () => {
         return pbCollectionsMap[colName]
       })
 
-      // Chamada sem edições na tela (newEnvironments vazio)
-      const result = await archiveOldAndAdvanceNewVersion({
-        proposalId: 'prop-original-1',
-        proposalNumber: '262/26',
-        currentVersion: '1.0',
+      const result = await createProposalVariation({
+        sourceProposalId: 'prop-original-1',
         nextVersion: '1.1',
-        oldProposalData: {
-          cliente: 'cust-1',
-          descricao: 'TAG Veicular',
-          valor: 1200,
-          orcamento_origem: 'quote-orig-1',
-        },
-        oldItems: [],
-        oldTotalValue: 1200,
-        newFormData: {
-          cliente: 'cust-1',
-          descricao: 'TAG Veicular',
-        },
-        newEnvironments: [], // Sem edições
-        newTotalGeral: 0,
         userId: 'user-1',
       })
 
@@ -192,11 +175,13 @@ describe('proposalVersionService', () => {
       )
 
       expect(result.proposal.id).toBe('prop-sibling-2')
-      expect(result.archivedVersion).toBe('1.0')
-      expect(result.newVersion).toBe('1.1')
+      expect(result.originalVersion).toBe('1.0')
+      expect(result.nextVersion).toBe('1.1')
+      expect(result.itemsCount).toBe(1)
+      expect(result.totalValue).toBe(1200)
     })
 
-    it('(b) Nova Variação com edições parciais → itens da tela prevalecem', async () => {
+    it('(b) Nova Variação com edições parciais na tela → itens da tela prevalecem', async () => {
       const createdQuote = { id: 'quote-new-123', numero: '260/26', versao: '1.1' }
       const createdItem = { id: 'qi-1' }
       const createdProposal = {
@@ -228,40 +213,28 @@ describe('proposalVersionService', () => {
             versao: '1.0',
             cliente: 'cust-1',
             orcamento_origem: 'quote-orig-1',
+            valor: 2000,
           }),
+          getFullList: vi.fn().mockResolvedValue([]),
+          update: vi.fn(),
         },
       }
 
       vi.spyOn(pb, 'collection').mockImplementation((colName: string) => {
-        return (
-          pbCollectionsMap[colName] || {
-            create: vi.fn().mockResolvedValue({}),
-            getOne: vi.fn().mockResolvedValue({}),
-            getFullList: vi.fn().mockResolvedValue([]),
-          }
-        )
+        return pbCollectionsMap[colName]
       })
 
-      const result = await archiveOldAndAdvanceNewVersion({
-        proposalId: 'prop-orig-1',
-        proposalNumber: '260/26',
-        currentVersion: '1.0',
+      const result = await createProposalVariation({
+        sourceProposalId: 'prop-orig-1',
         nextVersion: '1.1',
-        oldProposalData: {
-          cliente: 'cust-1',
-          descricao: 'Projeto CFTV',
-          valor: 2000,
-        },
-        oldItems: [{ nome: 'Câmera antiga', subtotal: 2000 }],
-        oldTotalValue: 2000,
-        newFormData: {
-          cliente: 'cust-1',
+        userId: 'user-rogerio',
+        customFormData: {
           descricao: 'Projeto CFTV Variação 1.1',
           data: '2026-10-08',
           validade: '2026-10-23',
           status: 'Rascunho',
         },
-        newEnvironments: [
+        customEnvironments: [
           {
             nome: 'Portaria',
             systems: [
@@ -281,12 +254,11 @@ describe('proposalVersionService', () => {
             ],
           },
         ],
-        newTotalGeral: 1000,
-        userId: 'user-rogerio',
+        customTotalGeral: 1000,
       })
 
-      expect(result.archivedVersion).toBe('1.0')
-      expect(result.newVersion).toBe('1.1')
+      expect(result.originalVersion).toBe('1.0')
+      expect(result.nextVersion).toBe('1.1')
       expect(result.proposal.id).toBe('prop-new-456')
       expect(result.quoteId).toBe('quote-new-123')
 
@@ -310,146 +282,10 @@ describe('proposalVersionService', () => {
         }),
         expect.any(Object),
       )
+      expect(pbCollectionsMap.proposals.update).not.toHaveBeenCalled()
     })
 
-    it('faithfully copies items from database if form environments state is empty', async () => {
-      const dbOrigItems = [
-        {
-          id: 'item-db-1',
-          ambiente: 'Estacionamento',
-          grupo_nome: 'Controle de Acesso',
-          sistema_nome: 'Controle de Acesso',
-          produto: 'prod-123',
-          nome_item: 'Antena RFID UHF',
-          quantidade: 2,
-          preco_unitario: 1500,
-          desconto_percentual: 0,
-          subtotal: 3000,
-          tipo_item: 'produto',
-        },
-        {
-          id: 'item-db-2',
-          ambiente: 'Estacionamento',
-          grupo_nome: 'Serviços',
-          sistema_nome: 'Serviços',
-          produto: 'serv-456',
-          nome_item: 'Instalação e Configuração',
-          quantidade: 1,
-          preco_unitario: 800,
-          desconto_percentual: 0,
-          subtotal: 800,
-          tipo_item: 'servico',
-        },
-      ]
-
-      const createdQuote = { id: 'quote-new-999', numero: '262/26', versao: '1.2' }
-      const createdProposal = {
-        id: 'prop-new-999',
-        numero: '262/26',
-        versao: '1.2',
-        valor: 3800,
-        status: 'Rascunho',
-      }
-
-      const pbCollectionsMap: Record<string, any> = {
-        proposal_versions: {
-          getFirstListItem: vi.fn().mockRejectedValue(new Error('Not found')),
-          create: vi.fn().mockResolvedValue({ id: 'snapshot-rec' }),
-        },
-        quotes: {
-          create: vi.fn().mockResolvedValue(createdQuote),
-          getOne: vi.fn().mockResolvedValue({
-            id: 'quote-orig-db',
-            cliente: 'cust-db',
-            ambiente: 'Estacionamento',
-          }),
-        },
-        quote_items: {
-          create: vi
-            .fn()
-            .mockImplementation((payload) =>
-              Promise.resolve({ id: 'qi-' + Math.random(), ...payload }),
-            ),
-          getFullList: vi.fn().mockResolvedValue(dbOrigItems),
-        },
-        proposals: {
-          create: vi.fn().mockResolvedValue(createdProposal),
-          getOne: vi.fn().mockResolvedValue({
-            id: 'prop-orig-db',
-            numero: '262/26',
-            versao: '1.1',
-            cliente: 'cust-db',
-            descricao: 'Estacionamento TAG',
-            valor: 3800,
-            orcamento_origem: 'quote-orig-db',
-          }),
-        },
-      }
-
-      vi.spyOn(pb, 'collection').mockImplementation((colName: string) => {
-        return pbCollectionsMap[colName]
-      })
-
-      // Form data enviado sem environments ou vazio (como ocorre se a tela ainda não carregou)
-      const result = await archiveOldAndAdvanceNewVersion({
-        proposalId: 'prop-orig-db',
-        proposalNumber: '262/26',
-        currentVersion: '1.1',
-        nextVersion: '1.2',
-        oldProposalData: {},
-        oldItems: [],
-        oldTotalValue: 0,
-        newFormData: {
-          cliente: 'cust-db',
-        },
-        newEnvironments: [], // Vazio!
-        newTotalGeral: 0, // Vazio!
-        userId: 'user-test',
-      })
-
-      expect(result.archivedVersion).toBe('1.1')
-      expect(result.newVersion).toBe('1.2')
-      expect(result.quoteId).toBe('quote-new-999')
-
-      // Itens devem ter sido criados a partir do banco original
-      expect(pbCollectionsMap.quote_items.create).toHaveBeenCalledTimes(2)
-      expect(pbCollectionsMap.quote_items.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          orcamento: 'quote-new-999',
-          nome_item: 'Antena RFID UHF',
-          subtotal: 3000,
-        }),
-      )
-      expect(pbCollectionsMap.quote_items.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          orcamento: 'quote-new-999',
-          nome_item: 'Instalação e Configuração',
-          subtotal: 800,
-        }),
-      )
-
-      // Proposta criada com o valor recalculado do banco (3800), e nunca 0
-      expect(pbCollectionsMap.proposals.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          numero: '262/26',
-          versao: '1.2',
-          valor: 3800,
-          proposta_pai: 'prop-orig-db',
-          orcamento_origem: 'quote-new-999',
-        }),
-        expect.any(Object),
-      )
-    })
-
-    it('(c) falha de cópia → erro propagado visível, nada sobrescrito', async () => {
-      const dbOrigItems = [
-        {
-          id: 'item-db-1',
-          nome_item: 'Item existente',
-          subtotal: 500,
-        },
-      ]
-
+    it('(c) falha de cópia quando itens vêm vazios e original tinha itens → aborta com erro claro', async () => {
       const pbCollectionsMap: Record<string, any> = {
         proposal_versions: {
           getFirstListItem: vi.fn().mockRejectedValue(new Error('Not found')),
@@ -463,7 +299,7 @@ describe('proposalVersionService', () => {
           getFullList: vi.fn().mockResolvedValue([]),
         },
         quote_items: {
-          // Simulamos que a busca dos itens da quote falha e oldItems é vazio
+          // Simulamos que a busca dos itens da quote falha
           getFullList: vi.fn().mockRejectedValue(new Error('Quote items error')),
           create: vi.fn(),
         },
@@ -471,8 +307,10 @@ describe('proposalVersionService', () => {
           getOne: vi.fn().mockResolvedValue({
             id: 'prop-orig',
             numero: '300/26',
+            valor: 500, // tinha valor
             orcamento_origem: 'quote-orig',
           }),
+          getFullList: vi.fn().mockResolvedValue([]),
           update: vi.fn(), // Nunca pode ser chamado
         },
       }
@@ -482,17 +320,9 @@ describe('proposalVersionService', () => {
       })
 
       await expect(
-        archiveOldAndAdvanceNewVersion({
-          proposalId: 'prop-orig',
-          proposalNumber: '300/26',
-          currentVersion: '1.0',
+        createProposalVariation({
+          sourceProposalId: 'prop-orig',
           nextVersion: '1.1',
-          oldProposalData: {},
-          oldItems: dbOrigItems, // Versão original tinha itens
-          oldTotalValue: 500,
-          newFormData: {},
-          newEnvironments: [], // mas novo form veio sem itens
-          newTotalGeral: 0,
         }),
       ).rejects.toThrow('Não foi possível copiar os itens da versão anterior')
 
@@ -595,39 +425,6 @@ describe('proposalVersionService', () => {
 
       expect(res.newProposal.id).toBe('prop-restored-new')
       expect(res.newVersion).toBe('1.3')
-    })
-  })
-
-  describe('createProposalVariationEndpoint', () => {
-    it('calls pb.send with correct path and method without touching original record', async () => {
-      const pbSendMock = vi.spyOn(pb, 'send').mockResolvedValue({
-        ok: true,
-        message: 'Variação criada',
-        proposal: {
-          id: 'prop-new-var',
-          numero: '392/26',
-          versao: '1.1',
-          orcamento_origem: 'quote-new-var',
-        },
-        next_version: '1.1',
-        original_version: '1.0',
-        items_copied: 5,
-      })
-
-      const res = await createProposalVariationEndpoint('prop-orig-123')
-
-      expect(pbSendMock).toHaveBeenCalledWith('/backend/v1/rd/propostas/prop-orig-123/variacao', {
-        method: 'POST',
-      })
-      expect(res.ok).toBe(true)
-      expect(res.proposal.id).toBe('prop-new-var')
-      expect(res.next_version).toBe('1.1')
-    })
-
-    it('throws error when proposalId is empty', async () => {
-      await expect(createProposalVariationEndpoint('')).rejects.toThrow(
-        'ID da proposta é obrigatório para gerar variação.',
-      )
     })
   })
 

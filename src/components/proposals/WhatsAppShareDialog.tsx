@@ -10,6 +10,8 @@ import {
   Printer,
   Smartphone,
   Phone,
+  AlertCircle,
+  FileCheck,
 } from 'lucide-react'
 import {
   Dialog,
@@ -104,83 +106,108 @@ export const WhatsAppShareDialog: React.FC<WhatsAppShareDialogProps> = ({
     })
   }
 
-  // Abertura do WhatsApp
-  const handleOpenWhatsApp = () => {
+  const [isProcessingShare, setIsProcessingShare] = useState(false)
+  const [showFallbackNotice, setShowFallbackNotice] = useState(false)
+
+  // Gera o arquivo PDF da proposta a partir do documento timbrado RD oficial
+  const buildProposalPdfFile = async (): Promise<File> => {
+    const { generateProposalPdfBlob } = await import('@/services/proposalPdfExport')
+    const blob = await generateProposalPdfBlob(proposal.id, client)
+    const safeNum = proposalNum.replace(/[^a-zA-Z0-9_-]/g, '_')
+    const fileName = `Proposta_RD_${safeNum}_v${versao}.pdf`
+    return new File([blob], fileName, { type: 'application/pdf' })
+  }
+
+  // Baixa o PDF timbrado no cliente
+  const triggerPdfDownload = (file: File) => {
+    const url = URL.createObjectURL(file)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = file.name
+    document.body.appendChild(a)
+    a.click()
+    setTimeout(() => {
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    }, 1000)
+  }
+
+  // Abre wa.me com a mensagem formatada
+  const openWhatsAppUrl = () => {
     const phoneClean = cleanPhone(recipientPhone)
     const encodedMsg = encodeURIComponent(message)
     const waUrl = phoneClean
       ? `https://wa.me/${phoneClean}?text=${encodedMsg}`
       : `https://wa.me/?text=${encodedMsg}`
-
     window.open(waUrl, '_blank', 'noopener,noreferrer')
   }
 
-  // Compartilhar nativo (Web Share API) se suportado (celulares)
-  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+  /**
+   * CORREÇÃO 3 — WhatsApp com PDF anexado via Web Share API
+   * a) Se navigator.canShare({ files }) suportar: gerar PDF e chamar navigator.share({ files: [pdfFile], title, text })
+   * b) Fallback (desktop/sem suporte a files): baixar o PDF timbrado automaticamente E abrir wa.me com a mensagem pronta,
+   *    com aviso na tela orientando anexar o PDF baixado.
+   */
+  const handleShareWhatsApp = async () => {
+    setIsProcessingShare(true)
+    setShowFallbackNotice(false)
 
-  const [isSharingPdf, setIsSharingPdf] = useState(false)
-
-  // Gerar e compartilhar PDF oficial via Web Share API com fallback para download ou abertura
-  const handleShareOfficialPdf = async () => {
-    setIsSharingPdf(true)
     try {
-      // Se houver callback de impressão/preview oficial, abre o diálogo de layout oficial RD
-      if (onPrintPdf) {
-        onPrintPdf()
-      }
+      const pdfFile = await buildProposalPdfFile()
 
-      // Se o navegador no celular suportar compartilhamento de arquivos via Web Share API
-      const safeFileName = `Proposta_RD_${proposalNum.replace(/[^a-zA-Z0-9_-]/g, '_')}_v${versao}.html`
-      const summaryText = `${message}\n\nLink oficial: ${publicUrl}`
+      // Verificar suporte a compartilhamento de arquivos via Web Share API
+      const canShareFiles =
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [pdfFile] })
 
-      if (canNativeShare) {
-        try {
-          // Criar arquivo texto/html representativo para compartilhamento nativo com arquivo quando suportado
-          const blob = new Blob([summaryText], { type: 'text/plain;charset=utf-8' })
-          const file = new File([blob], `${safeFileName}.txt`, { type: 'text/plain' })
-
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-              files: [file],
-              title: `Proposta RD ${proposalNum}`,
-              text: summaryText,
-            })
-            setIsSharingPdf(false)
-            return
-          }
-        } catch (_) {
-          // Fallback para share apenas com URL/texto
-        }
-
+      if (canShareFiles) {
         try {
           await navigator.share({
-            title: `Proposta RD ${proposalNum}`,
+            files: [pdfFile],
+            title: `Proposta Comercial ${proposalNum} (ver ${versao})`,
             text: message,
-            url: publicUrl,
           })
-          setIsSharingPdf(false)
+          setIsProcessingShare(false)
           return
-        } catch (_) {
-          // Usuário cancelou ou navegador não completou o share
+        } catch (shareErr: any) {
+          // Se o usuário cancelou a folha de compartilhamento nativa
+          if (shareErr?.name === 'AbortError') {
+            setIsProcessingShare(false)
+            return
+          }
+          console.warn('Erro na chamada nativa do Web Share, acionando fallback:', shareErr)
         }
       }
-    } catch (err) {
-      console.warn('Erro ao compartilhar PDF:', err)
+
+      // FALLBACK (desktop ou navegadores sem suporte a files no share):
+      // 1. Baixar o PDF timbrado automaticamente
+      triggerPdfDownload(pdfFile)
+      // 2. Abrir wa.me com a mensagem pronta
+      openWhatsAppUrl()
+      // 3. Exibir aviso na tela orientando anexar o PDF baixado
+      setShowFallbackNotice(true)
+    } catch (err: any) {
+      console.error('Erro ao processar envio WhatsApp:', err)
+      // Se falhar a geração de PDF, ainda garante a abertura do WhatsApp com a mensagem e link
+      openWhatsAppUrl()
+      setShowFallbackNotice(true)
     } finally {
-      setIsSharingPdf(false)
+      setIsProcessingShare(false)
     }
   }
 
-  const handleNativeShare = async () => {
-    if (!canNativeShare) return
+  // Download manual direto do PDF timbrado
+  const handleDownloadOnlyPdf = async () => {
+    setIsProcessingShare(true)
     try {
-      await navigator.share({
-        title: `Proposta RD ${proposalNum}`,
-        text: message,
-        url: publicUrl,
-      })
-    } catch (_) {
-      // Ignora cancelamento do usuário
+      const pdfFile = await buildProposalPdfFile()
+      triggerPdfDownload(pdfFile)
+    } catch (err) {
+      console.error('Falha ao baixar PDF:', err)
+    } finally {
+      setIsProcessingShare(false)
     }
   }
 
@@ -334,32 +361,30 @@ export const WhatsAppShareDialog: React.FC<WhatsAppShareDialogProps> = ({
             />
           </div>
 
-          {/* Atalho de PDF Oficial */}
-          <div className="p-2.5 bg-blue-50/60 border border-blue-200/80 rounded-lg flex items-center justify-between gap-2">
+          {/* Atalho de PDF Timbrado Oficial */}
+          <div className="p-2.5 bg-blue-50/70 border border-blue-200/90 rounded-lg flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <FileDown className="h-4 w-4 text-blue-700 shrink-0" />
               <div className="text-[11px] text-blue-900 leading-tight">
-                <span className="font-semibold">PDF Oficial RD</span>
+                <span className="font-semibold">PDF Timbrado Oficial RD</span>
                 <p className="text-[10px] text-blue-700">
-                  Layout timbrado completo com itens, condições comerciais e rodapé
+                  Gerado automaticamente com logo, itens detalhados e condições comerciais
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-1">
-              {canNativeShare && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={isSharingPdf}
-                  onClick={handleShareOfficialPdf}
-                  className="h-7 text-xs bg-white border-blue-300 text-blue-900 hover:bg-blue-50 shrink-0"
-                  title="Compartilhar no celular com arquivo"
-                >
-                  <Share2 className="h-3 w-3 mr-1" />
-                  Compartilhar
-                </Button>
-              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isProcessingShare}
+                onClick={handleDownloadOnlyPdf}
+                className="h-7 text-xs bg-white border-blue-300 text-blue-900 hover:bg-blue-50 shrink-0"
+                title="Baixar PDF timbrado no dispositivo"
+              >
+                <FileDown className="h-3 w-3 mr-1 text-blue-700" />
+                Baixar PDF
+              </Button>
               {onPrintPdf && (
                 <Button
                   type="button"
@@ -367,38 +392,63 @@ export const WhatsAppShareDialog: React.FC<WhatsAppShareDialogProps> = ({
                   size="sm"
                   onClick={onPrintPdf}
                   className="h-7 text-xs bg-white border-blue-300 text-blue-900 hover:bg-blue-50 shrink-0"
+                  title="Abrir prévia timbrada de impressão"
                 >
                   <Printer className="h-3 w-3 mr-1" />
-                  Visualizar / Salvar PDF
+                  Prévia RD
                 </Button>
               )}
             </div>
           </div>
+
+          {/* Aviso claro quando ocorre fallback no desktop / sem Web Share com arquivos */}
+          {showFallbackNotice && (
+            <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg flex items-start gap-2.5 text-xs text-amber-900 animate-fade-in-up">
+              <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <span>PDF baixado e WhatsApp aberto!</span>
+                  <Badge
+                    variant="outline"
+                    className="text-[9px] px-1 py-0 border-amber-400 bg-amber-100 text-amber-900"
+                  >
+                    Ação necessária
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-amber-800 leading-relaxed">
+                  O arquivo{' '}
+                  <strong>
+                    Proposta_RD_{proposalNum.replace(/[^a-zA-Z0-9_-]/g, '_')}_v{versao}.pdf
+                  </strong>{' '}
+                  foi salvo na sua pasta de Downloads. No WhatsApp Web aberto,{' '}
+                  <strong>basta clicar no ícone de clipe 📎 e anexar o PDF baixado</strong> junto
+                  com a mensagem pronta.
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         <DialogFooter className="flex flex-col sm:flex-row gap-2 mt-2 pt-2 border-t border-slate-100">
-          {canNativeShare && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleNativeShare}
-              className="w-full sm:w-auto text-xs h-9 text-slate-700"
-            >
-              <Smartphone className="h-3.5 w-3.5 mr-1.5 text-teal-600" />
-              Compartilhar no Celular
-            </Button>
-          )}
-
           <Button
             type="button"
             variant="default"
             size="sm"
-            onClick={handleOpenWhatsApp}
+            disabled={isProcessingShare}
+            onClick={handleShareWhatsApp}
             className="w-full sm:flex-1 text-xs h-9 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-xs"
           >
-            <Share2 className="h-3.5 w-3.5 mr-1.5" />
-            Enviar pelo WhatsApp
+            {isProcessingShare ? (
+              <>
+                <FileCheck className="h-3.5 w-3.5 mr-1.5 animate-pulse" />
+                Gerando PDF & Abrindo WhatsApp...
+              </>
+            ) : (
+              <>
+                <Share2 className="h-3.5 w-3.5 mr-1.5" />
+                Compartilhar no WhatsApp com PDF Anexado
+              </>
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>
