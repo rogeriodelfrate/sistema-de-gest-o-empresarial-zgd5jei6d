@@ -44,6 +44,7 @@ import ExpenseForm from '@/pages/financial/ExpenseForm'
 
 import FiscalModule from '@/pages/fiscal/FiscalModule'
 import SettingsPage from '@/pages/settings/SettingsPage'
+import PublicProposalApprovalPage from '@/pages/proposals/PublicProposalApprovalPage'
 import NotFound from '@/pages/NotFound'
 
 // Novos Módulos RD
@@ -62,6 +63,9 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <Routes>
+          {/* Public Approval & Shared Document Routes (sem autenticação) */}
+          <Route path="/proposta/:token" element={<PublicProposalApprovalPage />} />
+
           {/* Public Auth Routes */}
           <Route element={<PublicRoute />}>
             <Route path="/login" element={<Login />} />

@@ -164,6 +164,8 @@ routerAdd(
       try {
         if (e.auth) {
           authUserId = e.auth.id
+        } else if (e.requestInfo && e.requestInfo().auth) {
+          authUserId = e.requestInfo().auth.id
         }
       } catch (_) {}
 

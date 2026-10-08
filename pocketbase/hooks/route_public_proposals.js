@@ -3,21 +3,42 @@
 // Permite que clientes acessem via token único sem autenticação
 
 routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
-  const token = e.request.pathValue('token')
+  let token = ''
+  try {
+    token = e.request.pathValue('token')
+  } catch (_) {}
+  if (!token) {
+    try {
+      token =
+        (e.requestInfo && e.requestInfo().pathParams && e.requestInfo().pathParams.token) || ''
+    } catch (_) {}
+  }
   if (!token) {
     return e.json(400, { ok: false, message: 'Token não fornecido' })
   }
 
-  const app = e.app
+  const app = typeof $app !== 'undefined' ? $app : e.app
 
   let proposal = null
   try {
     const list = app.findRecordsByFilter('proposals', `public_token = "${token}"`, '-created', 1, 0)
-    if (list.length > 0) {
+    if (list && list.length > 0) {
       proposal = list[0]
     }
   } catch (err) {
-    return e.json(500, { ok: false, message: 'Erro ao buscar proposta: ' + err.message })
+    // Tentar buscar por ID caso token seja o ID da proposta
+    try {
+      proposal = app.findRecordById('proposals', token)
+    } catch (_) {
+      return e.json(500, { ok: false, message: 'Erro ao buscar proposta: ' + err.message })
+    }
+  }
+
+  if (!proposal) {
+    // Tentar fallback por ID caso o token passado seja o id
+    try {
+      proposal = app.findRecordById('proposals', token)
+    } catch (_) {}
   }
 
   if (!proposal) {
@@ -159,41 +180,68 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
 
 // POST: Aceitar ou Recusar proposta
 routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
-  const token = e.request.pathValue('token')
+  let token = ''
+  try {
+    token = e.request.pathValue('token')
+  } catch (_) {}
+  if (!token) {
+    try {
+      token =
+        (e.requestInfo && e.requestInfo().pathParams && e.requestInfo().pathParams.token) || ''
+    } catch (_) {}
+  }
   if (!token) {
     return e.json(400, { ok: false, message: 'Token não fornecido' })
   }
 
   let body = {}
   try {
-    const rawBody = e.request.body
-    if (rawBody) {
-      body = JSON.parse(rawBody)
+    if (e.requestInfo && e.requestInfo().body) {
+      body = e.requestInfo().body
     }
-  } catch (_) {
+  } catch (_) {}
+  if (!body || Object.keys(body).length === 0) {
     try {
-      body = e.request.body || {}
-    } catch (__) {}
+      const rawBody = e.request.body
+      if (typeof rawBody === 'string') {
+        body = JSON.parse(rawBody)
+      } else if (rawBody) {
+        body = rawBody
+      }
+    } catch (_) {}
   }
 
   const acao = body.acao // 'aceitar' | 'recusar'
   const motivo = body.motivo || ''
-  const clientIp = e.request.remoteAddr || ''
+  let clientIp = ''
+  try {
+    clientIp = (e.request && e.request.remoteAddr) || (e.realIP && e.realIP()) || ''
+  } catch (_) {}
 
   if (acao !== 'aceitar' && acao !== 'recusar') {
     return e.json(400, { ok: false, message: 'Ação inválida. Use "aceitar" ou "recusar".' })
   }
 
-  const app = e.app
+  const app = typeof $app !== 'undefined' ? $app : e.app
 
   let proposal = null
   try {
     const list = app.findRecordsByFilter('proposals', `public_token = "${token}"`, '-created', 1, 0)
-    if (list.length > 0) {
+    if (list && list.length > 0) {
       proposal = list[0]
     }
   } catch (err) {
-    return e.json(500, { ok: false, message: 'Erro ao buscar proposta: ' + err.message })
+    try {
+      proposal = app.findRecordById('proposals', token)
+    } catch (_) {
+      return e.json(500, { ok: false, message: 'Erro ao buscar proposta: ' + err.message })
+    }
+  }
+
+  if (!proposal) {
+    try {
+      proposal = app.findRecordById('proposals', token)
+    } catch (_) {}
   }
 
   if (!proposal) {

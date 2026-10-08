@@ -359,16 +359,24 @@ export default function ProposalsList() {
 
   // ORDENAÇÃO AGRUPADA: As versões de um mesmo número devem aparecer agrupadas/adjacentes na listagem
   // Ordenadas primariamente por número do projeto (sequência decrescente para os mais recentes primeiro)
-  // e secundariamente por versão desc (ex: 1.2, 1.1, 1.0)
+  // e secundariamente por versão desc (ex: 1.2 -> 1.1 -> 1.0)
   const filtered = [...rawFiltered].sort((a, b) => {
     const parsedA = parseProposalNumber(a.numero || '')
     const parsedB = parseProposalNumber(b.numero || '')
 
-    // Se tiverem mesmo número e ano: ordenar por versão (descendente: 1.2 -> 1.1 -> 1.0)
+    // Se tiverem mesmo número e ano: ordenar por versão (descendente: 1.6 -> 1.1 -> 1.0)
     if (parsedA && parsedB && parsedA.seq === parsedB.seq && parsedA.year === parsedB.year) {
-      const verA = parseFloat(a.versao || '1.0') || 0
-      const verB = parseFloat(b.versao || '1.0') || 0
-      return verB - verA
+      const cleanVerA = (a.versao || '1.0').replace(/^v(er)?\s*/i, '')
+      const cleanVerB = (b.versao || '1.0').replace(/^v(er)?\s*/i, '')
+      const partsA = cleanVerA.split('.').map((p) => parseInt(p, 10) || 0)
+      const partsB = cleanVerB.split('.').map((p) => parseInt(p, 10) || 0)
+      const majorA = partsA[0] || 1
+      const majorB = partsB[0] || 1
+      if (majorA !== majorB) return majorB - majorA
+      const minorA = partsA[1] || 0
+      const minorB = partsB[1] || 0
+      if (minorA !== minorB) return minorB - minorA
+      return new Date(b.created || '').getTime() - new Date(a.created || '').getTime()
     }
 
     // Se anos diferentes: ano mais recente primeiro
@@ -385,7 +393,7 @@ export default function ProposalsList() {
     if (a.numero === b.numero) {
       const verA = parseFloat(a.versao || '1.0') || 0
       const verB = parseFloat(b.versao || '1.0') || 0
-      return verB - verA
+      if (verA !== verB) return verB - verA
     }
 
     // Fallback por data de criação
