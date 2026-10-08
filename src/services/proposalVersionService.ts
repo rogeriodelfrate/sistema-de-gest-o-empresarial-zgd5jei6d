@@ -374,6 +374,7 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     observation,
   } = params
 
+  // Se chamado em contexto de fallback mas o caller quiser criar diretamente no client, respeitar.
   // 1. Tentar primeiro via endpoint atômico do servidor
   try {
     const endpResult = await createProposalVariationEndpoint(proposalId)

@@ -388,6 +388,10 @@ export interface ProposalModel extends RecordModel {
   historico_versoes?: ProposalVersionSnapshot[]
   proposta_pai?: string
   cliente?: string
+  public_token?: string
+  respondido_em?: string
+  motivo_recusa?: string
+  cliente_ip?: string
   descricao?: string
   valor?: number
   data?: string

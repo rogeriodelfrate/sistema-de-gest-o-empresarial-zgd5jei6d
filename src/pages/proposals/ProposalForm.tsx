@@ -70,7 +70,9 @@ import {
   Copy,
   GitBranch,
   AlertCircle,
+  Share2,
 } from 'lucide-react'
+import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 
@@ -171,6 +173,7 @@ export default function ProposalForm() {
   const [siblingVersions, setSiblingVersions] = useState<ProposalModel[]>([])
   const [duplicateOpen, setDuplicateOpen] = useState(false)
   const [numberConflict, setNumberConflict] = useState(false)
+  const [whatsappShareOpen, setWhatsappShareOpen] = useState(false)
 
   // Ambientes / Sistemas estruturados (funcionalidade completa de Orçamento)
   const [environments, setEnvironments] = useState<FormEnvironment[]>([
@@ -1223,6 +1226,20 @@ export default function ProposalForm() {
             </Button>
           )}
 
+          {isEditing && loadedProposal && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setWhatsappShareOpen(true)}
+              className="text-xs border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold shadow-2xs flex items-center gap-1.5"
+              title="Compartilhar proposta por WhatsApp com PDF e Link de Aceite/Recusa"
+            >
+              <Share2 className="h-3.5 w-3.5 text-emerald-700" />
+              <span>WhatsApp</span>
+            </Button>
+          )}
+
           <Button
             type="button"
             variant="outline"
@@ -2245,6 +2262,21 @@ export default function ProposalForm() {
           onSuccess={(duplicated) => {
             navigate(`/propostas-contratos/${duplicated.id}/editar`)
           }}
+        />
+      )}
+
+      {/* Modal de Compartilhamento WhatsApp */}
+      {loadedProposal && (
+        <WhatsAppShareDialog
+          open={whatsappShareOpen}
+          onOpenChange={setWhatsappShareOpen}
+          proposal={{
+            ...loadedProposal,
+            ...formData,
+            valor: summary.totalGeral,
+          }}
+          client={selectedCustomer}
+          onPrintPdf={() => setPreviewOpen(true)}
         />
       )}
 

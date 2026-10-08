@@ -42,7 +42,9 @@ import {
   Check,
   User,
   ArchiveX,
+  Share2,
 } from 'lucide-react'
+import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -285,6 +287,8 @@ export default function ProposalsList() {
     }
     return true
   })
+
+  const [whatsappShareTarget, setWhatsappShareTarget] = useState<ProposalModel | null>(null)
 
   // Agrupamento por número para identificar variações do mesmo projeto e a versão mais recente
   // Mapeia numero -> lista de propostas com esse numero (ordenadas por versão asc/desc)
@@ -800,6 +804,17 @@ export default function ProposalsList() {
                               <CheckCircle2 className="mr-1 h-3 w-3" /> Gerar Contrato
                             </Button>
                           )}
+                        {!isDiscarded && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setWhatsappShareTarget(p)}
+                            title="Compartilhar por WhatsApp (PDF e link com aprovação online)"
+                            className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
+                          >
+                            <Share2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                         {hasPermission('propostas_contratos', 'editar') && (
                           <Link
                             to={`/propostas-contratos/${p.id}/editar`}
@@ -881,6 +896,20 @@ export default function ProposalsList() {
           </div>
         </CardContent>
       </Card>
+
+      {/* WhatsApp Share Dialog */}
+      {whatsappShareTarget && (
+        <WhatsAppShareDialog
+          open={Boolean(whatsappShareTarget)}
+          onOpenChange={(open) => !open && setWhatsappShareTarget(null)}
+          proposal={whatsappShareTarget}
+          client={whatsappShareTarget.expand?.cliente}
+          onPrintPdf={() => {
+            // Abrir formulário ou janela de impressão
+            window.open(`/propostas-contratos/${whatsappShareTarget.id}/editar`, '_blank')
+          }}
+        />
+      )}
 
       {/* Duplicate Dialog */}
       <DuplicateProposalDialog

@@ -22,7 +22,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { BUILD_INFO } from '@/lib/pwa-register'
+import { BUILD_INFO, forceAppUpdate } from '@/lib/pwa-register'
 import { detectDeviceAndBrowser } from '@/lib/pwa-device'
 import { formatDateTime } from '@/lib/formatters'
 import { rdLogoUrl } from '@/assets/logo'
@@ -41,6 +41,7 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
   companyName = 'RD ENGENHARIA',
 }) => {
   const [copied, setCopied] = useState(false)
+  const [isUpdating, setIsUpdating] = useState(false)
   const [swStatus, setSwStatus] = useState<'checking' | 'active' | 'installing' | 'unsupported'>(
     'checking',
   )
@@ -110,21 +111,12 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
       .catch(() => {})
   }
 
-  const handleForceReload = () => {
-    if (typeof window !== 'undefined') {
-      // Se houver service worker, forçar checagem e recarregar
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker
-          .getRegistration()
-          .then((reg) => {
-            reg?.update().catch(() => {})
-          })
-          .finally(() => {
-            window.location.reload()
-          })
-      } else {
-        window.location.reload()
-      }
+  const handleForceReload = async () => {
+    setIsUpdating(true)
+    try {
+      await forceAppUpdate()
+    } catch {
+      window.location.reload()
     }
   }
 
@@ -294,12 +286,15 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
             type="button"
             variant="default"
             size="sm"
+            disabled={isUpdating}
             onClick={handleForceReload}
-            className="flex-1 text-xs h-9 bg-slate-900 hover:bg-slate-800 text-white"
-            title="Recarregar o aplicativo para buscar versão mais recente"
+            className="flex-1 text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white font-medium shadow-xs"
+            title="Forçar busca da versão mais recente e limpar caches obsoletos"
           >
-            <RefreshCw className="h-3.5 w-3.5 mr-1.5 text-teal-400" />
-            <span>Recarregar App</span>
+            <RefreshCw
+              className={`h-3.5 w-3.5 mr-1.5 ${isUpdating ? 'animate-spin' : 'text-teal-200'}`}
+            />
+            <span>{isUpdating ? 'Atualizando...' : 'Recarregar / Atualizar'}</span>
           </Button>
         </div>
       </DialogContent>

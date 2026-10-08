@@ -8,7 +8,7 @@
  * 4. Navegação offline: serve index.html (App Shell SPA) para navegação caso a rede caia
  */
 
-const APP_VERSION = '0.0.54'
+const APP_VERSION = '0.0.55'
 const CACHE_VERSION = `rd-gestao-v${APP_VERSION}`
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`
@@ -106,32 +106,27 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 4. Navegações HTML (SPA): Network-First com fallback para o index.html em cache (App Shell Offline)
-  if (request.mode === 'navigate') {
+  // 4. Navegações HTML (SPA): NETWORK-FIRST ESTRITO com cache: 'no-store'
+  // NUNCA cacheia index.html para que atualizações de build entrem imediatamente no celular
+  if (request.mode === 'navigate' || request.destination === 'document') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.ok) {
-            const copy = networkResponse.clone()
-            caches.open(CACHE_STATIC_NAME).then((cache) => cache.put(request, copy))
-          }
           return networkResponse
         })
         .catch(async () => {
+          // Se offline, tenta usar o fallback do app shell
           const cached = await caches.match(request)
           if (cached) return cached
-
-          // Fallback para o index.html da raiz (SPA)
           const indexHtml = await caches.match('/index.html')
           if (indexHtml) return indexHtml
-
-          const root = await caches.match('/')
-          if (root) return root
-
-          return new Response('Offline: Aplicativo RD Gestão não pôde carregar.', {
-            status: 503,
-            headers: { 'Content-Type': 'text/html; charset=utf-8' },
-          })
+          return new Response(
+            'Offline: Conecte-se à internet para carregar o aplicativo RD Gestão.',
+            {
+              status: 503,
+              headers: { 'Content-Type': 'text/html; charset=utf-8' },
+            },
+          )
         }),
     )
     return
