@@ -164,6 +164,7 @@ export default function ProposalForm() {
   const [initialSnapshot, setInitialSnapshot] = useState<string>('')
   const [loadedProposal, setLoadedProposal] = useState<ProposalModel | null>(null)
   const [versionConfirmOpen, setVersionConfirmOpen] = useState(false)
+  const [variationConfirmOpen, setVariationConfirmOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [versionCount, setVersionCount] = useState<number>(1)
   const [siblingVersions, setSiblingVersions] = useState<ProposalModel[]>([])
@@ -881,11 +882,16 @@ export default function ProposalForm() {
   const executeSave = async (targetVersion: string, isNewVersion: boolean) => {
     setSaving(true)
     setVersionConfirmOpen(false)
+    setVariationConfirmOpen(false)
     try {
       let savedProposal: ProposalModel
 
       // SE FOR NOVA VERSÃO: EXECUTAR FLUXO PASSO 1 & 2 EM ORDEM ESTRITA
-      if (isEditing && id && isNewVersion && loadedProposal) {
+      if (isNewVersion) {
+        if (!isEditing || !id || !loadedProposal) {
+          throw new Error('Não é possível criar uma nova variação sem um documento base carregado.')
+        }
+
         const previousVersionNum = loadedProposal.versao || '1.0'
 
         // Coletar itens anteriores com prioridade (banco ou snapshot inicial original)
@@ -1236,9 +1242,9 @@ export default function ProposalForm() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setVersionConfirmOpen(true)}
+              onClick={() => setVariationConfirmOpen(true)}
               className="text-xs border-teal-300 bg-teal-50/80 hover:bg-teal-100 text-teal-900 font-bold shadow-2xs flex items-center gap-1.5"
-              title="Gerar nova variação deste mesmo projeto mantendo o número"
+              title="Gerar nova variação deste mesmo projeto preservando a versão atual intacta"
             >
               <Plus className="h-4 w-4 text-teal-700" />
               <span>Nova Variação (ver {nextCalculatedVersion})</span>
@@ -1352,7 +1358,7 @@ export default function ProposalForm() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setVersionConfirmOpen(true)}
+              onClick={() => setVariationConfirmOpen(true)}
               className="h-8 text-xs border-teal-300 bg-white text-teal-900 hover:bg-teal-50 font-medium shadow-2xs"
               title="Salvar alterações e gerar nova variação mantendo a atual intacta"
             >
@@ -2220,7 +2226,7 @@ export default function ProposalForm() {
         </div>
       </div>
 
-      {/* Modal de Confirmação de Versão ao Salvar Alteração */}
+      {/* Modal de Confirmação de Versão ao Salvar Alteração (Salvar Proposta com modificações) */}
       <SaveVersionConfirmDialog
         open={versionConfirmOpen}
         onOpenChange={setVersionConfirmOpen}
@@ -2229,6 +2235,19 @@ export default function ProposalForm() {
         proposalNumber={formData.numero}
         saving={saving}
         onSaveKeepVersion={() => executeSave(formData.versao || '1.0', false)}
+        onSaveNewVersion={() => executeSave(nextCalculatedVersion, true)}
+        onOpenHistory={() => setHistoryOpen(true)}
+      />
+
+      {/* Modal Exclusivo de Confirmação para Criação de Nova Variação (Botão "Nova Variação") */}
+      <SaveVersionConfirmDialog
+        open={variationConfirmOpen}
+        onOpenChange={setVariationConfirmOpen}
+        currentVersion={formData.versao || '1.0'}
+        nextVersion={nextCalculatedVersion}
+        proposalNumber={formData.numero}
+        saving={saving}
+        variationOnly={true}
         onSaveNewVersion={() => executeSave(nextCalculatedVersion, true)}
         onOpenHistory={() => setHistoryOpen(true)}
       />

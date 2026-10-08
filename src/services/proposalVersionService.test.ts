@@ -81,7 +81,121 @@ describe('proposalVersionService', () => {
   })
 
   describe('archiveOldAndAdvanceNewVersion', () => {
-    it('uses form items and edited values when form has items', async () => {
+    it('(a) Nova Variação sem edições → nova proposta criada via create com itens copiados do banco e valores recalculados, original intacta com ID próprio', async () => {
+      const dbOrigItems = [
+        {
+          id: 'item-db-1',
+          ambiente: 'Entrada',
+          grupo_nome: 'CFTV',
+          sistema_nome: 'CFTV',
+          produto: 'prod-cam-1',
+          nome_item: 'Câmera Bullet HD',
+          quantidade: 4,
+          preco_unitario: 300,
+          desconto_percentual: 0,
+          subtotal: 1200,
+          tipo_item: 'produto',
+        },
+      ]
+
+      const createdQuote = { id: 'quote-auto-2', numero: '262/26', versao: '1.1' }
+      const createdProposal = {
+        id: 'prop-sibling-2',
+        numero: '262/26',
+        versao: '1.1',
+        valor: 1200,
+        status: 'Rascunho',
+      }
+
+      const pbCollectionsMap: Record<string, any> = {
+        proposal_versions: {
+          getFirstListItem: vi.fn().mockRejectedValue(new Error('Not found')),
+          create: vi.fn().mockResolvedValue({ id: 'snapshot-rec-auto' }),
+          getFullList: vi.fn().mockResolvedValue([]),
+        },
+        quotes: {
+          create: vi.fn().mockResolvedValue(createdQuote),
+          getOne: vi.fn().mockResolvedValue({ id: 'quote-orig-1', cliente: 'cust-1' }),
+          getFullList: vi.fn().mockResolvedValue([]),
+        },
+        quote_items: {
+          create: vi
+            .fn()
+            .mockImplementation((p) => Promise.resolve({ id: 'qi-' + Math.random(), ...p })),
+          getFullList: vi.fn().mockResolvedValue(dbOrigItems),
+        },
+        proposals: {
+          create: vi.fn().mockResolvedValue(createdProposal),
+          getOne: vi.fn().mockResolvedValue({
+            id: 'prop-original-1',
+            numero: '262/26',
+            versao: '1.0',
+            cliente: 'cust-1',
+            orcamento_origem: 'quote-orig-1',
+            valor: 1200,
+          }),
+          update: vi.fn(), // Nunca deve ser chamado!
+        },
+      }
+
+      vi.spyOn(pb, 'collection').mockImplementation((colName: string) => {
+        return pbCollectionsMap[colName]
+      })
+
+      // Chamada sem edições na tela (newEnvironments vazio)
+      const result = await archiveOldAndAdvanceNewVersion({
+        proposalId: 'prop-original-1',
+        proposalNumber: '262/26',
+        currentVersion: '1.0',
+        nextVersion: '1.1',
+        oldProposalData: {
+          cliente: 'cust-1',
+          descricao: 'TAG Veicular',
+          valor: 1200,
+          orcamento_origem: 'quote-orig-1',
+        },
+        oldItems: [],
+        oldTotalValue: 1200,
+        newFormData: {
+          cliente: 'cust-1',
+          descricao: 'TAG Veicular',
+        },
+        newEnvironments: [], // Sem edições
+        newTotalGeral: 0,
+        userId: 'user-1',
+      })
+
+      // Proposta original NUNCA deve sofrer update destrutivo
+      expect(pbCollectionsMap.proposals.update).not.toHaveBeenCalled()
+
+      // Nova proposta deve ser criada via create autônomo
+      expect(pbCollectionsMap.proposals.create).toHaveBeenCalledTimes(1)
+      expect(pbCollectionsMap.proposals.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          numero: '262/26',
+          versao: '1.1',
+          proposta_pai: 'prop-original-1',
+          orcamento_origem: 'quote-auto-2',
+          valor: 1200,
+        }),
+        expect.any(Object),
+      )
+
+      // Itens criados a partir do banco original
+      expect(pbCollectionsMap.quote_items.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orcamento: 'quote-auto-2',
+          nome_item: 'Câmera Bullet HD',
+          subtotal: 1200,
+        }),
+      )
+
+      expect(result.proposal.id).toBe('prop-sibling-2')
+      expect(result.archivedVersion).toBe('1.0')
+      expect(result.newVersion).toBe('1.1')
+    })
+
+    it('(b) Nova Variação com edições parciais → itens da tela prevalecem', async () => {
       const createdQuote = { id: 'quote-new-123', numero: '260/26', versao: '1.1' }
       const createdItem = { id: 'qi-1' }
       const createdProposal = {
@@ -326,7 +440,7 @@ describe('proposalVersionService', () => {
       )
     })
 
-    it('aborts and throws error if original proposal had items but new version failed to copy any item', async () => {
+    it('(c) falha de cópia → erro propagado visível, nada sobrescrito', async () => {
       const dbOrigItems = [
         {
           id: 'item-db-1',
@@ -339,11 +453,13 @@ describe('proposalVersionService', () => {
         proposal_versions: {
           getFirstListItem: vi.fn().mockRejectedValue(new Error('Not found')),
           create: vi.fn().mockResolvedValue({ id: 'snapshot-rec' }),
+          getFullList: vi.fn().mockResolvedValue([]),
         },
         quotes: {
           create: vi.fn().mockResolvedValue({ id: 'quote-fail' }),
           delete: vi.fn().mockResolvedValue({}),
           getOne: vi.fn().mockResolvedValue({ id: 'quote-orig' }),
+          getFullList: vi.fn().mockResolvedValue([]),
         },
         quote_items: {
           // Simulamos que a busca dos itens da quote falha e oldItems é vazio
@@ -356,6 +472,7 @@ describe('proposalVersionService', () => {
             numero: '300/26',
             orcamento_origem: 'quote-orig',
           }),
+          update: vi.fn(), // Nunca pode ser chamado
         },
       }
 
@@ -377,6 +494,106 @@ describe('proposalVersionService', () => {
           newTotalGeral: 0,
         }),
       ).rejects.toThrow('Não foi possível copiar os itens da versão anterior')
+
+      // Garantir que a proposta original jamais foi alterada/sobrescrita
+      expect(pbCollectionsMap.proposals.update).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('restoreProposalVersion', () => {
+    it('creates a new autonomous proposal and quote without patching the current proposal', async () => {
+      const currentProposal: any = {
+        id: 'prop-current-id',
+        numero: '262/26',
+        versao: '1.2',
+        cliente: 'cust-1',
+        descricao: 'TAG Veicular',
+        valor: 5000,
+        historico_versoes: [],
+      }
+
+      const sourceVersionRecord: any = {
+        id: 'ver-rec-1',
+        versao: '1.0',
+        valor_total: 3000,
+        snapshot_proposta: {
+          cliente: 'cust-1',
+          descricao: 'TAG Veicular v1.0',
+          valor: 3000,
+        },
+        snapshot_itens: [
+          {
+            nome_item: 'Antena UHF v1',
+            quantidade: 2,
+            preco_unitario: 1500,
+            subtotal: 3000,
+          },
+        ],
+      }
+
+      const createdQuote = { id: 'quote-restored-new', numero: '262/26', versao: '1.3' }
+      const createdProposal = {
+        id: 'prop-restored-new',
+        numero: '262/26',
+        versao: '1.3',
+        valor: 3000,
+      }
+
+      const pbCollectionsMap: Record<string, any> = {
+        proposals: {
+          create: vi.fn().mockResolvedValue(createdProposal),
+          update: vi.fn(), // NUNCA deve ser chamado
+          getFullList: vi
+            .fn()
+            .mockResolvedValue([{ id: 'prop-current-id', numero: '262/26', versao: '1.2' }]),
+        },
+        quotes: {
+          create: vi.fn().mockResolvedValue(createdQuote),
+          update: vi.fn(), // NUNCA deve ser chamado
+        },
+        quote_items: {
+          create: vi
+            .fn()
+            .mockImplementation((p) => Promise.resolve({ id: 'qi-' + Math.random(), ...p })),
+        },
+        proposal_versions: {
+          getFirstListItem: vi.fn().mockRejectedValue(new Error('Not found')),
+          create: vi.fn().mockResolvedValue({ id: 'snap-new' }),
+        },
+      }
+
+      vi.spyOn(pb, 'collection').mockImplementation((colName: string) => {
+        return pbCollectionsMap[colName]
+      })
+
+      const res = await restoreProposalVersion({
+        currentProposal,
+        sourceVersionRecord,
+        userId: 'user-restore',
+        userName: 'Admin',
+      })
+
+      // Proposta e Quote atuais NÃO sofrem update
+      expect(pbCollectionsMap.proposals.update).not.toHaveBeenCalled()
+      expect(pbCollectionsMap.quotes.update).not.toHaveBeenCalled()
+
+      // Nova proposta e quote são criadas
+      expect(pbCollectionsMap.proposals.create).toHaveBeenCalledTimes(1)
+      expect(pbCollectionsMap.quotes.create).toHaveBeenCalledTimes(1)
+
+      expect(pbCollectionsMap.proposals.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          numero: '262/26',
+          versao: '1.3',
+          proposta_pai: 'prop-current-id',
+          orcamento_origem: 'quote-restored-new',
+          valor: 3000,
+        }),
+        expect.any(Object),
+      )
+
+      expect(res.newProposal.id).toBe('prop-restored-new')
+      expect(res.newVersion).toBe('1.3')
     })
   })
 
