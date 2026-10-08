@@ -1,6 +1,9 @@
 /**
- * Registro seguro e simplificado do Service Worker no navegador
+ * Registro seguro e simplificado do Service Worker no navegador com detecção
+ * e recarregamento automático de nova versão de build
  */
+export const APP_VERSION = '0.0.51'
+
 export function registerServiceWorker() {
   if (typeof window === 'undefined') return
 
@@ -9,21 +12,32 @@ export function registerServiceWorker() {
       navigator.serviceWorker
         .register('/sw.js', { scope: '/' })
         .then((registration) => {
-          // Verificar imediatamente se há uma versão mais recente do sw.js
+          // Checar se há versão mais recente imediatamente
           registration.update().catch(() => {})
 
-          // Escuta por atualizações do SW
+          // Checar periodicamente a cada 10 minutos se há novo bundle
+          setInterval(
+            () => {
+              registration.update().catch(() => {})
+            },
+            10 * 60 * 1000,
+          )
+
+          // Escuta por novas versões
           registration.addEventListener('updatefound', () => {
             const installingWorker = registration.installing
             if (installingWorker) {
               installingWorker.addEventListener('statechange', () => {
                 if (installingWorker.state === 'installed') {
                   if (navigator.serviceWorker.controller) {
-                    console.log('[PWA] Nova versão do app disponível.')
-                    // Dispara ativação imediata
+                    console.log('[PWA] Nova versão do app disponível. Aplicando atualização...')
                     installingWorker.postMessage({ type: 'SKIP_WAITING' })
-                  } else {
-                    console.log('[PWA] Aplicativo pronto para uso offline.')
+                    // Notificar app via evento CustomEvent
+                    window.dispatchEvent(
+                      new CustomEvent('pwa-update-available', {
+                        detail: { version: APP_VERSION },
+                      }),
+                    )
                   }
                 }
               })
@@ -34,12 +48,14 @@ export function registerServiceWorker() {
           console.warn('[PWA] Falha ao registrar Service Worker:', err)
         })
 
-      // Recarrega automaticamente caso o controller do SW mude para a nova versão
+      // Recarrega automaticamente caso o controller do SW mude para a nova versão (apenas uma vez)
       let refreshing = false
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (!refreshing) {
           refreshing = true
-          console.log('[PWA] Novo Service Worker ativado.')
+          console.log('[PWA] Novo Service Worker ativado — recarregando para o novo bundle...')
+          // Se o usuário não estiver preenchendo formulário ativo não salvo, ou recarrega direto
+          window.location.reload()
         }
       })
     })

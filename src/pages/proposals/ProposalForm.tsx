@@ -27,6 +27,7 @@ import { generateReceivablesForProposal } from '@/services/financialReceivablesS
 import {
   saveProposalVersionSnapshot,
   archiveOldAndAdvanceNewVersion,
+  createProposalVariationEndpoint,
   listProposalVersions,
   listSiblingProposalVersions,
 } from '@/services/proposalVersionService'
@@ -886,7 +887,7 @@ export default function ProposalForm() {
     try {
       let savedProposal: ProposalModel
 
-      // SE FOR NOVA VERSÃO: EXECUTAR FLUXO PASSO 1 & 2 EM ORDEM ESTRITA
+      // SE FOR NOVA VERSÃO: EXECUTAR FLUXO ATÔMICO NO BACKEND VIA ENDPOINT DEDICADO
       if (isNewVersion) {
         if (!isEditing || !id || !loadedProposal) {
           throw new Error('Não é possível criar uma nova variação sem um documento base carregado.')
@@ -894,126 +895,22 @@ export default function ProposalForm() {
 
         const previousVersionNum = loadedProposal.versao || '1.0'
 
-        // Coletar itens anteriores com prioridade (banco ou snapshot inicial original)
-        let previousItems: any[] = []
-        if (loadedProposal.orcamento_origem) {
-          try {
-            const prevQuoteItems = await pb.collection('quote_items').getFullList({
-              filter: `orcamento = "${loadedProposal.orcamento_origem}"`,
-              sort: 'created',
-            })
-            if (prevQuoteItems.length > 0) {
-              previousItems = prevQuoteItems.map((pi: any) => ({
-                id: pi.id,
-                orcamento: pi.orcamento,
-                ambiente: pi.ambiente,
-                grupo_nome: pi.grupo_nome,
-                sistema_id: pi.sistema_id,
-                sistema_nome: pi.sistema_nome,
-                produto: pi.produto,
-                nome_item: pi.nome_item,
-                quantidade: pi.quantidade,
-                preco_unitario: pi.preco_unitario,
-                desconto_percentual: pi.desconto_percentual,
-                subtotal: pi.subtotal,
-                tipo_item: pi.tipo_item,
-              }))
-            }
-          } catch (errPrevDb) {
-            console.warn('Não foi possível ler quote_items anteriores do banco:', errPrevDb)
-          }
+        // Chamar o endpoint atômico do servidor. Se falhar, NUNCA executa PATCH nem fallback destrutivo!
+        const variationResult = await createProposalVariationEndpoint(id)
+
+        if (!variationResult || !variationResult.proposal) {
+          throw new Error('Falha ao criar variação da proposta no servidor.')
         }
 
-        if (previousItems.length === 0 && initialSnapshot) {
-          try {
-            const parsedInit = JSON.parse(initialSnapshot)
-            const initEnvs: FormEnvironment[] = parsedInit.envs || []
-            for (const e of initEnvs) {
-              for (const s of e.systems) {
-                for (const it of s.items) {
-                  previousItems.push({
-                    id: it.id,
-                    orcamento: loadedProposal.orcamento_origem || '',
-                    ambiente: e.nome,
-                    grupo_nome: s.sistemaNome,
-                    sistema_id: s.sistemaId || it.sistema_id || null,
-                    sistema_nome: s.sistemaNome || it.sistema_nome || '',
-                    produto: it.produtoId || null,
-                    nome_item: it.nome,
-                    quantidade: it.quantidade,
-                    preco_unitario: it.preco,
-                    desconto_percentual: it.desconto,
-                    subtotal: it.subtotal,
-                    tipo_item: it.tipo,
-                  })
-                }
-              }
-            }
-          } catch {
-            /* intentionally ignored */
-          }
-        }
-
-        const previousProposalData = {
-          numero: loadedProposal.numero,
-          versao: previousVersionNum,
-          cliente: loadedProposal.cliente,
-          descricao: loadedProposal.descricao,
-          valor: loadedProposal.valor,
-          data: loadedProposal.data,
-          validade: loadedProposal.validade,
-          status: loadedProposal.status,
-          contato_aos_cuidados: loadedProposal.contato_aos_cuidados,
-          vendedor: loadedProposal.vendedor,
-          meios_pagamento: loadedProposal.meios_pagamento,
-          forma_pagamento_tipo: loadedProposal.forma_pagamento_tipo,
-          forma_pagamento_detalhe: loadedProposal.forma_pagamento_detalhe,
-          condicoes_garantia_texto: loadedProposal.condicoes_garantia_texto,
-          observacoes_padrao_texto: loadedProposal.observacoes_padrao_texto,
-          prazo_execucao: loadedProposal.prazo_execucao,
-          ocultar_valores_servicos: loadedProposal.ocultar_valores_servicos,
-          historico_versoes: loadedProposal.historico_versoes,
-        }
-
-        // Se environments da tela não tiver itens mas o banco tem, garantir que previousItems seja usado
-        const hasFormItems = (environments || []).some((env) =>
-          (env.systems || []).some((sys) =>
-            (sys.items || []).some(
-              (it) =>
-                (it.nome && it.nome.trim() !== '') ||
-                it.produtoId ||
-                (it.preco && Number(it.preco) > 0),
-            ),
-          ),
-        )
-
-        // Executar o fluxo em 2 passos:
-        // Passo 1: Arquiva versão antiga no Hall de Versões
-        // Passo 2: Duplica para nova quote independente com novos quote_items e salva proposta na nova versão
-        const advResult = await archiveOldAndAdvanceNewVersion({
-          proposalId: id,
-          proposalNumber: formData.numero || loadedProposal.numero,
-          currentVersion: previousVersionNum,
-          nextVersion: targetVersion,
-          oldProposalData: previousProposalData,
-          oldItems: previousItems,
-          oldTotalValue: loadedProposal.valor || 0,
-          newFormData: formData,
-          newEnvironments: hasFormItems ? environments : [],
-          newTotalGeral: hasFormItems ? summary.totalGeral : loadedProposal.valor,
-          userId: user?.id,
-          userName: user?.name || user?.email,
-          observation: `Versão ${previousVersionNum} arquivada antes de gerar ${targetVersion}`,
-        })
-
-        savedProposal = advResult.proposal
+        savedProposal = variationResult.proposal
+        const createdVer = variationResult.next_version || targetVersion
 
         toast({
-          title: `Nova variação criada: ver ${targetVersion}!`,
-          description: `A versão anterior (${previousVersionNum}) continua viva na listagem. Agora você está editando a versão ${targetVersion}.`,
+          title: `Nova variação criada: ver ${createdVer}!`,
+          description: `A versão anterior (${previousVersionNum}) continua intacta no banco e na listagem. Agora você está editando a nova versão ${createdVer}.`,
         })
 
-        // Redireciona para o formulário da nova proposta criada
+        // Redireciona imediatamente para o formulário da nova proposta irmã criada
         navigate(`/propostas-contratos/${savedProposal.id}/editar`)
         return
       } else {

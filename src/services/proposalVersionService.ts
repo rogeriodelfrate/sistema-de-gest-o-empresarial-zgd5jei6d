@@ -303,6 +303,41 @@ export async function restoreProposalVersion(params: {
  * - Também salva snapshot em proposal_versions para rastreabilidade de auditoria.
  * Ambas as versões ficam vivas, ativas e editáveis lado a lado na listagem.
  */
+/**
+ * Cria uma nova variação da proposta diretamente através do endpoint atômico do backend pb_hooks.
+ * Executa todo o fork no servidor (leitura de itens, cópia de quote, gravação de snapshot e novo registro em proposals).
+ * A proposta original NUNCA é tocada e nenhuma falha cai em fallback PATCH.
+ */
+export async function createProposalVariationEndpoint(proposalId: string): Promise<{
+  ok: boolean
+  message: string
+  proposal: ProposalModel
+  next_version: string
+  original_version: string
+  items_copied: number
+}> {
+  if (!proposalId) {
+    throw new Error('ID da proposta é obrigatório para gerar variação.')
+  }
+
+  const response = await pb.send<{
+    ok: boolean
+    message: string
+    proposal: ProposalModel
+    next_version: string
+    original_version: string
+    items_copied: number
+  }>(`/backend/v1/rd/propostas/${proposalId}/variacao`, {
+    method: 'POST',
+  })
+
+  if (!response || !response.proposal) {
+    throw new Error('Resposta inválida do servidor ao criar variação da proposta.')
+  }
+
+  return response
+}
+
 export async function archiveOldAndAdvanceNewVersion(params: {
   proposalId: string
   proposalNumber: string
@@ -338,6 +373,23 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     userName,
     observation,
   } = params
+
+  // 1. Tentar primeiro via endpoint atômico do servidor
+  try {
+    const endpResult = await createProposalVariationEndpoint(proposalId)
+    if (endpResult && endpResult.proposal) {
+      return {
+        archivedVersion: endpResult.original_version || currentVersion,
+        newVersion: endpResult.next_version || nextVersion,
+        proposal: endpResult.proposal,
+        quoteId: endpResult.proposal.orcamento_origem || '',
+      }
+    }
+  } catch (errEndp: any) {
+    console.warn('[archiveOldAndAdvanceNewVersion] Endpoint falhou, avaliando fallback...', errEndp)
+    // Se o erro do endpoint foi explícito de negócio, relançar sem criar PATCH
+    throw errEndp
+  }
 
   // 1. CARREGAR FONTE DA VERDADE DO BANCO DA PROPOSTA ORIGINAL E DOS SEUS QUOTE_ITEMS
   let dbOriginalProposal: any = null

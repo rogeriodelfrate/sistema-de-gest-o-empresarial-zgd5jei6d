@@ -560,9 +560,14 @@ export default function Layout() {
         </main>
 
         {/* FOOTER */}
-        <footer className="border-t border-slate-200 bg-white py-3 px-6 text-center text-xs text-slate-400">
-          Sistema de Gestão Empresarial &copy; {new Date().getFullYear()} — Mini-ERP Corporativo
-          pt-BR
+        <footer className="border-t border-slate-200 bg-white py-3 px-6 text-center text-xs text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2">
+          <span>
+            Sistema de Gestão Empresarial &copy; {new Date().getFullYear()} — Mini-ERP Corporativo
+            pt-BR
+          </span>
+          <span className="font-mono text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+            Build v0.0.51
+          </span>
         </footer>
       </div>
     </div>

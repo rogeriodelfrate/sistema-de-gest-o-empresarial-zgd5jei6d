@@ -5,6 +5,7 @@ import {
   getProposalVersionById,
   restoreProposalVersion,
   archiveOldAndAdvanceNewVersion,
+  createProposalVariationEndpoint,
   discardProposalVersion,
   listSiblingProposalVersions,
 } from './proposalVersionService'
@@ -594,6 +595,39 @@ describe('proposalVersionService', () => {
 
       expect(res.newProposal.id).toBe('prop-restored-new')
       expect(res.newVersion).toBe('1.3')
+    })
+  })
+
+  describe('createProposalVariationEndpoint', () => {
+    it('calls pb.send with correct path and method without touching original record', async () => {
+      const pbSendMock = vi.spyOn(pb, 'send').mockResolvedValue({
+        ok: true,
+        message: 'Variação criada',
+        proposal: {
+          id: 'prop-new-var',
+          numero: '392/26',
+          versao: '1.1',
+          orcamento_origem: 'quote-new-var',
+        },
+        next_version: '1.1',
+        original_version: '1.0',
+        items_copied: 5,
+      })
+
+      const res = await createProposalVariationEndpoint('prop-orig-123')
+
+      expect(pbSendMock).toHaveBeenCalledWith('/backend/v1/rd/propostas/prop-orig-123/variacao', {
+        method: 'POST',
+      })
+      expect(res.ok).toBe(true)
+      expect(res.proposal.id).toBe('prop-new-var')
+      expect(res.next_version).toBe('1.1')
+    })
+
+    it('throws error when proposalId is empty', async () => {
+      await expect(createProposalVariationEndpoint('')).rejects.toThrow(
+        'ID da proposta é obrigatório para gerar variação.',
+      )
     })
   })
 

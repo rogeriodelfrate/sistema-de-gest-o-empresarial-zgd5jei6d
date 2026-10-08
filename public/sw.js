@@ -8,17 +8,18 @@
  * 4. Navegação offline: serve index.html (App Shell SPA) para navegação caso a rede caia
  */
 
-const CACHE_VERSION = 'rd-gestao-v4-official-logo'
+const APP_VERSION = '0.0.51'
+const CACHE_VERSION = `rd-gestao-v${APP_VERSION}`
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`
 
-// App shell essencial inicial
+// App shell essencial inicial (apenas arquivos estáticos fixos, sem hashes voláteis de build)
 const STATIC_ASSETS = [
   '/',
   '/?rd_pwa=1',
   '/index.html',
   '/manifest.webmanifest',
-  '/manifest.webmanifest?v=0.0.43',
+  '/manifest.webmanifest?v=' + APP_VERSION,
   '/pwa-icon.svg',
   '/pwa-icon-maskable.svg',
   '/pwa-icon-192.png',
@@ -31,24 +32,20 @@ const STATIC_ASSETS = [
   '/favicon.ico',
   '/favicon-32x32.png',
 ]
-// Instalação do Service Worker
+
+// Instalação do Service Worker — ativação imediata com skipWaiting
 self.addEventListener('install', (event) => {
+  self.skipWaiting()
   event.waitUntil(
-    caches
-      .open(CACHE_STATIC_NAME)
-      .then((cache) => {
-        return cache.addAll(STATIC_ASSETS).catch((err) => {
-          console.warn('[SW] Aviso ao pre-cachear alguns assets do app shell:', err)
-        })
+    caches.open(CACHE_STATIC_NAME).then((cache) => {
+      return cache.addAll(STATIC_ASSETS).catch((err) => {
+        console.warn('[SW] Aviso ao pre-cachear alguns assets do app shell:', err)
       })
-      .then(() => {
-        // Ativar imediatamente a nova versão sem travar a aba ativa
-        return self.skipWaiting()
-      }),
+    }),
   )
 })
 
-// Ativação do Service Worker e limpeza de caches antigos
+// Ativação do Service Worker — limpeza agressiva de todos os caches antigos e clients.claim imediato
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
@@ -57,6 +54,7 @@ self.addEventListener('activate', (event) => {
         return Promise.all(
           cacheNames.map((name) => {
             if (name !== CACHE_STATIC_NAME && name !== CACHE_RUNTIME_NAME) {
+              console.log('[SW] Purgando cache legado:', name)
               return caches.delete(name)
             }
             return null
@@ -68,7 +66,6 @@ self.addEventListener('activate', (event) => {
       }),
   )
 })
-
 // Interceptação de requisições de rede
 self.addEventListener('fetch', (event) => {
   const { request } = event
@@ -160,11 +157,39 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 6. Assets estáticos do Vite e PWA (JS, CSS, Imagens, Fontes): Cache-First / Stale-While-Revalidate
-  const isStaticAsset =
-    url.pathname.startsWith('/assets/') ||
+  // 6. Assets JS e CSS da aplicação (scripts compilados do Vite): NETWORK-FIRST ESTRITO
+  // Garante que o usuário NUNCA rode bundle de código desatualizado por causa do Service Worker!
+  const isCodeAsset =
     url.pathname.endsWith('.js') ||
     url.pathname.endsWith('.css') ||
+    (url.pathname.startsWith('/assets/') &&
+      (url.pathname.endsWith('.js') || url.pathname.endsWith('.css')))
+
+  if (isCodeAsset) {
+    event.respondWith(
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const copy = networkResponse.clone()
+            caches.open(CACHE_RUNTIME_NAME).then((cache) => cache.put(request, copy))
+          }
+          return networkResponse
+        })
+        .catch(async () => {
+          // Fallback para cache apenas se a rede estiver completamente offline
+          const cached = await caches.match(request)
+          if (cached) return cached
+          return new Response('/* Offline: asset não disponível */', {
+            status: 503,
+            headers: { 'Content-Type': 'application/javascript; charset=utf-8' },
+          })
+        }),
+    )
+    return
+  }
+
+  // 7. Recursos estáticos de mídia (imagens locais, fontes, ícones): Cache-First com atualização
+  const isMediaAsset =
     url.pathname.endsWith('.svg') ||
     url.pathname.endsWith('.png') ||
     url.pathname.endsWith('.ico') ||
@@ -173,10 +198,9 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('fonts.googleapis.com') ||
     url.hostname.includes('fonts.gstatic.com')
 
-  if (isStaticAsset) {
+  if (isMediaAsset) {
     event.respondWith(
       caches.match(request).then((cachedResponse) => {
-        // Se já temos em cache, retornamos e atualizamos em segundo plano (Stale-While-Revalidate)
         const fetchPromise = fetch(request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
