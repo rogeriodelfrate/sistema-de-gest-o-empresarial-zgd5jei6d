@@ -23,6 +23,7 @@ import {
 import { SaveVersionConfirmDialog } from '@/components/proposals/SaveVersionConfirmDialog'
 import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
+import { saveProposalVersionSnapshot } from '@/services/proposalVersionService'
 import { formatCurrency } from '@/lib/formatters'
 import DocumentPreviewDialog from '@/components/documents/DocumentPreviewDialog'
 import { Button } from '@/components/ui/button'
@@ -41,6 +42,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
+import { useAuth } from '@/contexts/AuthContext'
 import {
   ArrowLeft,
   Save,
@@ -109,6 +111,7 @@ export default function ProposalForm() {
   const isEditing = Boolean(id)
   const navigate = useNavigate()
   const { toast } = useToast()
+  const { user } = useAuth()
 
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
@@ -945,6 +948,70 @@ export default function ProposalForm() {
       let savedProposal: ProposalModel
 
       if (isEditing && id) {
+        // Se estiver gerando uma nova versão, primeiro garantimos que a versão ANTERIOR
+        // (como estava antes da edição) tem um snapshot preservado e completo no banco
+        if (isNewVersion && loadedProposal) {
+          try {
+            const previousVersionNum = loadedProposal.versao || '1.0'
+            // Carregar itens anteriores do orçamento se disponíveis
+            let previousItems: any[] = []
+            if (loadedProposal.orcamento_origem) {
+              const prevQuoteItems = await pb.collection('quote_items').getFullList({
+                filter: `orcamento = "${loadedProposal.orcamento_origem}"`,
+              })
+              previousItems = prevQuoteItems.map((pi: any) => ({
+                id: pi.id,
+                orcamento: pi.orcamento,
+                ambiente: pi.ambiente,
+                grupo_nome: pi.grupo_nome,
+                sistema_id: pi.sistema_id,
+                sistema_nome: pi.sistema_nome,
+                produto: pi.produto,
+                nome_item: pi.nome_item,
+                quantidade: pi.quantidade,
+                preco_unitario: pi.preco_unitario,
+                desconto_percentual: pi.desconto_percentual,
+                subtotal: pi.subtotal,
+                tipo_item: pi.tipo_item,
+              }))
+            }
+
+            // Snapshot dos dados anteriores antes de aplicar as mudanças atuais
+            const previousProposalData = {
+              numero: loadedProposal.numero,
+              versao: previousVersionNum,
+              cliente: loadedProposal.cliente,
+              descricao: loadedProposal.descricao,
+              valor: loadedProposal.valor,
+              data: loadedProposal.data,
+              validade: loadedProposal.validade,
+              status: loadedProposal.status,
+              contato_aos_cuidados: loadedProposal.contato_aos_cuidados,
+              vendedor: loadedProposal.vendedor,
+              meios_pagamento: loadedProposal.meios_pagamento,
+              forma_pagamento_tipo: loadedProposal.forma_pagamento_tipo,
+              forma_pagamento_detalhe: loadedProposal.forma_pagamento_detalhe,
+              condicoes_garantia_texto: loadedProposal.condicoes_garantia_texto,
+              observacoes_padrao_texto: loadedProposal.observacoes_padrao_texto,
+              prazo_execucao: loadedProposal.prazo_execucao,
+              ocultar_valores_servicos: loadedProposal.ocultar_valores_servicos,
+            }
+
+            await saveProposalVersionSnapshot({
+              proposalId: id,
+              version: previousVersionNum,
+              proposalNumber: loadedProposal.numero,
+              proposalData: previousProposalData,
+              items: previousItems,
+              totalValue: loadedProposal.valor || 0,
+              userId: user?.id,
+              observation: `Versão anterior arquivada antes de gerar ${targetVersion}`,
+            })
+          } catch (archiveErr) {
+            console.warn('Aviso ao arquivar versão anterior da proposta:', archiveErr)
+          }
+        }
+
         try {
           savedProposal = await pb
             .collection('proposals')
@@ -956,7 +1023,7 @@ export default function ProposalForm() {
         if (isNewVersion) {
           toast({
             title: `Nova versão ${targetVersion} gerada!`,
-            description: `A proposta ${formData.numero} foi atualizada para a versão ${targetVersion}.`,
+            description: `A proposta ${formData.numero} foi atualizada para a versão ${targetVersion}. A versão anterior foi preservada no histórico.`,
           })
         } else {
           toast({ title: 'Proposta comercial atualizada com sucesso!' })
@@ -964,6 +1031,45 @@ export default function ProposalForm() {
       } else {
         savedProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload)
         toast({ title: 'Proposta comercial salva com sucesso!' })
+      }
+
+      // 5. Salvar snapshot completo da versão salva no banco (proposal_versions)
+      try {
+        const flatSavedItems: any[] = []
+        for (const env of environments) {
+          for (const sys of env.systems) {
+            for (const it of sys.items) {
+              flatSavedItems.push({
+                ambiente: env.nome,
+                grupo_nome: sys.sistemaNome,
+                sistema_id: sys.sistemaId || it.sistema_id || null,
+                sistema_nome: sys.sistemaNome || it.sistema_nome || '',
+                produto: it.produtoId || null,
+                nome_item: it.nome,
+                quantidade: it.quantidade,
+                preco_unitario: it.preco,
+                desconto_percentual: it.desconto,
+                subtotal: it.subtotal,
+                tipo_item: it.tipo,
+              })
+            }
+          }
+        }
+
+        await saveProposalVersionSnapshot({
+          proposalId: savedProposal.id,
+          version: targetVersion,
+          proposalNumber: formData.numero,
+          proposalData: proposalPayload,
+          items: flatSavedItems,
+          totalValue: summary.totalGeral,
+          userId: user?.id,
+          observation: isNewVersion
+            ? `Nova versão gerada em ${new Date().toLocaleDateString('pt-BR')}`
+            : 'Versão atualizada',
+        })
+      } catch (snapErr) {
+        console.warn('Aviso ao gravar snapshot da versão:', snapErr)
       }
 
       // Se o status da proposta salva for 'Aceita', gerar automaticamente o financeiro a receber (Item 2)

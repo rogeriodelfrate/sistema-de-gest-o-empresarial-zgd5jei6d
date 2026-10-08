@@ -41,6 +41,7 @@ import {
   ChevronDown,
   Check,
   User,
+  History,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -51,6 +52,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { normalizeSearchText } from '@/lib/productSearch'
 import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
+import { ProposalVersionHistoryDialog } from '@/components/proposals/ProposalVersionHistoryDialog'
 
 export default function ProposalsList() {
   const [proposals, setProposals] = useState<ProposalModel[]>([])
@@ -64,6 +66,8 @@ export default function ProposalsList() {
   const [generatingContractId, setGeneratingContractId] = useState<string | null>(null)
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
   const [duplicateTarget, setDuplicateTarget] = useState<ProposalModel | null>(null)
+  const [historyTarget, setHistoryTarget] = useState<ProposalModel | null>(null)
+  const [versionCountsMap, setVersionCountsMap] = useState<Record<string, number>>({})
 
   const { user, isAdmin, isGestor, isSupervisor, isConsultor, hasPermission } = useAuth()
   const { toast } = useToast()
@@ -84,6 +88,26 @@ export default function ProposalsList() {
       setProposals(propsRes)
       setCustomers(custsRes)
       setContracts(contsRes)
+
+      // Carregar contagem real de versões salvas em proposal_versions
+      try {
+        const versionsRes = await pb.collection('proposal_versions').getFullList<{
+          id: string
+          proposta: string
+          versao: string
+        }>({
+          fields: 'id,proposta,versao',
+        })
+        const vMap: Record<string, number> = {}
+        versionsRes.forEach((v) => {
+          if (v.proposta) {
+            vMap[v.proposta] = (vMap[v.proposta] || 0) + 1
+          }
+        })
+        setVersionCountsMap(vMap)
+      } catch (verErr) {
+        console.warn('Aviso ao carregar contagem de versões:', verErr)
+      }
     } catch (err) {
       console.error(err)
       toast({ title: 'Erro ao carregar propostas', variant: 'destructive' })
@@ -571,13 +595,36 @@ export default function ProposalsList() {
                 {filtered.map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span>{formatProposalNumberDisplay(p.numero)}</span>
-                        {p.versao && (
-                          <span className="text-[10px] bg-teal-50 border border-teal-200 text-teal-800 font-sans font-medium px-1.5 py-0.2 rounded">
-                            ver {p.versao}
-                          </span>
-                        )}
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span>{formatProposalNumberDisplay(p.numero)}</span>
+                          {p.versao && (
+                            <span className="text-[10px] bg-teal-50 border border-teal-200 text-teal-800 font-sans font-medium px-1.5 py-0.2 rounded">
+                              ver {p.versao}
+                            </span>
+                          )}
+                        </div>
+                        {(() => {
+                          const dbCount = versionCountsMap[p.id] || 0
+                          const histCount = Array.isArray(p.historico_versoes)
+                            ? p.historico_versoes.length
+                            : 0
+                          const totalVersions = Math.max(dbCount, histCount, 1)
+
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setHistoryTarget(p)}
+                              className="inline-flex items-center gap-1 text-[10px] text-teal-700 hover:text-teal-900 hover:underline font-sans font-normal w-fit transition-colors"
+                              title="Clique para ver o histórico completo de versões e restaurar variações anteriores"
+                            >
+                              <GitBranch className="h-3 w-3 shrink-0" />
+                              <span>
+                                {totalVersions} {totalVersions === 1 ? 'versão' : 'versões'}
+                              </span>
+                            </button>
+                          )
+                        })()}
                       </div>
                     </td>
                     <td className="px-4 py-3.5 font-medium text-slate-800">
@@ -634,6 +681,15 @@ export default function ProposalsList() {
                             <CheckCircle2 className="mr-1 h-3 w-3" /> Gerar Contrato
                           </Button>
                         )}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setHistoryTarget(p)}
+                        title="Histórico de Versões (Visualizar e Restaurar versões anteriores)"
+                        className="h-8 w-8 text-teal-700 hover:text-teal-900 hover:bg-teal-50"
+                      >
+                        <History className="h-3.5 w-3.5" />
+                      </Button>
                       {hasPermission('propostas_contratos', 'editar') && (
                         <Link to={`/propostas-contratos/${p.id}/editar`} title="Editar Proposta">
                           <Button
@@ -699,6 +755,17 @@ export default function ProposalsList() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Version History Dialog */}
+      <ProposalVersionHistoryDialog
+        open={Boolean(historyTarget)}
+        onOpenChange={(open) => !open && setHistoryTarget(null)}
+        proposal={historyTarget}
+        customers={customers}
+        onVersionRestored={() => {
+          loadData()
+        }}
+      />
 
       {/* Duplicate Dialog */}
       <DuplicateProposalDialog

@@ -360,9 +360,25 @@ export interface ProposalVersionSnapshot {
   versao: string
   data_alteracao: string
   usuario?: string
+  usuario_nome?: string
   descricao_resumo?: string
   valor?: number
   numero?: string
+}
+
+export interface ProposalVersionRecord extends RecordModel {
+  proposta: string
+  versao: string
+  numero: string
+  snapshot_proposta: any
+  snapshot_itens: any[]
+  valor_total?: number
+  criado_por?: string
+  observacao_versao?: string
+  expand?: {
+    proposta?: ProposalModel
+    criado_por?: { id: string; name?: string; email: string }
+  }
 }
 
 export interface ProposalModel extends RecordModel {
