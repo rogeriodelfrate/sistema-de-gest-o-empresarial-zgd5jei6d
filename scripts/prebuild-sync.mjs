@@ -1,0 +1,52 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
+/**
+ * Script de pré-build que sincroniza a versão de package.json com:
+ * 1. public/sw.js (APP_VERSION)
+ * 2. src/lib/pwa-register.ts (APP_VERSION)
+ * 3. index.html (placeholders __APP_VERSION__ e query params de cache-busting)
+ */
+function syncAppVersion() {
+  const rootDir = process.cwd()
+  const pkgPath = path.join(rootDir, 'package.json')
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
+  const version = pkg.version || '0.0.59'
+
+  console.log(`[prebuild-sync] Sincronizando versão v${version} nos arquivos essenciais...`)
+
+  // 1. Sincronizar public/sw.js
+  const swPath = path.join(rootDir, 'public/sw.js')
+  if (fs.existsSync(swPath)) {
+    let swContent = fs.readFileSync(swPath, 'utf8')
+    swContent = swContent.replace(/const APP_VERSION = '.*?'/, `const APP_VERSION = '${version}'`)
+    fs.writeFileSync(swPath, swContent, 'utf8')
+    console.log(`[prebuild-sync] public/sw.js atualizado para v${version}`)
+  }
+
+  // 2. Sincronizar src/lib/pwa-register.ts
+  const pwaRegisterPath = path.join(rootDir, 'src/lib/pwa-register.ts')
+  if (fs.existsSync(pwaRegisterPath)) {
+    let pwaReg = fs.readFileSync(pwaRegisterPath, 'utf8')
+    pwaReg = pwaReg.replace(
+      /export const APP_VERSION = '.*?'/,
+      `export const APP_VERSION = '${version}'`,
+    )
+    fs.writeFileSync(pwaRegisterPath, pwaReg, 'utf8')
+    console.log(`[prebuild-sync] src/lib/pwa-register.ts atualizado para v${version}`)
+  }
+
+  // 3. Sincronizar index.html (substituir __APP_VERSION__ ou versões antigas no script inline e query strings)
+  const indexPath = path.join(rootDir, 'index.html')
+  if (fs.existsSync(indexPath)) {
+    let indexHtml = fs.readFileSync(indexPath, 'utf8')
+    // Substitui __APP_VERSION__
+    indexHtml = indexHtml.replace(/__APP_VERSION__/g, version)
+    // Atualiza query strings tipo ?v=0.0.XX
+    indexHtml = indexHtml.replace(/\?v=0\.\d+\.\d+/g, `?v=${version}`)
+    fs.writeFileSync(indexPath, indexHtml, 'utf8')
+    console.log(`[prebuild-sync] index.html sincronizado com v${version}`)
+  }
+}
+
+syncAppVersion()

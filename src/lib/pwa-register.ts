@@ -2,7 +2,7 @@
  * Registro seguro e simplificado do Service Worker no navegador com detecção
  * e recarregamento automático de nova versão de build
  */
-export const APP_VERSION = '0.0.57'
+export const APP_VERSION = '0.0.59'
 
 /**
  * Metadados do build para exibição técnica, auditoria e conferência de versão
@@ -12,7 +12,7 @@ export const BUILD_INFO = {
   buildLabel: `Build v${APP_VERSION}`,
   appName: 'Sistema de Gestão Empresarial — RD',
   shortName: 'RD Gestão',
-  // Data e hora de referência do build atual (v0.0.57)
+  // Data e hora de referência do build atual (v0.0.59)
   buildDate: new Date().toISOString(),
   get backendUrl() {
     return (
