@@ -269,99 +269,130 @@ export function ProposalVersionHistoryDialog({
                 )}
               </div>
             ) : (
-              <div className="space-y-2.5">
-                {versions.map((ver) => {
-                  const isCurrent = ver.versao === currentVersionNum
-                  const itemCount = Array.isArray(ver.snapshot_itens)
-                    ? ver.snapshot_itens.length
-                    : 0
-                  const creatorName = ver.expand?.criado_por?.name || ver.expand?.criado_por?.email
+              <>
+                {/* Se há entradas no historico_versoes que não possuem snapshot completo em proposal_versions, avisar */}
+                {historyListFromProp.some((h) => !versions.some((v) => v.versao === h.versao)) && (
+                  <div className="border border-amber-200 bg-amber-50/70 rounded-md p-2.5 text-[11px] text-amber-900 flex items-start gap-2">
+                    <AlertCircle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-semibold">Histórico de revisões registrado:</span>
+                      <div className="flex flex-wrap gap-1.5 mt-1">
+                        {historyListFromProp.map((h, idx) => {
+                          const hasSnap = versions.some((v) => v.versao === h.versao)
+                          return (
+                            <span
+                              key={idx}
+                              className={`px-1.5 py-0.5 rounded font-mono text-[10px] border ${
+                                hasSnap
+                                  ? 'bg-emerald-100/70 border-emerald-300 text-emerald-900'
+                                  : 'bg-amber-100 border-amber-300 text-amber-900'
+                              }`}
+                            >
+                              ver {h.versao} {hasSnap ? '✓' : '(registro)'}
+                            </span>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <div className="space-y-2.5">
+                  {versions.map((ver) => {
+                    const isCurrent = ver.versao === currentVersionNum
+                    const itemCount = Array.isArray(ver.snapshot_itens)
+                      ? ver.snapshot_itens.length
+                      : 0
+                    const creatorName =
+                      ver.expand?.criado_por?.name || ver.expand?.criado_por?.email
 
-                  return (
-                    <div
-                      key={ver.id}
-                      className={`p-3.5 rounded-lg border transition-all ${
-                        isCurrent
-                          ? 'border-teal-500 bg-teal-50/40 shadow-xs ring-1 ring-teal-500/20'
-                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
-                      }`}
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-teal-100 text-teal-900 border border-teal-300">
-                              ver {ver.versao}
-                            </span>
-                            {isCurrent && (
-                              <Badge className="bg-teal-700 hover:bg-teal-700 text-white text-[10px] h-5">
-                                Versão Atual
-                              </Badge>
-                            )}
-                            <span className="font-bold text-xs text-slate-900">
-                              {formatCurrency(ver.valor_total ?? ver.snapshot_proposta?.valor ?? 0)}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                            <span className="flex items-center gap-1">
-                              <Calendar className="h-3 w-3 text-slate-400" />
-                              {formatDateTime(ver.created)}
-                            </span>
-                            {creatorName && (
-                              <span className="flex items-center gap-1">
-                                <User className="h-3 w-3 text-slate-400" />
-                                {creatorName}
+                    return (
+                      <div
+                        key={ver.id}
+                        className={`p-3.5 rounded-lg border transition-all ${
+                          isCurrent
+                            ? 'border-teal-500 bg-teal-50/40 shadow-xs ring-1 ring-teal-500/20'
+                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                        }`}
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-teal-100 text-teal-900 border border-teal-300">
+                                ver {ver.versao}
                               </span>
+                              {isCurrent && (
+                                <Badge className="bg-teal-700 hover:bg-teal-700 text-white text-[10px] h-5">
+                                  Versão Atual
+                                </Badge>
+                              )}
+                              <span className="font-bold text-xs text-slate-900">
+                                {formatCurrency(
+                                  ver.valor_total ?? ver.snapshot_proposta?.valor ?? 0,
+                                )}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                              <span className="flex items-center gap-1">
+                                <Calendar className="h-3 w-3 text-slate-400" />
+                                {formatDateTime(ver.created)}
+                              </span>
+                              {creatorName && (
+                                <span className="flex items-center gap-1">
+                                  <User className="h-3 w-3 text-slate-400" />
+                                  {creatorName}
+                                </span>
+                              )}
+                              <span className="flex items-center gap-1">
+                                <FileText className="h-3 w-3 text-slate-400" />
+                                {itemCount} {itemCount === 1 ? 'item' : 'itens'}
+                              </span>
+                            </div>
+
+                            {ver.observacao_versao && (
+                              <p className="text-[11px] text-slate-600 italic">
+                                &ldquo;{ver.observacao_versao}&rdquo;
+                              </p>
                             )}
-                            <span className="flex items-center gap-1">
-                              <FileText className="h-3 w-3 text-slate-400" />
-                              {itemCount} {itemCount === 1 ? 'item' : 'itens'}
-                            </span>
                           </div>
 
-                          {ver.observacao_versao && (
-                            <p className="text-[11px] text-slate-600 italic">
-                              &ldquo;{ver.observacao_versao}&rdquo;
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2 self-end sm:self-center">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setSelectedVersionForPreview(ver)}
-                            className="h-8 text-xs border-slate-300 text-slate-700 hover:bg-slate-100"
-                            title="Visualizar documento desta versão (somente leitura / impressão PDF)"
-                          >
-                            <Eye className="mr-1.5 h-3.5 w-3.5 text-slate-600" />
-                            Visualizar Versão
-                          </Button>
-
-                          {!isCurrent && (
+                          <div className="flex items-center gap-2 self-end sm:self-center">
                             <Button
                               type="button"
                               size="sm"
-                              disabled={restoringVersionId === ver.id}
-                              onClick={() => handleRestore(ver)}
-                              className="h-8 text-xs bg-slate-900 hover:bg-slate-800 text-white"
-                              title="Restaurar esta versão criando uma nova versão da proposta"
+                              variant="outline"
+                              onClick={() => setSelectedVersionForPreview(ver)}
+                              className="h-8 text-xs border-slate-300 text-slate-700 hover:bg-slate-100"
+                              title="Visualizar documento desta versão (somente leitura / impressão PDF)"
                             >
-                              {restoringVersionId === ver.id ? (
-                                <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
-                              ) : (
-                                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                              )}
-                              Restaurar
+                              <Eye className="mr-1.5 h-3.5 w-3.5 text-slate-600" />
+                              Visualizar Versão
                             </Button>
-                          )}
+
+                            {!isCurrent && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={restoringVersionId === ver.id}
+                                onClick={() => handleRestore(ver)}
+                                className="h-8 text-xs bg-slate-900 hover:bg-slate-800 text-white"
+                                title="Restaurar esta versão criando uma nova versão da proposta"
+                              >
+                                {restoringVersionId === ver.id ? (
+                                  <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
+                                ) : (
+                                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                                )}
+                                Restaurar
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  )
-                })}
-              </div>
+                    )
+                  })}
+                </div>
+              </>
             )}
           </div>
 

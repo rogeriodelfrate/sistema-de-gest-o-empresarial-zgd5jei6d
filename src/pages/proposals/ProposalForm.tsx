@@ -840,7 +840,118 @@ export default function ProposalForm() {
     setSaving(true)
     setVersionConfirmOpen(false)
     try {
-      // 1. Criar ou atualizar o registro de quotes correspondente (para manter retrocompatibilidade e itens)
+      // ETAPA 0 (CRÍTICA): SE FOR EDIÇÃO COM GERAÇÃO DE NOVA VERSÃO,
+      // ARQUIVAR PRIMEIRO O SNAPSHOT IMUTÁVEL DA VERSÃO ANTERIOR ANTES DE QUALQUER MODIFICAÇÃO DE ITENS OU BANCO
+      if (isEditing && id && isNewVersion && loadedProposal) {
+        try {
+          const previousVersionNum = loadedProposal.versao || '1.0'
+
+          // Coletar itens anteriores com prioridade:
+          // 1º: ler do banco via orcamento_origem (se ainda intacto)
+          // 2º: fallback a partir do initialSnapshot desserializado (garante que os itens carregados originalmente não se perdem)
+          let previousItems: any[] = []
+          if (loadedProposal.orcamento_origem) {
+            try {
+              const prevQuoteItems = await pb.collection('quote_items').getFullList({
+                filter: `orcamento = "${loadedProposal.orcamento_origem}"`,
+                sort: 'created',
+              })
+              if (prevQuoteItems.length > 0) {
+                previousItems = prevQuoteItems.map((pi: any) => ({
+                  id: pi.id,
+                  orcamento: pi.orcamento,
+                  ambiente: pi.ambiente,
+                  grupo_nome: pi.grupo_nome,
+                  sistema_id: pi.sistema_id,
+                  sistema_nome: pi.sistema_nome,
+                  produto: pi.produto,
+                  nome_item: pi.nome_item,
+                  quantidade: pi.quantidade,
+                  preco_unitario: pi.preco_unitario,
+                  desconto_percentual: pi.desconto_percentual,
+                  subtotal: pi.subtotal,
+                  tipo_item: pi.tipo_item,
+                }))
+              }
+            } catch (errPrevDb) {
+              console.warn('Não foi possível ler quote_items anteriores do banco:', errPrevDb)
+            }
+          }
+
+          // Se não encontrou no banco, extrair do snapshot em memória no momento em que a página foi carregada
+          if (previousItems.length === 0 && initialSnapshot) {
+            try {
+              const parsedInit = JSON.parse(initialSnapshot)
+              const initEnvs: FormEnvironment[] = parsedInit.envs || []
+              for (const e of initEnvs) {
+                for (const s of e.systems) {
+                  for (const it of s.items) {
+                    previousItems.push({
+                      id: it.id,
+                      orcamento: loadedProposal.orcamento_origem || '',
+                      ambiente: e.nome,
+                      grupo_nome: s.sistemaNome,
+                      sistema_id: s.sistemaId || it.sistema_id || null,
+                      sistema_nome: s.sistemaNome || it.sistema_nome || '',
+                      produto: it.produtoId || null,
+                      nome_item: it.nome,
+                      quantidade: it.quantidade,
+                      preco_unitario: it.preco,
+                      desconto_percentual: it.desconto,
+                      subtotal: it.subtotal,
+                      tipo_item: it.tipo,
+                    })
+                  }
+                }
+              }
+            } catch {
+              /* intentionally ignored */
+            }
+          }
+
+          const previousProposalData = {
+            numero: loadedProposal.numero,
+            versao: previousVersionNum,
+            cliente: loadedProposal.cliente,
+            descricao: loadedProposal.descricao,
+            valor: loadedProposal.valor,
+            data: loadedProposal.data,
+            validade: loadedProposal.validade,
+            status: loadedProposal.status,
+            contato_aos_cuidados: loadedProposal.contato_aos_cuidados,
+            vendedor: loadedProposal.vendedor,
+            meios_pagamento: loadedProposal.meios_pagamento,
+            forma_pagamento_tipo: loadedProposal.forma_pagamento_tipo,
+            forma_pagamento_detalhe: loadedProposal.forma_pagamento_detalhe,
+            condicoes_garantia_texto: loadedProposal.condicoes_garantia_texto,
+            observacoes_padrao_texto: loadedProposal.observacoes_padrao_texto,
+            prazo_execucao: loadedProposal.prazo_execucao,
+            ocultar_valores_servicos: loadedProposal.ocultar_valores_servicos,
+          }
+
+          await saveProposalVersionSnapshot({
+            proposalId: id,
+            version: previousVersionNum,
+            proposalNumber: loadedProposal.numero,
+            proposalData: previousProposalData,
+            items: previousItems,
+            totalValue: loadedProposal.valor || 0,
+            userId: user?.id,
+            observation: `Versão ${previousVersionNum} arquivada antes de gerar ${targetVersion}`,
+          })
+        } catch (archiveErr) {
+          console.error('Erro ao arquivar versão anterior da proposta:', archiveErr)
+          // Se falhar a gravação do snapshot da versão anterior, alertar o usuário para não perder histórico
+          toast({
+            title: 'Aviso de Versionamento',
+            description:
+              'Não foi possível arquivar com segurança a versão anterior no banco. Verifique sua conexão.',
+            variant: 'destructive',
+          })
+        }
+      }
+
+      // 1. Criar ou atualizar o registro de quotes correspondente (para retrocompatibilidade e consulta de itens)
       let quoteId = formData.orcamento_origem
       const quotePayload: any = {
         numero: formData.numero,
@@ -870,7 +981,7 @@ export default function ProposalForm() {
         quoteId = newQ.id
       }
 
-      // 2. Atualizar itens do quote_items
+      // 2. Atualizar itens do quote_items com o novo estado editado
       const oldItems = await pb.collection('quote_items').getFullList({
         filter: `orcamento = "${quoteId}"`,
       })
@@ -899,12 +1010,26 @@ export default function ProposalForm() {
         }
       }
 
-      // 3. Montar histórico de versões
+      // 3. Montar histórico resumido dentro da própria proposta
       const existingHistory = Array.isArray(loadedProposal?.historico_versoes)
         ? [...loadedProposal.historico_versoes]
         : []
 
       if (isNewVersion) {
+        // Garantir que a versão anterior consta no array de histórico se ainda não estava
+        const prevVer = loadedProposal?.versao || '1.0'
+        const hasPrevInHist = existingHistory.some((h) => h.versao === prevVer)
+        if (!hasPrevInHist && loadedProposal) {
+          existingHistory.push({
+            versao: prevVer,
+            data_alteracao:
+              loadedProposal.updated || loadedProposal.created || new Date().toISOString(),
+            descricao_resumo: `Versão ${prevVer}`,
+            valor: loadedProposal.valor || 0,
+            numero: loadedProposal.numero,
+          })
+        }
+
         existingHistory.unshift({
           versao: targetVersion,
           data_alteracao: new Date().toISOString(),
@@ -948,70 +1073,6 @@ export default function ProposalForm() {
       let savedProposal: ProposalModel
 
       if (isEditing && id) {
-        // Se estiver gerando uma nova versão, primeiro garantimos que a versão ANTERIOR
-        // (como estava antes da edição) tem um snapshot preservado e completo no banco
-        if (isNewVersion && loadedProposal) {
-          try {
-            const previousVersionNum = loadedProposal.versao || '1.0'
-            // Carregar itens anteriores do orçamento se disponíveis
-            let previousItems: any[] = []
-            if (loadedProposal.orcamento_origem) {
-              const prevQuoteItems = await pb.collection('quote_items').getFullList({
-                filter: `orcamento = "${loadedProposal.orcamento_origem}"`,
-              })
-              previousItems = prevQuoteItems.map((pi: any) => ({
-                id: pi.id,
-                orcamento: pi.orcamento,
-                ambiente: pi.ambiente,
-                grupo_nome: pi.grupo_nome,
-                sistema_id: pi.sistema_id,
-                sistema_nome: pi.sistema_nome,
-                produto: pi.produto,
-                nome_item: pi.nome_item,
-                quantidade: pi.quantidade,
-                preco_unitario: pi.preco_unitario,
-                desconto_percentual: pi.desconto_percentual,
-                subtotal: pi.subtotal,
-                tipo_item: pi.tipo_item,
-              }))
-            }
-
-            // Snapshot dos dados anteriores antes de aplicar as mudanças atuais
-            const previousProposalData = {
-              numero: loadedProposal.numero,
-              versao: previousVersionNum,
-              cliente: loadedProposal.cliente,
-              descricao: loadedProposal.descricao,
-              valor: loadedProposal.valor,
-              data: loadedProposal.data,
-              validade: loadedProposal.validade,
-              status: loadedProposal.status,
-              contato_aos_cuidados: loadedProposal.contato_aos_cuidados,
-              vendedor: loadedProposal.vendedor,
-              meios_pagamento: loadedProposal.meios_pagamento,
-              forma_pagamento_tipo: loadedProposal.forma_pagamento_tipo,
-              forma_pagamento_detalhe: loadedProposal.forma_pagamento_detalhe,
-              condicoes_garantia_texto: loadedProposal.condicoes_garantia_texto,
-              observacoes_padrao_texto: loadedProposal.observacoes_padrao_texto,
-              prazo_execucao: loadedProposal.prazo_execucao,
-              ocultar_valores_servicos: loadedProposal.ocultar_valores_servicos,
-            }
-
-            await saveProposalVersionSnapshot({
-              proposalId: id,
-              version: previousVersionNum,
-              proposalNumber: loadedProposal.numero,
-              proposalData: previousProposalData,
-              items: previousItems,
-              totalValue: loadedProposal.valor || 0,
-              userId: user?.id,
-              observation: `Versão anterior arquivada antes de gerar ${targetVersion}`,
-            })
-          } catch (archiveErr) {
-            console.warn('Aviso ao arquivar versão anterior da proposta:', archiveErr)
-          }
-        }
-
         try {
           savedProposal = await pb
             .collection('proposals')
@@ -1033,7 +1094,7 @@ export default function ProposalForm() {
         toast({ title: 'Proposta comercial salva com sucesso!' })
       }
 
-      // 5. Salvar snapshot completo da versão salva no banco (proposal_versions)
+      // 5. Salvar snapshot completo da versão salva atual no banco (proposal_versions)
       try {
         const flatSavedItems: any[] = []
         for (const env of environments) {
@@ -1065,11 +1126,11 @@ export default function ProposalForm() {
           totalValue: summary.totalGeral,
           userId: user?.id,
           observation: isNewVersion
-            ? `Nova versão gerada em ${new Date().toLocaleDateString('pt-BR')}`
+            ? `Nova versão ${targetVersion} gerada em ${new Date().toLocaleDateString('pt-BR')}`
             : 'Versão atualizada',
         })
       } catch (snapErr) {
-        console.warn('Aviso ao gravar snapshot da versão:', snapErr)
+        console.error('Erro ao gravar snapshot da versão:', snapErr)
       }
 
       // Se o status da proposta salva for 'Aceita', gerar automaticamente o financeiro a receber (Item 2)
