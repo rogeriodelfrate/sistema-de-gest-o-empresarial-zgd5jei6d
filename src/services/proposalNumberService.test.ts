@@ -205,17 +205,45 @@ describe('proposalNumberService', () => {
     })
 
     it('should calculate next number within the same year based on highest used', async () => {
+      const getFullListMock = vi.fn().mockResolvedValue([
+        { numero: 'PRP-258/26' },
+        { numero: 'PRP-000259/26' },
+        { numero: 'PRP-001/25' }, // outro ano anterior
+      ])
       vi.spyOn(pb, 'collection').mockReturnValue({
-        getFullList: vi.fn().mockResolvedValue([
-          { numero: 'PRP-258/26' },
-          { numero: 'PRP-000259/26' },
-          { numero: 'PRP-001/25' }, // outro ano anterior
-        ]),
+        getFullList: getFullListMock,
       } as any)
 
       const next = await getNextProposalNumber('', '26')
+      expect(getFullListMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          filter: 'status != "Descartada"',
+        }),
+      )
       // Maior de 2026 é 259 -> próximo é 260
       expect(next).toBe('260/26')
+    })
+
+    it('should ignore discarded proposals when filtering in getNextProposalNumber', async () => {
+      const getFullListMock = vi.fn().mockImplementation((options: any) => {
+        // Simular comportamento de filtro do PocketBase: status != "Descartada"
+        const all = [
+          { numero: '258/26', status: 'Enviada' },
+          { numero: '259/26', status: 'Descartada' },
+        ]
+        const filtered = options?.filter?.includes('status != "Descartada"')
+          ? all.filter((p) => p.status !== 'Descartada')
+          : all
+        return Promise.resolve(filtered)
+      })
+
+      vi.spyOn(pb, 'collection').mockReturnValue({
+        getFullList: getFullListMock,
+      } as any)
+
+      // Com a 259 descartada ignorada pelo filtro, o maior ativo é 258 -> próximo deve ser 259
+      const next = await getNextProposalNumber('', '26')
+      expect(next).toBe('259/26')
     })
 
     it('should reset sequence to 001/27 when turning year to 2027', async () => {

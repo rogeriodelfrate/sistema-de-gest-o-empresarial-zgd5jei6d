@@ -668,10 +668,26 @@ export default function ProposalForm() {
     }))
   }
 
-  // Próxima versão calculada
+  // Próxima versão calculada: considera a maior versão existente entre todas as irmãs
   const nextCalculatedVersion = useMemo(() => {
+    if (siblingVersions.length > 0) {
+      let highestVer = formData.versao || '1.0'
+      for (const sib of siblingVersions) {
+        const vSib = sib.versao || '1.0'
+        const partsSib = vSib.split('.')
+        const partsHigh = highestVer.split('.')
+        const majorSib = parseInt(partsSib[0], 10) || 1
+        const minorSib = parseInt(partsSib[1], 10) || 0
+        const majorHigh = parseInt(partsHigh[0], 10) || 1
+        const minorHigh = parseInt(partsHigh[1], 10) || 0
+        if (majorSib > majorHigh || (majorSib === majorHigh && minorSib > minorHigh)) {
+          highestVer = vSib
+        }
+      }
+      return incrementVersion(highestVer)
+    }
     return incrementVersion(formData.versao || '1.0')
-  }, [formData.versao])
+  }, [formData.versao, siblingVersions])
 
   // Cache memoizado de produtos priorizados indexado por sistemaId (ou sistemaNome)
   // Recalculado apenas quando products, subgroupsList ou systemsList mudarem.
