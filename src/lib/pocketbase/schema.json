@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T09:24:19.318Z",
+  "generatedAt": "2026-10-08T09:56:06.779Z",
   "collections": [
     {
       "name": "users",
@@ -770,9 +770,10 @@
         }
       ],
       "indexes": [
-        "CREATE UNIQUE INDEX idx_quotes_numero ON quotes (numero)",
         "CREATE INDEX idx_quotes_cliente ON quotes (cliente)",
-        "CREATE INDEX idx_quotes_status ON quotes (status)"
+        "CREATE INDEX idx_quotes_status ON quotes (status)",
+        "CREATE INDEX `idx_quotes_numero_versao` ON `quotes` (numero,versao)",
+        "CREATE INDEX `idx_quotes_numero` ON `quotes` (numero)"
       ]
     },
     {
@@ -827,7 +828,7 @@
         {
           "name": "preco_unitario",
           "type": "number",
-          "required": true,
+          "required": false,
           "system": false
         },
         {
@@ -942,7 +943,8 @@
             "Em Andamento",
             "Concluída",
             "Rejeitada",
-            "Contrato Gerado"
+            "Contrato Gerado",
+            "Descartada"
           ]
         },
         {
@@ -1079,9 +1081,10 @@
         }
       ],
       "indexes": [
-        "CREATE UNIQUE INDEX idx_proposals_numero ON proposals (numero)",
         "CREATE INDEX idx_proposals_cliente ON proposals (cliente)",
-        "CREATE INDEX idx_proposals_status ON proposals (status)"
+        "CREATE INDEX idx_proposals_status ON proposals (status)",
+        "CREATE INDEX `idx_proposals_numero_versao` ON `proposals` (numero,versao)",
+        "CREATE INDEX `idx_proposals_numero` ON `proposals` (numero)"
       ]
     },
     {

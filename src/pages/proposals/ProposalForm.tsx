@@ -28,6 +28,7 @@ import {
   saveProposalVersionSnapshot,
   archiveOldAndAdvanceNewVersion,
   listProposalVersions,
+  listSiblingProposalVersions,
 } from '@/services/proposalVersionService'
 import { formatCurrency } from '@/lib/formatters'
 import DocumentPreviewDialog from '@/components/documents/DocumentPreviewDialog'
@@ -165,6 +166,7 @@ export default function ProposalForm() {
   const [versionConfirmOpen, setVersionConfirmOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [versionCount, setVersionCount] = useState<number>(1)
+  const [siblingVersions, setSiblingVersions] = useState<ProposalModel[]>([])
   const [duplicateOpen, setDuplicateOpen] = useState(false)
   const [numberConflict, setNumberConflict] = useState(false)
 
@@ -238,13 +240,15 @@ export default function ProposalForm() {
             const rec = await pb.collection('proposals').getOne<ProposalModel>(id)
             setLoadedProposal(rec)
 
-            // Carregar contagem de versões no Hall
+            // Carregar versões irmãs vivas e contagem
             try {
+              const siblings = await listSiblingProposalVersions(rec.numero, false)
+              setSiblingVersions(siblings)
               const vList = await listProposalVersions(rec.id)
               const histCount = Array.isArray(rec.historico_versoes)
                 ? rec.historico_versoes.length
                 : 0
-              setVersionCount(Math.max(vList.length, histCount, 1))
+              setVersionCount(Math.max(siblings.length, vList.length, histCount, 1))
             } catch (_) {
               const histCount = Array.isArray(rec.historico_versoes)
                 ? rec.historico_versoes.length
@@ -970,19 +974,14 @@ export default function ProposalForm() {
 
         savedProposal = advResult.proposal
 
-        // Atualizar estado em memória
-        setFormData((prev) => ({
-          ...prev,
-          versao: targetVersion,
-          orcamento_origem: advResult.quoteId,
-        }))
-        setLoadedProposal(savedProposal)
-        setVersionCount((prev) => prev + 1)
-
         toast({
-          title: `Versão ${previousVersionNum} arquivada · Nova versão ${targetVersion} criada!`,
-          description: `A versão anterior foi preservada no Hall de Versões. A proposta agora é uma cópia independente na ver ${targetVersion}.`,
+          title: `Nova variação criada: ver ${targetVersion}!`,
+          description: `A versão anterior (${previousVersionNum}) continua viva na listagem. Agora você está editando a versão ${targetVersion}.`,
         })
+
+        // Redireciona para o formulário da nova proposta criada
+        navigate(`/propostas-contratos/${savedProposal.id}/editar`)
+        return
       } else {
         // Salvamento padrão (mesma versão, sem criar novo fork)
         let quoteId = formData.orcamento_origem
@@ -1203,18 +1202,18 @@ export default function ProposalForm() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {/* BOTÃO EVIDENTE: HALL DE VERSÕES (com contador claro) */}
+          {/* BOTÃO VARIAÇÕES DO PROJETO */}
           {isEditing && loadedProposal && (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setHistoryOpen(true)}
+              onClick={() => setVersionConfirmOpen(true)}
               className="text-xs border-teal-300 bg-teal-50/80 hover:bg-teal-100 text-teal-900 font-bold shadow-2xs flex items-center gap-1.5"
-              title="Acessar o Hall de Versões desta proposta comercial (snapshots completos e restauração)"
+              title="Gerar nova variação deste mesmo projeto mantendo o número"
             >
-              <GitBranch className="h-4 w-4 text-teal-700" />
-              <span>Hall de Versões ({versionCount})</span>
+              <Plus className="h-4 w-4 text-teal-700" />
+              <span>Nova Variação (ver {nextCalculatedVersion})</span>
             </Button>
           )}
 
@@ -1258,7 +1257,7 @@ export default function ProposalForm() {
         </div>
       </div>
 
-      {/* BANNER EM DESTAQUE NO TOPO DA TELA DA PROPOSTA: ACESSO AO HALL DE VERSÕES */}
+      {/* BANNER DE VARIAÇÕES DO MESMO PROJETO: ATALHOS DIRETOS ENTRE TODAS AS VERSÕES VIVAS */}
       {isEditing && loadedProposal && (
         <div className="bg-gradient-to-r from-teal-50 via-teal-50/70 to-slate-50 border border-teal-200 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-2xs">
           <div className="flex items-start sm:items-center gap-3">
@@ -1268,45 +1267,68 @@ export default function ProposalForm() {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-bold text-slate-900 text-xs">
-                  Hall de Versões da Proposta
+                  Variações deste Projeto ({formatProposalNumberDisplay(formData.numero)})
                 </span>
-                <Badge
-                  variant="outline"
-                  className="border-teal-300 bg-teal-100/70 text-teal-900 text-[10px] font-mono font-bold"
-                >
-                  Versão Atual: ver {formData.versao || '1.0'}
-                </Badge>
                 <span className="text-[11px] text-teal-800 font-medium">
-                  · {versionCount}{' '}
-                  {versionCount === 1 ? 'versão registrada' : 'versões registradas'}
+                  · {Math.max(siblingVersions.length, 1)}{' '}
+                  {Math.max(siblingVersions.length, 1) === 1 ? 'opção ativa' : 'opções ativas'}
                 </span>
               </div>
               <p className="text-[11px] text-slate-600 mt-0.5">
-                Cada versão é um snapshot imutável. Ao clicar em &ldquo;Salvar e gerar nova
-                versão&rdquo;, a antiga é arquivada aqui no Hall e uma nova versão (
-                {nextCalculatedVersion}) é criada para edição.
+                Todas as variações são documentos vivos e independentes na listagem. Alterne entre
+                elas abaixo:
               </p>
+              {/* Links diretos para as variações irmãs */}
+              <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                {siblingVersions.length > 0 ? (
+                  siblingVersions.map((sib) => {
+                    const isCurrent = sib.id === id
+                    const sibVer = sib.versao || '1.0'
+                    return (
+                      <Link
+                        key={sib.id}
+                        to={`/propostas-contratos/${sib.id}/editar`}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold border transition-all ${
+                          isCurrent
+                            ? 'bg-teal-600 border-teal-700 text-white shadow-2xs ring-2 ring-teal-300'
+                            : 'bg-white border-teal-200 text-teal-900 hover:bg-teal-100 hover:border-teal-300'
+                        }`}
+                      >
+                        <span className="font-mono">ver {sibVer}</span>
+                        <span className="text-[10px] opacity-80">
+                          ({formatCurrency(sib.valor)})
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className={`text-[9px] px-1 py-0 border-0 ${
+                            isCurrent ? 'bg-teal-800 text-teal-100' : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {sib.status || 'Rascunho'}
+                        </Badge>
+                        {isCurrent && <span className="text-[9px] font-bold">● Atual</span>}
+                      </Link>
+                    )
+                  })
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold bg-teal-600 border-teal-700 text-white shadow-2xs">
+                    <span className="font-mono">ver {formData.versao || '1.0'}</span>
+                    <span className="text-[9px] font-bold">● Atual</span>
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
             <Button
               type="button"
-              size="sm"
-              onClick={() => setHistoryOpen(true)}
-              className="h-8 text-xs bg-teal-700 hover:bg-teal-800 text-white font-medium shadow-xs"
-            >
-              <Eye className="mr-1.5 h-3.5 w-3.5" />
-              Ver Hall de Versões ({versionCount})
-            </Button>
-            <Button
-              type="button"
               variant="outline"
               size="sm"
               onClick={() => setVersionConfirmOpen(true)}
-              className="h-8 text-xs border-teal-300 bg-white text-teal-900 hover:bg-teal-50 font-medium"
-              title="Arquivar versão atual e iniciar nova versão com o mesmo número"
+              className="h-8 text-xs border-teal-300 bg-white text-teal-900 hover:bg-teal-50 font-medium shadow-2xs"
+              title="Salvar alterações e gerar nova variação mantendo a atual intacta"
             >
-              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              <Plus className="mr-1.5 h-3.5 w-3.5 text-teal-700" />
               Gerar ver {nextCalculatedVersion}
             </Button>
           </div>

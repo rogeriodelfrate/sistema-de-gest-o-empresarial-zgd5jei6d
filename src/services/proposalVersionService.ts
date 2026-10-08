@@ -233,6 +233,14 @@ export async function restoreProposalVersion(params: {
  * PASSO 2: Duplica o quote com novos quote_items independentes, atualiza a proposta mantendo
  * o MESMO número ({numero}), incrementa a versão (ex: 1.0 -> 1.1) e registra o histórico.
  */
+/**
+ * Executa o fluxo de geração de nova variação de projeto:
+ * - A versão atual permanece intacta como registro vivo e autônomo na listagem de propostas
+ * - Cria um NOVO registro em `proposals` com o MESMO número ({numero}), versão incrementada (ex: 1.1),
+ *   sua própria quote, quote_items, status e valores próprios independentes.
+ * - Também salva snapshot em proposal_versions para rastreabilidade de auditoria.
+ * Ambas as versões ficam vivas, ativas e editáveis lado a lado na listagem.
+ */
 export async function archiveOldAndAdvanceNewVersion(params: {
   proposalId: string
   proposalNumber: string
@@ -269,9 +277,7 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     observation,
   } = params
 
-  // =========================================================================
-  // PASSO 1: SALVAR A VERSÃO ANTIGA E DEIXAR IMEDIATAMENTE DISPONÍVEL NO HALL
-  // =========================================================================
+  // 1. Snapshot da versão anterior em proposal_versions (preservação de histórico)
   await saveProposalVersionSnapshot({
     proposalId,
     version: currentVersion,
@@ -280,13 +286,10 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     items: oldItems,
     totalValue: oldTotalValue,
     userId,
-    observation: observation || `Versão ${currentVersion} arquivada antes de gerar ${nextVersion}`,
+    observation: observation || `Versão ${currentVersion} preservada antes de gerar ${nextVersion}`,
   })
 
-  // =========================================================================
-  // PASSO 2: DUPLICAR O CONTEÚDO PARA UMA NOVA CÓPIA TOTALMENTE INDEPENDENTE
-  // (Cria nova Quote + novos quote_items isolados)
-  // =========================================================================
+  // 2. Criar nova Quote independente para a nova versão irmã
   const newQuotePayload: any = {
     numero: proposalNumber,
     versao: nextVersion,
@@ -306,7 +309,7 @@ export async function archiveOldAndAdvanceNewVersion(params: {
   const createdQuote = await pb.collection('quotes').create(newQuotePayload)
   const newQuoteId = createdQuote.id
 
-  // Criar os quote_items vinculados à nova quote isolada
+  // 3. Criar os quote_items vinculados à nova quote isolada
   const flatSavedItems: any[] = []
   for (const env of newEnvironments) {
     for (const sys of env.systems || []) {
@@ -344,7 +347,7 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     }
   }
 
-  // Montar histórico resumido da proposta com a antiga arquivada e a nova ativa
+  // 4. Montar histórico resumido da nova versão
   const existingHistory = Array.isArray(oldProposalData.historico_versoes)
     ? [...oldProposalData.historico_versoes]
     : []
@@ -370,11 +373,14 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     numero: proposalNumber,
   })
 
-  // Atualizar a proposta atual: mesmo ID, mesmo número, versão nova e nova quote isolada
-  const proposalPayload: any = {
+  // 5. CRIAR NOVO REGISTRO AUTÔNOMO NA COLEÇÃO `proposals`
+  // A proposta original (proposalId) continua intacta com versao=currentVersion
+  // Esta nova proposta recebe seu próprio ID, status independente e valores próprios
+  const newProposalPayload: any = {
     numero: proposalNumber,
     versao: nextVersion,
     historico_versoes: existingHistory,
+    proposta_pai: proposalId,
     cliente: newFormData.cliente,
     descricao: newFormData.descricao,
     valor: newTotalGeral,
@@ -393,18 +399,18 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     ocultar_valores_servicos: newFormData.ocultar_valores_servicos,
   }
 
-  const updatedProposal = await pb
+  const createdProposal = await pb
     .collection('proposals')
-    .update<ProposalModel>(proposalId, proposalPayload, {
+    .create<ProposalModel>(newProposalPayload, {
       expand: 'cliente,orcamento_origem,vendedor',
     })
 
-  // Salvar também o snapshot da nova versão recém-gerada
+  // Salvar snapshot também para a nova versão
   await saveProposalVersionSnapshot({
-    proposalId,
+    proposalId: createdProposal.id,
     version: nextVersion,
     proposalNumber,
-    proposalData: proposalPayload,
+    proposalData: newProposalPayload,
     items: flatSavedItems,
     totalValue: newTotalGeral,
     userId,
@@ -414,7 +420,41 @@ export async function archiveOldAndAdvanceNewVersion(params: {
   return {
     archivedVersion: currentVersion,
     newVersion: nextVersion,
-    proposal: updatedProposal,
+    proposal: createdProposal,
     quoteId: newQuoteId,
+  }
+}
+
+/**
+ * Descarta uma variação de proposta.
+ * Marca com status "Descartada" em vez de exclusão física, preservando dados para auditoria.
+ * Versões descartadas são ocultadas da listagem padrão por default e não contam para numeração.
+ */
+export async function discardProposalVersion(proposalId: string): Promise<ProposalModel> {
+  return await pb.collection('proposals').update<ProposalModel>(proposalId, {
+    status: 'Descartada',
+  })
+}
+
+/**
+ * Busca todas as versões vivas de um mesmo número de proposta (variações do mesmo projeto).
+ */
+export async function listSiblingProposalVersions(
+  proposalNumber: string,
+  includeDiscarded: boolean = false,
+): Promise<ProposalModel[]> {
+  if (!proposalNumber) return []
+  try {
+    const filter = includeDiscarded
+      ? `numero = "${proposalNumber}"`
+      : `numero = "${proposalNumber}" && status != "Descartada"`
+    return await pb.collection('proposals').getFullList<ProposalModel>({
+      filter,
+      sort: '-created',
+      expand: 'cliente,orcamento_origem,vendedor',
+    })
+  } catch (err) {
+    console.error('Erro ao buscar versões irmãs da proposta:', err)
+    return []
   }
 }

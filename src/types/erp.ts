@@ -355,6 +355,7 @@ export type ProposalStatus =
   | 'Concluída'
   | 'Rejeitada'
   | 'Contrato Gerado'
+  | 'Descartada'
 
 export interface ProposalVersionSnapshot {
   versao: string

@@ -260,6 +260,7 @@ export async function getNextProposalNumber(
 
   try {
     const list = await pb.collection('proposals').getFullList<{ numero: string }>({
+      filter: 'status != "Descartada"',
       fields: 'numero',
     })
 
@@ -298,10 +299,11 @@ export async function checkProposalNumberConflict(
     const cleanNum = numero.trim()
     const targetYear = getCurrentYearSuffix(referenceDate)
 
-    // Buscar propostas existentes
-    const filter = excludeProposalId ? `id != "${excludeProposalId}"` : ''
+    // Buscar propostas existentes (descartadas não contam como conflito)
+    const baseFilter = `status != "Descartada"`
+    const filter = excludeProposalId ? `${baseFilter} && id != "${excludeProposalId}"` : baseFilter
     const list = await pb.collection('proposals').getFullList<{ id: string; numero: string }>({
-      filter: filter || undefined,
+      filter,
       fields: 'id,numero',
     })
 

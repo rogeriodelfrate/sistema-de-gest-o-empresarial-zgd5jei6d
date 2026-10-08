@@ -41,7 +41,7 @@ import {
   ChevronDown,
   Check,
   User,
-  History,
+  ArchiveX,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -52,7 +52,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { normalizeSearchText } from '@/lib/productSearch'
 import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
-import { ProposalVersionHistoryDialog } from '@/components/proposals/ProposalVersionHistoryDialog'
+import { parseProposalNumber } from '@/services/proposalNumberService'
+import { discardProposalVersion } from '@/services/proposalVersionService'
 
 export default function ProposalsList() {
   const [proposals, setProposals] = useState<ProposalModel[]>([])
@@ -66,8 +67,9 @@ export default function ProposalsList() {
   const [generatingContractId, setGeneratingContractId] = useState<string | null>(null)
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
   const [duplicateTarget, setDuplicateTarget] = useState<ProposalModel | null>(null)
-  const [historyTarget, setHistoryTarget] = useState<ProposalModel | null>(null)
-  const [versionCountsMap, setVersionCountsMap] = useState<Record<string, number>>({})
+  const [discardTarget, setDiscardTarget] = useState<ProposalModel | null>(null)
+  const [discarding, setDiscarding] = useState(false)
+  const [showDiscarded, setShowDiscarded] = useState(false)
 
   const { user, isAdmin, isGestor, isSupervisor, isConsultor, hasPermission } = useAuth()
   const { toast } = useToast()
@@ -88,26 +90,6 @@ export default function ProposalsList() {
       setProposals(propsRes)
       setCustomers(custsRes)
       setContracts(contsRes)
-
-      // Carregar contagem real de versões salvas em proposal_versions
-      try {
-        const versionsRes = await pb.collection('proposal_versions').getFullList<{
-          id: string
-          proposta: string
-          versao: string
-        }>({
-          fields: 'id,proposta,versao',
-        })
-        const vMap: Record<string, number> = {}
-        versionsRes.forEach((v) => {
-          if (v.proposta) {
-            vMap[v.proposta] = (vMap[v.proposta] || 0) + 1
-          }
-        })
-        setVersionCountsMap(vMap)
-      } catch (verErr) {
-        console.warn('Aviso ao carregar contagem de versões:', verErr)
-      }
     } catch (err) {
       console.error(err)
       toast({ title: 'Erro ao carregar propostas', variant: 'destructive' })
@@ -214,6 +196,28 @@ export default function ProposalsList() {
     }
   }
 
+  const handleDiscard = async () => {
+    if (!discardTarget) return
+    try {
+      setDiscarding(true)
+      await discardProposalVersion(discardTarget.id)
+      toast({
+        title: 'Versão descartada com sucesso.',
+        description: `A versão ${discardTarget.versao || '1.0'} da proposta ${formatProposalNumberDisplay(discardTarget.numero)} foi descartada e removida da listagem ativa.`,
+      })
+      setDiscardTarget(null)
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao descartar versão',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    } finally {
+      setDiscarding(false)
+    }
+  }
+
   // Configuração visual dos status idêntica aos badges e ao formulário de proposta
   const STATUS_CONFIG: Record<string, { label: string; badgeClasses: string; dotColor: string }> = {
     Rascunho: {
@@ -251,6 +255,11 @@ export default function ProposalsList() {
       badgeClasses: 'bg-blue-100 border-blue-300 text-blue-900',
       dotColor: 'bg-blue-500',
     },
+    Descartada: {
+      label: 'Descartada',
+      badgeClasses: 'bg-slate-100 border-slate-300 text-slate-400 line-through',
+      dotColor: 'bg-slate-400',
+    },
   }
 
   const STATUS_OPTIONS = [
@@ -263,15 +272,54 @@ export default function ProposalsList() {
     'Contrato Gerado',
   ]
 
-  // Contagem de propostas por status (respeitando regra de acesso do usuário)
+  // Contagem de propostas por status (respeitando regra de acesso do usuário e descarte)
   const accessibleProposals = proposals.filter((p) => {
     if (!isAdmin && !isGestor && !isSupervisor && isConsultor) {
       if (p.vendedor && p.vendedor !== user?.id) {
         return false
       }
     }
+    // Descartadas só aparecem se showDiscarded for true ou se o filtro de status estiver explicitamente em Descartada
+    if (p.status === 'Descartada' && !showDiscarded && statusFilter !== 'Descartada') {
+      return false
+    }
     return true
   })
+
+  // Agrupamento por número para identificar variações do mesmo projeto e a versão mais recente
+  // Mapeia numero -> lista de propostas com esse numero (ordenadas por versão asc/desc)
+  const proposalsByNumber = accessibleProposals.reduce<Record<string, ProposalModel[]>>(
+    (acc, p) => {
+      const num = p.numero || ''
+      if (!acc[num]) acc[num] = []
+      acc[num].push(p)
+      return acc
+    },
+    {},
+  )
+
+  // Para cada número, encontrar o ID da versão viva mais recente
+  const newestVersionIdByNumber: Record<string, string> = {}
+  Object.entries(proposalsByNumber).forEach(([num, list]) => {
+    // Ordena pela versão numérica decrescente
+    const sorted = [...list].sort((a, b) => {
+      const vA = parseFloat(a.versao || '1.0') || 0
+      const vB = parseFloat(b.versao || '1.0') || 0
+      return vB - vA
+    })
+    if (sorted[0]) {
+      newestVersionIdByNumber[num] = sorted[0].id
+    }
+  })
+
+  // Contagem de propostas ativas por número (excluindo descartadas) para saber se pode descartar
+  const activeCountByNumber = proposals.reduce<Record<string, number>>((acc, p) => {
+    if (p.status !== 'Descartada') {
+      const num = p.numero || ''
+      acc[num] = (acc[num] || 0) + 1
+    }
+    return acc
+  }, {})
 
   const statusCounts = accessibleProposals.reduce<Record<string, number>>((acc, p) => {
     const st = p.status || 'Rascunho'
@@ -279,7 +327,8 @@ export default function ProposalsList() {
     return acc
   }, {})
 
-  const filtered = accessibleProposals.filter((p) => {
+  // Filtro
+  const rawFiltered = accessibleProposals.filter((p) => {
     // 1. Filtro por status
     const matchesStatus = statusFilter === 'all' || p.status === statusFilter
 
@@ -302,6 +351,41 @@ export default function ProposalsList() {
     }
 
     return matchesStatus && matchesSearch && matchesCustomerSearch
+  })
+
+  // ORDENAÇÃO AGRUPADA: As versões de um mesmo número devem aparecer agrupadas/adjacentes na listagem
+  // Ordenadas primariamente por número do projeto (sequência decrescente para os mais recentes primeiro)
+  // e secundariamente por versão desc (ex: 1.2, 1.1, 1.0)
+  const filtered = [...rawFiltered].sort((a, b) => {
+    const parsedA = parseProposalNumber(a.numero || '')
+    const parsedB = parseProposalNumber(b.numero || '')
+
+    // Se tiverem mesmo número e ano: ordenar por versão (descendente: 1.2 -> 1.1 -> 1.0)
+    if (parsedA && parsedB && parsedA.seq === parsedB.seq && parsedA.year === parsedB.year) {
+      const verA = parseFloat(a.versao || '1.0') || 0
+      const verB = parseFloat(b.versao || '1.0') || 0
+      return verB - verA
+    }
+
+    // Se anos diferentes: ano mais recente primeiro
+    if (parsedA && parsedB && parsedA.year !== parsedB.year) {
+      return parsedB.year - parsedA.year
+    }
+
+    // Sequência mais recente primeiro
+    if (parsedA && parsedB && parsedA.seq !== parsedB.seq) {
+      return parsedB.seq - parsedA.seq
+    }
+
+    // Fallback: se número for idêntico como string
+    if (a.numero === b.numero) {
+      const verA = parseFloat(a.versao || '1.0') || 0
+      const verB = parseFloat(b.versao || '1.0') || 0
+      return verB - verA
+    }
+
+    // Fallback por data de criação
+    return new Date(b.created || '').getTime() - new Date(a.created || '').getTime()
   })
 
   const hasActiveFilters =
@@ -565,11 +649,25 @@ export default function ProposalsList() {
               )}
             </div>
 
-            <div className="text-[11px] font-medium text-slate-600">
-              Mostrando <strong className="font-semibold text-slate-900">{filtered.length}</strong>{' '}
-              de{' '}
-              <strong className="font-semibold text-slate-900">{accessibleProposals.length}</strong>{' '}
-              {accessibleProposals.length === 1 ? 'proposta' : 'propostas'}
+            <div className="flex items-center gap-3 text-[11px] font-medium text-slate-600">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-500 hover:text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={showDiscarded}
+                  onChange={(e) => setShowDiscarded(e.target.checked)}
+                  className="rounded border-slate-300 text-teal-600 focus:ring-teal-500 h-3.5 w-3.5"
+                />
+                <span>Mostrar descartadas</span>
+              </label>
+
+              <span>
+                Mostrando{' '}
+                <strong className="font-semibold text-slate-900">{filtered.length}</strong> de{' '}
+                <strong className="font-semibold text-slate-900">
+                  {accessibleProposals.length}
+                </strong>{' '}
+                {accessibleProposals.length === 1 ? 'variação' : 'variações'}
+              </span>
             </div>
           </div>
         </CardContent>
@@ -582,10 +680,9 @@ export default function ProposalsList() {
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                 <tr>
-                  <th className="px-4 py-3">Número</th>
+                  <th className="px-4 py-3">Número / Versão</th>
                   <th className="px-4 py-3">Cliente</th>
                   <th className="px-4 py-3">Descrição da Proposta</th>
-                  <th className="px-4 py-3 text-center">Hall de Versões</th>
                   <th className="px-4 py-3">Data</th>
                   <th className="px-4 py-3 text-right">Valor</th>
                   <th className="px-4 py-3 text-center">Status</th>
@@ -594,81 +691,103 @@ export default function ProposalsList() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((p) => {
-                  const dbCount = versionCountsMap[p.id] || 0
-                  const histCount = Array.isArray(p.historico_versoes)
-                    ? p.historico_versoes.length
-                    : 0
-                  const totalVersions = Math.max(dbCount, histCount, 1)
+                  const num = p.numero || ''
+                  const isNewest = newestVersionIdByNumber[num] === p.id
+                  const siblings = proposalsByNumber[num] || []
+                  const hasMultipleVersions = siblings.length > 1
+                  const activeCount = activeCountByNumber[num] || 0
+                  const isDiscarded = p.status === 'Descartada'
+                  const canDiscard = !isDiscarded && activeCount > 1
 
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                    <tr
+                      key={p.id}
+                      className={`hover:bg-slate-50/80 transition-colors ${
+                        isDiscarded ? 'bg-slate-50/60 opacity-60' : ''
+                      }`}
+                    >
                       <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span>{formatProposalNumberDisplay(p.numero)}</span>
-                          {p.versao && (
-                            <span className="text-[10px] bg-teal-50 border border-teal-200 text-teal-800 font-sans font-medium px-1.5 py-0.2 rounded">
-                              ver {p.versao}
-                            </span>
+                          <span
+                            className={`text-[10px] font-sans font-bold px-1.5 py-0.5 rounded border ${
+                              isNewest
+                                ? 'bg-teal-100 border-teal-300 text-teal-950'
+                                : 'bg-slate-100 border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            ver {p.versao || '1.0'}
+                          </span>
+                          {isNewest && hasMultipleVersions && (
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] px-1 py-0 border-teal-400 bg-teal-50 text-teal-800 font-semibold"
+                            >
+                              Mais recente
+                            </Badge>
+                          )}
+                          {isDiscarded && (
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] px-1 py-0 border-rose-300 bg-rose-50 text-rose-700 font-semibold"
+                            >
+                              Descartada
+                            </Badge>
                           )}
                         </div>
                       </td>
                       <td className="px-4 py-3.5 font-medium text-slate-800">
                         {p.expand?.cliente?.nome_razao || '-'}
                       </td>
-                      <td className="px-4 py-3.5 text-slate-600 truncate max-w-[200px]">
+                      <td className="px-4 py-3.5 text-slate-600 truncate max-w-[220px]">
                         {p.descricao || 'Proposta padrão'}
-                      </td>
-                      {/* Coluna Explícita: Hall de Versões */}
-                      <td className="px-4 py-3.5 text-center">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setHistoryTarget(p)}
-                          className="h-7 text-[11px] border-teal-200 bg-teal-50/60 hover:bg-teal-100/90 text-teal-900 font-medium inline-flex items-center gap-1.5 px-2.5 shadow-2xs"
-                          title="Abrir o Hall de Versões: ver snapshots completos, datas, autores e restaurar variações"
-                        >
-                          <GitBranch className="h-3.5 w-3.5 text-teal-700" />
-                          <span>Versões ({totalVersions})</span>
-                        </Button>
                       </td>
                       <td className="px-4 py-3.5 text-slate-500">{formatDate(p.data)}</td>
                       <td className="px-4 py-3.5 text-right font-bold text-slate-900">
                         {formatCurrency(p.valor)}
                       </td>
                       <td className="px-4 py-3.5 text-center">
-                        <select
-                          value={p.status || 'Rascunho'}
-                          disabled={updatingStatusId === p.id}
-                          onChange={(e) => handleUpdateStatus(p, e.target.value as ProposalStatus)}
-                          className={`text-[11px] font-semibold px-2 py-1 rounded-md border cursor-pointer transition-colors ${
-                            p.status === 'Aceita'
-                              ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
-                              : p.status === 'Em Andamento'
-                                ? 'bg-sky-100 border-sky-300 text-sky-900'
-                                : p.status === 'Concluída'
-                                  ? 'bg-indigo-100 border-indigo-300 text-indigo-900'
-                                  : p.status === 'Enviada'
-                                    ? 'bg-amber-100 border-amber-300 text-amber-900'
-                                    : p.status === 'Contrato Gerado'
-                                      ? 'bg-blue-100 border-blue-300 text-blue-900'
-                                      : p.status === 'Rejeitada'
-                                        ? 'bg-rose-100 border-rose-300 text-rose-900'
-                                        : 'bg-slate-100 border-slate-300 text-slate-700'
-                          }`}
-                          title="Alterar status da proposta"
-                        >
-                          <option value="Rascunho">Rascunho</option>
-                          <option value="Enviada">Enviada</option>
-                          <option value="Aceita">Aceita</option>
-                          <option value="Em Andamento">Em Andamento</option>
-                          <option value="Concluída">Concluída</option>
-                          <option value="Rejeitada">Rejeitada</option>
-                          <option value="Contrato Gerado">Contrato Gerado</option>
-                        </select>
+                        {isDiscarded ? (
+                          <span className="text-[11px] font-semibold px-2 py-1 rounded-md bg-slate-100 border border-slate-300 text-slate-400 line-through">
+                            Descartada
+                          </span>
+                        ) : (
+                          <select
+                            value={p.status || 'Rascunho'}
+                            disabled={updatingStatusId === p.id}
+                            onChange={(e) =>
+                              handleUpdateStatus(p, e.target.value as ProposalStatus)
+                            }
+                            className={`text-[11px] font-semibold px-2 py-1 rounded-md border cursor-pointer transition-colors ${
+                              p.status === 'Aceita'
+                                ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                                : p.status === 'Em Andamento'
+                                  ? 'bg-sky-100 border-sky-300 text-sky-900'
+                                  : p.status === 'Concluída'
+                                    ? 'bg-indigo-100 border-indigo-300 text-indigo-900'
+                                    : p.status === 'Enviada'
+                                      ? 'bg-amber-100 border-amber-300 text-amber-900'
+                                      : p.status === 'Contrato Gerado'
+                                        ? 'bg-blue-100 border-blue-300 text-blue-900'
+                                        : p.status === 'Rejeitada'
+                                          ? 'bg-rose-100 border-rose-300 text-rose-900'
+                                          : 'bg-slate-100 border-slate-300 text-slate-700'
+                            }`}
+                            title="Alterar status desta versão de forma independente"
+                          >
+                            <option value="Rascunho">Rascunho</option>
+                            <option value="Enviada">Enviada</option>
+                            <option value="Aceita">Aceita</option>
+                            <option value="Em Andamento">Em Andamento</option>
+                            <option value="Concluída">Concluída</option>
+                            <option value="Rejeitada">Rejeitada</option>
+                            <option value="Contrato Gerado">Contrato Gerado</option>
+                          </select>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-right space-x-1">
-                        {p.status !== 'Contrato Gerado' &&
+                        {!isDiscarded &&
+                          p.status !== 'Contrato Gerado' &&
                           hasPermission('propostas_contratos', 'incluir') && (
                             <Button
                               variant="outline"
@@ -676,21 +795,16 @@ export default function ProposalsList() {
                               onClick={() => handleGenerateContract(p)}
                               disabled={generatingContractId === p.id}
                               className="h-7 text-xs border-teal-200 text-teal-800 hover:bg-teal-50"
+                              title="Gerar contrato a partir desta variação específica"
                             >
                               <CheckCircle2 className="mr-1 h-3 w-3" /> Gerar Contrato
                             </Button>
                           )}
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setHistoryTarget(p)}
-                          title="Abrir Hall de Versões (Visualizar snapshots e Restaurar)"
-                          className="h-8 w-8 text-teal-700 hover:text-teal-900 hover:bg-teal-50"
-                        >
-                          <History className="h-3.5 w-3.5" />
-                        </Button>
                         {hasPermission('propostas_contratos', 'editar') && (
-                          <Link to={`/propostas-contratos/${p.id}/editar`} title="Editar Proposta">
+                          <Link
+                            to={`/propostas-contratos/${p.id}/editar`}
+                            title="Editar esta variação"
+                          >
                             <Button
                               variant="ghost"
                               size="icon"
@@ -700,15 +814,27 @@ export default function ProposalsList() {
                             </Button>
                           </Link>
                         )}
-                        {hasPermission('propostas_contratos', 'incluir') && (
+                        {!isDiscarded && hasPermission('propostas_contratos', 'incluir') && (
                           <Button
                             variant="ghost"
                             size="icon"
                             onClick={() => setDuplicateTarget(p)}
-                            title="Duplicar Proposta (Novo número e cliente)"
+                            title="Duplicar como novo projeto (Novo número e cliente)"
                             className="h-8 w-8 text-slate-500 hover:text-teal-700"
                           >
                             <Copy className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                        {/* AÇÃO NOVA: DESCARTAR VARIAÇÃO NÃO APROVADA */}
+                        {canDiscard && hasPermission('propostas_contratos', 'editar') && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setDiscardTarget(p)}
+                            title="Descartar esta versão (outras variações permanecem intactas)"
+                            className="h-8 w-8 text-amber-600 hover:text-amber-800 hover:bg-amber-50"
+                          >
+                            <ArchiveX className="h-3.5 w-3.5" />
                           </Button>
                         )}
                         {hasPermission('propostas_contratos', 'excluir') && (
@@ -716,7 +842,7 @@ export default function ProposalsList() {
                             variant="ghost"
                             size="icon"
                             onClick={() => setDeleteId(p.id)}
-                            title="Excluir Proposta"
+                            title="Excluir Registro Permanentemente"
                             className="h-8 w-8 text-slate-400 hover:text-rose-600"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -756,17 +882,6 @@ export default function ProposalsList() {
         </CardContent>
       </Card>
 
-      {/* Version History Dialog */}
-      <ProposalVersionHistoryDialog
-        open={Boolean(historyTarget)}
-        onOpenChange={(open) => !open && setHistoryTarget(null)}
-        proposal={historyTarget}
-        customers={customers}
-        onVersionRestored={() => {
-          loadData()
-        }}
-      />
-
       {/* Duplicate Dialog */}
       <DuplicateProposalDialog
         open={Boolean(duplicateTarget)}
@@ -777,6 +892,58 @@ export default function ProposalsList() {
           loadData()
         }}
       />
+
+      {/* Discard Version Dialog */}
+      <Dialog open={!!discardTarget} onOpenChange={(open) => !open && setDiscardTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-700">
+              <ArchiveX className="h-5 w-5" />
+              Descartar Variação {discardTarget ? `ver ${discardTarget.versao || '1.0'}` : ''}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 text-xs text-slate-600">
+            <p>
+              Tem certeza de que deseja descartar a versão{' '}
+              <strong className="text-slate-900 font-bold">{discardTarget?.versao || '1.0'}</strong>{' '}
+              da proposta{' '}
+              <strong className="font-mono text-slate-900 font-bold">
+                {discardTarget ? formatProposalNumberDisplay(discardTarget.numero) : ''}
+              </strong>
+              ?
+            </p>
+            <div className="bg-amber-50 border border-amber-200 rounded p-2.5 text-amber-900 text-[11px] space-y-1">
+              <p className="font-semibold">O que acontece ao descartar:</p>
+              <ul className="list-disc list-inside space-y-0.5 text-amber-800">
+                <li>Esta variação sai da listagem ativa permanente.</li>
+                <li>
+                  As <strong>outras versões</strong> do mesmo projeto permanecem intactas e ativas.
+                </li>
+                <li>Os dados históricos continuam preservados no banco de dados.</li>
+              </ul>
+            </div>
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={discarding}
+              onClick={() => setDiscardTarget(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              disabled={discarding}
+              onClick={handleDiscard}
+              className="bg-amber-600 hover:bg-amber-700 text-white font-medium"
+            >
+              {discarding ? 'Descartando...' : 'Confirmar Descarte'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>
