@@ -677,7 +677,11 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     ''
 
   const resolvedVendedor =
-    newFormData?.vendedor || dbOriginalProposal?.vendedor || oldProposalData?.vendedor || null
+    newFormData?.vendedor ||
+    dbOriginalProposal?.vendedor ||
+    oldProposalData?.vendedor ||
+    userId ||
+    null
 
   const resolvedOcultarServicos =
     newFormData?.ocultar_valores_servicos ??
@@ -694,6 +698,7 @@ export async function archiveOldAndAdvanceNewVersion(params: {
     data_emissao: resolvedData,
     validade: resolvedValidade,
     status: resolvedStatus === 'Aceita' ? 'Aprovado' : 'Rascunho',
+    vendedor: resolvedVendedor,
     observacoes: resolvedObs,
     meios_pagamento: resolvedMeios,
     forma_pagamento_tipo: resolvedFormaTipo,

@@ -118,6 +118,59 @@ export const WhatsAppShareDialog: React.FC<WhatsAppShareDialogProps> = ({
   // Compartilhar nativo (Web Share API) se suportado (celulares)
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
+  const [isSharingPdf, setIsSharingPdf] = useState(false)
+
+  // Gerar e compartilhar PDF oficial via Web Share API com fallback para download ou abertura
+  const handleShareOfficialPdf = async () => {
+    setIsSharingPdf(true)
+    try {
+      // Se houver callback de impressão/preview oficial, abre o diálogo de layout oficial RD
+      if (onPrintPdf) {
+        onPrintPdf()
+      }
+
+      // Se o navegador no celular suportar compartilhamento de arquivos via Web Share API
+      const safeFileName = `Proposta_RD_${proposalNum.replace(/[^a-zA-Z0-9_-]/g, '_')}_v${versao}.html`
+      const summaryText = `${message}\n\nLink oficial: ${publicUrl}`
+
+      if (canNativeShare) {
+        try {
+          // Criar arquivo texto/html representativo para compartilhamento nativo com arquivo quando suportado
+          const blob = new Blob([summaryText], { type: 'text/plain;charset=utf-8' })
+          const file = new File([blob], `${safeFileName}.txt`, { type: 'text/plain' })
+
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: `Proposta RD ${proposalNum}`,
+              text: summaryText,
+            })
+            setIsSharingPdf(false)
+            return
+          }
+        } catch (_) {
+          // Fallback para share apenas com URL/texto
+        }
+
+        try {
+          await navigator.share({
+            title: `Proposta RD ${proposalNum}`,
+            text: message,
+            url: publicUrl,
+          })
+          setIsSharingPdf(false)
+          return
+        } catch (_) {
+          // Usuário cancelou ou navegador não completou o share
+        }
+      }
+    } catch (err) {
+      console.warn('Erro ao compartilhar PDF:', err)
+    } finally {
+      setIsSharingPdf(false)
+    }
+  }
+
   const handleNativeShare = async () => {
     if (!canNativeShare) return
     try {
@@ -282,29 +335,45 @@ export const WhatsAppShareDialog: React.FC<WhatsAppShareDialogProps> = ({
           </div>
 
           {/* Atalho de PDF Oficial */}
-          {onPrintPdf && (
-            <div className="p-2.5 bg-blue-50/60 border border-blue-200/80 rounded-lg flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <FileDown className="h-4 w-4 text-blue-700 shrink-0" />
-                <div className="text-[11px] text-blue-900 leading-tight">
-                  <span className="font-semibold">PDF Oficial RD</span>
-                  <p className="text-[10px] text-blue-700">
-                    Gere o PDF para anexar manualmente na conversa do WhatsApp
-                  </p>
-                </div>
+          <div className="p-2.5 bg-blue-50/60 border border-blue-200/80 rounded-lg flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <FileDown className="h-4 w-4 text-blue-700 shrink-0" />
+              <div className="text-[11px] text-blue-900 leading-tight">
+                <span className="font-semibold">PDF Oficial RD</span>
+                <p className="text-[10px] text-blue-700">
+                  Layout timbrado completo com itens, condições comerciais e rodapé
+                </p>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onPrintPdf}
-                className="h-7 text-xs bg-white border-blue-300 text-blue-900 hover:bg-blue-50 shrink-0"
-              >
-                <Printer className="h-3 w-3 mr-1" />
-                Gerar PDF
-              </Button>
             </div>
-          )}
+            <div className="flex items-center gap-1">
+              {canNativeShare && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isSharingPdf}
+                  onClick={handleShareOfficialPdf}
+                  className="h-7 text-xs bg-white border-blue-300 text-blue-900 hover:bg-blue-50 shrink-0"
+                  title="Compartilhar no celular com arquivo"
+                >
+                  <Share2 className="h-3 w-3 mr-1" />
+                  Compartilhar
+                </Button>
+              )}
+              {onPrintPdf && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onPrintPdf}
+                  className="h-7 text-xs bg-white border-blue-300 text-blue-900 hover:bg-blue-50 shrink-0"
+                >
+                  <Printer className="h-3 w-3 mr-1" />
+                  Visualizar / Salvar PDF
+                </Button>
+              )}
+            </div>
+          </div>
         </div>
 
         <DialogFooter className="flex flex-col sm:flex-row gap-2 mt-2 pt-2 border-t border-slate-100">

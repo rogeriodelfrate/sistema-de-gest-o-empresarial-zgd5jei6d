@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T16:25:52.986Z",
+  "generatedAt": "2026-10-08T17:20:12.308Z",
   "collections": [
     {
       "name": "users",
@@ -1078,6 +1078,24 @@
           "required": false,
           "system": false,
           "collectionRef": "users"
+        },
+        {
+          "name": "public_token",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "public_response_at",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "public_response_origin",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

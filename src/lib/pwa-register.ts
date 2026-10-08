@@ -44,9 +44,9 @@ export function registerServiceWorker() {
     }
 
     const initSW = () => {
-      // Registrar com query de versão e timestamp de buster se necessário
+      // Registrar com query de versão e updateViaCache: 'none' (evita que o navegador confie no cache HTTP do sw.js no celular)
       navigator.serviceWorker
-        .register(`/sw.js?v=${APP_VERSION}`, { scope: '/' })
+        .register(`/sw.js?v=${APP_VERSION}`, { scope: '/', updateViaCache: 'none' })
         .then((registration) => {
           // Checar se há versão mais recente imediatamente
           registration.update().catch(() => {})

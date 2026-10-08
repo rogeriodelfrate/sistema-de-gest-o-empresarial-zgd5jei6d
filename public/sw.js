@@ -42,7 +42,7 @@ self.addEventListener('install', (event) => {
   )
 })
 
-// Ativação do Service Worker — limpeza agressiva de todos os caches antigos e clients.claim imediato
+// Ativação do Service Worker — limpeza agressiva de todos os caches antigos que não contenham CACHE_VERSION e clients.claim imediato
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
@@ -50,8 +50,9 @@ self.addEventListener('activate', (event) => {
       .then((cacheNames) => {
         return Promise.all(
           cacheNames.map((name) => {
-            if (name !== CACHE_STATIC_NAME && name !== CACHE_RUNTIME_NAME) {
-              console.log('[SW] Purgando cache legado:', name)
+            // Deletar todo cache cujo nome não contenha a CACHE_VERSION vigente
+            if (!name.includes(CACHE_VERSION)) {
+              console.log('[SW] Purgando cache legado (não contém ' + CACHE_VERSION + '):', name)
               return caches.delete(name)
             }
             return null

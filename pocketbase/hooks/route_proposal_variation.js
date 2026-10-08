@@ -81,6 +81,10 @@ routerAdd(
       // Incrementar versão: 1.0 -> 1.1; 1.1 -> 1.2
       const nextVersion = `${highestMajor}.${highestMinor + 1}`
 
+      // Determinar vendedor herdado com prioridade: vendedor da proposta original,
+      // ou authUserId se nenhum vendedor estava definido
+      const resolvedVendedor = originalProposal.getString('vendedor') || authUserId || null
+
       // 3. Obter itens originais da quote da proposta
       let sourceItems = []
       const originalQuoteId = originalProposal.getString('orcamento_origem')
@@ -302,6 +306,9 @@ routerAdd(
         newQuote.set('numero', num)
         newQuote.set('versao', nextVersion)
         newQuote.set('cliente', originalProposal.getString('cliente'))
+        if (resolvedVendedor) {
+          newQuote.set('vendedor', resolvedVendedor)
+        }
         newQuote.set(
           'ambiente',
           originalProposal.getString('descricao') ||
@@ -431,7 +438,7 @@ routerAdd(
         newProposal.set('status', 'Rascunho')
         newProposal.set('orcamento_origem', newQuote.id)
         newProposal.set('contato_aos_cuidados', originalProposal.getString('contato_aos_cuidados'))
-        newProposal.set('vendedor', originalProposal.getString('vendedor') || null)
+        newProposal.set('vendedor', resolvedVendedor)
         newProposal.set(
           'meios_pagamento',
           originalProposal.get('meios_pagamento') || ['Boleto', 'Transferência Bancária'],
@@ -478,7 +485,7 @@ routerAdd(
             validade: newProposal.getString('validade'),
             status: 'Rascunho',
             contato_aos_cuidados: newProposal.getString('contato_aos_cuidados'),
-            vendedor: newProposal.getString('vendedor'),
+            vendedor: resolvedVendedor,
             meios_pagamento: newProposal.get('meios_pagamento'),
             forma_pagamento_tipo: newProposal.getString('forma_pagamento_tipo'),
             forma_pagamento_detalhe: newProposal.getString('forma_pagamento_detalhe'),

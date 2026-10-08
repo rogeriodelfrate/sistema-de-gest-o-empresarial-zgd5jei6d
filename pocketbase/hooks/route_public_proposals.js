@@ -221,6 +221,8 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
 
   if (acao === 'recusar') {
     proposal.set('status', 'Rejeitada')
+    proposal.set('public_response_at', nowIso)
+    proposal.set('public_response_origin', clientIp || 'web_public')
     proposal.set('respondido_em', todayDate)
     proposal.set('motivo_recusa', motivo)
     proposal.set('cliente_ip', clientIp)
@@ -231,11 +233,14 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       status: 'Rejeitada',
       message: 'Proposta recusada com sucesso. Agradecemos pelo retorno.',
       respondido_em: todayDate,
+      public_response_at: nowIso,
     })
   }
 
   // AÇÃO: ACEITAR
   proposal.set('status', 'Aceita')
+  proposal.set('public_response_at', nowIso)
+  proposal.set('public_response_origin', clientIp || 'web_public')
   proposal.set('respondido_em', todayDate)
   proposal.set('cliente_ip', clientIp)
   app.save(proposal)
@@ -252,105 +257,223 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     } catch (_) {}
   }
 
-  // Gerar fatura do sinal no Financeiro imediatamente se houver sinal
-  let invoiceSinalCriada = null
+  // Gerar contas a receber completas no módulo Financeiro (invoices)
+  // seguindo a mesma regra de parcelas e sinal do aceite manual
+  let generatedInvoicesCount = 0
   let valorSinal = 0
+  let invoiceSinalCriada = null
   const valorTotal = proposal.getFloat('valor') || 0
-  const formaPagamentoTipo = proposal.getString('forma_pagamento_tipo') || ''
+  const clienteId = proposal.getString('cliente')
+  const formaPagamentoTipo =
+    proposal.getString('forma_pagamento_tipo') || '50% Sinal + 50% ao Término'
   const formaPagamentoDetalhe = proposal.getString('forma_pagamento_detalhe') || ''
-  const combinedForma = (formaPagamentoTipo + ' ' + formaPagamentoDetalhe).toLowerCase()
+  const prazoExecucao = proposal.getString('prazo_execucao') || ''
 
-  // Detectar percentual de sinal
-  let sinalPercent = 0
-  if (
-    combinedForma.includes('50%') ||
-    combinedForma.includes('sinal') ||
-    combinedForma.includes('entrada')
-  ) {
-    const match = combinedForma.match(/(\d+)\s*%\s*(?:de\s*)?(?:sinal|entrada)/i)
-    if (match && match[1]) {
-      sinalPercent = parseFloat(match[1])
-    } else if (combinedForma.includes('50%')) {
-      sinalPercent = 50
-    } else if (combinedForma.includes('30%')) {
-      sinalPercent = 30
-    } else if (combinedForma.includes('40%')) {
-      sinalPercent = 40
-    }
-  }
+  try {
+    const colInvoices = app.findCollectionByNameOrId('invoices')
 
-  if (sinalPercent > 0 && valorTotal > 0) {
-    valorSinal = Math.round(valorTotal * (sinalPercent / 100) * 100) / 100
+    // Verificar idempotência: se já existem faturas vinculadas à proposta
+    const existingInvoices = app.findRecordsByFilter(
+      'invoices',
+      `link_proposta = "${proposal.id}"`,
+      '',
+      10,
+      0,
+    )
 
-    try {
-      const colInvoices = app.findCollectionByNameOrId('invoices')
-      const clienteId = proposal.getString('cliente')
+    if (existingInvoices.length === 0 && clienteId && valorTotal > 0) {
+      // Helper para extrair dias
+      const parseDays = function (text, fallback) {
+        if (!text) return fallback
+        const m = String(text).match(/\d+/)
+        return m ? parseInt(m[0], 10) : fallback
+      }
 
-      // Verificar se já existe invoice vinculada a esta proposta com observação de sinal
-      const existingInvoices = app.findRecordsByFilter(
-        'invoices',
-        `link_proposta = "${proposal.id}"`,
-        '',
-        10,
-        0,
-      )
+      // Helper para extrair parcelas
+      const parseInstallments = function (text, fallback) {
+        if (!text) return fallback
+        const m = String(text).match(/\d+/)
+        return m ? Math.max(1, parseInt(m[0], 10)) : fallback
+      }
 
-      if (existingInvoices.length === 0 && clienteId) {
-        // Gerar número sequencial de fatura FAT-XXXX
-        let nextNum = 1
-        try {
-          const invList = app.findRecordsByFilter('invoices', '', '-created', 1, 0)
-          if (invList.length > 0) {
-            const lastN = invList[0].getString('numero') || ''
-            const m = lastN.match(/FAT-(\d+)/i)
-            if (m && m[1]) {
-              nextNum = parseInt(m[1], 10) + 1
-            }
+      // Helper para somar dias a uma data
+      const addDays = function (baseDateStr, days) {
+        const d = new Date(baseDateStr)
+        d.setDate(d.getDate() + days)
+        return d.toISOString().slice(0, 10)
+      }
+
+      const installments = []
+
+      // 1. À Vista
+      if (formaPagamentoTipo === 'À Vista') {
+        installments.push({
+          dueDate: todayDate,
+          value: valorTotal,
+          label: 'Parcela única à vista',
+        })
+      }
+      // 2. Faturado _____ dias
+      else if (formaPagamentoTipo.indexOf('Faturado') === 0) {
+        const days = parseDays(formaPagamentoDetalhe, 30)
+        installments.push({
+          dueDate: addDays(todayDate, days),
+          value: valorTotal,
+          label: 'Faturado para ' + days + ' dias',
+        })
+      }
+      // 3. Parcelas _____
+      else if (formaPagamentoTipo.indexOf('Parcelas') === 0) {
+        const n = parseInstallments(formaPagamentoDetalhe, 3)
+        const partValue = Math.round((valorTotal / n) * 100) / 100
+        let accumulated = 0
+        for (let i = 1; i <= n; i++) {
+          const isLast = i === n
+          const val = isLast ? Math.round((valorTotal - accumulated) * 100) / 100 : partValue
+          accumulated += val
+          installments.push({
+            dueDate: addDays(todayDate, i * 30),
+            value: val,
+            label: 'Parcela ' + i + '/' + n,
+          })
+        }
+      }
+      // 4. 50% Sinal + 50% ao Término
+      else if (formaPagamentoTipo.indexOf('50% Sinal') !== -1) {
+        const half1 = Math.round(valorTotal * 0.5 * 100) / 100
+        const half2 = Math.round((valorTotal - half1) * 100) / 100
+        const prazoDias = parseDays(prazoExecucao, 30)
+        installments.push({
+          dueDate: todayDate,
+          value: half1,
+          label: 'Entrada / Sinal 50%',
+        })
+        installments.push({
+          dueDate: addDays(todayDate, prazoDias),
+          value: half2,
+          label: 'Término da obra (50% - ' + prazoDias + ' dias)',
+        })
+      }
+      // 5. Sinal (30% a 50%) + Parcelas (2 a 5)
+      else if (formaPagamentoTipo.indexOf('Sinal') === 0) {
+        let percentualSinal = 30
+        const matchPercent = formaPagamentoDetalhe.match(/(\d{1,2})\s*%/)
+        if (matchPercent) {
+          percentualSinal = Math.min(95, Math.max(5, parseInt(matchPercent[1], 10)))
+        }
+
+        let numParcelas = 3
+        const matchParc = formaPagamentoDetalhe.match(/(\d+)\s*(?:x|vezes|parcelas?)/i)
+        if (matchParc) {
+          numParcelas = Math.min(24, Math.max(1, parseInt(matchParc[1], 10)))
+        } else {
+          const nums = formaPagamentoDetalhe.match(/\d+/g)
+          if (nums && nums.length >= 2) {
+            numParcelas = Math.min(24, Math.max(1, parseInt(nums[1], 10)))
           }
-        } catch (_) {}
+        }
 
-        const invoiceNumero = `FAT-${String(nextNum).padStart(4, '0')}`
+        const vSinal = Math.round(valorTotal * (percentualSinal / 100) * 100) / 100
+        const restante = valorTotal - vSinal
 
-        // Data de vencimento do sinal: D+3 dias úteis ou hoje
-        const dataVenc = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+        installments.push({
+          dueDate: todayDate,
+          value: vSinal,
+          label: 'Sinal (' + percentualSinal + '%)',
+        })
+
+        const valorParcela = Math.round((restante / numParcelas) * 100) / 100
+        let accRestante = 0
+        for (let i = 1; i <= numParcelas; i++) {
+          const isLast = i === numParcelas
+          const val = isLast ? Math.round((restante - accRestante) * 100) / 100 : valorParcela
+          accRestante += val
+          installments.push({
+            dueDate: addDays(todayDate, i * 30),
+            value: val,
+            label: 'Parcela ' + i + '/' + numParcelas,
+          })
+        }
+      }
+      // Fallback
+      else {
+        installments.push({
+          dueDate: todayDate,
+          value: valorTotal,
+          label: 'Valor total da proposta aceita',
+        })
+      }
+
+      // Descobrir maior número de fatura existente para continuar sequência REC-XXXX
+      let nextSeqNum = 1
+      try {
+        const lastInvs = app.findRecordsByFilter('invoices', '', '-created', 10, 0)
+        for (let j = 0; j < lastInvs.length; j++) {
+          const nStr = lastInvs[j].getString('numero') || ''
+          const m = nStr.match(/\d+/)
+          if (m && m[0]) {
+            const parsedN = parseInt(m[0], 10)
+            if (parsedN >= nextSeqNum) nextSeqNum = parsedN + 1
+          }
+        }
+      } catch (_) {}
+
+      const totalInst = installments.length
+      for (let idx = 0; idx < totalInst; idx++) {
+        const item = installments[idx]
+        const invoiceNumero = 'REC-' + String(nextSeqNum++).padStart(4, '0')
+        const obs =
+          'Proposta ' +
+          proposal.getString('numero') +
+          ' — ' +
+          item.label +
+          ' (' +
+          (idx + 1) +
+          '/' +
+          totalInst +
+          '). ' +
+          (proposal.getString('descricao') ? 'Assunto: ' + proposal.getString('descricao') : '')
 
         const inv = new Record(colInvoices)
         inv.set('numero', invoiceNumero)
         inv.set('cliente', clienteId)
         inv.set('tipo', 'servico')
         inv.set('data_emissao', todayDate)
-        inv.set('data_vencimento', dataVenc)
+        inv.set('data_vencimento', item.dueDate)
         inv.set('status', 'Rascunho')
-        inv.set('valor', valorSinal)
+        inv.set('valor', item.value)
+        inv.set('custo_total', 0)
+        inv.set('margem', 100)
+        inv.set('provedor', 'manual')
         inv.set('link_proposta', proposal.id)
         if (quoteId) inv.set('link_orcamento', quoteId)
-        inv.set(
-          'observacoes',
-          `Fatura automática de sinal (${sinalPercent}%) referente ao aceite da Proposta ${proposal.getString('numero')} ver ${proposal.getString('versao') || '1.0'}.`,
-        )
+        inv.set('observacoes', obs.trim())
         inv.set('historico_status', [
           {
             data: nowIso,
             status_anterior: '',
             novo_status: 'Rascunho',
-            motivo: `Gerada automaticamente via aceite público do cliente da Proposta ${proposal.getString('numero')}`,
+            motivo:
+              'Gerada automaticamente via aceite público da Proposta ' +
+              proposal.getString('numero'),
           },
         ])
         app.save(inv)
+        generatedInvoicesCount++
 
-        invoiceSinalCriada = {
-          id: inv.id,
-          numero: invoiceNumero,
-          valor: valorSinal,
-          data_vencimento: dataVenc,
+        if (idx === 0) {
+          valorSinal = item.value
+          invoiceSinalCriada = {
+            id: inv.id,
+            numero: invoiceNumero,
+            valor: item.value,
+            data_vencimento: item.dueDate,
+          }
         }
-        console.log(
-          `[route_public_proposals] Fatura do sinal ${invoiceNumero} criada no valor de R$ ${valorSinal}`,
-        )
       }
-    } catch (invErr) {
-      console.warn('[route_public_proposals] Erro ao criar fatura do sinal:', invErr)
     }
+  } catch (invErr) {
+    console.warn('[route_public_proposals] Erro ao criar faturas financeiras:', invErr)
   }
 
   return e.json(200, {
@@ -358,8 +481,8 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     status: 'Aceita',
     message: 'Proposta aceita com sucesso!',
     respondido_em: todayDate,
+    invoices_geradas: generatedInvoicesCount,
     sinal_gerado: Boolean(invoiceSinalCriada),
-    sinal_percent: sinalPercent,
     valor_sinal: valorSinal,
     invoice_sinal: invoiceSinalCriada,
   })
