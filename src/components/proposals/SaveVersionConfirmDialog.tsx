@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Save, GitBranch, AlertCircle, History } from 'lucide-react'
+import { Save, GitBranch, AlertCircle, History, Archive, CopyCheck, ArrowRight } from 'lucide-react'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 
 interface SaveVersionConfirmDialogProps {
@@ -20,6 +20,7 @@ interface SaveVersionConfirmDialogProps {
   onSaveKeepVersion: () => void
   onSaveNewVersion: () => void
   saving?: boolean
+  onOpenHistory?: () => void
 }
 
 export function SaveVersionConfirmDialog({
@@ -31,6 +32,7 @@ export function SaveVersionConfirmDialog({
   onSaveKeepVersion,
   onSaveNewVersion,
   saving = false,
+  onOpenHistory,
 }: SaveVersionConfirmDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -47,48 +49,75 @@ export function SaveVersionConfirmDialog({
         </DialogHeader>
 
         <div className="space-y-3 py-2 text-xs">
-          {/* Card Opção 1: Nova Versão */}
+          {/* Card Opção 1: Nova Versão com fluxo explícito em dois passos */}
           <div
             onClick={!saving ? onSaveNewVersion : undefined}
-            className="group p-3.5 rounded-lg border-2 border-teal-600/60 hover:border-teal-600 bg-teal-50/40 hover:bg-teal-50/70 transition-all cursor-pointer"
+            className="group p-3.5 rounded-lg border-2 border-teal-600/70 hover:border-teal-600 bg-teal-50/50 hover:bg-teal-50/80 transition-all cursor-pointer relative"
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="h-7 w-7 rounded-full bg-teal-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
-                  <GitBranch className="h-3.5 w-3.5" />
+              <div className="flex items-start gap-2.5">
+                <div className="h-8 w-8 rounded-full bg-teal-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 shadow-xs">
+                  <GitBranch className="h-4 w-4" />
                 </div>
-                <div>
-                  <h4 className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                    Salvar e gerar nova versão
-                    <span className="bg-teal-100 border border-teal-300 text-teal-900 text-[10px] px-1.5 py-0.2 rounded font-mono font-semibold">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="font-bold text-slate-900 text-xs">Salvar e gerar nova versão</h4>
+                    <span className="bg-teal-600 text-white text-[10px] px-1.5 py-0.2 rounded font-mono font-bold shadow-2xs">
                       ver {nextVersion}
                     </span>
-                  </h4>
-                  <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                    Mantém o mesmo número ({formatProposalNumberDisplay(proposalNumber)}), avança a
-                    versão de{' '}
+                  </div>
+
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    Mantém o mesmo número ({formatProposalNumberDisplay(proposalNumber)}), avança de{' '}
                     <strong className="font-mono text-slate-800">ver {currentVersion}</strong> para{' '}
                     <strong className="font-mono text-teal-700">ver {nextVersion}</strong> e
-                    preserva o registro histórico.
+                    preserva o snapshot no Hall de Versões.
                   </p>
+
+                  {/* Fluxo Passo 1 e Passo 2 solicitado pelo usuário */}
+                  <div className="mt-2 pt-2 border-t border-teal-200/80 space-y-1.5 bg-white/70 p-2.5 rounded-md border text-[11px]">
+                    <div className="flex items-start gap-1.5 text-slate-700">
+                      <Archive className="h-3.5 w-3.5 text-teal-700 shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="text-teal-900">Passo 1:</strong> A versão antiga{' '}
+                        <span className="font-mono font-semibold">ver {currentVersion}</span> é
+                        arquivada intacta e fica disponível no{' '}
+                        <strong className="text-teal-900">Hall de Versões</strong>.
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-1.5 text-slate-700">
+                      <CopyCheck className="h-3.5 w-3.5 text-teal-700 shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="text-teal-900">Passo 2:</strong> O sistema duplica a
+                        proposta com o mesmo número gerando a{' '}
+                        <span className="font-mono font-semibold text-teal-800">
+                          ver {nextVersion}
+                        </span>{' '}
+                        com itens independentes e grava suas alterações.
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
-            <div className="mt-2 pt-2 border-t border-teal-200/60 flex items-center justify-between text-[10px] text-teal-800">
+
+            <div className="mt-3 pt-2 border-t border-teal-200/60 flex items-center justify-between text-[10px] text-teal-800">
               <span className="flex items-center gap-1 font-medium">
-                <History className="h-3 w-3" /> Recomendado para adequações ou revisões de clientes
+                <History className="h-3 w-3 text-teal-700" /> Recomendado para revisões ou
+                contrapropostas de clientes
               </span>
               <Button
                 type="button"
                 size="sm"
                 disabled={saving}
-                className="h-7 text-xs bg-teal-700 hover:bg-teal-800 text-white font-medium"
+                className="h-7 text-xs bg-teal-700 hover:bg-teal-800 text-white font-medium shadow-xs"
                 onClick={(e) => {
                   e.stopPropagation()
                   onSaveNewVersion()
                 }}
               >
                 Gerar ver {nextVersion}
+                <ArrowRight className="ml-1 h-3 w-3" />
               </Button>
             </div>
           </div>
@@ -96,7 +125,7 @@ export function SaveVersionConfirmDialog({
           {/* Card Opção 2: Manter Versão Atual */}
           <div
             onClick={!saving ? onSaveKeepVersion : undefined}
-            className="group p-3.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 transition-all cursor-pointer"
+            className="group p-3 rounded-lg border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 transition-all cursor-pointer"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -118,8 +147,8 @@ export function SaveVersionConfirmDialog({
             </div>
             <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
               <span className="flex items-center gap-1">
-                <AlertCircle className="h-3 w-3 text-slate-400" /> Ideal para correção de erros de
-                digitação
+                <AlertCircle className="h-3 w-3 text-slate-400" /> Ideal para correção rápida de
+                erros de digitação
               </span>
               <Button
                 type="button"
@@ -138,7 +167,24 @@ export function SaveVersionConfirmDialog({
           </div>
         </div>
 
-        <DialogFooter className="border-t border-slate-100 pt-3">
+        <DialogFooter className="border-t border-slate-100 pt-3 flex items-center justify-between">
+          {onOpenHistory ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                onOpenChange(false)
+                onOpenHistory()
+              }}
+              className="text-xs text-teal-800 border-teal-200 hover:bg-teal-50"
+            >
+              <History className="mr-1.5 h-3.5 w-3.5" />
+              Abrir Hall de Versões
+            </Button>
+          ) : (
+            <div />
+          )}
           <Button
             type="button"
             variant="ghost"

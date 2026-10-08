@@ -22,8 +22,13 @@ import {
 } from '@/services/proposalNumberService'
 import { SaveVersionConfirmDialog } from '@/components/proposals/SaveVersionConfirmDialog'
 import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
+import { ProposalVersionHistoryDialog } from '@/components/proposals/ProposalVersionHistoryDialog'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
-import { saveProposalVersionSnapshot } from '@/services/proposalVersionService'
+import {
+  saveProposalVersionSnapshot,
+  archiveOldAndAdvanceNewVersion,
+  listProposalVersions,
+} from '@/services/proposalVersionService'
 import { formatCurrency } from '@/lib/formatters'
 import DocumentPreviewDialog from '@/components/documents/DocumentPreviewDialog'
 import { Button } from '@/components/ui/button'
@@ -158,6 +163,8 @@ export default function ProposalForm() {
   const [initialSnapshot, setInitialSnapshot] = useState<string>('')
   const [loadedProposal, setLoadedProposal] = useState<ProposalModel | null>(null)
   const [versionConfirmOpen, setVersionConfirmOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [versionCount, setVersionCount] = useState<number>(1)
   const [duplicateOpen, setDuplicateOpen] = useState(false)
   const [numberConflict, setNumberConflict] = useState(false)
 
@@ -230,6 +237,21 @@ export default function ProposalForm() {
           try {
             const rec = await pb.collection('proposals').getOne<ProposalModel>(id)
             setLoadedProposal(rec)
+
+            // Carregar contagem de versões no Hall
+            try {
+              const vList = await listProposalVersions(rec.id)
+              const histCount = Array.isArray(rec.historico_versoes)
+                ? rec.historico_versoes.length
+                : 0
+              setVersionCount(Math.max(vList.length, histCount, 1))
+            } catch (_) {
+              const histCount = Array.isArray(rec.historico_versoes)
+                ? rec.historico_versoes.length
+                : 0
+              setVersionCount(Math.max(histCount, 1))
+            }
+
             const initialForm = {
               numero: formatProposalNumberDisplay(rec.numero),
               versao: rec.versao || '1.0',
@@ -840,267 +862,187 @@ export default function ProposalForm() {
     setSaving(true)
     setVersionConfirmOpen(false)
     try {
-      // ETAPA 0 (CRÍTICA): SE FOR EDIÇÃO COM GERAÇÃO DE NOVA VERSÃO,
-      // ARQUIVAR PRIMEIRO O SNAPSHOT IMUTÁVEL DA VERSÃO ANTERIOR ANTES DE QUALQUER MODIFICAÇÃO DE ITENS OU BANCO
+      let savedProposal: ProposalModel
+
+      // SE FOR NOVA VERSÃO: EXECUTAR FLUXO PASSO 1 & 2 EM ORDEM ESTRITA
       if (isEditing && id && isNewVersion && loadedProposal) {
-        try {
-          const previousVersionNum = loadedProposal.versao || '1.0'
+        const previousVersionNum = loadedProposal.versao || '1.0'
 
-          // Coletar itens anteriores com prioridade:
-          // 1º: ler do banco via orcamento_origem (se ainda intacto)
-          // 2º: fallback a partir do initialSnapshot desserializado (garante que os itens carregados originalmente não se perdem)
-          let previousItems: any[] = []
-          if (loadedProposal.orcamento_origem) {
-            try {
-              const prevQuoteItems = await pb.collection('quote_items').getFullList({
-                filter: `orcamento = "${loadedProposal.orcamento_origem}"`,
-                sort: 'created',
-              })
-              if (prevQuoteItems.length > 0) {
-                previousItems = prevQuoteItems.map((pi: any) => ({
-                  id: pi.id,
-                  orcamento: pi.orcamento,
-                  ambiente: pi.ambiente,
-                  grupo_nome: pi.grupo_nome,
-                  sistema_id: pi.sistema_id,
-                  sistema_nome: pi.sistema_nome,
-                  produto: pi.produto,
-                  nome_item: pi.nome_item,
-                  quantidade: pi.quantidade,
-                  preco_unitario: pi.preco_unitario,
-                  desconto_percentual: pi.desconto_percentual,
-                  subtotal: pi.subtotal,
-                  tipo_item: pi.tipo_item,
-                }))
-              }
-            } catch (errPrevDb) {
-              console.warn('Não foi possível ler quote_items anteriores do banco:', errPrevDb)
+        // Coletar itens anteriores com prioridade (banco ou snapshot inicial original)
+        let previousItems: any[] = []
+        if (loadedProposal.orcamento_origem) {
+          try {
+            const prevQuoteItems = await pb.collection('quote_items').getFullList({
+              filter: `orcamento = "${loadedProposal.orcamento_origem}"`,
+              sort: 'created',
+            })
+            if (prevQuoteItems.length > 0) {
+              previousItems = prevQuoteItems.map((pi: any) => ({
+                id: pi.id,
+                orcamento: pi.orcamento,
+                ambiente: pi.ambiente,
+                grupo_nome: pi.grupo_nome,
+                sistema_id: pi.sistema_id,
+                sistema_nome: pi.sistema_nome,
+                produto: pi.produto,
+                nome_item: pi.nome_item,
+                quantidade: pi.quantidade,
+                preco_unitario: pi.preco_unitario,
+                desconto_percentual: pi.desconto_percentual,
+                subtotal: pi.subtotal,
+                tipo_item: pi.tipo_item,
+              }))
             }
+          } catch (errPrevDb) {
+            console.warn('Não foi possível ler quote_items anteriores do banco:', errPrevDb)
           }
+        }
 
-          // Se não encontrou no banco, extrair do snapshot em memória no momento em que a página foi carregada
-          if (previousItems.length === 0 && initialSnapshot) {
-            try {
-              const parsedInit = JSON.parse(initialSnapshot)
-              const initEnvs: FormEnvironment[] = parsedInit.envs || []
-              for (const e of initEnvs) {
-                for (const s of e.systems) {
-                  for (const it of s.items) {
-                    previousItems.push({
-                      id: it.id,
-                      orcamento: loadedProposal.orcamento_origem || '',
-                      ambiente: e.nome,
-                      grupo_nome: s.sistemaNome,
-                      sistema_id: s.sistemaId || it.sistema_id || null,
-                      sistema_nome: s.sistemaNome || it.sistema_nome || '',
-                      produto: it.produtoId || null,
-                      nome_item: it.nome,
-                      quantidade: it.quantidade,
-                      preco_unitario: it.preco,
-                      desconto_percentual: it.desconto,
-                      subtotal: it.subtotal,
-                      tipo_item: it.tipo,
-                    })
-                  }
+        if (previousItems.length === 0 && initialSnapshot) {
+          try {
+            const parsedInit = JSON.parse(initialSnapshot)
+            const initEnvs: FormEnvironment[] = parsedInit.envs || []
+            for (const e of initEnvs) {
+              for (const s of e.systems) {
+                for (const it of s.items) {
+                  previousItems.push({
+                    id: it.id,
+                    orcamento: loadedProposal.orcamento_origem || '',
+                    ambiente: e.nome,
+                    grupo_nome: s.sistemaNome,
+                    sistema_id: s.sistemaId || it.sistema_id || null,
+                    sistema_nome: s.sistemaNome || it.sistema_nome || '',
+                    produto: it.produtoId || null,
+                    nome_item: it.nome,
+                    quantidade: it.quantidade,
+                    preco_unitario: it.preco,
+                    desconto_percentual: it.desconto,
+                    subtotal: it.subtotal,
+                    tipo_item: it.tipo,
+                  })
                 }
               }
-            } catch {
-              /* intentionally ignored */
             }
+          } catch {
+            /* intentionally ignored */
           }
-
-          const previousProposalData = {
-            numero: loadedProposal.numero,
-            versao: previousVersionNum,
-            cliente: loadedProposal.cliente,
-            descricao: loadedProposal.descricao,
-            valor: loadedProposal.valor,
-            data: loadedProposal.data,
-            validade: loadedProposal.validade,
-            status: loadedProposal.status,
-            contato_aos_cuidados: loadedProposal.contato_aos_cuidados,
-            vendedor: loadedProposal.vendedor,
-            meios_pagamento: loadedProposal.meios_pagamento,
-            forma_pagamento_tipo: loadedProposal.forma_pagamento_tipo,
-            forma_pagamento_detalhe: loadedProposal.forma_pagamento_detalhe,
-            condicoes_garantia_texto: loadedProposal.condicoes_garantia_texto,
-            observacoes_padrao_texto: loadedProposal.observacoes_padrao_texto,
-            prazo_execucao: loadedProposal.prazo_execucao,
-            ocultar_valores_servicos: loadedProposal.ocultar_valores_servicos,
-          }
-
-          await saveProposalVersionSnapshot({
-            proposalId: id,
-            version: previousVersionNum,
-            proposalNumber: loadedProposal.numero,
-            proposalData: previousProposalData,
-            items: previousItems,
-            totalValue: loadedProposal.valor || 0,
-            userId: user?.id,
-            observation: `Versão ${previousVersionNum} arquivada antes de gerar ${targetVersion}`,
-          })
-        } catch (archiveErr) {
-          console.error('Erro ao arquivar versão anterior da proposta:', archiveErr)
-          // Se falhar a gravação do snapshot da versão anterior, alertar o usuário para não perder histórico
-          toast({
-            title: 'Aviso de Versionamento',
-            description:
-              'Não foi possível arquivar com segurança a versão anterior no banco. Verifique sua conexão.',
-            variant: 'destructive',
-          })
         }
-      }
 
-      // 1. Criar ou atualizar o registro de quotes correspondente (para retrocompatibilidade e consulta de itens)
-      let quoteId = formData.orcamento_origem
-      const quotePayload: any = {
-        numero: formData.numero,
-        versao: targetVersion,
-        cliente: formData.cliente,
-        ambiente: formData.descricao || 'Geral',
-        data_emissao: formData.data,
-        validade: formData.validade,
-        status: formData.status === 'Aceita' ? 'Aprovado' : 'Rascunho',
-        observacoes: formData.observacoes_padrao_texto,
-        meios_pagamento: formData.meios_pagamento,
-        forma_pagamento_tipo: formData.forma_pagamento_tipo,
-        forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
-        contato_aos_cuidados: formData.contato_aos_cuidados,
-        prazo_execucao: formData.prazo_execucao,
-      }
+        const previousProposalData = {
+          numero: loadedProposal.numero,
+          versao: previousVersionNum,
+          cliente: loadedProposal.cliente,
+          descricao: loadedProposal.descricao,
+          valor: loadedProposal.valor,
+          data: loadedProposal.data,
+          validade: loadedProposal.validade,
+          status: loadedProposal.status,
+          contato_aos_cuidados: loadedProposal.contato_aos_cuidados,
+          vendedor: loadedProposal.vendedor,
+          meios_pagamento: loadedProposal.meios_pagamento,
+          forma_pagamento_tipo: loadedProposal.forma_pagamento_tipo,
+          forma_pagamento_detalhe: loadedProposal.forma_pagamento_detalhe,
+          condicoes_garantia_texto: loadedProposal.condicoes_garantia_texto,
+          observacoes_padrao_texto: loadedProposal.observacoes_padrao_texto,
+          prazo_execucao: loadedProposal.prazo_execucao,
+          ocultar_valores_servicos: loadedProposal.ocultar_valores_servicos,
+          historico_versoes: loadedProposal.historico_versoes,
+        }
 
-      if (quoteId) {
-        try {
-          await pb.collection('quotes').update(quoteId, quotePayload)
-        } catch (_) {
+        // Executar o fluxo em 2 passos:
+        // Passo 1: Arquiva versão antiga no Hall de Versões
+        // Passo 2: Duplica para nova quote independente com novos quote_items e salva proposta na nova versão
+        const advResult = await archiveOldAndAdvanceNewVersion({
+          proposalId: id,
+          proposalNumber: formData.numero,
+          currentVersion: previousVersionNum,
+          nextVersion: targetVersion,
+          oldProposalData: previousProposalData,
+          oldItems: previousItems,
+          oldTotalValue: loadedProposal.valor || 0,
+          newFormData: formData,
+          newEnvironments: environments,
+          newTotalGeral: summary.totalGeral,
+          userId: user?.id,
+          userName: user?.name || user?.email,
+          observation: `Versão ${previousVersionNum} arquivada antes de gerar ${targetVersion}`,
+        })
+
+        savedProposal = advResult.proposal
+
+        // Atualizar estado em memória
+        setFormData((prev) => ({
+          ...prev,
+          versao: targetVersion,
+          orcamento_origem: advResult.quoteId,
+        }))
+        setLoadedProposal(savedProposal)
+        setVersionCount((prev) => prev + 1)
+
+        toast({
+          title: `Versão ${previousVersionNum} arquivada · Nova versão ${targetVersion} criada!`,
+          description: `A versão anterior foi preservada no Hall de Versões. A proposta agora é uma cópia independente na ver ${targetVersion}.`,
+        })
+      } else {
+        // Salvamento padrão (mesma versão, sem criar novo fork)
+        let quoteId = formData.orcamento_origem
+        const quotePayload: any = {
+          numero: formData.numero,
+          versao: targetVersion,
+          cliente: formData.cliente,
+          ambiente: formData.descricao || 'Geral',
+          data_emissao: formData.data,
+          validade: formData.validade,
+          status: formData.status === 'Aceita' ? 'Aprovado' : 'Rascunho',
+          observacoes: formData.observacoes_padrao_texto,
+          meios_pagamento: formData.meios_pagamento,
+          forma_pagamento_tipo: formData.forma_pagamento_tipo,
+          forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
+          contato_aos_cuidados: formData.contato_aos_cuidados,
+          prazo_execucao: formData.prazo_execucao,
+        }
+
+        if (quoteId) {
+          try {
+            await pb.collection('quotes').update(quoteId, quotePayload)
+          } catch (_) {
+            const newQ = await pb.collection('quotes').create(quotePayload)
+            quoteId = newQ.id
+          }
+        } else {
           const newQ = await pb.collection('quotes').create(quotePayload)
           quoteId = newQ.id
         }
-      } else {
-        const newQ = await pb.collection('quotes').create(quotePayload)
-        quoteId = newQ.id
-      }
 
-      // 2. Atualizar itens do quote_items com o novo estado editado
-      const oldItems = await pb.collection('quote_items').getFullList({
-        filter: `orcamento = "${quoteId}"`,
-      })
-      for (const oldIt of oldItems) {
-        await pb.collection('quote_items').delete(oldIt.id)
-      }
-
-      for (const env of environments) {
-        for (const sys of env.systems) {
-          for (const it of sys.items) {
-            await pb.collection('quote_items').create({
-              orcamento: quoteId,
-              ambiente: env.nome,
-              grupo_nome: sys.sistemaNome,
-              sistema_id: sys.sistemaId || it.sistema_id || null,
-              sistema_nome: sys.sistemaNome || it.sistema_nome || '',
-              produto: it.produtoId || null,
-              nome_item: it.nome,
-              quantidade: it.quantidade,
-              preco_unitario: it.preco,
-              desconto_percentual: it.desconto,
-              subtotal: it.subtotal,
-              tipo_item: it.tipo,
-            })
-          }
-        }
-      }
-
-      // 3. Montar histórico resumido dentro da própria proposta
-      const existingHistory = Array.isArray(loadedProposal?.historico_versoes)
-        ? [...loadedProposal.historico_versoes]
-        : []
-
-      if (isNewVersion) {
-        // Garantir que a versão anterior consta no array de histórico se ainda não estava
-        const prevVer = loadedProposal?.versao || '1.0'
-        const hasPrevInHist = existingHistory.some((h) => h.versao === prevVer)
-        if (!hasPrevInHist && loadedProposal) {
-          existingHistory.push({
-            versao: prevVer,
-            data_alteracao:
-              loadedProposal.updated || loadedProposal.created || new Date().toISOString(),
-            descricao_resumo: `Versão ${prevVer}`,
-            valor: loadedProposal.valor || 0,
-            numero: loadedProposal.numero,
-          })
-        }
-
-        existingHistory.unshift({
-          versao: targetVersion,
-          data_alteracao: new Date().toISOString(),
-          descricao_resumo: `Versão ${targetVersion} gerada em ${new Date().toLocaleDateString('pt-BR')}`,
-          valor: summary.totalGeral,
-          numero: formData.numero,
+        // Atualizar itens do quote_items
+        const oldItems = await pb.collection('quote_items').getFullList({
+          filter: `orcamento = "${quoteId}"`,
         })
-      } else if (existingHistory.length === 0) {
-        existingHistory.push({
-          versao: targetVersion,
-          data_alteracao: new Date().toISOString(),
-          descricao_resumo: 'Versão inicial',
-          valor: summary.totalGeral,
-          numero: formData.numero,
-        })
-      }
-
-      // 4. Salvar registro na coleção proposals
-      const proposalPayload: any = {
-        numero: formData.numero,
-        versao: targetVersion,
-        historico_versoes: existingHistory,
-        cliente: formData.cliente,
-        descricao: formData.descricao,
-        valor: summary.totalGeral,
-        data: formData.data,
-        validade: formData.validade,
-        status: formData.status,
-        orcamento_origem: quoteId,
-        contato_aos_cuidados: formData.contato_aos_cuidados,
-        vendedor: formData.vendedor || null,
-        meios_pagamento: formData.meios_pagamento,
-        forma_pagamento_tipo: formData.forma_pagamento_tipo,
-        forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
-        condicoes_garantia_texto: formData.condicoes_garantia_texto,
-        observacoes_padrao_texto: formData.observacoes_padrao_texto,
-        prazo_execucao: formData.prazo_execucao,
-        ocultar_valores_servicos: formData.ocultar_valores_servicos,
-      }
-
-      let savedProposal: ProposalModel
-
-      if (isEditing && id) {
-        try {
-          savedProposal = await pb
-            .collection('proposals')
-            .update<ProposalModel>(id, proposalPayload)
-        } catch (_) {
-          // Se o id pertencia a quote, cria em proposal
-          savedProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload)
+        for (const oldIt of oldItems) {
+          await pb.collection('quote_items').delete(oldIt.id)
         }
-        if (isNewVersion) {
-          toast({
-            title: `Nova versão ${targetVersion} gerada!`,
-            description: `A proposta ${formData.numero} foi atualizada para a versão ${targetVersion}. A versão anterior foi preservada no histórico.`,
-          })
-        } else {
-          toast({ title: 'Proposta comercial atualizada com sucesso!' })
-        }
-      } else {
-        savedProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload)
-        toast({ title: 'Proposta comercial salva com sucesso!' })
-      }
 
-      // 5. Salvar snapshot completo da versão salva atual no banco (proposal_versions)
-      try {
         const flatSavedItems: any[] = []
         for (const env of environments) {
           for (const sys of env.systems) {
             for (const it of sys.items) {
+              await pb.collection('quote_items').create({
+                orcamento: quoteId,
+                ambiente: env.nome,
+                grupo_nome: sys.sistemaNome,
+                sistema_id: sys.sistemaId || it.sistema_id || null,
+                sistema_nome: sys.sistemaNome || it.sistema_nome || '',
+                produto: it.produtoId || null,
+                nome_item: it.nome,
+                quantidade: it.quantidade,
+                preco_unitario: it.preco,
+                desconto_percentual: it.desconto,
+                subtotal: it.subtotal,
+                tipo_item: it.tipo,
+              })
+
               flatSavedItems.push({
+                orcamento: quoteId,
                 ambiente: env.nome,
                 grupo_nome: sys.sistemaNome,
                 sistema_id: sys.sistemaId || it.sistema_id || null,
@@ -1117,20 +1059,71 @@ export default function ProposalForm() {
           }
         }
 
-        await saveProposalVersionSnapshot({
-          proposalId: savedProposal.id,
-          version: targetVersion,
-          proposalNumber: formData.numero,
-          proposalData: proposalPayload,
-          items: flatSavedItems,
-          totalValue: summary.totalGeral,
-          userId: user?.id,
-          observation: isNewVersion
-            ? `Nova versão ${targetVersion} gerada em ${new Date().toLocaleDateString('pt-BR')}`
-            : 'Versão atualizada',
-        })
-      } catch (snapErr) {
-        console.error('Erro ao gravar snapshot da versão:', snapErr)
+        const existingHistory = Array.isArray(loadedProposal?.historico_versoes)
+          ? [...loadedProposal.historico_versoes]
+          : []
+
+        if (existingHistory.length === 0) {
+          existingHistory.push({
+            versao: targetVersion,
+            data_alteracao: new Date().toISOString(),
+            descricao_resumo: 'Versão inicial',
+            valor: summary.totalGeral,
+            numero: formData.numero,
+          })
+        }
+
+        const proposalPayload: any = {
+          numero: formData.numero,
+          versao: targetVersion,
+          historico_versoes: existingHistory,
+          cliente: formData.cliente,
+          descricao: formData.descricao,
+          valor: summary.totalGeral,
+          data: formData.data,
+          validade: formData.validade,
+          status: formData.status,
+          orcamento_origem: quoteId,
+          contato_aos_cuidados: formData.contato_aos_cuidados,
+          vendedor: formData.vendedor || null,
+          meios_pagamento: formData.meios_pagamento,
+          forma_pagamento_tipo: formData.forma_pagamento_tipo,
+          forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
+          condicoes_garantia_texto: formData.condicoes_garantia_texto,
+          observacoes_padrao_texto: formData.observacoes_padrao_texto,
+          prazo_execucao: formData.prazo_execucao,
+          ocultar_valores_servicos: formData.ocultar_valores_servicos,
+        }
+
+        if (isEditing && id) {
+          try {
+            savedProposal = await pb
+              .collection('proposals')
+              .update<ProposalModel>(id, proposalPayload)
+          } catch (_) {
+            savedProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload)
+          }
+          toast({ title: 'Proposta comercial atualizada com sucesso!' })
+        } else {
+          savedProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload)
+          toast({ title: 'Proposta comercial salva com sucesso!' })
+        }
+
+        // Salvar snapshot da versão atualizada
+        try {
+          await saveProposalVersionSnapshot({
+            proposalId: savedProposal.id,
+            version: targetVersion,
+            proposalNumber: formData.numero,
+            proposalData: proposalPayload,
+            items: flatSavedItems,
+            totalValue: summary.totalGeral,
+            userId: user?.id,
+            observation: 'Versão atualizada',
+          })
+        } catch (snapErr) {
+          console.error('Erro ao gravar snapshot da versão:', snapErr)
+        }
       }
 
       // Se o status da proposta salva for 'Aceita', gerar automaticamente o financeiro a receber (Item 2)
@@ -1210,6 +1203,21 @@ export default function ProposalForm() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {/* BOTÃO EVIDENTE: HALL DE VERSÕES (com contador claro) */}
+          {isEditing && loadedProposal && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setHistoryOpen(true)}
+              className="text-xs border-teal-300 bg-teal-50/80 hover:bg-teal-100 text-teal-900 font-bold shadow-2xs flex items-center gap-1.5"
+              title="Acessar o Hall de Versões desta proposta comercial (snapshots completos e restauração)"
+            >
+              <GitBranch className="h-4 w-4 text-teal-700" />
+              <span>Hall de Versões ({versionCount})</span>
+            </Button>
+          )}
+
           {isEditing && loadedProposal && (
             <Button
               type="button"
@@ -1219,9 +1227,10 @@ export default function ProposalForm() {
               className="text-xs border-slate-300 bg-white shadow-2xs font-medium text-slate-800"
               title="Duplicar proposta com novo número e opção de alterar cliente"
             >
-              <Copy className="mr-1.5 h-3.5 w-3.5 text-teal-700" /> Duplicar Documento
+              <Copy className="mr-1.5 h-3.5 w-3.5 text-slate-700" /> Duplicar Documento
             </Button>
           )}
+
           <Button
             type="button"
             variant="outline"
@@ -1248,6 +1257,61 @@ export default function ProposalForm() {
           </Button>
         </div>
       </div>
+
+      {/* BANNER EM DESTAQUE NO TOPO DA TELA DA PROPOSTA: ACESSO AO HALL DE VERSÕES */}
+      {isEditing && loadedProposal && (
+        <div className="bg-gradient-to-r from-teal-50 via-teal-50/70 to-slate-50 border border-teal-200 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-2xs">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs font-bold text-xs">
+              <GitBranch className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-bold text-slate-900 text-xs">
+                  Hall de Versões da Proposta
+                </span>
+                <Badge
+                  variant="outline"
+                  className="border-teal-300 bg-teal-100/70 text-teal-900 text-[10px] font-mono font-bold"
+                >
+                  Versão Atual: ver {formData.versao || '1.0'}
+                </Badge>
+                <span className="text-[11px] text-teal-800 font-medium">
+                  · {versionCount}{' '}
+                  {versionCount === 1 ? 'versão registrada' : 'versões registradas'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                Cada versão é um snapshot imutável. Ao clicar em &ldquo;Salvar e gerar nova
+                versão&rdquo;, a antiga é arquivada aqui no Hall e uma nova versão (
+                {nextCalculatedVersion}) é criada para edição.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setHistoryOpen(true)}
+              className="h-8 text-xs bg-teal-700 hover:bg-teal-800 text-white font-medium shadow-xs"
+            >
+              <Eye className="mr-1.5 h-3.5 w-3.5" />
+              Ver Hall de Versões ({versionCount})
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setVersionConfirmOpen(true)}
+              className="h-8 text-xs border-teal-300 bg-white text-teal-900 hover:bg-teal-50 font-medium"
+              title="Arquivar versão atual e iniciar nova versão com o mesmo número"
+            >
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              Gerar ver {nextCalculatedVersion}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Coluna Principal do Formulário (2 colunas) */}
@@ -2116,7 +2180,32 @@ export default function ProposalForm() {
         saving={saving}
         onSaveKeepVersion={() => executeSave(formData.versao || '1.0', false)}
         onSaveNewVersion={() => executeSave(nextCalculatedVersion, true)}
+        onOpenHistory={() => setHistoryOpen(true)}
       />
+
+      {/* Hall de Versões (Histórico completo com visualização e restauração) */}
+      {loadedProposal && (
+        <ProposalVersionHistoryDialog
+          open={historyOpen}
+          onOpenChange={(op) => {
+            setHistoryOpen(op)
+            if (!op && loadedProposal) {
+              listProposalVersions(loadedProposal.id)
+                .then((vl) => setVersionCount(Math.max(vl.length, 1)))
+                .catch(() => {})
+            }
+          }}
+          proposal={loadedProposal}
+          customers={customers}
+          onVersionRestored={(newProp) => {
+            setFormData((prev) => ({
+              ...prev,
+              versao: newProp.versao,
+            }))
+            window.location.reload()
+          }}
+        />
+      )}
 
       {/* Modal de Duplicação a partir do Formulário */}
       {loadedProposal && (

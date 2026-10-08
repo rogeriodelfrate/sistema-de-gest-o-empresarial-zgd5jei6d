@@ -226,3 +226,195 @@ export async function restoreProposalVersion(params: {
     newVersion: newVer,
   }
 }
+
+/**
+ * Executa o procedimento PASSO 1 e PASSO 2 solicitado pelo usuário:
+ * PASSO 1: Arquiva/persiste a versão antiga completa (snapshot imutável no Hall de Versões).
+ * PASSO 2: Duplica o quote com novos quote_items independentes, atualiza a proposta mantendo
+ * o MESMO número ({numero}), incrementa a versão (ex: 1.0 -> 1.1) e registra o histórico.
+ */
+export async function archiveOldAndAdvanceNewVersion(params: {
+  proposalId: string
+  proposalNumber: string
+  currentVersion: string
+  nextVersion: string
+  oldProposalData: any
+  oldItems: any[]
+  oldTotalValue: number
+  newFormData: any
+  newEnvironments: any[]
+  newTotalGeral: number
+  userId?: string
+  userName?: string
+  observation?: string
+}): Promise<{
+  archivedVersion: string
+  newVersion: string
+  proposal: ProposalModel
+  quoteId: string
+}> {
+  const {
+    proposalId,
+    proposalNumber,
+    currentVersion,
+    nextVersion,
+    oldProposalData,
+    oldItems,
+    oldTotalValue,
+    newFormData,
+    newEnvironments,
+    newTotalGeral,
+    userId,
+    userName,
+    observation,
+  } = params
+
+  // =========================================================================
+  // PASSO 1: SALVAR A VERSÃO ANTIGA E DEIXAR IMEDIATAMENTE DISPONÍVEL NO HALL
+  // =========================================================================
+  await saveProposalVersionSnapshot({
+    proposalId,
+    version: currentVersion,
+    proposalNumber,
+    proposalData: oldProposalData,
+    items: oldItems,
+    totalValue: oldTotalValue,
+    userId,
+    observation: observation || `Versão ${currentVersion} arquivada antes de gerar ${nextVersion}`,
+  })
+
+  // =========================================================================
+  // PASSO 2: DUPLICAR O CONTEÚDO PARA UMA NOVA CÓPIA TOTALMENTE INDEPENDENTE
+  // (Cria nova Quote + novos quote_items isolados)
+  // =========================================================================
+  const newQuotePayload: any = {
+    numero: proposalNumber,
+    versao: nextVersion,
+    cliente: newFormData.cliente,
+    ambiente: newFormData.descricao || 'Geral',
+    data_emissao: newFormData.data,
+    validade: newFormData.validade,
+    status: newFormData.status === 'Aceita' ? 'Aprovado' : 'Rascunho',
+    observacoes: newFormData.observacoes_padrao_texto || '',
+    meios_pagamento: newFormData.meios_pagamento || [],
+    forma_pagamento_tipo: newFormData.forma_pagamento_tipo || '',
+    forma_pagamento_detalhe: newFormData.forma_pagamento_detalhe || '',
+    contato_aos_cuidados: newFormData.contato_aos_cuidados || '',
+    prazo_execucao: newFormData.prazo_execucao || '',
+  }
+
+  const createdQuote = await pb.collection('quotes').create(newQuotePayload)
+  const newQuoteId = createdQuote.id
+
+  // Criar os quote_items vinculados à nova quote isolada
+  const flatSavedItems: any[] = []
+  for (const env of newEnvironments) {
+    for (const sys of env.systems || []) {
+      for (const it of sys.items || []) {
+        await pb.collection('quote_items').create({
+          orcamento: newQuoteId,
+          ambiente: env.nome || 'Geral',
+          grupo_nome: sys.sistemaNome || 'Geral',
+          sistema_id: sys.sistemaId || it.sistema_id || null,
+          sistema_nome: sys.sistemaNome || it.sistema_nome || '',
+          produto: it.produtoId || null,
+          nome_item: it.nome || '',
+          quantidade: it.quantidade || 1,
+          preco_unitario: it.preco || 0,
+          desconto_percentual: it.desconto || 0,
+          subtotal: it.subtotal || 0,
+          tipo_item: it.tipo || 'produto',
+        })
+
+        flatSavedItems.push({
+          orcamento: newQuoteId,
+          ambiente: env.nome,
+          grupo_nome: sys.sistemaNome,
+          sistema_id: sys.sistemaId || it.sistema_id || null,
+          sistema_nome: sys.sistemaNome || it.sistema_nome || '',
+          produto: it.produtoId || null,
+          nome_item: it.nome,
+          quantidade: it.quantidade,
+          preco_unitario: it.preco,
+          desconto_percentual: it.desconto,
+          subtotal: it.subtotal,
+          tipo_item: it.tipo,
+        })
+      }
+    }
+  }
+
+  // Montar histórico resumido da proposta com a antiga arquivada e a nova ativa
+  const existingHistory = Array.isArray(oldProposalData.historico_versoes)
+    ? [...oldProposalData.historico_versoes]
+    : []
+
+  const hasOldInHist = existingHistory.some((h) => h.versao === currentVersion)
+  if (!hasOldInHist) {
+    existingHistory.push({
+      versao: currentVersion,
+      data_alteracao: new Date().toISOString(),
+      descricao_resumo: `Versão ${currentVersion}`,
+      valor: oldTotalValue,
+      numero: proposalNumber,
+    })
+  }
+
+  existingHistory.unshift({
+    versao: nextVersion,
+    data_alteracao: new Date().toISOString(),
+    usuario: userId,
+    usuario_nome: userName,
+    descricao_resumo: `Versão ${nextVersion} gerada a partir da ver ${currentVersion}`,
+    valor: newTotalGeral,
+    numero: proposalNumber,
+  })
+
+  // Atualizar a proposta atual: mesmo ID, mesmo número, versão nova e nova quote isolada
+  const proposalPayload: any = {
+    numero: proposalNumber,
+    versao: nextVersion,
+    historico_versoes: existingHistory,
+    cliente: newFormData.cliente,
+    descricao: newFormData.descricao,
+    valor: newTotalGeral,
+    data: newFormData.data,
+    validade: newFormData.validade,
+    status: newFormData.status,
+    orcamento_origem: newQuoteId,
+    contato_aos_cuidados: newFormData.contato_aos_cuidados,
+    vendedor: newFormData.vendedor || null,
+    meios_pagamento: newFormData.meios_pagamento,
+    forma_pagamento_tipo: newFormData.forma_pagamento_tipo,
+    forma_pagamento_detalhe: newFormData.forma_pagamento_detalhe,
+    condicoes_garantia_texto: newFormData.condicoes_garantia_texto,
+    observacoes_padrao_texto: newFormData.observacoes_padrao_texto,
+    prazo_execucao: newFormData.prazo_execucao,
+    ocultar_valores_servicos: newFormData.ocultar_valores_servicos,
+  }
+
+  const updatedProposal = await pb
+    .collection('proposals')
+    .update<ProposalModel>(proposalId, proposalPayload, {
+      expand: 'cliente,orcamento_origem,vendedor',
+    })
+
+  // Salvar também o snapshot da nova versão recém-gerada
+  await saveProposalVersionSnapshot({
+    proposalId,
+    version: nextVersion,
+    proposalNumber,
+    proposalData: proposalPayload,
+    items: flatSavedItems,
+    totalValue: newTotalGeral,
+    userId,
+    observation: `Versão ativa ${nextVersion} gerada em ${new Date().toLocaleDateString('pt-BR')}`,
+  })
+
+  return {
+    archivedVersion: currentVersion,
+    newVersion: nextVersion,
+    proposal: updatedProposal,
+    quoteId: newQuoteId,
+  }
+}

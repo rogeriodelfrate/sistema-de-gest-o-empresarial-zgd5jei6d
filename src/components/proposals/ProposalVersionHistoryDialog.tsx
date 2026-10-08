@@ -208,32 +208,41 @@ export function ProposalVersionHistoryDialog({
                 </div>
                 <div>
                   <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    Histórico de Versões da Proposta{' '}
+                    Hall de Versões da Proposta{' '}
                     <span className="font-mono text-teal-800">
                       {formatProposalNumberDisplay(proposal.numero)}
                     </span>
                   </DialogTitle>
                   <DialogDescription className="text-xs text-slate-500 mt-0.5">
-                    Cliente: {clientObj?.nome_razao || '-'} · Versão atual:{' '}
+                    Cliente: {clientObj?.nome_razao || '-'} · Versão ativa no momento:{' '}
                     <strong className="text-slate-800 font-mono">ver {currentVersionNum}</strong>
                   </DialogDescription>
                 </div>
               </div>
-              <Badge variant="outline" className="border-teal-300 bg-teal-50 text-teal-900 text-xs">
-                {versions.length > 0 ? `${versions.length} versões salvas` : 'Versão única'}
-              </Badge>
+              <div className="flex items-center gap-2">
+                <Badge
+                  variant="outline"
+                  className="border-teal-300 bg-teal-50 text-teal-900 text-xs font-semibold"
+                >
+                  {versions.length > 0 ? `${versions.length} versões no Hall` : 'Versão 1.0'}
+                </Badge>
+              </div>
             </div>
           </DialogHeader>
 
           <div className="p-5 overflow-y-auto space-y-3 flex-1">
-            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-600 flex items-start gap-2">
+            {/* Banner explicativo do Hall de Versões com os 2 passos solicitados */}
+            <div className="bg-teal-50/70 border border-teal-200 rounded-lg p-3 text-xs text-slate-700 flex items-start gap-2.5">
               <GitBranch className="h-4 w-4 text-teal-700 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold text-slate-800">Variações do mesmo projeto</p>
-                <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-                  As versões anteriores permanecem preservadas como histórico do projeto. Você pode
-                  visualizar o conteúdo original e o documento em PDF de qualquer versão passada, ou
-                  restaurá-la gerando uma nova versão para manter o histórico seguro.
+              <div className="space-y-1">
+                <p className="font-bold text-teal-950">
+                  Hall de Versões Imutáveis & Duplicação Segura
+                </p>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Cada versão listada abaixo é um snapshot completo (itens, quantidades, ambientes e
+                  valores). Ao criar uma nova versão, a anterior fica salva e intacta aqui no Hall,
+                  e a proposta avança para uma cópia independente com o mesmo número (
+                  {formatProposalNumberDisplay(proposal.numero)}).
                 </p>
               </div>
             </div>
@@ -362,11 +371,11 @@ export function ProposalVersionHistoryDialog({
                               size="sm"
                               variant="outline"
                               onClick={() => setSelectedVersionForPreview(ver)}
-                              className="h-8 text-xs border-slate-300 text-slate-700 hover:bg-slate-100"
-                              title="Visualizar documento desta versão (somente leitura / impressão PDF)"
+                              className="h-8 text-xs border-slate-300 text-slate-700 hover:bg-slate-100 shadow-2xs"
+                              title="Visualizar documento desta versão em tela cheia (somente leitura / impressão PDF)"
                             >
                               <Eye className="mr-1.5 h-3.5 w-3.5 text-slate-600" />
-                              Visualizar Versão
+                              Visualizar
                             </Button>
 
                             {!isCurrent && (
@@ -375,15 +384,15 @@ export function ProposalVersionHistoryDialog({
                                 size="sm"
                                 disabled={restoringVersionId === ver.id}
                                 onClick={() => handleRestore(ver)}
-                                className="h-8 text-xs bg-slate-900 hover:bg-slate-800 text-white"
-                                title="Restaurar esta versão criando uma nova versão da proposta"
+                                className="h-8 text-xs bg-slate-900 hover:bg-slate-800 text-white shadow-2xs font-medium"
+                                title="Restaurar criando uma NOVA versão a partir do conteúdo desta versão (preserva histórico)"
                               >
                                 {restoringVersionId === ver.id ? (
                                   <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
                                 ) : (
-                                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                                  <RotateCcw className="mr-1.5 h-3.5 w-3.5 text-teal-300" />
                                 )}
-                                Restaurar
+                                Restaurar Versão
                               </Button>
                             )}
                           </div>
