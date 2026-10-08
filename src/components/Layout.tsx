@@ -287,14 +287,16 @@ export default function Layout() {
             <button
               type="button"
               onClick={() => setAboutOpen(true)}
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/60 transition-colors text-left"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors text-left group"
               title="Informações técnicas e versão do build"
             >
               <span className="flex items-center gap-2.5 truncate">
-                <Info className="h-4 w-4 shrink-0 text-teal-400" />
-                <span className="truncate">Sobre o Sistema</span>
+                <Info className="h-4 w-4 shrink-0 text-teal-400 group-hover:text-teal-300 transition-colors" />
+                <span className="truncate font-semibold">Sobre o Sistema</span>
               </span>
-              <span className="text-[10px] text-slate-400 font-mono">v{BUILD_INFO.version}</span>
+              <span className="text-[10px] bg-slate-800 group-hover:bg-slate-700 text-teal-300 px-1.5 py-0.5 rounded font-mono border border-slate-700/60">
+                v{BUILD_INFO.version}
+              </span>
             </button>
           </div>
         </div>
@@ -429,13 +431,13 @@ export default function Layout() {
                     setMobileOpen(false)
                     setAboutOpen(true)
                   }}
-                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium text-slate-200 hover:text-white bg-slate-800/50 hover:bg-slate-800 transition-colors text-left"
+                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-semibold text-slate-100 hover:text-white bg-slate-800/70 hover:bg-slate-800 transition-colors text-left border border-slate-700/50 shadow-xs"
                 >
                   <span className="flex items-center gap-2.5 truncate">
                     <Info className="h-4.5 w-4.5 shrink-0 text-teal-400" />
                     <span className="truncate">Sobre o Sistema</span>
                   </span>
-                  <span className="text-xs bg-slate-700/80 text-teal-300 px-2 py-0.5 rounded font-mono">
+                  <span className="text-xs bg-slate-700/90 text-teal-300 px-2 py-0.5 rounded font-mono border border-teal-500/30">
                     v{BUILD_INFO.version}
                   </span>
                 </button>

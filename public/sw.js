@@ -8,16 +8,13 @@
  * 4. Navegação offline: serve index.html (App Shell SPA) para navegação caso a rede caia
  */
 
-const APP_VERSION = '0.0.52'
+const APP_VERSION = '0.0.54'
 const CACHE_VERSION = `rd-gestao-v${APP_VERSION}`
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`
 
-// App shell essencial inicial (apenas arquivos estáticos fixos, sem hashes voláteis de build)
+// App shell essencial inicial (apenas arquivos estáticos fixos, sem index.html ou hashes para evitar bundle preso!)
 const STATIC_ASSETS = [
-  '/',
-  '/?rd_pwa=1',
-  '/index.html',
   '/manifest.webmanifest',
   '/manifest.webmanifest?v=' + APP_VERSION,
   '/pwa-icon.svg',
@@ -229,9 +226,22 @@ self.addEventListener('fetch', (event) => {
   )
 })
 
-// Suporte para mensagem de Skip Waiting enviada pelo cliente caso haja atualização
+// Suporte para mensagens enviadas pelo cliente (Skip Waiting, verificação de versão ou purga de caches)
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting()
+  }
+  if (event.data && event.data.type === 'PURGE_OLD_CACHES') {
+    caches.keys().then((names) => {
+      names.forEach((name) => {
+        if (name !== CACHE_STATIC_NAME && name !== CACHE_RUNTIME_NAME) {
+          console.log('[SW] Purgando cache legado via mensagem:', name)
+          caches.delete(name)
+        }
+      })
+    })
+  }
+  if (event.data && event.data.type === 'GET_VERSION') {
+    event.ports?.[0]?.postMessage({ version: APP_VERSION, cacheVersion: CACHE_VERSION })
   }
 })
