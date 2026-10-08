@@ -37,7 +37,9 @@ import { Badge } from '@/components/ui/badge'
 import { PwaInstallBanner } from '@/components/pwa/PwaInstallBanner'
 import { usePwaInstall } from '@/hooks/use-pwa-install'
 import { PwaInstallDialog } from '@/components/pwa/PwaInstallDialog'
-import { Download } from 'lucide-react'
+import { AboutDialog } from '@/components/AboutDialog'
+import { BUILD_INFO } from '@/lib/pwa-register'
+import { Download, Info } from 'lucide-react'
 
 interface NavItem {
   label: string
@@ -107,6 +109,7 @@ export default function Layout() {
   }>({ customers: [], products: [] })
   const [isSearching, setIsSearching] = useState(false)
   const [showSearchDropdown, setShowSearchDropdown] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
   const searchRef = useRef<HTMLDivElement>(null)
 
   // Carregar dados de logo da empresa
@@ -278,6 +281,22 @@ export default function Layout() {
               </button>
             </div>
           )}
+
+          {/* Botão Sobre no Menu Lateral Desktop */}
+          <div className="pt-2 mt-2 border-t border-slate-800/80">
+            <button
+              type="button"
+              onClick={() => setAboutOpen(true)}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/60 transition-colors text-left"
+              title="Informações técnicas e versão do build"
+            >
+              <span className="flex items-center gap-2.5 truncate">
+                <Info className="h-4 w-4 shrink-0 text-teal-400" />
+                <span className="truncate">Sobre o Sistema</span>
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono">v{BUILD_INFO.version}</span>
+            </button>
+          </div>
         </div>
 
         {/* User profile & Logout footer */}
@@ -401,6 +420,26 @@ export default function Layout() {
                   </button>
                 </div>
               )}
+
+              {/* Botão Sobre no Drawer Mobile (super acessível em telas pequenas) */}
+              <div className="pt-2 mt-2 border-t border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false)
+                    setAboutOpen(true)
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium text-slate-200 hover:text-white bg-slate-800/50 hover:bg-slate-800 transition-colors text-left"
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Info className="h-4.5 w-4.5 shrink-0 text-teal-400" />
+                    <span className="truncate">Sobre o Sistema</span>
+                  </span>
+                  <span className="text-xs bg-slate-700/80 text-teal-300 px-2 py-0.5 rounded font-mono">
+                    v{BUILD_INFO.version}
+                  </span>
+                </button>
+              </div>
             </div>
 
             <div className="p-4 border-t border-slate-800 bg-[#0c1322]">
@@ -442,6 +481,14 @@ export default function Layout() {
           deviceInfo={deviceInfo}
           onTryNativePrompt={canInstall ? promptInstall : undefined}
           hasNativePrompt={hasNativePrompt}
+        />
+
+        {/* Modal Sobre o Sistema (acessível no mobile e desktop) */}
+        <AboutDialog
+          open={aboutOpen}
+          onOpenChange={setAboutOpen}
+          companyLogo={companyLogo}
+          companyName={companyName}
         />
 
         {/* TOPBAR */}
@@ -552,6 +599,24 @@ export default function Layout() {
               </div>
             )}
           </div>
+
+          {/* Ações no Topbar: Botão Sobre discreto para acesso rápido direto (visível no mobile e desktop) */}
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setAboutOpen(true)}
+              className="h-8 px-2.5 text-xs text-slate-600 hover:text-slate-900 border-slate-200 bg-white shadow-2xs hover:bg-slate-50 flex items-center gap-1.5 shrink-0"
+              title="Sobre o Sistema e Versão do Build"
+            >
+              <Info className="h-3.5 w-3.5 text-teal-600" />
+              <span className="font-medium">Sobre</span>
+              <span className="hidden sm:inline font-mono text-[10px] text-slate-400 bg-slate-100 px-1 py-0.2 rounded border border-slate-200">
+                v{BUILD_INFO.version}
+              </span>
+            </Button>
+          </div>
         </header>
 
         {/* CONTENT AREA */}
@@ -565,9 +630,15 @@ export default function Layout() {
             Sistema de Gestão Empresarial &copy; {new Date().getFullYear()} — Mini-ERP Corporativo
             pt-BR
           </span>
-          <span className="font-mono text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-            Build v0.0.51
-          </span>
+          <button
+            type="button"
+            onClick={() => setAboutOpen(true)}
+            className="font-mono text-[11px] text-slate-500 bg-slate-100 hover:bg-slate-200 hover:text-slate-700 px-2.5 py-1 rounded border border-slate-200 transition-colors cursor-pointer flex items-center gap-1.5"
+            title="Clique para ver detalhes do build"
+          >
+            <Info className="h-3 w-3 text-teal-600" />
+            <span>{BUILD_INFO.buildLabel}</span>
+          </button>
         </footer>
       </div>
     </div>
