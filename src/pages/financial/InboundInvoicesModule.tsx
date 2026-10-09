@@ -758,12 +758,7 @@ export default function InboundInvoicesModule() {
       })
 
       const anyStockMoved = itensProntos.some((it) => it.movimentar_estoque)
-      const allStockMoved = itensProntos.every((it) => it.movimentar_estoque)
-      const statusValue = anyStockMoved
-        ? allStockMoved
-          ? 'Processada com Estoque'
-          : 'Processada com Estoque Parcial'
-        : 'Processada sem Estoque'
+      const statusValue = anyStockMoved ? 'Processada com Estoque' : 'Processada sem Estoque'
 
       const payload = {
         chave_acesso: parsedData.chave_acesso,
@@ -915,8 +910,25 @@ export default function InboundInvoicesModule() {
       setXmlContent('')
       loadData()
     } catch (err: any) {
-      console.error(err)
-      toast({ title: 'Erro ao gravar nota', description: err?.message, variant: 'destructive' })
+      console.error('Erro detalhado ao gravar nota:', err)
+      const dataErrors = err?.data?.data
+      let detailedMsg = err?.message || 'Falha ao salvar a nota de compra.'
+      if (dataErrors && typeof dataErrors === 'object') {
+        const errorDetails = Object.entries(dataErrors)
+          .map(
+            ([field, fieldErr]: [string, any]) =>
+              `${field}: ${fieldErr?.message || JSON.stringify(fieldErr)}`,
+          )
+          .join('; ')
+        if (errorDetails) {
+          detailedMsg = `${detailedMsg} (${errorDetails})`
+        }
+      }
+      toast({
+        title: 'Erro ao gravar nota',
+        description: detailedMsg,
+        variant: 'destructive',
+      })
     } finally {
       setImporting(false)
     }
