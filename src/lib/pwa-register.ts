@@ -12,7 +12,7 @@ export const BUILD_INFO = {
   buildLabel: `Build v${APP_VERSION}`,
   appName: 'Sistema de Gestão Empresarial — RD',
   shortName: 'RD Gestão',
-  // Data e hora de referência do build atual (v0.0.78)
+  // Data e hora de referência do build atual (v0.0.79)
   buildDate: new Date().toISOString(),
   get backendUrl() {
     return (

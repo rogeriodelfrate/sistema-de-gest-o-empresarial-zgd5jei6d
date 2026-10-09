@@ -333,6 +333,13 @@ export function ProductCombobox({
             ref={dropdownRef}
             id={listboxId}
             role="listbox"
+            data-portal-combobox="true"
+            onPointerDown={(e) => {
+              e.stopPropagation()
+            }}
+            onMouseDown={(e) => {
+              e.stopPropagation()
+            }}
             style={{
               position: 'absolute',
               top: `${coords.top + 4}px`,
@@ -439,7 +446,11 @@ export function ProductCombobox({
                       type="button"
                       role="option"
                       aria-selected={Boolean(isSelected)}
-                      onClick={() => handleSelect(p.id)}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        handleSelect(p.id)
+                      }}
                       className={cn(
                         'w-full text-left px-2.5 py-2 rounded flex items-center justify-between gap-3 hover:bg-teal-50/80 transition-colors group',
                         isSelected ? 'bg-teal-50 text-teal-950 font-medium' : 'text-slate-700',

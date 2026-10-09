@@ -117,23 +117,44 @@ export default function InboundInvoicesModule() {
 
   // Confirmar vínculo com catálogo e salvar persistência se aplicável
   const handleConfirmLink = async () => {
-    if (linkItemIndex === null || !parsedData) return
-    const it = parsedData.itens[linkItemIndex]
-    if (!selectedCatalogProductId) {
-      toast({
-        title: 'Selecione um produto',
-        description: 'Escolha um item do catálogo para vincular.',
-        variant: 'destructive',
-      })
-      return
-    }
-
-    const prod = catalogProducts.find((p) => p.id === selectedCatalogProductId)
-    if (!prod) return
-
-    setSavingLink(true)
     try {
-      // Salva vínculo persistente na collection nfe_item_links
+      if (
+        linkItemIndex === null ||
+        !parsedData ||
+        !parsedData.itens ||
+        !parsedData.itens[linkItemIndex]
+      ) {
+        toast({
+          title: 'Item não localizado',
+          description: 'Não foi possível identificar o item selecionado para vinculação.',
+          variant: 'destructive',
+        })
+        return
+      }
+
+      const it = parsedData.itens[linkItemIndex]
+      if (!selectedCatalogProductId) {
+        toast({
+          title: 'Selecione um produto',
+          description: 'Escolha um item do catálogo para vincular.',
+          variant: 'destructive',
+        })
+        return
+      }
+
+      const prod = catalogProducts.find((p) => p.id === selectedCatalogProductId)
+      if (!prod) {
+        toast({
+          title: 'Produto não encontrado',
+          description: 'O produto selecionado não foi encontrado no catálogo ativo.',
+          variant: 'destructive',
+        })
+        return
+      }
+
+      setSavingLink(true)
+
+      // Salva vínculo persistente na collection nfe_item_links (fornecedor + código + descrição)
       const saved = await saveNfeItemLink({
         supplierCnpj: parsedData.emitente_cnpj,
         supplierProductCode: it.codigo,
@@ -143,11 +164,15 @@ export default function InboundInvoicesModule() {
         customName: it.nome_personalizado || '',
       })
 
-      // Atualizar cache de links
-      const updatedLinks = await getAllNfeItemLinks()
-      setCachedLinks(updatedLinks)
+      // Atualizar cache de links se possível
+      try {
+        const updatedLinks = await getAllNfeItemLinks()
+        setCachedLinks(updatedLinks)
+      } catch (cacheErr) {
+        console.warn('Erro ao atualizar cache de links:', cacheErr)
+      }
 
-      // Atualizar o item da nota atual
+      // Atualizar o item da nota atual (produto_id, produto_nome, produto_codigo, vinculo_automatico=false)
       const updatedItens = [...parsedData.itens]
       updatedItens[linkItemIndex] = {
         ...it,
@@ -155,7 +180,7 @@ export default function InboundInvoicesModule() {
         produto_codigo: prod.codigo,
         produto_nome: prod.nome,
         vinculo_automatico: false,
-        link_id: saved.id,
+        link_id: saved?.id || it.link_id,
       }
 
       setParsedData({
@@ -165,6 +190,8 @@ export default function InboundInvoicesModule() {
 
       setLinkDialogOpen(false)
       setLinkItemIndex(null)
+      setSelectedCatalogProductId('')
+
       toast({
         title: 'Vínculo salvo com sucesso!',
         description: `O item "${it.descricao}" agora está vinculado a "${prod.nome}". Próximas notas deste fornecedor serão reconhecidas automaticamente.`,
@@ -229,54 +256,76 @@ export default function InboundInvoicesModule() {
 
   // Confirmar edição de nome
   const handleConfirmEditName = async () => {
-    if (editNameItemIndex === null || !parsedData) return
-    const it = parsedData.itens[editNameItemIndex]
-    const trimmed = tempEditedName.trim()
+    try {
+      if (
+        editNameItemIndex === null ||
+        !parsedData ||
+        !parsedData.itens ||
+        !parsedData.itens[editNameItemIndex]
+      ) {
+        toast({
+          title: 'Item não localizado',
+          description: 'Não foi possível identificar o item para alteração de nome.',
+          variant: 'destructive',
+        })
+        return
+      }
 
-    if (!trimmed) {
+      const it = parsedData.itens[editNameItemIndex]
+      const trimmed = tempEditedName.trim()
+
+      if (!trimmed) {
+        toast({
+          title: 'Nome inválido',
+          description: 'Informe um nome descritivo para o item.',
+          variant: 'destructive',
+        })
+        return
+      }
+
+      const updatedItens = [...parsedData.itens]
+      updatedItens[editNameItemIndex] = {
+        ...it,
+        nome_personalizado: trimmed,
+      }
+
+      setParsedData({
+        ...parsedData,
+        itens: updatedItens,
+      })
+
+      // Se o usuário marcou para salvar preferência e o item possui produto vinculado ou vínculo prévio
+      if (savePreferenceForFuture && it.produto_id) {
+        try {
+          await saveNfeItemLink({
+            supplierCnpj: parsedData.emitente_cnpj,
+            supplierProductCode: it.codigo,
+            supplierDescription: it.descricao,
+            ncm: it.ncm,
+            productId: it.produto_id,
+            customName: trimmed,
+          })
+          const updatedLinks = await getAllNfeItemLinks()
+          setCachedLinks(updatedLinks)
+        } catch (err) {
+          console.error('Erro ao salvar preferência de nome no vínculo:', err)
+        }
+      }
+
+      setEditNameDialogOpen(false)
+      setEditNameItemIndex(null)
       toast({
-        title: 'Nome inválido',
-        description: 'Informe um nome descritivo para o item.',
+        title: 'Nome atualizado!',
+        description: `O item entrará com o nome "${trimmed}".`,
+      })
+    } catch (err: any) {
+      console.error('Erro ao alterar nome:', err)
+      toast({
+        title: 'Erro ao alterar nome',
+        description: err?.message || 'Falha ao aplicar nome do item.',
         variant: 'destructive',
       })
-      return
     }
-
-    const updatedItens = [...parsedData.itens]
-    updatedItens[editNameItemIndex] = {
-      ...it,
-      nome_personalizado: trimmed,
-    }
-
-    setParsedData({
-      ...parsedData,
-      itens: updatedItens,
-    })
-
-    // Se o usuário marcou para salvar preferência e o item possui produto vinculado ou vínculo prévio
-    if (savePreferenceForFuture && it.produto_id) {
-      try {
-        await saveNfeItemLink({
-          supplierCnpj: parsedData.emitente_cnpj,
-          supplierProductCode: it.codigo,
-          supplierDescription: it.descricao,
-          ncm: it.ncm,
-          productId: it.produto_id,
-          customName: trimmed,
-        })
-        const updatedLinks = await getAllNfeItemLinks()
-        setCachedLinks(updatedLinks)
-      } catch (err) {
-        console.error('Erro ao salvar preferência de nome no vínculo:', err)
-      }
-    }
-
-    setEditNameDialogOpen(false)
-    setEditNameItemIndex(null)
-    toast({
-      title: 'Nome atualizado!',
-      description: `O item entrará com o nome "${trimmed}".`,
-    })
   }
 
   // Condições de pagamento
@@ -2044,7 +2093,29 @@ export default function InboundInvoicesModule() {
           }
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent
+          className="max-w-lg"
+          onPointerDownOutside={(e) => {
+            const target = e.target as HTMLElement | null
+            if (
+              target?.closest('[role="listbox"]') ||
+              target?.closest('[data-portal-combobox]') ||
+              target?.closest('.portal-combobox')
+            ) {
+              e.preventDefault()
+            }
+          }}
+          onInteractOutside={(e) => {
+            const target = e.target as HTMLElement | null
+            if (
+              target?.closest('[role="listbox"]') ||
+              target?.closest('[data-portal-combobox]') ||
+              target?.closest('.portal-combobox')
+            ) {
+              e.preventDefault()
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Link2 className="h-5 w-5 text-blue-900" /> Vincular Item da Nota ao Catálogo
