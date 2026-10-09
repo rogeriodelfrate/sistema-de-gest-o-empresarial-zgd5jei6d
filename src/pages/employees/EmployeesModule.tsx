@@ -36,7 +36,18 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
+import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/hooks/use-toast'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import {
   Plus,
   Users,
@@ -123,6 +134,10 @@ function formatRoleDuration(
 }
 
 export default function EmployeesModule() {
+  const { hasPermission, isAdmin } = useAuth()
+  const canEditEmployees =
+    isAdmin || hasPermission('configuracoes', 'editar') || hasPermission('configuracoes', 'excluir')
+
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
   const [courses, setCourses] = useState<EmployeeCourseModel[]>([])
   const [loading, setLoading] = useState(true)
@@ -177,6 +192,17 @@ export default function EmployeesModule() {
   // Dialog Detalhes/Histórico do Funcionário
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false)
   const [selectedEmpForDetails, setSelectedEmpForDetails] = useState<EmployeeModel | null>(null)
+
+  // Estado para confirmação de exclusão de sanção
+  const [sancaoToDelete, setSancaoToDelete] = useState<{
+    employeeId: string
+    sancaoId: string
+    sancaoTipo: string
+    sancaoData: string
+    employeeNome?: string
+  } | null>(null)
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [deletingSancao, setDeletingSancao] = useState(false)
 
   const { toast } = useToast()
 
@@ -680,6 +706,23 @@ export default function EmployeesModule() {
         title: 'Sanção Administrativa registrada!',
         description: `Registrado: ${sancaoForm.tipo} para ${selectedEmpForSancao.nome}.`,
       })
+      // Atualização imediata em memória
+      const updatedSancoesList = updateData.sancoes
+      setEmployees((prev) =>
+        prev.map((e) =>
+          e.id === selectedEmpForSancao.id
+            ? { ...e, ...updateData, sancoes: updatedSancoesList }
+            : e,
+        ),
+      )
+      setSelectedEmpForSancao((prev) =>
+        prev ? { ...prev, ...updateData, sancoes: updatedSancoesList } : prev,
+      )
+      setSelectedEmpForDetails((prev) =>
+        prev && prev.id === selectedEmpForSancao.id
+          ? { ...prev, ...updateData, sancoes: updatedSancoesList }
+          : prev,
+      )
       setSancaoDialogOpen(false)
       loadData()
     } catch (err: any) {
@@ -689,6 +732,79 @@ export default function EmployeesModule() {
         description: err?.message,
         variant: 'destructive',
       })
+    }
+  }
+
+  const handlePromptDeleteSancao = (
+    employeeId: string,
+    sancaoId: string,
+    sancaoTipo: string,
+    sancaoData: string,
+    employeeNome?: string,
+  ) => {
+    setSancaoToDelete({
+      employeeId,
+      sancaoId,
+      sancaoTipo,
+      sancaoData,
+      employeeNome,
+    })
+    setDeleteConfirmOpen(true)
+  }
+
+  const handleConfirmDeleteSancao = async () => {
+    if (!sancaoToDelete) return
+    const { employeeId, sancaoId, sancaoTipo } = sancaoToDelete
+    setDeletingSancao(true)
+
+    try {
+      // Localizar o funcionário atual
+      const targetEmp =
+        employees.find((e) => e.id === employeeId) || selectedEmpForDetails || selectedEmpForSancao
+      if (!targetEmp) {
+        throw new Error('Funcionário não localizado.')
+      }
+
+      const sancoesAtuais: SancaoAdministrativa[] = Array.isArray(targetEmp.sancoes)
+        ? [...targetEmp.sancoes]
+        : []
+
+      const novaListaSancoes = sancoesAtuais.filter((s) => s.id !== sancaoId)
+
+      // Atualiza no banco de dados (PocketBase) de forma permanente
+      await pb.collection('employees').update(employeeId, {
+        sancoes: novaListaSancoes,
+      })
+
+      // Refletir imediatamente na tela sem recarregar a página
+      setEmployees((prev) =>
+        prev.map((e) => (e.id === employeeId ? { ...e, sancoes: novaListaSancoes } : e)),
+      )
+
+      if (selectedEmpForDetails && selectedEmpForDetails.id === employeeId) {
+        setSelectedEmpForDetails((prev) => (prev ? { ...prev, sancoes: novaListaSancoes } : prev))
+      }
+
+      if (selectedEmpForSancao && selectedEmpForSancao.id === employeeId) {
+        setSelectedEmpForSancao((prev) => (prev ? { ...prev, sancoes: novaListaSancoes } : prev))
+      }
+
+      toast({
+        title: 'Sanção excluída',
+        description: `O registro de "${sancaoTipo}" foi removido definitivamente do histórico.`,
+      })
+
+      setDeleteConfirmOpen(false)
+      setSancaoToDelete(null)
+    } catch (err: any) {
+      console.error(err)
+      toast({
+        title: 'Erro ao excluir sanção',
+        description: err?.message || 'Não foi possível excluir a sanção disciplinar.',
+        variant: 'destructive',
+      })
+    } finally {
+      setDeletingSancao(false)
     }
   }
 
@@ -1189,10 +1305,15 @@ export default function EmployeesModule() {
                                 </span>
                               )}
                               {sancoesCount > 0 && (
-                                <span className="text-rose-700 font-medium flex items-center gap-0.5 bg-rose-50 px-1 rounded">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenSancao(emp)}
+                                  className="text-rose-700 hover:text-rose-900 font-medium flex items-center gap-0.5 bg-rose-50 hover:bg-rose-100 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                                  title="Ver e gerenciar sanções deste funcionário"
+                                >
                                   <ShieldAlert className="h-3 w-3 text-rose-600" />
                                   {sancoesCount} sanção(ões)
-                                </span>
+                                </button>
                               )}
                             </div>
                           </td>
@@ -1956,94 +2077,163 @@ export default function EmployeesModule() {
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleSaveSancao} className="space-y-4 pt-2">
-            {/* Opções EXATAS conforme Requisito 8:
-                Advertência Verbal, Advertência Escrita, Suspensão, Demissão sem Justa Causa, Demissão com Justa Causa */}
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">Tipo de Sanção *</Label>
-              <Select
-                value={sancaoForm.tipo}
-                onValueChange={(val: SancaoTipo) => setSancaoForm({ ...sancaoForm, tipo: val })}
-              >
-                <SelectTrigger className="h-9 text-xs font-semibold">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SANCOES_OPCOES.map((opc) => (
-                    <SelectItem key={opc} value={opc}>
-                      {opc}
-                    </SelectItem>
+          <div className="space-y-4 pt-2">
+            {/* Histórico existente de sanções deste funcionário com botão Excluir */}
+            {selectedEmpForSancao?.sancoes && selectedEmpForSancao.sancoes.length > 0 && (
+              <div className="p-3 bg-rose-50/50 rounded-lg border border-rose-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-rose-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <ShieldAlert className="h-3.5 w-3.5 text-rose-700" />
+                    Histórico Registrado ({selectedEmpForSancao.sancoes.length})
+                  </span>
+                  <span className="text-[10px] text-rose-700/80">Sanções já lançadas</span>
+                </div>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {selectedEmpForSancao.sancoes.map((sanc, idx) => (
+                    <div
+                      key={sanc.id || idx}
+                      className="p-2 bg-white rounded border border-rose-200 text-xs shadow-2xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Badge className="bg-rose-700 text-white text-[10px] font-semibold">
+                            {sanc.tipo}
+                          </Badge>
+                          <span className="font-mono text-slate-500 text-[10px]">
+                            {formatDate(sanc.data)}
+                          </span>
+                        </div>
+                        {canEditEmployees && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              handlePromptDeleteSancao(
+                                selectedEmpForSancao.id,
+                                sanc.id,
+                                sanc.tipo,
+                                sanc.data,
+                                selectedEmpForSancao.nome,
+                              )
+                            }
+                            className="h-6 px-1.5 text-[10px] text-rose-700 hover:text-rose-900 hover:bg-rose-50 font-medium"
+                            title="Excluir esta sanção"
+                          >
+                            <Trash2 className="h-3 w-3 mr-1 text-rose-600" />
+                            Excluir
+                          </Button>
+                        )}
+                      </div>
+                      {sanc.duracao && (
+                        <div className="text-[10px] text-amber-800 font-medium">
+                          Duração: {sanc.duracao}
+                        </div>
+                      )}
+                      <p className="text-slate-700 text-[11px] leading-tight break-words">
+                        {sanc.motivo}
+                      </p>
+                    </div>
                   ))}
-                </SelectContent>
-              </Select>
-            </div>
+                </div>
+              </div>
+            )}
 
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">Data da Ocorrência *</Label>
-              <Input
-                type="date"
-                value={sancaoForm.data}
-                onChange={(e) => setSancaoForm({ ...sancaoForm, data: e.target.value })}
-                required
-                className="h-9 text-xs"
-              />
-            </div>
+            <form onSubmit={handleSaveSancao} className="space-y-4">
+              <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider border-b border-slate-100 pb-1">
+                Lançar Nova Sanção
+              </div>
 
-            {/* Duração se aplica especificamente no caso de Suspensão (ex. dias) conforme Requisito 8 */}
-            {sancaoForm.tipo === 'Suspensão' && (
-              <div className="space-y-1 p-2.5 bg-amber-50 rounded border border-amber-200">
-                <Label className="text-xs font-semibold text-amber-900">
-                  Duração da Suspensão * (ex: 3 dias)
-                </Label>
+              {/* Opções EXATAS conforme Requisito 8:
+                  Advertência Verbal, Advertência Escrita, Suspensão, Demissão sem Justa Causa, Demissão com Justa Causa */}
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Tipo de Sanção *</Label>
+                <Select
+                  value={sancaoForm.tipo}
+                  onValueChange={(val: SancaoTipo) => setSancaoForm({ ...sancaoForm, tipo: val })}
+                >
+                  <SelectTrigger className="h-9 text-xs font-semibold">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SANCOES_OPCOES.map((opc) => (
+                      <SelectItem key={opc} value={opc}>
+                        {opc}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Data da Ocorrência *</Label>
                 <Input
-                  value={sancaoForm.duracao}
-                  onChange={(e) => setSancaoForm({ ...sancaoForm, duracao: e.target.value })}
-                  placeholder="Ex: 3 dias / 1 semana"
+                  type="date"
+                  value={sancaoForm.data}
+                  onChange={(e) => setSancaoForm({ ...sancaoForm, data: e.target.value })}
                   required
-                  className="h-8 text-xs bg-white"
+                  className="h-9 text-xs"
                 />
               </div>
-            )}
 
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">Motivo e Descrição *</Label>
-              <Textarea
-                value={sancaoForm.motivo}
-                onChange={(e) => setSancaoForm({ ...sancaoForm, motivo: e.target.value })}
-                placeholder="Descreva o fato gerador da sanção disciplinar, testemunhas ou cláusulas contratuais infringidas..."
-                required
-                className="text-xs h-24"
-              />
-            </div>
+              {/* Duração se aplica especificamente no caso de Suspensão (ex. dias) conforme Requisito 8 */}
+              {sancaoForm.tipo === 'Suspensão' && (
+                <div className="space-y-1 p-2.5 bg-amber-50 rounded border border-amber-200">
+                  <Label className="text-xs font-semibold text-amber-900">
+                    Duração da Suspensão * (ex: 3 dias)
+                  </Label>
+                  <Input
+                    value={sancaoForm.duracao}
+                    onChange={(e) => setSancaoForm({ ...sancaoForm, duracao: e.target.value })}
+                    placeholder="Ex: 3 dias / 1 semana"
+                    required
+                    className="h-8 text-xs bg-white"
+                  />
+                </div>
+              )}
 
-            {(sancaoForm.tipo === 'Demissão sem Justa Causa' ||
-              sancaoForm.tipo === 'Demissão com Justa Causa') && (
-              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded text-[11px] text-rose-800 flex items-start gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
-                <span>
-                  Ao salvar uma sanção de demissão, o status do funcionário será atualizado para{' '}
-                  <strong>"Desligado"</strong> e a data de desligamento será preenchida.
-                </span>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Motivo e Descrição *</Label>
+                <Textarea
+                  value={sancaoForm.motivo}
+                  onChange={(e) => setSancaoForm({ ...sancaoForm, motivo: e.target.value })}
+                  placeholder="Descreva o fato gerador da sanção disciplinar, testemunhas ou cláusulas contratuais infringidas..."
+                  required
+                  className="text-xs h-24"
+                />
               </div>
-            )}
 
-            <DialogFooter className="gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setSancaoDialogOpen(false)}
-                className="text-xs"
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                className="bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold"
-              >
-                Registrar Sanção Disciplinar
-              </Button>
-            </DialogFooter>
-          </form>
+              {(sancaoForm.tipo === 'Demissão sem Justa Causa' ||
+                sancaoForm.tipo === 'Demissão com Justa Causa') && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 rounded text-[11px] text-rose-800 flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                  <span>
+                    Ao salvar uma sanção de demissão, o status do funcionário será atualizado para{' '}
+                    <strong>"Desligado"</strong> e a data de desligamento será preenchida.
+                  </span>
+                </div>
+              )}
+
+              <DialogFooter className="gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSancaoDialogOpen(false)}
+                  className="text-xs"
+                >
+                  Cancelar
+                </Button>
+                {canEditEmployees && (
+                  <Button
+                    type="submit"
+                    className="bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold"
+                  >
+                    Registrar Sanção Disciplinar
+                  </Button>
+                )}
+              </DialogFooter>
+            </form>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -2389,23 +2579,53 @@ export default function EmployeesModule() {
 
             {/* 2. Histórico de Sanções Administrativas (Requisito 8) */}
             <div className="space-y-2">
-              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider text-slate-500">
-                <ShieldAlert className="h-3.5 w-3.5 text-rose-700" /> Sanções Administrativas
-              </h4>
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider text-slate-500">
+                  <ShieldAlert className="h-3.5 w-3.5 text-rose-700" /> Sanções Administrativas
+                </h4>
+                {selectedEmpForDetails?.sancoes && selectedEmpForDetails.sancoes.length > 0 && (
+                  <span className="text-[10px] text-rose-700 font-medium">
+                    {selectedEmpForDetails.sancoes.length} registro(s)
+                  </span>
+                )}
+              </div>
               {selectedEmpForDetails?.sancoes && selectedEmpForDetails.sancoes.length > 0 ? (
                 <div className="space-y-2">
                   {selectedEmpForDetails.sancoes.map((sanc, idx) => (
                     <div
                       key={sanc.id || idx}
-                      className="p-3 bg-rose-50/60 rounded-lg border border-rose-200 text-xs space-y-1"
+                      className="p-3 bg-rose-50/60 rounded-lg border border-rose-200 text-xs space-y-1 relative"
                     >
-                      <div className="flex items-center justify-between">
-                        <Badge className="bg-rose-700 text-white text-[11px] font-semibold">
-                          {sanc.tipo}
-                        </Badge>
-                        <span className="font-mono text-slate-600 text-[11px]">
-                          {formatDate(sanc.data)}
-                        </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Badge className="bg-rose-700 text-white text-[11px] font-semibold">
+                            {sanc.tipo}
+                          </Badge>
+                          <span className="font-mono text-slate-600 text-[11px]">
+                            {formatDate(sanc.data)}
+                          </span>
+                        </div>
+                        {canEditEmployees && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              handlePromptDeleteSancao(
+                                selectedEmpForDetails.id,
+                                sanc.id,
+                                sanc.tipo,
+                                sanc.data,
+                                selectedEmpForDetails.nome,
+                              )
+                            }
+                            className="h-7 px-2 text-[11px] text-rose-700 hover:text-rose-900 hover:bg-rose-100 font-medium"
+                            title="Excluir sanção disciplinar"
+                          >
+                            <Trash2 className="h-3 w-3 mr-1 text-rose-600" />
+                            Excluir
+                          </Button>
+                        )}
                       </div>
                       {sanc.duracao && (
                         <div className="text-[11px] text-amber-900 font-semibold">
@@ -2633,6 +2853,61 @@ export default function EmployeesModule() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* ========================================================= */}
+      {/* ALERT DIALOG: CONFIRMAÇÃO DE EXCLUSÃO DE SANÇÃO */}
+      {/* ========================================================= */}
+      <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-base font-bold text-rose-900 flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-rose-600" />
+              Excluir esta sanção do histórico?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs text-slate-600 space-y-2 pt-1">
+              <div>Você está prestes a remover permanentemente a sanção:</div>
+              {sancaoToDelete && (
+                <div className="p-2.5 bg-rose-50 rounded border border-rose-200 text-xs text-slate-800 font-medium">
+                  <div>
+                    <strong>Tipo:</strong> {sancaoToDelete.sancaoTipo}
+                  </div>
+                  <div>
+                    <strong>Data:</strong> {formatDate(sancaoToDelete.sancaoData)}
+                  </div>
+                  {sancaoToDelete.employeeNome && (
+                    <div>
+                      <strong>Colaborador:</strong> {sancaoToDelete.employeeNome}
+                    </div>
+                  )}
+                </div>
+              )}
+              <p className="text-[11px] text-slate-500">
+                Esta exclusão é permanente e removerá o registro de sanção do banco de dados,
+                mantendo intactos todos os demais dados (cargos, férias, benefícios e status).
+              </p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2">
+            <AlertDialogCancel
+              disabled={deletingSancao}
+              onClick={() => {
+                setDeleteConfirmOpen(false)
+                setSancaoToDelete(null)
+              }}
+              className="text-xs"
+            >
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deletingSancao}
+              onClick={handleConfirmDeleteSancao}
+              className="bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold"
+            >
+              {deletingSancao ? 'Excluindo...' : 'Sim, Excluir Sanção'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
