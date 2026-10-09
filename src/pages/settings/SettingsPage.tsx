@@ -118,6 +118,7 @@ export default function SettingsPage() {
 
   // Users Management
   const [users, setUsers] = useState<UserItem[]>([])
+  const [employeesList, setEmployeesList] = useState<EmployeeModel[]>([])
   const [loadingUsers, setLoadingUsers] = useState(false)
   const [userModalOpen, setUserModalOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<UserItem | null>(null)
@@ -133,6 +134,7 @@ export default function SettingsPage() {
     password: '',
     nivelAcesso: 'Operacional' as AccessLevel,
     roles: ['Operacional'] as AccessLevel[],
+    employeeId: '',
     permissions: JSON.parse(
       JSON.stringify(DEFAULT_PERMISSIONS_BY_LEVEL['Operacional']),
     ) as PermissionsMatrix,
@@ -185,14 +187,20 @@ export default function SettingsPage() {
     }
   }
 
-  // Carregar usuários e seus papéis
+  // Carregar usuários, papéis e funcionários para vínculo
   const loadUsersData = async () => {
     setLoadingUsers(true)
     try {
-      const [usersRes, rolesRes] = await Promise.all([
+      const [usersRes, rolesRes, empRes] = await Promise.all([
         pb.collection('users').getFullList(),
         pb.collection('user_roles').getFullList(),
+        pb
+          .collection('employees')
+          .getFullList<EmployeeModel>({ sort: 'nome' })
+          .catch(() => []),
       ])
+
+      setEmployeesList(empRes as EmployeeModel[])
 
       const mapped: UserItem[] = usersRes.map((u: any) => {
         const r = rolesRes.find((roleRec: any) => roleRec.user === u.id)
@@ -263,6 +271,7 @@ export default function SettingsPage() {
       password: '',
       nivelAcesso: initialLevel,
       roles: [initialLevel],
+      employeeId: '',
       permissions: JSON.parse(JSON.stringify(DEFAULT_PERMISSIONS_BY_LEVEL[initialLevel])),
     })
     setSelectedModuleKey('dashboard')
@@ -282,12 +291,20 @@ export default function SettingsPage() {
           ),
         )
 
+    // Encontrar funcionário atualmente vinculado (por id do user ou por email)
+    const linkedEmp =
+      employeesList.find((e) => e.user === u.id) ||
+      employeesList.find(
+        (e) => e.email && u.email && e.email.toLowerCase() === u.email.toLowerCase(),
+      )
+
     setUserFormData({
       name: u.name,
       email: u.email,
       password: '',
       nivelAcesso: level,
       roles: userRoles,
+      employeeId: linkedEmp ? linkedEmp.id : '',
       permissions: currentPerms,
     })
     setSelectedModuleKey('dashboard')
@@ -324,7 +341,10 @@ export default function SettingsPage() {
     const roleName = userFormData.nivelAcesso === 'Administrador' ? 'Admin' : 'Operador'
 
     try {
+      let targetUserId = ''
+
       if (editingUser) {
+        targetUserId = editingUser.id
         // Atualizar usuário
         await pb.collection('users').update(editingUser.id, {
           name: userFormData.name,
@@ -356,6 +376,7 @@ export default function SettingsPage() {
           password: userFormData.password || 'Mudar@123',
           passwordConfirm: userFormData.password || 'Mudar@123',
         })
+        targetUserId = newUser.id
 
         // Criar papel com matriz de permissões
         await pb.collection('user_roles').create({
@@ -366,6 +387,33 @@ export default function SettingsPage() {
           permissions: userFormData.permissions,
         })
         toast({ title: 'Novo usuário criado com sucesso!' })
+      }
+
+      // Sincronizar vínculo de funcionário (employees.user)
+      if (targetUserId) {
+        try {
+          // Se selecionou um funcionário, atualiza o funcionário com o user ID
+          if (userFormData.employeeId) {
+            // Desvincular outros que apontavam para este mesmo usuário
+            for (const emp of employeesList) {
+              if (emp.user === targetUserId && emp.id !== userFormData.employeeId) {
+                await pb.collection('employees').update(emp.id, { user: null })
+              }
+            }
+            await pb.collection('employees').update(userFormData.employeeId, {
+              user: targetUserId,
+            })
+          } else {
+            // Nenhum funcionário selecionado: se havia algum vinculado a esse usuário, desvincula
+            for (const emp of employeesList) {
+              if (emp.user === targetUserId) {
+                await pb.collection('employees').update(emp.id, { user: null })
+              }
+            }
+          }
+        } catch (errEmp) {
+          console.error('Erro ao sincronizar vínculo com funcionário:', errEmp)
+        }
       }
 
       setUserModalOpen(false)
@@ -877,61 +925,79 @@ export default function SettingsPage() {
                     <tr>
                       <th className="px-4 py-3">Nome</th>
                       <th className="px-4 py-3">E-mail</th>
+                      <th className="px-4 py-3">Funcionário Vinculado</th>
                       <th className="px-4 py-3 text-center">Nível de Acesso</th>
                       <th className="px-4 py-3 text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {users.map((u) => (
-                      <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="px-4 py-3.5 font-medium text-slate-900">
-                          {u.name || 'Sem nome'}
-                          {u.id === currentUser?.id && (
-                            <span className="text-[10px] text-teal-700 ml-2 font-normal">
-                              (Você)
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-600 font-mono">{u.email}</td>
-                        <td className="px-4 py-3.5 text-center">{getRoleBadge(u)}</td>
-                        <td className="px-4 py-3.5 text-right space-x-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleSendResetEmail(u.email)}
-                            title="Enviar e-mail para redefinição de senha"
-                            className="h-7 text-xs text-slate-500 hover:text-slate-800"
-                          >
-                            <KeyRound className="h-3 w-3 mr-1" /> Resetar Senha
-                          </Button>
-                          {hasPermission('usuarios', 'update') && (
+                    {users.map((u) => {
+                      const linkedEmp =
+                        employeesList.find((e) => e.user === u.id) ||
+                        employeesList.find(
+                          (e) =>
+                            e.email && u.email && e.email.toLowerCase() === u.email.toLowerCase(),
+                        )
+                      return (
+                        <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="px-4 py-3.5 font-medium text-slate-900">
+                            {u.name || 'Sem nome'}
+                            {u.id === currentUser?.id && (
+                              <span className="text-[10px] text-teal-700 ml-2 font-normal">
+                                (Você)
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-slate-600 font-mono">{u.email}</td>
+                          <td className="px-4 py-3.5 text-slate-700">
+                            {linkedEmp ? (
+                              <span className="inline-flex items-center gap-1 font-medium text-teal-900 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded text-[11px]">
+                                {linkedEmp.nome} {linkedEmp.cargo ? `(${linkedEmp.cargo})` : ''}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px]">Sem vínculo</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-center">{getRoleBadge(u)}</td>
+                          <td className="px-4 py-3.5 text-right space-x-1">
                             <Button
                               variant="ghost"
-                              size="icon"
-                              onClick={() => handleOpenEditUser(u)}
-                              title="Editar Usuário e Permissões"
-                              className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                              size="sm"
+                              onClick={() => handleSendResetEmail(u.email)}
+                              title="Enviar e-mail para redefinição de senha"
+                              className="h-7 text-xs text-slate-500 hover:text-slate-800"
                             >
-                              <Edit2 className="h-3.5 w-3.5" />
+                              <KeyRound className="h-3 w-3 mr-1" /> Resetar Senha
                             </Button>
-                          )}
-                          {hasPermission('usuarios', 'delete') && u.id !== currentUser?.id && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => {
-                                setUserToDelete(u)
-                                setDeleteUserDialogOpen(true)
-                              }}
-                              title="Excluir Usuário"
-                              className="h-8 w-8 text-rose-600 hover:text-rose-800 hover:bg-rose-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                            {hasPermission('usuarios', 'update') && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleOpenEditUser(u)}
+                                title="Editar Usuário e Permissões"
+                                className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                            {hasPermission('usuarios', 'delete') && u.id !== currentUser?.id && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => {
+                                  setUserToDelete(u)
+                                  setDeleteUserDialogOpen(true)
+                                }}
+                                title="Excluir Usuário"
+                                className="h-8 w-8 text-rose-600 hover:text-rose-800 hover:bg-rose-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -963,7 +1029,7 @@ export default function SettingsPage() {
 
             <div className="space-y-5 py-3">
               {/* Informações Básicas */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-slate-700">Nome Completo *</Label>
                   <Input
@@ -985,6 +1051,29 @@ export default function SettingsPage() {
                     required
                     className="h-8 text-xs"
                   />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Vínculo com Funcionário
+                  </Label>
+                  <select
+                    value={userFormData.employeeId}
+                    onChange={(e) =>
+                      setUserFormData({ ...userFormData, employeeId: e.target.value })
+                    }
+                    className="w-full h-8 px-2 text-xs border border-slate-200 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  >
+                    <option value="">Nenhum (somente usuário do sistema)</option>
+                    {employeesList.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.nome} {emp.cargo ? `— ${emp.cargo}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-slate-500">
+                    Necessário para o perfil Funcionário ("só o próprio cadastro").
+                  </p>
                 </div>
 
                 {!editingUser ? (

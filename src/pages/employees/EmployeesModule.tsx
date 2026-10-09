@@ -156,6 +156,9 @@ export default function EmployeesModule() {
     hasPermission('configuracoes', 'editar')
 
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
+  const [systemUsers, setSystemUsers] = useState<
+    Array<{ id: string; name: string; email: string }>
+  >([])
   const [employeeItems, setEmployeeItems] = useState<EmployeeItemModel[]>([])
   const [employeeAtestados, setEmployeeAtestados] = useState<EmployeeAtestadoModel[]>([])
 
@@ -251,6 +254,7 @@ export default function EmployeesModule() {
     data_desligamento: string
     status: EmployeeStatus
     observacoes: string
+    userId: string
     data_mudanca_cargo: string // Data real (retroativa) caso haja alteração de cargo
     beneficios: BeneficioItem[]
   }>({
@@ -270,6 +274,7 @@ export default function EmployeesModule() {
     data_desligamento: '',
     status: 'Ativo',
     observacoes: '',
+    userId: '',
     data_mudanca_cargo: '',
     beneficios: [],
   })
@@ -422,7 +427,7 @@ export default function EmployeesModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [eRes, cRes, itemsRes, atestRes] = await Promise.all([
+      const [eRes, cRes, itemsRes, atestRes, uRes] = await Promise.all([
         pb.collection('employees').getFullList<EmployeeModel>({ sort: 'nome' }),
         pb.collection('employee_courses').getFullList<EmployeeCourseModel>({
           sort: 'data_validade',
@@ -442,11 +447,19 @@ export default function EmployeesModule() {
             expand: 'funcionario',
           })
           .catch(() => [] as EmployeeAtestadoModel[]),
+        pb
+          .collection('users')
+          .getFullList({ sort: 'name' })
+          .then((list) =>
+            list.map((u: any) => ({ id: u.id, name: u.name || '', email: u.email || '' })),
+          )
+          .catch(() => []),
       ])
       setEmployees(eRes)
       setCourses(cRes)
       setEmployeeItems(itemsRes)
       setEmployeeAtestados(atestRes)
+      setSystemUsers(uRes)
       if (eRes.length > 0 && !courseForm.funcionario) {
         setCourseForm((prev) => ({ ...prev, funcionario: eRes[0].id }))
       }
@@ -547,6 +560,7 @@ export default function EmployeesModule() {
         data_desligamento: emp.data_desligamento ? emp.data_desligamento.split('T')[0] : '',
         status: emp.status === 'Férias' || emp.status === 'Desligado' ? emp.status : 'Ativo',
         observacoes: emp.observacoes || '',
+        userId: emp.user || '',
         data_mudanca_cargo: new Date().toISOString().split('T')[0],
         beneficios: benefs,
       })
@@ -569,6 +583,7 @@ export default function EmployeesModule() {
         data_desligamento: '',
         status: 'Ativo',
         observacoes: '',
+        userId: '',
         data_mudanca_cargo: new Date().toISOString().split('T')[0],
         beneficios: [],
       })
@@ -646,6 +661,7 @@ export default function EmployeesModule() {
         data_desligamento: finalDataDesligamento || null,
         status: empForm.status,
         observacoes: empForm.observacoes || '',
+        user: empForm.userId || null,
         beneficios: empForm.beneficios,
       }
 
@@ -2055,6 +2071,28 @@ export default function EmployeesModule() {
                   placeholder="email@empresa.com"
                   className="h-9 text-xs"
                 />
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Usuário de Login do Sistema (Vínculo de Acesso)
+                </Label>
+                <select
+                  value={empForm.userId}
+                  onChange={(e) => setEmpForm({ ...empForm, userId: e.target.value })}
+                  className="w-full h-9 px-2 text-xs border border-slate-200 rounded-md bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value="">Sem usuário vinculado (apenas cadastro de funcionário)</option>
+                  {systemUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name ? `${u.name} (${u.email})` : u.email}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-slate-400">
+                  Permite que este colaborador acesse o sistema com o perfil "Funcionário" e
+                  visualize sua própria ficha.
+                </p>
               </div>
             </div>
 
