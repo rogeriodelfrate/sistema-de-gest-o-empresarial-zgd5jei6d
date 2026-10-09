@@ -5,13 +5,13 @@ import path from 'node:path'
  * Script de pós-build:
  * Garante que tanto dist/ quanto dev-dist/ contenham:
  * 1. sw.js
- * 2. sw-<version>.js (ex: sw-0.0.80.js)
+ * 2. sw-<version>.js (ex: sw-0.0.82.js)
  */
 function postBuildCopy() {
   const rootDir = process.cwd()
   const pkgPath = path.join(rootDir, 'package.json')
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
-  const version = pkg.version || '0.0.81'
+  const version = pkg.version || '0.0.82'
 
   const swSource = path.join(rootDir, `public/sw-${version}.js`)
   const swFallback = path.join(rootDir, 'public/sw.js')

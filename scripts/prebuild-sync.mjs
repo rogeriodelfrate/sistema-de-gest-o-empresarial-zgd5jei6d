@@ -11,7 +11,7 @@ function syncAppVersion() {
   const rootDir = process.cwd()
   const pkgPath = path.join(rootDir, 'package.json')
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
-  const version = pkg.version || '0.0.81'
+  const version = pkg.version || '0.0.82'
 
   console.log(`[prebuild-sync] Sincronizando versão v${version} nos arquivos essenciais...`)
 
@@ -23,7 +23,7 @@ function syncAppVersion() {
     fs.writeFileSync(swPath, swContent, 'utf8')
     console.log(`[prebuild-sync] public/sw.js atualizado para v${version}`)
 
-    // Também emitir o SW com nome versionado (ex: public/sw-0.0.81.js)
+    // Também emitir o SW com nome versionado (ex: public/sw-0.0.82.js)
     const versionedSwPath = path.join(rootDir, `public/sw-${version}.js`)
     fs.writeFileSync(versionedSwPath, swContent, 'utf8')
     console.log(`[prebuild-sync] public/sw-${version}.js gerado com sucesso`)

@@ -14,7 +14,7 @@ import {
   deleteNfeItemLink,
   normalizeItemText,
 } from '@/services/nfeItemLinkService'
-import { ProductCombobox } from '@/components/products/ProductCombobox'
+import { ProductPickerInline } from '@/components/products/ProductPickerInline'
 import { formatCurrency, formatDate, formatCPFCNPJ } from '@/lib/formatters'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -2094,29 +2094,7 @@ export default function InboundInvoicesModule() {
           }
         }}
       >
-        <DialogContent
-          className="max-w-lg"
-          onPointerDownOutside={(e) => {
-            const target = e.target as HTMLElement | null
-            if (
-              target?.closest('[role="listbox"]') ||
-              target?.closest('[data-portal-combobox]') ||
-              target?.closest('.portal-combobox')
-            ) {
-              e.preventDefault()
-            }
-          }}
-          onInteractOutside={(e) => {
-            const target = e.target as HTMLElement | null
-            if (
-              target?.closest('[role="listbox"]') ||
-              target?.closest('[data-portal-combobox]') ||
-              target?.closest('.portal-combobox')
-            ) {
-              e.preventDefault()
-            }
-          }}
-        >
+        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Link2 className="h-5 w-5 text-blue-900" /> Vincular Item da Nota ao Catálogo
@@ -2148,12 +2126,15 @@ export default function InboundInvoicesModule() {
                 </div>
               </div>
 
-              {/* Seletor com autocomplete de Produto */}
+              {/* Seletor INLINE (sem portal, sem listeners globais, contido dentro do dialog) */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-bold text-slate-800">
                   Selecione o Produto correspondente no Catálogo *:
                 </Label>
-                <ProductCombobox
+                <p className="text-[11px] text-slate-500">
+                  Clique diretamente no produto desejado abaixo para vincular imediatamente.
+                </p>
+                <ProductPickerInline
                   products={catalogProducts}
                   selectedId={selectedCatalogProductId}
                   onSelectProduct={(productId) => {
@@ -2162,11 +2143,12 @@ export default function InboundInvoicesModule() {
                       handleConfirmLink(productId)
                     }
                   }}
-                  placeholder="Pesquise por nome, código de barras, código interno ou NCM..."
-                  autoClearOnSelect={false}
+                  placeholder="Pesquise por nome, código interno, fabricante ou NCM..."
+                  disabled={savingLink}
+                  maxHeight="max-h-72"
                 />
                 <p className="text-[11px] text-slate-500">
-                  Ao confirmar, esta regra será salva. Toda vez que este fornecedor emitir uma nota
+                  Ao vincular, esta regra será salva. Toda vez que este fornecedor emitir uma nota
                   com este mesmo código ou descrição, o ERP fará a associação automaticamente.
                 </p>
               </div>
