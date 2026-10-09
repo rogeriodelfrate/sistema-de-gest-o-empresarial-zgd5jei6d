@@ -247,6 +247,15 @@ export default function EmployeesModule() {
     beneficios: [],
   })
 
+  // Estado para alteração de status de férias no histórico (Requisito: Alterar estado de férias passadas)
+  const [feriasStatusDialogOpen, setFeriasStatusDialogOpen] = useState(false)
+  const [editingFeriasItem, setEditingFeriasItem] = useState<{
+    item: FeriasItem
+    employeeId: string
+    newStatus: 'Programada' | 'Concedida' | 'Cancelada'
+  } | null>(null)
+  const [savingFeriasStatus, setSavingFeriasStatus] = useState(false)
+
   // Estado para edição direta de item do histórico de cargos (Requisito 3)
   const [editingRoleItem, setEditingRoleItem] = useState<{
     id: string
@@ -890,6 +899,76 @@ export default function EmployeesModule() {
         description: err?.message,
         variant: 'destructive',
       })
+    }
+  }
+
+  const handleOpenChangeFeriasStatus = (item: FeriasItem, employeeId: string) => {
+    setEditingFeriasItem({
+      item,
+      employeeId,
+      newStatus: item.status,
+    })
+    setFeriasStatusDialogOpen(true)
+  }
+
+  const handleSaveFeriasStatus = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingFeriasItem) return
+    const { item, employeeId, newStatus } = editingFeriasItem
+    setSavingFeriasStatus(true)
+
+    try {
+      const targetEmp = employees.find((e) => e.id === employeeId) || selectedEmpForDetails
+      if (!targetEmp) {
+        throw new Error('Funcionário não localizado.')
+      }
+
+      const feriasAtuais: FeriasItem[] = Array.isArray(targetEmp.historico_ferias)
+        ? [...targetEmp.historico_ferias]
+        : []
+
+      const novaListaFerias = feriasAtuais.map((f) =>
+        (f.id && f.id === item.id) ||
+        (!f.id && f.data_inicio === item.data_inicio && f.dias === item.dias)
+          ? { ...f, status: newStatus }
+          : f,
+      )
+
+      const updatePayload: any = {
+        historico_ferias: novaListaFerias,
+      }
+
+      // Se passou para Concedida e o funcionário estiver Ativo, podemos alertar ou ajustar
+      // Se estava em Férias e foi cancelada ou gozada, mantemos integridade
+      await pb.collection('employees').update(employeeId, updatePayload)
+
+      // Atualiza estado React local imediatamente sem recarregar
+      setEmployees((prev) =>
+        prev.map((e) => (e.id === employeeId ? { ...e, historico_ferias: novaListaFerias } : e)),
+      )
+
+      if (selectedEmpForDetails && selectedEmpForDetails.id === employeeId) {
+        setSelectedEmpForDetails((prev) =>
+          prev ? { ...prev, historico_ferias: novaListaFerias } : prev,
+        )
+      }
+
+      toast({
+        title: 'Estado de férias atualizado!',
+        description: `Status alterado para "${newStatus}" com sucesso.`,
+      })
+
+      setFeriasStatusDialogOpen(false)
+      setEditingFeriasItem(null)
+    } catch (err: any) {
+      console.error(err)
+      toast({
+        title: 'Erro ao alterar estado das férias',
+        description: err?.message || 'Falha ao salvar alteração.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingFeriasStatus(false)
     }
   }
 
@@ -2339,11 +2418,15 @@ export default function EmployeesModule() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Programada">Programada</SelectItem>
-                  <SelectItem value="Concedida">Concedida (Em Gozo)</SelectItem>
+                  <SelectItem value="Programada">Programada (agendada)</SelectItem>
+                  <SelectItem value="Concedida">Concedida (já gozada / passada)</SelectItem>
                   <SelectItem value="Cancelada">Cancelada</SelectItem>
                 </SelectContent>
               </Select>
+              <p className="text-[11px] text-slate-500">
+                Selecione &quot;Concedida (já gozada / passada)&quot; para lançamentos de férias
+                anteriores ou retroativas.
+              </p>
             </div>
 
             <div className="space-y-1">
@@ -2656,9 +2739,9 @@ export default function EmployeesModule() {
                   {selectedEmpForDetails.historico_ferias.map((fer, idx) => (
                     <div
                       key={fer.id || idx}
-                      className="p-2.5 bg-amber-50/50 rounded-lg border border-amber-200 text-xs flex items-center justify-between"
+                      className="p-2.5 bg-amber-50/50 rounded-lg border border-amber-200 text-xs flex items-center justify-between gap-2"
                     >
-                      <div>
+                      <div className="space-y-0.5">
                         <div className="font-semibold text-slate-900">
                           {fer.dias} dias — {formatDate(fer.data_inicio)} até{' '}
                           {formatDate(fer.data_fim)}
@@ -2672,16 +2755,34 @@ export default function EmployeesModule() {
                           </div>
                         )}
                       </div>
-                      <Badge
-                        variant="outline"
-                        className={
-                          fer.status === 'Concedida'
-                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                            : 'bg-amber-100 text-amber-800 border-amber-300'
-                        }
-                      >
-                        {fer.status}
-                      </Badge>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Badge
+                          variant="outline"
+                          className={
+                            fer.status === 'Concedida'
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300 font-semibold'
+                              : fer.status === 'Cancelada'
+                                ? 'bg-rose-100 text-rose-800 border-rose-300 font-semibold'
+                                : 'bg-amber-100 text-amber-800 border-amber-300 font-semibold'
+                          }
+                        >
+                          {fer.status}
+                        </Badge>
+                        {canEditEmployees && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              handleOpenChangeFeriasStatus(fer, selectedEmpForDetails.id)
+                            }
+                            className="h-7 px-2 text-[11px] font-medium border-amber-300 text-amber-900 hover:bg-amber-100"
+                            title="Alterar o estado deste lançamento de férias"
+                          >
+                            <Edit2 className="h-3 w-3 mr-1" /> Alterar estado
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2848,6 +2949,110 @@ export default function EmployeesModule() {
                 className="bg-blue-900 hover:bg-blue-800 text-white text-xs font-semibold"
               >
                 Salvar Alterações
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================= */}
+      {/* DIALOG: ALTERAR ESTADO DAS FÉRIAS ANTERIORES */}
+      {/* ========================================================= */}
+      <Dialog open={feriasStatusDialogOpen} onOpenChange={setFeriasStatusDialogOpen}>
+        <DialogContent className="max-w-md">
+          <form onSubmit={handleSaveFeriasStatus}>
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Palmtree className="h-5 w-5 text-amber-700" />
+                Alterar Estado das Férias
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-500">
+                Altere o estado deste lançamento de férias no histórico do colaborador.
+              </DialogDescription>
+            </DialogHeader>
+
+            {editingFeriasItem && (
+              <div className="space-y-4 py-3">
+                <div className="p-3 bg-amber-50/70 rounded-lg border border-amber-200 text-xs space-y-1">
+                  <div className="font-semibold text-slate-900">
+                    Período: {formatDate(editingFeriasItem.item.data_inicio)} até{' '}
+                    {formatDate(editingFeriasItem.item.data_fim)} ({editingFeriasItem.item.dias}{' '}
+                    dias)
+                  </div>
+                  {editingFeriasItem.item.observacao && (
+                    <div className="text-[11px] text-slate-600">
+                      <strong>Obs:</strong> {editingFeriasItem.item.observacao}
+                    </div>
+                  )}
+                  <div className="text-[11px] text-slate-600 flex items-center gap-2 pt-1">
+                    <span>Estado atual:</span>
+                    <Badge
+                      variant="outline"
+                      className={
+                        editingFeriasItem.item.status === 'Concedida'
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300 font-semibold'
+                          : editingFeriasItem.item.status === 'Cancelada'
+                            ? 'bg-rose-100 text-rose-800 border-rose-300 font-semibold'
+                            : 'bg-amber-100 text-amber-800 border-amber-300 font-semibold'
+                      }
+                    >
+                      {editingFeriasItem.item.status}
+                    </Badge>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Novo Estado das Férias *
+                  </Label>
+                  <Select
+                    value={editingFeriasItem.newStatus}
+                    onValueChange={(val: 'Programada' | 'Concedida' | 'Cancelada') =>
+                      setEditingFeriasItem({ ...editingFeriasItem, newStatus: val })
+                    }
+                  >
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Programada">
+                        Programada (agendada / pendente de gozo)
+                      </SelectItem>
+                      <SelectItem value="Concedida">Concedida (já gozada / concluída)</SelectItem>
+                      <SelectItem value="Cancelada">
+                        Cancelada (revogada ou não usufruída)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-slate-500">
+                    Ao selecionar &quot;Concedida&quot;, as férias são confirmadas como usufruídas
+                    no histórico.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <DialogFooter className="pt-3 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={savingFeriasStatus}
+                onClick={() => {
+                  setFeriasStatusDialogOpen(false)
+                  setEditingFeriasItem(null)
+                }}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={savingFeriasStatus}
+                className="bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
+              >
+                {savingFeriasStatus ? 'Salvando...' : 'Confirmar e Atualizar Estado'}
               </Button>
             </DialogFooter>
           </form>

@@ -36,12 +36,17 @@ function syncAppVersion() {
     console.log(`[prebuild-sync] src/lib/pwa-register.ts atualizado para v${version}`)
   }
 
-  // 3. Sincronizar index.html (substituir __APP_VERSION__ ou versões antigas no script inline e query strings)
+  // 3. Sincronizar index.html (substituir __APP_VERSION__, CURRENT_APP_VERSION e query strings)
   const indexPath = path.join(rootDir, 'index.html')
   if (fs.existsSync(indexPath)) {
     let indexHtml = fs.readFileSync(indexPath, 'utf8')
     // Substitui __APP_VERSION__
     indexHtml = indexHtml.replace(/__APP_VERSION__/g, version)
+    // Atualiza CURRENT_APP_VERSION no script de self-healing inline
+    indexHtml = indexHtml.replace(
+      /var CURRENT_APP_VERSION = '.*?';/,
+      `var CURRENT_APP_VERSION = '${version}';`,
+    )
     // Atualiza query strings tipo ?v=0.0.XX
     indexHtml = indexHtml.replace(/\?v=0\.\d+\.\d+/g, `?v=${version}`)
     fs.writeFileSync(indexPath, indexHtml, 'utf8')
