@@ -2,7 +2,7 @@
  * Registro seguro e simplificado do Service Worker no navegador com detecção
  * e recarregamento automático de nova versão de build
  */
-export const APP_VERSION = '0.0.68'
+export const APP_VERSION = '0.0.70'
 
 /**
  * Metadados do build para exibição técnica, auditoria e conferência de versão
@@ -12,7 +12,7 @@ export const BUILD_INFO = {
   buildLabel: `Build v${APP_VERSION}`,
   appName: 'Sistema de Gestão Empresarial — RD',
   shortName: 'RD Gestão',
-  // Data e hora de referência do build atual (v0.0.68)
+  // Data e hora de referência do build atual (v0.0.70)
   buildDate: new Date().toISOString(),
   get backendUrl() {
     return (
@@ -44,7 +44,45 @@ export function registerServiceWorker() {
     }
 
     const initSW = () => {
-      // Registrar com query de versão e updateViaCache: 'none' (evita que o navegador confie no cache HTTP do sw.js no celular)
+      // 1. Verificar se o controller ativo é um legado que não corresponde à APP_VERSION
+      if (navigator.serviceWorker.controller) {
+        try {
+          const channel = new MessageChannel()
+          let answered = false
+
+          channel.port1.onmessage = (event) => {
+            answered = true
+            const data = event.data || {}
+            if (data.version && data.version !== APP_VERSION) {
+              console.warn(
+                `[PWA Client] SW ativo reportou versão legada (${data.version} vs ${APP_VERSION}). Purgando SWs legados...`,
+              )
+              navigator.serviceWorker.getRegistrations().then((regs) => {
+                regs.forEach((r) => r.unregister())
+              })
+            }
+          }
+
+          navigator.serviceWorker.controller.postMessage({ type: 'GET_VERSION' }, [channel.port2])
+
+          // Se o SW não responder em 600ms, é um SW legado (ex: rd-gestao-v2 que não suporta GET_VERSION)
+          setTimeout(() => {
+            if (!answered) {
+              console.warn(
+                '[PWA Client] SW ativo não respondeu ao GET_VERSION (SW legado detectado). Purgando...',
+              )
+              navigator.serviceWorker.getRegistrations().then((regs) => {
+                regs.forEach((r) => r.unregister())
+              })
+            }
+          }, 600)
+        } catch (e) {
+          console.warn('[PWA Client] Erro ao consultar versão do SW ativo:', e)
+        }
+      }
+
+      // 2. Registrar com query de versão e updateViaCache: 'none'
+      // A query muda a chave de cache da CDN e updateViaCache: 'none' impede o navegador de usar cache HTTP no sw.js
       navigator.serviceWorker
         .register(`/sw.js?v=${APP_VERSION}`, { scope: '/', updateViaCache: 'none' })
         .then((registration) => {

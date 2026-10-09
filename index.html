@@ -22,7 +22,7 @@
     <script>
       (function() {
         try {
-          var CURRENT_APP_VERSION = '0.0.68';
+          var CURRENT_APP_VERSION = '0.0.70';
           var CURRENT_CACHE_TAG = 'rd-gestao-v' + CURRENT_APP_VERSION;
           var RELOAD_GUARD_KEY = 'rd_pwa_healed_' + CURRENT_APP_VERSION;
 
@@ -64,7 +64,7 @@
             cleanupPromises.push(cacheCleanup);
           }
 
-          // 2. Verificação do Service Worker: obter registrations e verificar versão
+          // 2. Verificação do Service Worker: obter registrations e verificar versão ou scriptURL
           if ('serviceWorker' in navigator) {
             var swCleanup = navigator.serviceWorker.getRegistrations().then(function(registrations) {
               if (!registrations || !registrations.length) return;
@@ -74,6 +74,10 @@
                 (function(reg) {
                   var targetWorker = reg.active || reg.waiting || reg.installing;
                   if (!targetWorker) return;
+
+                  // Se a scriptURL do worker não contém ?v=CURRENT_APP_VERSION, é de uma versão anterior
+                  var scriptUrl = targetWorker.scriptURL || '';
+                  var isOldScriptUrl = scriptUrl && scriptUrl.indexOf('v=' + CURRENT_APP_VERSION) === -1;
 
                   // Testa se o SW responde ao ping de GET_VERSION
                   var checkPromise = new Promise(function(resolve) {
@@ -107,8 +111,13 @@
                     // Timeout rápido (400ms): SWs antigos (ex: v2) NÃO implementavam GET_VERSION e nunca respondem!
                     setTimeout(function() {
                       if (!replied) {
-                        // Se não respondeu, é um Service Worker legado mudo. Desregistra!
-                        console.warn('[Self-Healing] SW não respondeu à verificação de versão (provável SW legado). Desregistrando:', reg.scope);
+                        // Se não respondeu ou scriptURL é antiga, desregistra imediatamente!
+                        console.warn('[Self-Healing] SW não respondeu à verificação de versão ou script obsoleto. Desregistrando:', reg.scope, scriptUrl);
+                        somethingCleaned = true;
+                        reg.unregister().then(function() { resolve(true); }).catch(function() { resolve(false); });
+                      } else if (isOldScriptUrl) {
+                        // Respondeu, mas o scriptURL ainda é antigo
+                        console.warn('[Self-Healing] SW com scriptURL sem query atual. Desregistrando para forçar novo SW:', scriptUrl);
                         somethingCleaned = true;
                         reg.unregister().then(function() { resolve(true); }).catch(function() { resolve(false); });
                       }
@@ -139,7 +148,7 @@
       })();
     </script>
 
-    <link rel="manifest" href="/manifest.webmanifest?v=0.0.68" />
+    <link rel="manifest" href="/manifest.webmanifest?v=0.0.70" />
 
     <!-- PWA & Mobile Web App Meta Tags -->
     <meta name="theme-color" content="#0F172A" />
@@ -153,13 +162,13 @@
     <meta name="msapplication-tap-highlight" content="no" />
 
     <!-- Favicons & App Icons com Logomarca Oficial RD Engenharia & Segurança -->
-    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-icon-192.png?v=0.0.68" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=0.0.68" />
-    <link rel="icon" type="image/svg+xml" href="/pwa-icon.svg?v=0.0.68" />
-    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=0.0.68" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=0.0.68" />
-    <link rel="apple-touch-icon" sizes="192x192" href="/pwa-icon-192.png?v=0.0.68" />
-    <link rel="mask-icon" href="/pwa-icon.svg?v=0.0.68" color="#0F172A" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-icon-192.png?v=0.0.70" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=0.0.70" />
+    <link rel="icon" type="image/svg+xml" href="/pwa-icon.svg?v=0.0.70" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=0.0.70" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=0.0.70" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/pwa-icon-192.png?v=0.0.70" />
+    <link rel="mask-icon" href="/pwa-icon.svg?v=0.0.70" color="#0F172A" />
 
     <meta property="og:title" content="Sistema de Gestão Empresarial — RD" />
     <meta property="og:description" content="Gestão comercial, propostas, ordens de serviço e operações integradas da RD Engenharia &amp; Segurança" />

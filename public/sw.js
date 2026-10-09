@@ -8,7 +8,7 @@
  * 4. Navegação offline: serve index.html (App Shell SPA) para navegação caso a rede caia
  */
 
-const APP_VERSION = '0.0.68'
+const APP_VERSION = '0.0.70'
 const CACHE_VERSION = `rd-gestao-v${APP_VERSION}`
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`
@@ -107,20 +107,22 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 4. Navegações HTML (SPA): NETWORK-FIRST ESTRITO com cache: 'no-store'
-  // NUNCA cacheia index.html para que atualizações de build entrem imediatamente no celular
-  if (request.mode === 'navigate' || request.destination === 'document') {
+  // 4. Navegações HTML (SPA) e index.html: NETWORK-FIRST ESTRITO com cache: 'no-store'
+  // NUNCA cacheia index.html (no-store) para que atualizações de build entrem imediatamente no celular e browser
+  const isHtmlNavigation =
+    request.mode === 'navigate' ||
+    request.destination === 'document' ||
+    url.pathname === '/' ||
+    url.pathname.endsWith('/index.html')
+
+  if (isHtmlNavigation) {
     event.respondWith(
       fetch(request, { cache: 'no-store' })
         .then((networkResponse) => {
           return networkResponse
         })
         .catch(async () => {
-          // Se offline, tenta usar o fallback do app shell
-          const cached = await caches.match(request)
-          if (cached) return cached
-          const indexHtml = await caches.match('/index.html')
-          if (indexHtml) return indexHtml
+          // Fallback somente se a rede estiver totalmente offline
           return new Response(
             'Offline: Conecte-se à internet para carregar o aplicativo RD Gestão.',
             {

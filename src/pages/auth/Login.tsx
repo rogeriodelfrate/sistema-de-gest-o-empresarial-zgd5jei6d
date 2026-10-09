@@ -17,8 +17,8 @@ import { Eye, EyeOff, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { rdLogoUrl } from '@/assets/logo'
 
 export default function Login() {
-  const [email, setEmail] = useState('rogeriodelfrate@gmail.com')
-  const [password, setPassword] = useState('Skip@Pass')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -180,14 +180,6 @@ export default function Login() {
                     {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                   </button>
                 </div>
-              </div>
-
-              <div className="rounded-md bg-teal-50/70 p-3 text-xs text-teal-800 border border-teal-200/60">
-                <span className="font-semibold">Usuário Administrador pré-configurado:</span>
-                <br />
-                <span className="text-slate-600">Email:</span> rogeriodelfrate@gmail.com
-                <br />
-                <span className="text-slate-600">Senha:</span> Skip@Pass
               </div>
             </CardContent>
 
