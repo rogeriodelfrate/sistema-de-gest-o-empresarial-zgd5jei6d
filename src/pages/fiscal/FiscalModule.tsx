@@ -153,6 +153,7 @@ export default function FiscalModule() {
     try {
       const res = await pb.send('/backend/v1/fiscal/test-connection', {
         method: 'POST',
+        body: formData,
       })
 
       if (res.ok) {
@@ -167,13 +168,16 @@ export default function FiscalModule() {
           description: res.error || 'Credenciais inválidas ou serviço inativo.',
           variant: 'destructive',
         })
+        loadData()
       }
     } catch (err: any) {
+      const msg = err?.data?.error || err?.message || 'Erro ao conectar ao provedor fiscal.'
       toast({
-        title: 'Falha no teste',
-        description: err?.message || 'Erro ao conectar ao provedor fiscal.',
+        title: 'Falha no teste de conexão',
+        description: msg,
         variant: 'destructive',
       })
+      loadData()
     } finally {
       setTestingConnection(false)
     }
@@ -455,6 +459,31 @@ export default function FiscalModule() {
                 </div>
               )}
             </div>
+
+            {/* Status da Última Conexão / Diagnóstico */}
+            {formData.motivo_conexao && (
+              <div
+                className={`p-3 rounded-lg border text-xs flex items-start gap-2.5 ${
+                  isConnected
+                    ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                    : 'bg-amber-50/70 border-amber-200 text-amber-900'
+                }`}
+              >
+                {isConnected ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
+                )}
+                <div className="space-y-0.5">
+                  <div className="font-semibold">
+                    {isConnected ? 'Status da Conexão: Ativa' : 'Diagnóstico da Conexão:'}
+                  </div>
+                  <div className="text-[11px] leading-relaxed break-words font-mono">
+                    {formData.motivo_conexao}
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center gap-3 pt-2">
               <Button
