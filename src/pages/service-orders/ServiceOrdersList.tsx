@@ -144,6 +144,7 @@ export default function ServiceOrdersList() {
     const matchesSearch =
       o.numero.toLowerCase().includes(search.toLowerCase()) ||
       (o.descricao || '').toLowerCase().includes(search.toLowerCase()) ||
+      (o.motivo_abertura || '').toLowerCase().includes(search.toLowerCase()) ||
       (o.expand?.cliente?.nome_razao || '').toLowerCase().includes(search.toLowerCase())
     const matchesStatus = statusFilter === 'all' || o.status === statusFilter
     const matchesPriority = priorityFilter === 'all' || o.prioridade === priorityFilter
@@ -443,6 +444,7 @@ export default function ServiceOrdersList() {
             selectedOrderForPreview.expand?.responsavel?.name ||
             selectedOrderForPreview.expand?.responsavel?.email
           }
+          canSeePrices={Boolean(isAdmin || isGestor || isSupervisor)}
         />
       )}
 

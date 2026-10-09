@@ -571,6 +571,43 @@ export interface ServiceOrderItemModel extends RecordModel {
   }
 }
 
+export type OSPausaMotivo =
+  | 'Refeição'
+  | 'Buscar/Receber Material'
+  | 'Fim de Expediente'
+  | 'Atendimento Emergencial'
+  | 'Interrupção'
+
+export interface OSPausaRegistro {
+  id?: string
+  motivo: OSPausaMotivo
+  inicio: string // Hora ou Data/Hora de início da pausa
+  fim?: string // Hora ou Data/Hora de término da pausa
+  cliente_id?: string // Seleção de cliente cadastrado para Atendimento Emergencial
+  cliente_nome?: string // Nome do cliente selecionado ou livre digitação caso não cadastrado
+  descricao_interrupcao?: string // Descrição obrigatória/editável para motivo Interrupção
+  observacao?: string
+}
+
+export type OSMotivoAbertura =
+  | 'Manutenção Corretiva'
+  | 'Manutenção Preventiva'
+  | 'Instalação'
+  | 'Vistoria'
+  | 'Outro'
+
+export type OSMovimentoSerieTipo = 'entrada' | 'saida'
+
+export interface OSItemNumeroSerie {
+  id: string
+  item: string
+  tipo: OSMovimentoSerieTipo // 'entrada' | 'saida'
+  numero_serie: string
+  observacao?: string
+}
+
+export type OSStatusConclusao = 'Concluído sem pendências' | 'Concluído com pendências'
+
 export interface ServiceOrderModel extends RecordModel {
   numero: string
   cliente?: string
@@ -584,9 +621,31 @@ export interface ServiceOrderModel extends RecordModel {
   hora_inicio?: string
   hora_fim?: string
   foto_url?: string
-  pausas_json?: { inicio: string; fim?: string; motivo: string }[]
+  pausas_json?: OSPausaRegistro[]
   veiculo_utilizado?: string
   numero_serie_instalado?: string
+  // 1. Datas e horários previstos
+  data_inicio_prevista?: string
+  horario_inicio_previsto?: string
+  data_conclusao_prevista?: string
+  horario_conclusao_previsto?: string
+  // 2. Execução com botões e registro automático
+  data_inicio_real?: string
+  hora_inicio_real?: string
+  data_fim_real?: string
+  hora_fim_real?: string
+  // 3. Motivo, Observações e Relatório
+  motivo_abertura?: OSMotivoAbertura
+  motivo_abertura_outro?: string
+  observacoes_motivo?: string
+  relatorio_atividade?: string
+  // 4. Itens com número de série entradas/saídas
+  itens_serie_json?: OSItemNumeroSerie[]
+  // 5. Materiais utilizados (cache/json)
+  materiais_utilizados_json?: any[]
+  // 6. Conclusão da atividade e pendências
+  status_conclusao?: OSStatusConclusao
+  pendencias_descricao?: string
   expand?: {
     cliente?: CustomerModel
     responsavel?: { name?: string; email?: string }

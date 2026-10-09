@@ -53,6 +53,7 @@ export interface ServiceOrderDocumentLayoutProps {
   notes?: ServiceOrderNoteModel[]
   company: CompanySettingsModel | null
   responsavelNome?: string
+  canSeePrices?: boolean
 }
 
 export default function ServiceOrderDocumentLayout({
@@ -62,6 +63,7 @@ export default function ServiceOrderDocumentLayout({
   notes = [],
   company,
   responsavelNome,
+  canSeePrices = true,
 }: ServiceOrderDocumentLayoutProps) {
   const printRef = useRef<HTMLDivElement>(null)
 
@@ -274,17 +276,17 @@ export default function ServiceOrderDocumentLayout({
         </div>
 
         {/* ======================================================== */}
-        {/* 3. PARÂMETROS DE EXECUÇÃO EM CAMPO (PERÍODO / HORÁRIOS)   */}
+        {/* 3. PARÂMETROS DE EXECUÇÃO EM CAMPO & CRONOGRAMA PREVISTO */}
         {/* ======================================================== */}
         <div className="mb-6 rounded-lg border border-slate-200 bg-white p-4 shadow-2xs page-break-inside-avoid">
           <div className="flex items-center gap-1.5 pb-2 mb-3 border-b border-slate-100">
             <Clock className="h-4 w-4 text-blue-900" />
             <h2 className="text-xs font-black uppercase tracking-wider text-blue-950">
-              Dados de Execução Técnica & Cronograma
+              Cronograma Previsto & Execução Técnica em Campo
             </h2>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs mb-3">
             <div className="p-2.5 rounded bg-slate-50 border border-slate-100">
               <span className="text-[10px] text-slate-500 font-bold uppercase block">
                 Responsável Técnico
@@ -296,25 +298,70 @@ export default function ServiceOrderDocumentLayout({
 
             <div className="p-2.5 rounded bg-slate-50 border border-slate-100">
               <span className="text-[10px] text-slate-500 font-bold uppercase block">
-                Período / Datas
+                Data de Abertura
               </span>
-              <span className="font-semibold text-slate-900 block mt-0.5">
-                {dataAberturaFmt} até {dataConclusaoFmt}
-              </span>
+              <span className="font-semibold text-slate-900 block mt-0.5">{dataAberturaFmt}</span>
             </div>
 
             <div className="p-2.5 rounded bg-slate-50 border border-slate-100">
               <span className="text-[10px] text-slate-500 font-bold uppercase block">
-                Horário da Atividade
+                Previsão de Início
               </span>
               <span className="font-mono font-semibold text-slate-900 block mt-0.5">
-                {order.hora_inicio || '08:30'} às {order.hora_fim || '17:30'}
+                {order.data_inicio_prevista
+                  ? `${formatDate(order.data_inicio_prevista)} ${order.horario_inicio_previsto || ''}`
+                  : 'Não agendado'}
               </span>
             </div>
 
             <div className="p-2.5 rounded bg-slate-50 border border-slate-100">
               <span className="text-[10px] text-slate-500 font-bold uppercase block">
-                Prioridade do Atendimento
+                Previsão de Conclusão
+              </span>
+              <span className="font-mono font-semibold text-slate-900 block mt-0.5">
+                {order.data_conclusao_prevista
+                  ? `${formatDate(order.data_conclusao_prevista)} ${order.horario_conclusao_previsto || ''}`
+                  : 'Não agendado'}
+              </span>
+            </div>
+          </div>
+
+          {/* Execução Real e Status de Conclusão */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-2 border-t border-slate-100">
+            <div className="p-2 rounded bg-emerald-50/50 border border-emerald-100">
+              <span className="text-[10px] text-emerald-800 font-bold uppercase block">
+                Início Real Gravado
+              </span>
+              <span className="font-mono font-semibold text-emerald-950 block mt-0.5">
+                {order.data_inicio_real
+                  ? `${formatDate(order.data_inicio_real)} às ${order.hora_inicio_real || ''}`
+                  : '-'}
+              </span>
+            </div>
+
+            <div className="p-2 rounded bg-blue-50/50 border border-blue-100">
+              <span className="text-[10px] text-blue-800 font-bold uppercase block">
+                Término Real Gravado
+              </span>
+              <span className="font-mono font-semibold text-blue-950 block mt-0.5">
+                {order.data_fim_real
+                  ? `${formatDate(order.data_fim_real)} às ${order.hora_fim_real || ''}`
+                  : dataConclusaoFmt}
+              </span>
+            </div>
+
+            <div className="p-2 rounded bg-slate-50 border border-slate-100">
+              <span className="text-[10px] text-slate-500 font-bold uppercase block">
+                Status de Conclusão
+              </span>
+              <span className="font-bold text-slate-900 block mt-0.5">
+                {order.status_conclusao || order.status || 'Em Aberto'}
+              </span>
+            </div>
+
+            <div className="p-2 rounded bg-slate-50 border border-slate-100">
+              <span className="text-[10px] text-slate-500 font-bold uppercase block">
+                Prioridade
               </span>
               <span className="font-bold text-blue-950 block mt-0.5">
                 {order.prioridade || 'Média'}
@@ -322,13 +369,19 @@ export default function ServiceOrderDocumentLayout({
             </div>
           </div>
 
+          {order.status_conclusao === 'Concluído com pendências' && order.pendencias_descricao && (
+            <div className="mt-3 p-2.5 rounded bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              <strong>Pendências registradas:</strong> {order.pendencias_descricao}
+            </div>
+          )}
+
           {(order.veiculo_utilizado || order.numero_serie_instalado) && (
             <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               {order.veiculo_utilizado && (
                 <div className="flex items-center gap-2 text-slate-700">
                   <Car className="h-3.5 w-3.5 text-blue-900 shrink-0" />
                   <span>
-                    Veículo alocado: <strong>{order.veiculo_utilizado}</strong>
+                    Veículo: <strong>{order.veiculo_utilizado}</strong>
                   </span>
                 </div>
               )}
@@ -336,7 +389,7 @@ export default function ServiceOrderDocumentLayout({
                 <div className="flex items-center gap-2 text-slate-700">
                   <QrCode className="h-3.5 w-3.5 text-amber-600 shrink-0" />
                   <span>
-                    Nº de Série / Equipamento:{' '}
+                    Equipamentos/Séries:{' '}
                     <strong className="font-mono">{order.numero_serie_instalado}</strong>
                   </span>
                 </div>
@@ -344,21 +397,99 @@ export default function ServiceOrderDocumentLayout({
             </div>
           )}
         </div>
-
         {/* ======================================================== */}
-        {/* 4. ESCOPO DO SERVIÇO EXECUTADO                            */}
+        {/* 4. MOTIVO DA ABERTURA, OBSERVAÇÕES & RELATÓRIO TÉCNICO   */}
         {/* ======================================================== */}
         <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid">
-          <div className="bg-slate-100/80 px-4 py-2 border-b border-slate-200 flex items-center gap-2">
-            <Wrench className="h-3.5 w-3.5 text-blue-950" />
-            <h2 className="text-xs font-black uppercase tracking-wider text-blue-950">
-              Descrição do Serviço & Parecer Técnico
-            </h2>
+          <div className="bg-slate-100/80 px-4 py-2 border-b border-slate-200 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Wrench className="h-3.5 w-3.5 text-blue-950" />
+              <h2 className="text-xs font-black uppercase tracking-wider text-blue-950">
+                Motivo da Abertura & Relatório da Atividade
+              </h2>
+            </div>
+            {order.motivo_abertura && (
+              <span className="text-[11px] font-bold text-blue-950 bg-blue-100/80 border border-blue-200 px-2.5 py-0.5 rounded">
+                Motivo: {order.motivo_abertura}{' '}
+                {order.motivo_abertura === 'Outro' && order.motivo_abertura_outro
+                  ? `(${order.motivo_abertura_outro})`
+                  : ''}
+              </span>
+            )}
           </div>
-          <div className="p-4 border-l-4 border-blue-900 bg-gradient-to-r from-blue-50/20 to-white text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-            {order.descricao || 'Atendimento técnico de inspeção, instalação e manutenção.'}
+          <div className="p-4 space-y-3 text-xs text-slate-700 leading-relaxed">
+            <div>
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-1">
+                Descrição da Demanda
+              </span>
+              <div className="p-2.5 rounded bg-slate-50 border border-slate-100">
+                {order.descricao || 'Atendimento técnico de inspeção, instalação e manutenção.'}
+              </div>
+            </div>
+
+            {order.observacoes_motivo && (
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-1">
+                  Observações Relativas ao Motivo
+                </span>
+                <div className="p-2.5 rounded bg-slate-50 border border-slate-100 whitespace-pre-line">
+                  {order.observacoes_motivo}
+                </div>
+              </div>
+            )}
+
+            {order.relatorio_atividade && (
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-blue-950 block mb-1">
+                  Relatório da Atividade Executada
+                </span>
+                <div className="p-3 rounded bg-blue-50/30 border border-blue-100 whitespace-pre-line border-l-4 border-l-blue-900 font-medium">
+                  {order.relatorio_atividade}
+                </div>
+              </div>
+            )}
           </div>
         </div>
+
+        {/* ======================================================== */}
+        {/* RETIRADA E INSTALAÇÃO DE ITENS COM NÚMERO DE SÉRIE       */}
+        {/* ======================================================== */}
+        {Array.isArray(order.itens_serie_json) && order.itens_serie_json.length > 0 && (
+          <div className="mb-6 rounded-lg border border-slate-200 shadow-2xs overflow-hidden page-break-inside-avoid">
+            <div className="bg-slate-100/90 text-blue-950 px-4 py-2 flex items-center justify-between border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <QrCode className="h-4 w-4 text-amber-600" />
+                <h3 className="text-xs font-black uppercase tracking-wider text-blue-950">
+                  Retirada e Instalação de Itens com Número de Série
+                </h3>
+              </div>
+              <span className="text-[10px] text-slate-500 font-semibold uppercase">
+                {order.itens_serie_json.length} movimentação(ões)
+              </span>
+            </div>
+            <div className="p-3 bg-white divide-y divide-slate-100">
+              {order.itens_serie_json.map((s, idx) => (
+                <div key={s.id || idx} className="py-2 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                        s.tipo === 'saida'
+                          ? 'bg-blue-50 text-blue-800 border-blue-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {s.tipo === 'saida' ? 'Instalação (Saída)' : 'Retirada (Entrada)'}
+                    </span>
+                    <span className="font-bold text-slate-900">{s.item}</span>
+                  </div>
+                  <span className="font-mono text-slate-700 bg-slate-50 px-2 py-0.5 rounded border border-slate-200 font-semibold text-[11px]">
+                    S/N: {s.numero_serie}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* ======================================================== */}
         {/* 5. TABELA DE MATERIAIS / PEÇAS PREVISTAS OU UTILIZADAS   */}
@@ -383,8 +514,12 @@ export default function ServiceOrderDocumentLayout({
                   <th className="py-2.5 px-3.5 text-slate-900">Item / Material</th>
                   <th className="py-2.5 px-3 text-center w-24 text-slate-900">Unidade</th>
                   <th className="py-2.5 px-3 text-center w-20 text-slate-900">Qtd.</th>
-                  <th className="py-2.5 px-3 text-right w-28 text-slate-900">Valor Unit.</th>
-                  <th className="py-2.5 px-3.5 text-right w-28 text-slate-900">Subtotal</th>
+                  {canSeePrices && (
+                    <>
+                      <th className="py-2.5 px-3 text-right w-28 text-slate-900">Valor Unit.</th>
+                      <th className="py-2.5 px-3.5 text-right w-28 text-slate-900">Subtotal</th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -398,23 +533,30 @@ export default function ServiceOrderDocumentLayout({
                       <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">
                         {p.quantidade}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-slate-700">
-                        {p.preco ? formatCurrency(p.preco) : '-'}
-                      </td>
-                      <td className="py-2.5 px-3.5 text-right font-mono font-bold text-blue-950">
-                        {p.subtotal ? formatCurrency(p.subtotal) : '-'}
-                      </td>
+                      {canSeePrices && (
+                        <>
+                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                            {p.preco ? formatCurrency(p.preco) : '-'}
+                          </td>
+                          <td className="py-2.5 px-3.5 text-right font-mono font-bold text-blue-950">
+                            {p.subtotal ? formatCurrency(p.subtotal) : '-'}
+                          </td>
+                        </>
+                      )}
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={5} className="py-4 px-3.5 text-center text-slate-400 italic">
+                    <td
+                      colSpan={canSeePrices ? 5 : 3}
+                      className="py-4 px-3.5 text-center text-slate-400 italic"
+                    >
                       Nenhum material adicional alocado nesta ordem.
                     </td>
                   </tr>
                 )}
               </tbody>
-              {totalMateriais > 0 && (
+              {canSeePrices && totalMateriais > 0 && (
                 <tfoot>
                   <tr className="bg-slate-100/90 border-t border-slate-200 font-bold text-xs">
                     <td colSpan={4} className="py-2 px-3.5 text-right text-slate-700 uppercase">
@@ -495,9 +637,9 @@ export default function ServiceOrderDocumentLayout({
         )}
 
         {/* ======================================================== */}
-        {/* 7. QUADRO DE VALOR TOTAL (SE HOUVER COBRANÇA)            */}
+        {/* 7. QUADRO DE VALOR TOTAL (VISÍVEL SOMENTE SE canSeePrices) */}
         {/* ======================================================== */}
-        {totalGeral > 0 && (
+        {canSeePrices && totalGeral > 0 && (
           <div className="mb-6 flex justify-end page-break-inside-avoid">
             <div className="w-full sm:w-80 rounded-lg overflow-hidden border border-blue-950/20 shadow-sm bg-white">
               <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-3 flex items-center justify-between border-t-2 border-amber-400">

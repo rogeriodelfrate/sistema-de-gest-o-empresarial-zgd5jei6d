@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-09T15:21:11.031Z",
+  "generatedAt": "2026-10-09T15:46:56.590Z",
   "collections": [
     {
       "name": "users",
@@ -1380,6 +1380,110 @@
         },
         {
           "name": "numero_serie_instalado",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_inicio_prevista",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "horario_inicio_previsto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_conclusao_prevista",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "horario_conclusao_previsto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_inicio_real",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "hora_inicio_real",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_fim_real",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "hora_fim_real",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "motivo_abertura",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Manutenção Corretiva",
+            "Manutenção Preventiva",
+            "Instalação",
+            "Vistoria",
+            "Outro"
+          ]
+        },
+        {
+          "name": "motivo_abertura_outro",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes_motivo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "relatorio_atividade",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "itens_serie_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "materiais_utilizados_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_conclusao",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Concluído sem pendências", "Concluído com pendências"]
+        },
+        {
+          "name": "pendencias_descricao",
           "type": "text",
           "required": false,
           "system": false

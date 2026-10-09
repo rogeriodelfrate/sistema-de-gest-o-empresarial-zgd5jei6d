@@ -8,6 +8,13 @@ import {
   VehicleModel,
   SerialNumberModel,
   getNextSequence,
+  OSPausaMotivo,
+  OSPausaRegistro,
+  OSMotivoAbertura,
+  OSMovimentoSerieTipo,
+  OSItemNumeroSerie,
+  OSStatusConclusao,
+  ServiceOrderModel,
 } from '@/types/erp'
 import { formatCurrency, formatDateTime } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
@@ -16,6 +23,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
 import {
   Select,
   SelectContent,
@@ -46,10 +54,15 @@ import {
   Camera,
   PauseCircle,
   PlayCircle,
+  StopCircle,
   QrCode,
   Eye,
-  Printer,
-  Package,
+  AlertTriangle,
+  History,
+  FileText,
+  Calendar,
+  Layers,
+  Info,
 } from 'lucide-react'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
@@ -64,12 +77,34 @@ interface OSItem {
   subtotal: number
 }
 
+const MOTIVOS_PAUSA: OSPausaMotivo[] = [
+  'Refeição',
+  'Buscar/Receber Material',
+  'Fim de Expediente',
+  'Atendimento Emergencial',
+  'Interrupção',
+]
+
+const MOTIVOS_ABERTURA: OSMotivoAbertura[] = [
+  'Manutenção Corretiva',
+  'Manutenção Preventiva',
+  'Instalação',
+  'Vistoria',
+  'Outro',
+]
+
 export default function ServiceOrderForm() {
   const { id } = useParams<{ id: string }>()
   const isEditing = Boolean(id)
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, isAdmin, isGestor, isSupervisor, isCoordenador, isFuncionarioOnly, nivelAcesso } =
+    useAuth()
   const { toast } = useToast()
+
+  // Determinar se o usuário tem permissão para visualizar valores de materiais
+  // Administrador, Gestor, Coordenador e Supervisor veem os valores normalmente.
+  // Técnico / Funcionário / Operacional: valores ocultos
+  const canSeePrices = Boolean(isAdmin || isGestor || isSupervisor || isCoordenador)
 
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [usersList, setUsersList] = useState<{ id: string; name?: string; email: string }[]>([])
@@ -83,7 +118,7 @@ export default function ServiceOrderForm() {
   const [invoicePromptOpen, setInvoicePromptOpen] = useState(false)
   const [docPreviewOpen, setDocPreviewOpen] = useState(false)
 
-  // Form Fields
+  // 1. Identificação Geral da OS
   const [numero, setNumero] = useState('')
   const [cliente, setCliente] = useState('')
   const [descricao, setDescricao] = useState('')
@@ -92,19 +127,56 @@ export default function ServiceOrderForm() {
   const [status, setStatus] = useState<
     'Aberta' | 'Em Andamento' | 'Aguardando Pecas' | 'Concluida' | 'Cancelada'
   >('Aberta')
+
+  // 1. Datas e horários previstos da OS
   const [dataAbertura, setDataAbertura] = useState(new Date().toISOString().slice(0, 10))
+  const [dataIncioPrevista, setDataInicioPrevista] = useState('')
+  const [horarioInicioPrevisto, setHorarioInicioPrevisto] = useState('')
+  const [dataConclusaoPrevista, setDataConclusaoPrevista] = useState('')
+  const [horarioConclusaoPrevisto, setHorarioConclusaoPrevisto] = useState('')
+
+  // 2. Execução com botões e registro automático de data e hora
+  const [dataIncioReal, setDataInicioReal] = useState('')
+  const [horaInicioReal, setHoraInicioReal] = useState('')
+  const [dataFimReal, setDataFimReal] = useState('')
+  const [horaFimReal, setHoraFimReal] = useState('')
   const [dataConclusao, setDataConclusao] = useState('')
+
+  // 2. Pausas com registro e seleção de motivos
+  const [pausas, setPausas] = useState<OSPausaRegistro[]>([])
+  const [modalPausaOpen, setModalPausaOpen] = useState(false)
+  const [motivoPausaSelecionado, setMotivoPausaSelecionado] = useState<OSPausaMotivo>('Refeição')
+  const [pausaClienteCadastradoId, setPausaClienteCadastradoId] = useState('')
+  const [pausaClienteNaoCadastrado, setPausaClienteNaoCadastrado] = useState('')
+  const [pausaDescricaoInterrupcao, setPausaDescricaoInterrupcao] = useState('')
+
+  // 3. Campos no corpo da OS
+  // - Motivo da abertura + Outro + Observações
+  const [motivoAbertura, setMotivoAbertura] = useState<OSMotivoAbertura>('Manutenção Corretiva')
+  const [motivoAberturaOutro, setMotivoAberturaOutro] = useState('')
+  const [observacoesMotivo, setObservacoesMotivo] = useState('')
+  // - Relatório da atividade
+  const [relatorioAtividade, setRelatorioAtividade] = useState('')
+
+  // 4. Retirada e instalação de itens com número de série (entradas/saídas)
+  const [itensSerie, setItensSerie] = useState<OSItemNumeroSerie[]>([])
+  const [novoItemSerieNome, setNovoItemSerieNome] = useState('')
+  const [novoItemSerieTipo, setNovoItemSerieTipo] = useState<OSMovimentoSerieTipo>('saida')
+  const [novoItemSerieNumero, setNovoItemSerieNumero] = useState('')
+
+  // 5. Materiais e Serviços Aplicados
   const [items, setItems] = useState<OSItem[]>([])
 
-  // Itens 17 e 18: Início, Fim, Foto, Pausas, Veículo, Número de Série
-  const [horaInicio, setHoraInicio] = useState('08:30')
-  const [horaFim, setHoraFim] = useState('17:30')
-  const [fotoUrl, setFotoUrl] = useState('')
+  // 6. Conclusão da atividade (modal de conclusão)
+  const [concluirModalOpen, setConcluirModalOpen] = useState(false)
+  const [statusConclusao, setStatusConclusao] = useState<OSStatusConclusao>(
+    'Concluído sem pendências',
+  )
+  const [pendenciasDescricao, setPendenciasDescricao] = useState('')
+
+  // Outros campos existentes (veículo, foto)
   const [veiculoUtilizado, setVeiculoUtilizado] = useState('')
-  const [numeroSerieInstalado, setNumeroSerieInstalado] = useState('')
-  const [pausas, setPausas] = useState<{ inicio: string; fim?: string; motivo: string }[]>([])
-  const [novaPausaMotivo, setNovaPausaMotivo] = useState('')
-  const [pausaEmAndamento, setPausaEmAndamento] = useState(false)
+  const [fotoUrl, setFotoUrl] = useState('')
 
   useEffect(() => {
     const init = async () => {
@@ -148,14 +220,62 @@ export default function ServiceOrderForm() {
           setStatus(rec.status || 'Aberta')
           setDataAbertura(rec.data_abertura ? rec.data_abertura.slice(0, 10) : '')
           setDataConclusao(rec.data_conclusao ? rec.data_conclusao.slice(0, 10) : '')
-          setHoraInicio(rec.hora_inicio || '08:30')
-          setHoraFim(rec.hora_fim || '17:30')
+
+          // 1. Datas e horários previstos
+          setDataInicioPrevista(
+            rec.data_inicio_prevista ? rec.data_inicio_prevista.slice(0, 10) : '',
+          )
+          setHorarioInicioPrevisto(rec.horario_inicio_previsto || '')
+          setDataConclusaoPrevista(
+            rec.data_conclusao_prevista ? rec.data_conclusao_prevista.slice(0, 10) : '',
+          )
+          setHorarioConclusaoPrevisto(rec.horario_conclusao_previsto || '')
+
+          // 2. Datas e horas reais
+          setDataInicioReal(rec.data_inicio_real || '')
+          setHoraInicioReal(rec.hora_inicio_real || rec.hora_inicio || '')
+          setDataFimReal(rec.data_fim_real || '')
+          setHoraFimReal(rec.hora_fim_real || rec.hora_fim || '')
+
+          // 3. Motivo, Observações e Relatório
+          if (rec.motivo_abertura) {
+            setMotivoAbertura(rec.motivo_abertura)
+          }
+          setMotivoAberturaOutro(rec.motivo_abertura_outro || '')
+          setObservacoesMotivo(rec.observacoes_motivo || '')
+          setRelatorioAtividade(rec.relatorio_atividade || '')
+
+          // 4. Pausas
+          if (Array.isArray(rec.pausas_json)) {
+            setPausas(rec.pausas_json)
+          }
+
+          // 5. Itens com número de série
+          if (Array.isArray(rec.itens_serie_json)) {
+            setItensSerie(rec.itens_serie_json)
+          } else if (rec.numero_serie_instalado) {
+            // Migrar item único legado se existir
+            setItensSerie([
+              {
+                id: 'legado-1',
+                item: 'Equipamento Instalado',
+                tipo: 'saida',
+                numero_serie: rec.numero_serie_instalado,
+              },
+            ])
+          }
+
+          // 6. Conclusão e pendências
+          if (rec.status_conclusao) {
+            setStatusConclusao(rec.status_conclusao)
+          }
+          setPendenciasDescricao(rec.pendencias_descricao || '')
+
+          // Foto e veículo
           setFotoUrl(rec.foto_url || '')
           setVeiculoUtilizado(rec.veiculo_utilizado || '')
-          setNumeroSerieInstalado(rec.numero_serie_instalado || '')
-          if (Array.isArray(rec.pausas_json)) setPausas(rec.pausas_json)
 
-          // Carregar Itens da OS
+          // Carregar Itens da OS (Materiais e Serviços)
           const osItems = await pb.collection('service_order_items').getFullList({
             filter: `os = "${id}"`,
             expand: 'produto',
@@ -175,7 +295,7 @@ export default function ServiceOrderForm() {
           // Carregar Notas / Apontamentos
           const osNotes = await pb
             .collection('service_order_notes')
-            .getList<ServiceOrderNoteModel>(1, 10, {
+            .getList<ServiceOrderNoteModel>(1, 20, {
               filter: `os = "${id}"`,
               sort: '-created',
               expand: 'criado_por',
@@ -192,6 +312,177 @@ export default function ServiceOrderForm() {
     init()
   }, [id])
 
+  // Botão INÍCIO da atividade: registra data e hora automaticamente no momento do clique
+  const handleRegistrarInicioAutomatico = () => {
+    const agora = new Date()
+    const dataAtual = agora.toISOString().slice(0, 10)
+    const horaAtual = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+
+    setDataInicioReal(dataAtual)
+    setHoraInicioReal(horaAtual)
+    setStatus('Em Andamento')
+
+    toast({
+      title: 'Início da atividade registrado!',
+      description: `Data: ${agora.toLocaleDateString('pt-BR')} às ${horaAtual}. OS em andamento.`,
+    })
+  }
+
+  // Botão FIM da atividade: registra data e hora automaticamente no momento do clique
+  const handleRegistrarFimAutomatico = () => {
+    const agora = new Date()
+    const dataAtual = agora.toISOString().slice(0, 10)
+    const horaAtual = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+
+    setDataFimReal(dataAtual)
+    setHoraFimReal(horaAtual)
+    setDataConclusao(dataAtual)
+
+    // Se houver alguma pausa em aberto, finaliza ela automaticamente também
+    setPausas((prev) =>
+      prev.map((p) => {
+        if (!p.fim) {
+          return { ...p, fim: `${dataAtual} ${horaAtual}` }
+        }
+        return p
+      }),
+    )
+
+    toast({
+      title: 'Fim da atividade registrado!',
+      description: `Data: ${agora.toLocaleDateString('pt-BR')} às ${horaAtual}.`,
+    })
+  }
+
+  // Verifica se existe alguma pausa aberta atualmente
+  const pausaAtiva = pausas.find((p) => !p.fim)
+
+  // Abrir modal para iniciar nova pausa
+  const handleAbrirModalPausa = () => {
+    setMotivoPausaSelecionado('Refeição')
+    setPausaClienteCadastradoId('')
+    setPausaClienteNaoCadastrado('')
+    setPausaDescricaoInterrupcao('')
+    setModalPausaOpen(true)
+  }
+
+  // Confirmar início de nova pausa
+  const handleConfirmarInicioPausa = () => {
+    if (motivoPausaSelecionado === 'Atendimento Emergencial') {
+      const temCliente = pausaClienteCadastradoId || pausaClienteNaoCadastrado.trim()
+      if (!temCliente) {
+        toast({
+          title: 'Cliente obrigatório',
+          description: 'Indique qual cliente será atendido (selecione na lista ou digite o nome).',
+          variant: 'destructive',
+        })
+        return
+      }
+    }
+
+    if (motivoPausaSelecionado === 'Interrupção') {
+      if (!pausaDescricaoInterrupcao.trim()) {
+        toast({
+          title: 'Descrição obrigatória',
+          description: 'Por favor, descreva o motivo da interrupção.',
+          variant: 'destructive',
+        })
+        return
+      }
+    }
+
+    const agora = new Date()
+    const dataFormatada = agora.toLocaleDateString('pt-BR')
+    const horaFormatada = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    const inicioStr = `${dataFormatada} ${horaFormatada}`
+
+    let clienteNome = ''
+    if (pausaClienteCadastradoId) {
+      const c = customers.find((cust) => cust.id === pausaClienteCadastradoId)
+      clienteNome = c?.nome_razao || ''
+    } else if (pausaClienteNaoCadastrado.trim()) {
+      clienteNome = pausaClienteNaoCadastrado.trim()
+    }
+
+    const novaPausa: OSPausaRegistro = {
+      id: String(Date.now()),
+      motivo: motivoPausaSelecionado,
+      inicio: inicioStr,
+      cliente_id: pausaClienteCadastradoId || undefined,
+      cliente_nome: clienteNome || undefined,
+      descricao_interrupcao:
+        motivoPausaSelecionado === 'Interrupção' ? pausaDescricaoInterrupcao.trim() : undefined,
+    }
+
+    setPausas((prev) => [...prev, novaPausa])
+    setModalPausaOpen(false)
+
+    toast({
+      title: 'Pausa iniciada',
+      description: `Motivo: ${motivoPausaSelecionado} às ${horaFormatada}.`,
+    })
+  }
+
+  // Finalizar a pausa ativa
+  const handleFinalizarPausaAtiva = (index: number) => {
+    const agora = new Date()
+    const dataFormatada = agora.toLocaleDateString('pt-BR')
+    const horaFormatada = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    const fimStr = `${dataFormatada} ${horaFormatada}`
+
+    setPausas((prev) => prev.map((item, i) => (i === index ? { ...item, fim: fimStr } : item)))
+
+    toast({
+      title: 'Pausa finalizada',
+      description: `Retorno registrado às ${horaFormatada}.`,
+    })
+  }
+
+  const handleRemoverPausa = (index: number) => {
+    setPausas((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  // Adicionar item de série (Retirada e Instalação)
+  const handleAdicionarItemSerie = () => {
+    if (!novoItemSerieNome.trim()) {
+      toast({
+        title: 'Nome do item obrigatório',
+        description: 'Informe a descrição ou nome do equipamento/item.',
+        variant: 'destructive',
+      })
+      return
+    }
+    if (!novoItemSerieNumero.trim()) {
+      toast({
+        title: 'Número de série obrigatório',
+        description: 'Informe o número de série para registro de entrada/saída.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    const novoItem: OSItemNumeroSerie = {
+      id: String(Date.now()),
+      item: novoItemSerieNome.trim(),
+      tipo: novoItemSerieTipo,
+      numero_serie: novoItemSerieNumero.trim(),
+    }
+
+    setItensSerie((prev) => [...prev, novoItem])
+    setNovoItemSerieNome('')
+    setNovoItemSerieNumero('')
+
+    toast({
+      title: 'Item com nº de série adicionado',
+      description: `${novoItemSerieTipo === 'entrada' ? 'Entrada' : 'Saída'}: ${novoItem.item} (${novoItem.numero_serie})`,
+    })
+  }
+
+  const handleRemoverItemSerie = (idItem: string) => {
+    setItensSerie((prev) => prev.filter((it) => it.id !== idItem))
+  }
+
+  // Itens da OS (Materiais e Serviços)
   const addItem = (prodId: string) => {
     const prod = products.find((p) => p.id === prodId)
     if (!prod) return
@@ -225,6 +516,10 @@ export default function ServiceOrderForm() {
 
   const totalOS = items.reduce((acc, it) => acc + it.subtotal, 0)
 
+  // Separar itens de materiais e serviços para controle e exibição limpa
+  const materiaisList = items.filter((it) => it.tipo === 'produto')
+  const servicosList = items.filter((it) => it.tipo === 'servico')
+
   const handleAddNote = async () => {
     if (!newNoteText.trim() || !id) return
     setAddingNote(true)
@@ -249,8 +544,42 @@ export default function ServiceOrderForm() {
     }
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  // Modal de Concluir Atividade: abre caixa com opções "Concluído sem pendências" / "Concluído com pendências"
+  const handleAbrirConcluirAtividade = () => {
+    if (statusConclusao === 'Concluído com pendências' && !pendenciasDescricao) {
+      setPendenciasDescricao('')
+    }
+    setConcluirModalOpen(true)
+  }
+
+  const handleConfirmarConclusaoAtividade = () => {
+    if (statusConclusao === 'Concluído com pendências' && !pendenciasDescricao.trim()) {
+      toast({
+        title: 'Descreva as pendências',
+        description: 'Por favor, indique quais são as pendências para concluir com ressalvas.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setStatus('Concluida')
+    const agora = new Date()
+    const dataAtual = agora.toISOString().slice(0, 10)
+    const horaAtual = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+
+    if (!dataFimReal) setDataFimReal(dataAtual)
+    if (!horaFimReal) setHoraFimReal(horaAtual)
+    if (!dataConclusao) setDataConclusao(dataAtual)
+
+    setConcluirModalOpen(false)
+    toast({
+      title: 'Atividade concluída!',
+      description: `Status: ${statusConclusao}. Salve a OS para persistir todas as informações.`,
+    })
+  }
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
     if (!cliente) {
       toast({ title: 'Atenção', description: 'Selecione um cliente.', variant: 'destructive' })
       return
@@ -258,25 +587,63 @@ export default function ServiceOrderForm() {
 
     setLoading(true)
     try {
-      const payload = {
+      const payload: Partial<ServiceOrderModel> = {
         numero,
         cliente,
         descricao,
-        responsavel: responsavel || null,
+        responsavel: responsavel || undefined,
         prioridade,
         status,
-        data_abertura: dataAbertura,
+        data_abertura: dataAbertura || undefined,
         data_conclusao:
           status === 'Concluida'
             ? dataConclusao || new Date().toISOString().slice(0, 10)
-            : dataConclusao || null,
+            : dataConclusao || undefined,
         total: totalOS,
-        hora_inicio: horaInicio,
-        hora_fim: horaFim,
+        // Compatibilidade legada com hora_inicio e hora_fim
+        hora_inicio: horaInicioReal || horarioInicioPrevisto || undefined,
+        hora_fim: horaFimReal || horarioConclusaoPrevisto || undefined,
         foto_url: fotoUrl,
         veiculo_utilizado: veiculoUtilizado,
-        numero_serie_instalado: numeroSerieInstalado,
+        numero_serie_instalado: itensSerie.map((s) => `${s.item}: ${s.numero_serie}`).join(' | '),
+
+        // 1. Datas e horários previstos
+        data_inicio_prevista: dataIncioPrevista ? dataIncioPrevista : undefined,
+        horario_inicio_previsto: horarioInicioPrevisto || undefined,
+        data_conclusao_prevista: dataConclusaoPrevista ? dataConclusaoPrevista : undefined,
+        horario_conclusao_previsto: horarioConclusaoPrevisto || undefined,
+
+        // 2. Execução com botões e registro automático
+        data_inicio_real: dataIncioReal || undefined,
+        hora_inicio_real: horaInicioReal || undefined,
+        data_fim_real: dataFimReal || undefined,
+        hora_fim_real: horaFimReal || undefined,
+
+        // 2. Pausas
         pausas_json: pausas,
+
+        // 3. Motivo da abertura, outro e observações
+        motivo_abertura: motivoAbertura,
+        motivo_abertura_outro: motivoAbertura === 'Outro' ? motivoAberturaOutro : undefined,
+        observacoes_motivo: observacoesMotivo || undefined,
+        relatorio_atividade: relatorioAtividade || undefined,
+
+        // 4. Retirada e instalação de itens com número de série
+        itens_serie_json: itensSerie,
+
+        // 5. Materiais utilizados (cache estruturado)
+        materiais_utilizados_json: materiaisList.map((m) => ({
+          produtoId: m.produtoId,
+          nome: m.nome,
+          quantidade: m.quantidade,
+          preco: m.preco,
+          subtotal: m.subtotal,
+        })),
+
+        // 6. Conclusão e pendências
+        status_conclusao: statusConclusao || undefined,
+        pendencias_descricao:
+          statusConclusao === 'Concluído com pendências' ? pendenciasDescricao : undefined,
       }
 
       let osId = id
@@ -328,8 +695,8 @@ export default function ServiceOrderForm() {
 
       toast({ title: 'Ordem de Serviço salva com sucesso!' })
 
-      // Se concluída, oferecer gerar fatura
-      if (status === 'Concluida') {
+      // Se concluída, oferecer gerar fatura (somente para quem tem perfil de gestão)
+      if (status === 'Concluida' && canSeePrices) {
         setInvoicePromptOpen(true)
       } else {
         navigate('/ordens-servico')
@@ -383,30 +750,80 @@ export default function ServiceOrderForm() {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto pb-16">
-      <div className="flex items-center gap-3">
-        <Link to="/ordens-servico">
-          <Button variant="ghost" size="icon" className="h-9 w-9 text-slate-600">
-            <ArrowLeft className="h-4 w-4" />
+    <div className="space-y-6 max-w-5xl mx-auto pb-20">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link to="/ordens-servico">
+            <Button variant="ghost" size="icon" className="h-9 w-9 text-slate-600">
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+          </Link>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-xl font-bold tracking-tight text-slate-900">
+                {isEditing ? `Editar OS ${numero}` : 'Nova Ordem de Serviço'}
+              </h2>
+              {status && (
+                <Badge
+                  variant="outline"
+                  className={
+                    status === 'Concluida'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                      : status === 'Em Andamento'
+                        ? 'bg-blue-50 text-blue-700 border-blue-300'
+                        : 'bg-slate-50 text-slate-700 border-slate-300'
+                  }
+                >
+                  {status}
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-slate-500">
+              Gestão completa de cronograma, execução em campo, motivo de abertura, itens com número
+              de série e materiais.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            onClick={() => setDocPreviewOpen(true)}
+            variant="outline"
+            size="sm"
+            className="text-xs border-blue-900/30 text-blue-950 bg-blue-50/60 hover:bg-blue-100"
+          >
+            <Eye className="mr-1.5 h-3.5 w-3.5 text-blue-900" /> Ver Documento / PDF
           </Button>
-        </Link>
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900">
-            {isEditing ? `Editar OS ${numero}` : 'Nova Ordem de Serviço'}
-          </h2>
-          <p className="text-xs text-slate-500">
-            Cadastre os dados da ordem, aloque materiais com baixa em estoque e registre
-            apontamentos.
-          </p>
+          <Button
+            type="button"
+            onClick={() => handleSubmit()}
+            disabled={loading}
+            size="sm"
+            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Salvando...
+              </>
+            ) : (
+              <>
+                <Save className="mr-1.5 h-3.5 w-3.5" /> Salvar OS
+              </>
+            )}
+          </Button>
         </div>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Identificação */}
+        {/* ======================================================== */}
+        {/* SEÇÃO: DADOS GERAIS DO CLIENTE & ATRIBUIÇÃO              */}
+        {/* ======================================================== */}
         <Card className="border-slate-200 shadow-sm">
-          <CardHeader className="pb-3 border-b border-slate-100">
+          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50">
             <CardTitle className="text-sm font-semibold text-slate-900">
-              Dados da Ordem de Serviço
+              Dados Gerais da Ordem de Serviço
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -437,12 +854,12 @@ export default function ServiceOrderForm() {
 
             <div className="md:col-span-3 space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">
-                Descrição do Serviço / Demanda
+                Descrição do Serviço / Demanda *
               </Label>
               <Input
                 value={descricao}
                 onChange={(e) => setDescricao(e.target.value)}
-                placeholder="Ex: Instalação e teste de painel elétrico na sede do cliente"
+                placeholder="Ex: Instalação e teste de painel de controle e câmeras na sede do cliente"
                 required
                 className="h-9 text-xs"
               />
@@ -450,9 +867,7 @@ export default function ServiceOrderForm() {
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Atribuir a um Técnico
-                </Label>
+                <Label className="text-xs font-semibold text-slate-700">Técnico Responsável</Label>
                 {responsavel && (
                   <span className="text-[10px] text-teal-700 font-semibold bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200">
                     Atribuída
@@ -468,7 +883,7 @@ export default function ServiceOrderForm() {
                     <SelectValue placeholder="Selecione o técnico responsável..." />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">Não atribuída (Pendente de atribuição)</SelectItem>
+                    <SelectItem value="none">Não atribuída (Pendente)</SelectItem>
                     {usersList.map((u) => (
                       <SelectItem key={u.id} value={u.id}>
                         {u.name || u.email}{' '}
@@ -490,10 +905,6 @@ export default function ServiceOrderForm() {
                   </Button>
                 )}
               </div>
-              <p className="text-[10px] text-slate-500">
-                Ordens não atribuídas ficam visíveis somente para supervisores, gestores e
-                administradores.
-              </p>
             </div>
 
             <div className="space-y-1.5">
@@ -526,7 +937,21 @@ export default function ServiceOrderForm() {
                 </SelectContent>
               </Select>
             </div>
+          </CardContent>
+        </Card>
 
+        {/* ======================================================== */}
+        {/* REQUISITO 1: DATAS E HORÁRIOS PREVISTOS DA OS             */}
+        {/* ======================================================== */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50">
+            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-blue-900" />
+              1. Datas e Horários Previstos da OS
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4">
+            {/* Campo de DATA DE ABERTURA */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Data de Abertura</Label>
               <Input
@@ -537,61 +962,153 @@ export default function ServiceOrderForm() {
               />
             </div>
 
+            {/* Campos de DATA DE INÍCIO e HORÁRIO PREVISTOS */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Data de Conclusão</Label>
+              <Label className="text-xs font-semibold text-slate-700">
+                Data de Início Prevista
+              </Label>
               <Input
                 type="date"
-                value={dataConclusao}
-                onChange={(e) => setDataConclusao(e.target.value)}
+                value={dataIncioPrevista}
+                onChange={(e) => setDataInicioPrevista(e.target.value)}
                 className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Horário Previsto (Início)
+              </Label>
+              <Input
+                type="time"
+                value={horarioInicioPrevisto}
+                onChange={(e) => setHorarioInicioPrevisto(e.target.value)}
+                className="h-9 text-xs font-mono"
+              />
+            </div>
+
+            {/* Campos de DATA DE CONCLUSÃO e HORÁRIO PREVISTOS */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Data de Conclusão Prevista
+              </Label>
+              <Input
+                type="date"
+                value={dataConclusaoPrevista}
+                onChange={(e) => setDataConclusaoPrevista(e.target.value)}
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Horário Previsto (Conclusão)
+              </Label>
+              <Input
+                type="time"
+                value={horarioConclusaoPrevisto}
+                onChange={(e) => setHorarioConclusaoPrevisto(e.target.value)}
+                className="h-9 text-xs font-mono"
               />
             </div>
           </CardContent>
         </Card>
 
-        {/* Item 18: Início, Fim, Foto, Pausas e Veículo Utilizado */}
+        {/* ======================================================== */}
+        {/* REQUISITO 2: BOTÕES DE EXECUÇÃO COM REGISTRO AUTOMÁTICO  */}
+        {/* ======================================================== */}
         <Card className="border-slate-200 shadow-sm">
-          <CardHeader className="pb-3 border-b border-slate-100">
-            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <Clock className="h-4 w-4 text-blue-900" />
-              Controle de Execução em Campo (Item 18 & 17)
+          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50">
+            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-teal-700" />
+                2. Execução da Atividade com Registro Automático de Horário
+              </span>
+              {pausaAtiva && (
+                <Badge className="bg-amber-100 text-amber-800 border-amber-300 animate-pulse">
+                  Pausa Ativa: {pausaAtiva.motivo}
+                </Badge>
+              )}
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Hora Início da Atividade
-                </Label>
-                <Input
-                  type="time"
-                  value={horaInicio}
-                  onChange={(e) => setHoraInicio(e.target.value)}
-                  className="h-9 text-xs font-mono"
-                />
+            {/* Botões de Ação com Data/Hora Automática */}
+            <div className="flex flex-wrap items-center gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
+              {/* Botão de INÍCIO da atividade */}
+              <Button
+                type="button"
+                onClick={handleRegistrarInicioAutomatico}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium h-9 shadow-xs"
+              >
+                <PlayCircle className="mr-1.5 h-4 w-4" /> Início da Atividade
+              </Button>
+
+              {/* Botão de PAUSA */}
+              {!pausaAtiva ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleAbrirModalPausa}
+                  className="border-amber-400 text-amber-900 bg-amber-50 hover:bg-amber-100 text-xs font-medium h-9"
+                >
+                  <PauseCircle className="mr-1.5 h-4 w-4 text-amber-600" /> Registrar Pausa
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={() => handleFinalizarPausaAtiva(pausas.length - 1)}
+                  className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium h-9 shadow-xs animate-pulse"
+                >
+                  <PlayCircle className="mr-1.5 h-4 w-4" /> Retomar Atividade (Finalizar Pausa)
+                </Button>
+              )}
+
+              {/* Botão de FIM da atividade */}
+              <Button
+                type="button"
+                onClick={handleRegistrarFimAutomatico}
+                className="bg-blue-900 hover:bg-blue-950 text-white text-xs font-medium h-9 shadow-xs"
+              >
+                <StopCircle className="mr-1.5 h-4 w-4" /> Fim da Atividade
+              </Button>
+
+              <div className="ml-auto text-[11px] text-slate-500 flex items-center gap-2">
+                <Info className="h-3.5 w-3.5 text-slate-400" />
+                <span>Os cliques registram a data e hora do dispositivo automaticamente.</span>
+              </div>
+            </div>
+
+            {/* Visualização dos registros de data/hora reais gravados */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 bg-emerald-50/50 border border-emerald-200 rounded-md">
+                <span className="text-[10px] font-bold text-emerald-800 uppercase block">
+                  Início Real Gravado
+                </span>
+                <span className="text-xs font-mono font-bold text-emerald-950 block mt-0.5">
+                  {dataIncioReal
+                    ? `${dataIncioReal} às ${horaInicioReal || '--:--'}`
+                    : 'Não iniciado'}
+                </span>
               </div>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Hora Fim da Atividade
-                </Label>
-                <Input
-                  type="time"
-                  value={horaFim}
-                  onChange={(e) => setHoraFim(e.target.value)}
-                  className="h-9 text-xs font-mono"
-                />
+              <div className="p-3 bg-blue-50/50 border border-blue-200 rounded-md">
+                <span className="text-[10px] font-bold text-blue-800 uppercase block">
+                  Término Real Gravado
+                </span>
+                <span className="text-xs font-mono font-bold text-blue-950 block mt-0.5">
+                  {dataFimReal ? `${dataFimReal} às ${horaFimReal || '--:--'}` : 'Não finalizado'}
+                </span>
               </div>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                  <Car className="h-3.5 w-3.5 text-blue-900" /> Veículo Utilizado
-                </Label>
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
+                <span className="text-[10px] font-bold text-slate-600 uppercase block">
+                  Veículo Utilizado
+                </span>
                 <Select
                   value={veiculoUtilizado || 'none'}
                   onValueChange={(val) => setVeiculoUtilizado(val === 'none' ? '' : val)}
                 >
-                  <SelectTrigger className="h-9 text-xs">
+                  <SelectTrigger className="h-7 text-xs bg-white mt-1">
                     <SelectValue placeholder="Selecione o veículo..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -605,112 +1122,80 @@ export default function ServiceOrderForm() {
                 </Select>
               </div>
 
-              {/* Item 17: Número de série instalado */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                  <QrCode className="h-3.5 w-3.5 text-blue-900" /> Nº de Série Instalado
-                </Label>
-                <Input
-                  value={numeroSerieInstalado}
-                  onChange={(e) => setNumeroSerieInstalado(e.target.value)}
-                  placeholder="Ex: SN-CAM-01992"
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
-            </div>
-
-            {/* Foto do Serviço / Evidência */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                <Camera className="h-3.5 w-3.5 text-blue-900" /> Foto da Instalação / Registro em
-                Campo (URL)
-              </Label>
-              <div className="flex gap-3 items-center">
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
+                <span className="text-[10px] font-bold text-slate-600 uppercase block">
+                  Foto da Instalação / Registro
+                </span>
                 <Input
                   value={fotoUrl}
                   onChange={(e) => setFotoUrl(e.target.value)}
-                  placeholder="https://exemplo.com/foto-painel-cftv.jpg"
-                  className="h-9 text-xs flex-1"
+                  placeholder="https://exemplo.com/foto.jpg"
+                  className="h-7 text-xs bg-white mt-1"
                 />
-                {fotoUrl && (
-                  <div className="h-9 w-9 rounded border overflow-hidden shrink-0 bg-slate-100 flex items-center justify-center">
-                    <img
-                      src={fotoUrl}
-                      alt="Foto OS"
-                      className="h-full w-full object-cover"
-                      onError={(e) => {
-                        ;(e.target as HTMLElement).style.display = 'none'
-                      }}
-                    />
-                  </div>
-                )}
               </div>
             </div>
 
-            {/* Controle de Pausas (Item 18) */}
-            <div className="p-3 bg-slate-50 border rounded space-y-2">
+            {/* Histórico detalhado de pausas registradas */}
+            <div className="space-y-2 pt-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                  <PauseCircle className="h-4 w-4 text-amber-600" /> Registro de Pausas na Atividade
+                  <History className="h-3.5 w-3.5 text-amber-600" />
+                  Histórico de Pausas da OS ({pausas.length})
                 </span>
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={novaPausaMotivo}
-                    onChange={(e) => setNovaPausaMotivo(e.target.value)}
-                    placeholder="Motivo (Ex: Almoço / Chuva / Falta de energia)"
-                    className="h-7 text-xs w-60 bg-white"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => {
-                      if (!novaPausaMotivo.trim()) return
-                      const nowTime = new Date().toLocaleTimeString('pt-BR', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })
-                      setPausas((prev) => [
-                        ...prev,
-                        { inicio: nowTime, fim: '', motivo: novaPausaMotivo },
-                      ])
-                      setNovaPausaMotivo('')
-                    }}
-                    className="h-7 text-[11px] bg-amber-600 hover:bg-amber-700 text-white"
-                  >
-                    + Iniciar Pausa
-                  </Button>
-                </div>
               </div>
 
-              {pausas.length > 0 && (
-                <div className="space-y-1.5 pt-1">
+              {pausas.length > 0 ? (
+                <div className="border border-slate-200 rounded-md overflow-hidden divide-y divide-slate-100 bg-white">
                   {pausas.map((p, idx) => (
                     <div
-                      key={idx}
-                      className="flex items-center justify-between text-xs bg-white p-2 rounded border"
+                      key={p.id || idx}
+                      className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                     >
-                      <span className="text-slate-700 font-medium">{p.motivo}</span>
-                      <div className="flex items-center gap-3">
-                        <span className="font-mono text-slate-500">Início: {p.inicio}</span>
-                        {p.fim ? (
-                          <span className="font-mono text-slate-500">Fim: {p.fim}</span>
-                        ) : (
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant="outline"
+                            className="bg-amber-50 text-amber-900 border-amber-200 font-bold"
+                          >
+                            {p.motivo}
+                          </Badge>
+                          <span className="text-slate-600 font-mono">
+                            Início: <strong>{p.inicio}</strong>
+                          </span>
+                          <span className="text-slate-400">•</span>
+                          <span className="text-slate-600 font-mono">
+                            Término:{' '}
+                            {p.fim ? (
+                              <strong className="text-emerald-700">{p.fim}</strong>
+                            ) : (
+                              <span className="text-amber-600 font-bold italic">
+                                Em andamento...
+                              </span>
+                            )}
+                          </span>
+                        </div>
+
+                        {p.motivo === 'Atendimento Emergencial' && (
+                          <div className="text-[11px] text-slate-600 pl-1">
+                            Cliente atendido:{' '}
+                            <strong>{p.cliente_nome || 'Não especificado'}</strong>
+                          </div>
+                        )}
+
+                        {p.motivo === 'Interrupção' && p.descricao_interrupcao && (
+                          <div className="text-[11px] text-slate-600 pl-1 italic">
+                            Motivo da interrupção: {p.descricao_interrupcao}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {!p.fim && (
                           <Button
                             type="button"
                             size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              const nowTime = new Date().toLocaleTimeString('pt-BR', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })
-                              setPausas((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, fim: nowTime } : item,
-                                ),
-                              )
-                            }}
-                            className="h-6 text-[10px] text-emerald-700 border-emerald-300"
+                            onClick={() => handleFinalizarPausaAtiva(idx)}
+                            className="h-7 text-[11px] bg-emerald-700 hover:bg-emerald-800 text-white"
                           >
                             Finalizar Pausa
                           </Button>
@@ -719,30 +1204,232 @@ export default function ServiceOrderForm() {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          onClick={() => setPausas((prev) => prev.filter((_, i) => i !== idx))}
-                          className="h-5 w-5 text-slate-400 hover:text-rose-600"
+                          onClick={() => handleRemoverPausa(idx)}
+                          className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                          title="Remover pausa do histórico"
                         >
-                          <Trash2 className="h-3 w-3" />
+                          <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     </div>
                   ))}
+                </div>
+              ) : (
+                <div className="p-3 text-center text-xs text-slate-400 bg-slate-50 border border-dashed rounded-md">
+                  Nenhuma pausa registrada para esta Ordem de Serviço.
                 </div>
               )}
             </div>
           </CardContent>
         </Card>
 
-        {/* Peças, Materiais & Mão de Obra */}
+        {/* ======================================================== */}
+        {/* REQUISITO 3: CAMPOS NO CORPO DA OS                       */}
+        {/* ======================================================== */}
         <Card className="border-slate-200 shadow-sm">
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50">
+            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <FileText className="h-4 w-4 text-blue-900" />
+              3. Motivo da Abertura, Observações & Relatório da Atividade
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-4">
+            {/* Campo de MOTIVO DA ABERTURA */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Motivo da Abertura da OS *
+              </Label>
+              <Select
+                value={motivoAbertura}
+                onValueChange={(val: OSMotivoAbertura) => setMotivoAbertura(val)}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MOTIVOS_ABERTURA.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Ao escolher "Outro", abrir campo para digitação livre */}
+            {motivoAbertura === 'Outro' && (
+              <div className="space-y-1.5 pl-2 border-l-2 border-amber-400">
+                <Label className="text-xs font-semibold text-amber-900">
+                  Especifique o Motivo da Abertura *
+                </Label>
+                <Input
+                  value={motivoAberturaOutro}
+                  onChange={(e) => setMotivoAberturaOutro(e.target.value)}
+                  placeholder="Descreva o motivo da abertura..."
+                  className="h-9 text-xs bg-amber-50/30"
+                />
+              </div>
+            )}
+
+            {/* Abaixo do motivo: campo para digitação de OBSERVAÇÕES relativas ao motivo da abertura */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Observações Relativas ao Motivo da Abertura
+              </Label>
+              <Textarea
+                value={observacoesMotivo}
+                onChange={(e) => setObservacoesMotivo(e.target.value)}
+                placeholder="Insira detalhes adicionais sobre o motivo da abertura, ocorrência relatada pelo cliente ou histórico do chamado..."
+                className="text-xs min-h-[70px]"
+              />
+            </div>
+
+            {/* Abaixo: campo de digitação para o RELATÓRIO DA ATIVIDADE */}
+            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+              <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <FileText className="h-3.5 w-3.5 text-teal-700" />
+                Relatório da Atividade
+              </Label>
+              <Textarea
+                value={relatorioAtividade}
+                onChange={(e) => setRelatorioAtividade(e.target.value)}
+                placeholder="Descreva os serviços realizados, testes de funcionamento executados, configurações aplicadas e diagnóstico final..."
+                className="text-xs min-h-[100px]"
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* ======================================================== */}
+        {/* RETIRADA E INSTALAÇÃO DE ITENS COM NÚMERO DE SÉRIE       */}
+        {/* ======================================================== */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50 flex flex-row items-center justify-between">
             <div>
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                Itens, Peças e Serviços Aplicados
+              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <QrCode className="h-4 w-4 text-blue-900" />
+                Retirada e Instalação de Itens com Número de Série
               </CardTitle>
-              <span className="text-[11px] text-slate-400">
-                Adicione materiais, peças ou serviços com quantidade e valores. Materiais terão
-                baixa automática no estoque.
+              <span className="text-[11px] text-slate-500">
+                Múltiplas entradas (retiradas) e saídas (instalações) com identificação por número
+                de série.
+              </span>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-4">
+            {/* Formulário para adicionar item com serial */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end p-3 bg-slate-50 rounded-lg border border-slate-200">
+              <div className="sm:col-span-3 space-y-1">
+                <Label className="text-[11px] font-semibold text-slate-700">Movimento</Label>
+                <Select
+                  value={novoItemSerieTipo}
+                  onValueChange={(val: OSMovimentoSerieTipo) => setNovoItemSerieTipo(val)}
+                >
+                  <SelectTrigger className="h-8 text-xs bg-white font-medium">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="saida">Instalação (Saída)</SelectItem>
+                    <SelectItem value="entrada">Retirada (Entrada)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="sm:col-span-4 space-y-1">
+                <Label className="text-[11px] font-semibold text-slate-700">
+                  Item / Equipamento
+                </Label>
+                <Input
+                  value={novoItemSerieNome}
+                  onChange={(e) => setNovoItemSerieNome(e.target.value)}
+                  placeholder="Ex: Câmera Bullet IP 4MP / DVR 16Ch"
+                  className="h-8 text-xs bg-white"
+                />
+              </div>
+
+              <div className="sm:col-span-3 space-y-1">
+                <Label className="text-[11px] font-semibold text-slate-700">Número de Série</Label>
+                <Input
+                  value={novoItemSerieNumero}
+                  onChange={(e) => setNovoItemSerieNumero(e.target.value)}
+                  placeholder="Ex: SN-CAM-9842"
+                  className="h-8 text-xs bg-white font-mono"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <Button
+                  type="button"
+                  onClick={handleAdicionarItemSerie}
+                  className="w-full h-8 bg-blue-900 hover:bg-blue-950 text-white text-xs font-medium"
+                >
+                  <Plus className="mr-1 h-3.5 w-3.5" /> Adicionar
+                </Button>
+              </div>
+            </div>
+
+            {/* Lista dinâmica de entradas / saídas com número de série */}
+            {itensSerie.length > 0 ? (
+              <div className="border border-slate-200 rounded-md overflow-hidden divide-y divide-slate-100 bg-white">
+                {itensSerie.map((it) => (
+                  <div
+                    key={it.id}
+                    className="p-2.5 flex items-center justify-between text-xs hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Badge
+                        variant="outline"
+                        className={
+                          it.tipo === 'saida'
+                            ? 'bg-blue-50 text-blue-800 border-blue-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }
+                      >
+                        {it.tipo === 'saida' ? 'Instalação (Saída)' : 'Retirada (Entrada)'}
+                      </Badge>
+                      <span className="font-semibold text-slate-900">{it.item}</span>
+                      <span className="font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded text-[11px]">
+                        S/N: {it.numero_serie}
+                      </span>
+                    </div>
+
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => handleRemoverItemSerie(it.id)}
+                      className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="p-4 text-center text-xs text-slate-400 bg-slate-50 border border-dashed rounded-md">
+                Nenhum item com número de série registrado nesta OS. Adicione acima as entradas e
+                saídas.
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* ======================================================== */}
+        {/* REQUISITO: MATERIAIS UTILIZADOS                          */}
+        {/* ATENÇÃO: VALOR DOS MATERIAIS NÃO DEVE APARECER PARA      */}
+        {/* O TÉCNICO (PERFIL FUNCIONÁRIO / NÍVEL DE ACESSO TÉCNICO).*/}
+        {/* ======================================================== */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50 flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <Boxes className="h-4 w-4 text-blue-900" />
+                Materiais Utilizados & Peças Aplicadas
+              </CardTitle>
+              <span className="text-[11px] text-slate-500">
+                {canSeePrices
+                  ? 'Materiais alocados com controle de quantidade, valores e baixa automática no estoque.'
+                  : 'Materiais alocados nesta ordem de serviço com baixa automática no estoque.'}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -750,10 +1437,10 @@ export default function ServiceOrderForm() {
                 products={products}
                 allProducts={products}
                 onSelectProduct={(pId) => addItem(pId)}
-                placeholder="+ Adicionar Material / Peça / Serviço..."
-                className="w-80"
+                placeholder="+ Adicionar Material / Peça..."
+                className="w-72"
                 extraAction={{
-                  label: '+ Inserir Material / Peça Manual...',
+                  label: '+ Inserir Material Manual...',
                   onSelect: () => {
                     setItems((prev) => [
                       ...prev,
@@ -772,94 +1459,289 @@ export default function ServiceOrderForm() {
             </div>
           </CardHeader>
           <CardContent className="pt-4 space-y-3">
-            {items.map((it, idx) => (
-              <div
-                key={idx}
-                className="grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded"
-              >
-                <div className="col-span-12 sm:col-span-2">
-                  <Select
-                    value={it.tipo}
-                    onValueChange={(val: 'produto' | 'servico') => updateItem(idx, { tipo: val })}
-                  >
-                    <SelectTrigger className="h-8 text-[11px] bg-white font-medium">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="produto">Material / Peça</SelectItem>
-                      <SelectItem value="servico">Serviço Técnico</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="col-span-12 sm:col-span-4">
-                  <Input
-                    value={it.nome}
-                    onChange={(e) => updateItem(idx, { nome: e.target.value })}
-                    placeholder="Descrição do material ou serviço..."
-                    className="h-8 text-xs bg-white font-medium"
-                  />
-                </div>
-                <div className="col-span-4 sm:col-span-2">
-                  <Input
-                    type="number"
-                    min="0.1"
-                    step="any"
-                    value={it.quantidade}
-                    onChange={(e) =>
-                      updateItem(idx, { quantidade: parseFloat(e.target.value) || 0 })
+            {/* Lista de Materiais */}
+            {materiaisList.map((it, idx) => {
+              // Índice real no array items geral
+              const realIndex = items.findIndex((orig) => orig === it)
+              return (
+                <div
+                  key={realIndex}
+                  className="grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2.5 rounded-md border border-slate-100"
+                >
+                  <div
+                    className={
+                      canSeePrices ? 'col-span-12 sm:col-span-6' : 'col-span-12 sm:col-span-8'
                     }
-                    placeholder="Qtd"
-                    className="h-8 text-xs bg-white text-center"
-                  />
-                </div>
-                <div className="col-span-4 sm:col-span-2">
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={it.preco}
-                    onChange={(e) => updateItem(idx, { preco: parseFloat(e.target.value) || 0 })}
-                    placeholder="Preço R$"
-                    className="h-8 text-xs bg-white text-right"
-                  />
-                </div>
-                <div className="col-span-3 sm:col-span-2 text-right font-bold text-slate-900">
-                  {formatCurrency(it.subtotal)}
-                </div>
-                <div className="col-span-1 text-right">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => removeItem(idx)}
-                    className="h-7 w-7 text-slate-400 hover:text-rose-600"
                   >
-                    <Trash2 className="h-3 w-3" />
-                  </Button>
-                </div>
-              </div>
-            ))}
+                    <Input
+                      value={it.nome}
+                      onChange={(e) => updateItem(realIndex, { nome: e.target.value })}
+                      placeholder="Descrição do material ou peça..."
+                      className="h-8 text-xs bg-white font-medium"
+                    />
+                  </div>
 
-            {items.length === 0 && (
+                  <div className="col-span-4 sm:col-span-2">
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] text-slate-400">Qtd:</span>
+                      <Input
+                        type="number"
+                        min="0.1"
+                        step="any"
+                        value={it.quantidade}
+                        onChange={(e) =>
+                          updateItem(realIndex, {
+                            quantidade: parseFloat(e.target.value) || 0,
+                          })
+                        }
+                        placeholder="Qtd"
+                        className="h-8 text-xs bg-white text-center font-mono font-semibold"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Se o usuário tiver permissão de gestão (Admin, Gestor, Coordenador, Supervisor), exibe valores */}
+                  {canSeePrices ? (
+                    <>
+                      <div className="col-span-4 sm:col-span-2">
+                        <Input
+                          type="number"
+                          step="0.01"
+                          value={it.preco}
+                          onChange={(e) =>
+                            updateItem(realIndex, {
+                              preco: parseFloat(e.target.value) || 0,
+                            })
+                          }
+                          placeholder="Preço R$"
+                          className="h-8 text-xs bg-white text-right"
+                        />
+                      </div>
+                      <div className="col-span-3 sm:col-span-1 text-right font-bold text-slate-900 font-mono">
+                        {formatCurrency(it.subtotal)}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="col-span-6 sm:col-span-1 text-slate-400 text-[11px] italic">
+                      {/* Técnico não vê valores */}
+                    </div>
+                  )}
+
+                  <div className="col-span-1 text-right">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => removeItem(realIndex)}
+                      className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  </div>
+                </div>
+              )
+            })}
+
+            {materiaisList.length === 0 && (
               <div className="py-6 text-center text-xs text-slate-400 border border-dashed rounded-lg">
-                Nenhum item ou serviço alocado nesta OS.
+                Nenhum material adicionado a esta Ordem de Serviço.
               </div>
             )}
 
-            <div className="flex justify-end pt-3 border-t border-slate-100">
-              <div className="text-right">
-                <span className="text-xs text-slate-500 mr-2">Valor Total da OS:</span>
-                <span className="text-base font-bold text-teal-800 font-mono">
-                  {formatCurrency(totalOS)}
-                </span>
+            {/* Totalizador de Materiais e OS visível apenas para gestão */}
+            {canSeePrices && materiaisList.length > 0 && (
+              <div className="flex justify-end pt-3 border-t border-slate-100">
+                <div className="text-right">
+                  <span className="text-xs text-slate-500 mr-2">Subtotal de Materiais:</span>
+                  <span className="text-sm font-bold text-slate-800 font-mono">
+                    {formatCurrency(materiaisList.reduce((acc, it) => acc + it.subtotal, 0))}
+                  </span>
+                </div>
               </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* ======================================================== */}
+        {/* SERVIÇOS TÉCNICOS APLICADOS (MÃO DE OBRA)                */}
+        {/* ======================================================== */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50 flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-sm font-semibold text-slate-900">
+                Mão de Obra e Serviços Técnicos Aplicados
+              </CardTitle>
+              <span className="text-[11px] text-slate-500">
+                Discriminação dos serviços executados para documentação e cobrança.
+              </span>
             </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setItems((prev) => [
+                  ...prev,
+                  {
+                    produtoId: '',
+                    tipo: 'servico',
+                    nome: 'Serviço Técnico Especializado',
+                    quantidade: 1,
+                    preco: 0,
+                    subtotal: 0,
+                  },
+                ])
+              }}
+              className="text-xs h-8"
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" /> Adicionar Serviço
+            </Button>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-3">
+            {servicosList.map((it, idx) => {
+              const realIndex = items.findIndex((orig) => orig === it)
+              return (
+                <div
+                  key={realIndex}
+                  className="grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2.5 rounded-md border border-slate-100"
+                >
+                  <div
+                    className={
+                      canSeePrices ? 'col-span-12 sm:col-span-6' : 'col-span-12 sm:col-span-8'
+                    }
+                  >
+                    <Input
+                      value={it.nome}
+                      onChange={(e) => updateItem(realIndex, { nome: e.target.value })}
+                      placeholder="Descrição do serviço..."
+                      className="h-8 text-xs bg-white font-medium"
+                    />
+                  </div>
+
+                  <div className="col-span-4 sm:col-span-2">
+                    <Input
+                      type="number"
+                      min="0.1"
+                      step="any"
+                      value={it.quantidade}
+                      onChange={(e) =>
+                        updateItem(realIndex, {
+                          quantidade: parseFloat(e.target.value) || 0,
+                        })
+                      }
+                      placeholder="Qtd"
+                      className="h-8 text-xs bg-white text-center font-mono"
+                    />
+                  </div>
+
+                  {canSeePrices ? (
+                    <>
+                      <div className="col-span-4 sm:col-span-2">
+                        <Input
+                          type="number"
+                          step="0.01"
+                          value={it.preco}
+                          onChange={(e) =>
+                            updateItem(realIndex, {
+                              preco: parseFloat(e.target.value) || 0,
+                            })
+                          }
+                          placeholder="Preço R$"
+                          className="h-8 text-xs bg-white text-right"
+                        />
+                      </div>
+                      <div className="col-span-3 sm:col-span-1 text-right font-bold text-slate-900 font-mono">
+                        {formatCurrency(it.subtotal)}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="col-span-6 sm:col-span-1 text-slate-400 text-[11px] italic" />
+                  )}
+
+                  <div className="col-span-1 text-right">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => removeItem(realIndex)}
+                      className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  </div>
+                </div>
+              )
+            })}
+
+            {servicosList.length === 0 && (
+              <div className="py-4 text-center text-xs text-slate-400 border border-dashed rounded-lg">
+                Nenhum serviço técnico discriminado separadamente.
+              </div>
+            )}
+
+            {canSeePrices && (
+              <div className="flex justify-end pt-3 border-t border-slate-100">
+                <div className="text-right">
+                  <span className="text-xs text-slate-500 mr-2">Valor Total da OS:</span>
+                  <span className="text-base font-bold text-teal-800 font-mono">
+                    {formatCurrency(totalOS)}
+                  </span>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* ======================================================== */}
+        {/* REQUISITO: BOTÃO CONCLUIR ATIVIDADE COM PENDÊNCIAS       */}
+        {/* ======================================================== */}
+        <Card className="border-teal-200 bg-teal-50/30 shadow-sm">
+          <CardContent className="p-4 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-5 w-5 text-teal-700" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Finalização & Conclusão da Atividade
+                </h3>
+              </div>
+              <p className="text-xs text-slate-600">
+                Ao finalizar a ordem, selecione se foi concluída sem pendências ou registre as
+                ressalvas/pendências existentes.
+              </p>
+              {statusConclusao && (
+                <div className="pt-1 flex items-center gap-2 text-xs">
+                  <span className="font-semibold text-slate-700">Status de Conclusão:</span>
+                  <Badge
+                    variant="outline"
+                    className={
+                      statusConclusao === 'Concluído sem pendências'
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : 'bg-amber-100 text-amber-800 border-amber-300'
+                    }
+                  >
+                    {statusConclusao}
+                  </Badge>
+                  {statusConclusao === 'Concluído com pendências' && pendenciasDescricao && (
+                    <span className="text-slate-600 italic">({pendenciasDescricao})</span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <Button
+              type="button"
+              onClick={handleAbrirConcluirAtividade}
+              className="bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs px-5 h-10 shadow-sm shrink-0"
+            >
+              <CheckCircle2 className="mr-2 h-4 w-4" /> Concluir Atividade
+            </Button>
           </CardContent>
         </Card>
 
         {/* Apontamentos / Notas Técnicas (Apenas em Edição) */}
         {isEditing && (
           <Card className="border-slate-200 shadow-sm">
-            <CardHeader className="pb-3 border-b border-slate-100">
+            <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50">
               <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                 <MessageSquare className="h-4 w-4 text-teal-700" />
                 Apontamentos & Histórico Técnico
@@ -908,6 +1790,7 @@ export default function ServiceOrderForm() {
           </Card>
         )}
 
+        {/* Barra Inferior de Ações */}
         <div className="flex items-center justify-end gap-3 pt-2">
           <Link to="/ordens-servico">
             <Button type="button" variant="outline" className="text-xs">
@@ -925,7 +1808,7 @@ export default function ServiceOrderForm() {
           <Button
             type="submit"
             disabled={loading}
-            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
+            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold px-6"
           >
             {loading ? (
               <>
@@ -939,6 +1822,175 @@ export default function ServiceOrderForm() {
           </Button>
         </div>
       </form>
+
+      {/* ======================================================== */}
+      {/* MODAL: REGISTRAR PAUSA COM MOTIVOS EXATOS               */}
+      {/* ======================================================== */}
+      <Dialog open={modalPausaOpen} onOpenChange={setModalPausaOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900 text-base">
+              <PauseCircle className="h-5 w-5 text-amber-600" />
+              Registrar Pausa na Atividade
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            {/* Caixa de seleção de motivos com as opções EXATAS */}
+            <div className="space-y-1.5">
+              <Label className="font-semibold text-slate-700">Selecione o Motivo da Pausa *</Label>
+              <Select
+                value={motivoPausaSelecionado}
+                onValueChange={(val: OSPausaMotivo) => setMotivoPausaSelecionado(val)}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MOTIVOS_PAUSA.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Para "Atendimento Emergencial": abrir campo adicional com caixa de seleção */}
+            {/* para indicar QUAL CLIENTE será atendido (lista de clientes) + campo de livre digitação */}
+            {motivoPausaSelecionado === 'Atendimento Emergencial' && (
+              <div className="space-y-3 p-3 bg-amber-50/60 rounded-md border border-amber-200">
+                <div className="space-y-1">
+                  <Label className="text-slate-800 font-semibold">
+                    Cliente a ser atendido (Cadastrado)
+                  </Label>
+                  <Select
+                    value={pausaClienteCadastradoId}
+                    onValueChange={(val) => {
+                      setPausaClienteCadastradoId(val)
+                      setPausaClienteNaoCadastrado('')
+                    }}
+                  >
+                    <SelectTrigger className="h-9 text-xs bg-white">
+                      <SelectValue placeholder="Selecione na lista de clientes cadastrados..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {customers.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.nome_razao}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-slate-700 font-medium text-[11px]">
+                    Ou digite o nome caso o cliente não seja cadastrado:
+                  </Label>
+                  <Input
+                    value={pausaClienteNaoCadastrado}
+                    onChange={(e) => {
+                      setPausaClienteNaoCadastrado(e.target.value)
+                      if (e.target.value) setPausaClienteCadastradoId('')
+                    }}
+                    placeholder="Nome do cliente emergencial não cadastrado..."
+                    className="h-8 text-xs bg-white"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Para "Interrupção": abrir caixa de texto editável para descrever o motivo */}
+            {motivoPausaSelecionado === 'Interrupção' && (
+              <div className="space-y-1.5 p-3 bg-amber-50/60 rounded-md border border-amber-200">
+                <Label className="text-slate-800 font-semibold">
+                  Descreva o Motivo da Interrupção *
+                </Label>
+                <Textarea
+                  value={pausaDescricaoInterrupcao}
+                  onChange={(e) => setPausaDescricaoInterrupcao(e.target.value)}
+                  placeholder="Ex: Falta de energia no local, chuva torrencial impedindo trabalho em altura, etc..."
+                  className="text-xs min-h-[70px] bg-white"
+                />
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setModalPausaOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              className="bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+              onClick={handleConfirmarInicioPausa}
+            >
+              Iniciar Pausa Agora
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ======================================================== */}
+      {/* MODAL: CONCLUIR ATIVIDADE (SEM PENDÊNCIAS / COM PENDÊNCIAS)*/}
+      {/* ======================================================== */}
+      <Dialog open={concluirModalOpen} onOpenChange={setConcluirModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900 text-base">
+              <CheckCircle2 className="h-5 w-5 text-teal-700" />
+              Concluir Atividade da OS
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            {/* Caixa de seleção com as opções: "Concluído sem pendências" e "Concluído com pendências" */}
+            <div className="space-y-1.5">
+              <Label className="font-semibold text-slate-700">Status de Conclusão *</Label>
+              <Select
+                value={statusConclusao}
+                onValueChange={(val: OSStatusConclusao) => setStatusConclusao(val)}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Concluído sem pendências">Concluído sem pendências</SelectItem>
+                  <SelectItem value="Concluído com pendências">Concluído com pendências</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Ao escolher "Concluído com pendências", abrir campo de digitação para indicar QUAIS são as pendências */}
+            {statusConclusao === 'Concluído com pendências' && (
+              <div className="space-y-1.5 p-3 bg-amber-50/70 rounded-md border border-amber-200">
+                <Label className="font-semibold text-amber-950 flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                  Indique Quais são as Pendências *
+                </Label>
+                <Textarea
+                  value={pendenciasDescricao}
+                  onChange={(e) => setPendenciasDescricao(e.target.value)}
+                  placeholder="Ex: Falta conector BNC no estoque para finalizar canal 16; cliente agendou retorno para segunda-feira..."
+                  className="text-xs min-h-[80px] bg-white"
+                />
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setConcluirModalOpen(false)}>
+              Voltar
+            </Button>
+            <Button
+              className="bg-teal-700 hover:bg-teal-800 text-white font-semibold"
+              onClick={handleConfirmarConclusaoAtividade}
+            >
+              Confirmar Conclusão
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Modal de Prévia e Impressão de PDF para o Cliente */}
       <ServiceOrderPreviewDialog
@@ -954,10 +2006,26 @@ export default function ServiceOrderForm() {
           data_abertura: dataAbertura,
           data_conclusao: dataConclusao,
           total: totalOS,
-          hora_inicio: horaInicio,
-          hora_fim: horaFim,
+          hora_inicio: horaInicioReal || horarioInicioPrevisto,
+          hora_fim: horaFimReal || horarioConclusaoPrevisto,
           veiculo_utilizado: veiculoUtilizado,
-          numero_serie_instalado: numeroSerieInstalado,
+          numero_serie_instalado: itensSerie.map((s) => `${s.item}: ${s.numero_serie}`).join(' | '),
+          data_inicio_prevista: dataIncioPrevista,
+          horario_inicio_previsto: horarioInicioPrevisto,
+          data_conclusao_prevista: dataConclusaoPrevista,
+          horario_conclusao_previsto: horarioConclusaoPrevisto,
+          data_inicio_real: dataIncioReal,
+          hora_inicio_real: horaInicioReal,
+          data_fim_real: dataFimReal,
+          hora_fim_real: horaFimReal,
+          motivo_abertura: motivoAbertura,
+          motivo_abertura_outro: motivoAberturaOutro,
+          observacoes_motivo: observacoesMotivo,
+          relatorio_atividade: relatorioAtividade,
+          itens_serie_json: itensSerie,
+          status_conclusao: statusConclusao,
+          pendencias_descricao: pendenciasDescricao,
+          pausas_json: pausas,
         }}
         client={customers.find((c) => c.id === cliente) || null}
         items={items.map((it) => {
@@ -975,6 +2043,7 @@ export default function ServiceOrderForm() {
         })}
         notes={notes}
         responsavelNome={usersList.find((u) => u.id === responsavel)?.name || undefined}
+        canSeePrices={canSeePrices}
       />
 
       {/* Dialog: Concluída -> Deseja gerar Fatura? */}

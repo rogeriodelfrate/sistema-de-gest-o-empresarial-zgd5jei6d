@@ -19,6 +19,7 @@ interface ServiceOrderPreviewDialogProps {
   items?: ServiceOrderDocItem[]
   notes?: ServiceOrderNoteModel[]
   responsavelNome?: string
+  canSeePrices?: boolean
 }
 
 export default function ServiceOrderPreviewDialog({
@@ -29,6 +30,7 @@ export default function ServiceOrderPreviewDialog({
   items = [],
   notes = [],
   responsavelNome,
+  canSeePrices = true,
 }: ServiceOrderPreviewDialogProps) {
   const [loading, setLoading] = useState(false)
   const [company, setCompany] = useState<CompanySettingsModel | null>(null)
@@ -95,6 +97,7 @@ export default function ServiceOrderPreviewDialog({
               notes={notes}
               company={company}
               responsavelNome={responsavelNome}
+              canSeePrices={canSeePrices}
             />
           )}
         </div>
