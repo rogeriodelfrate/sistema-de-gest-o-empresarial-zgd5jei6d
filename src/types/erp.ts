@@ -115,6 +115,7 @@ export interface ProductModel extends RecordModel {
   grupos_secundarios?: string[] // Item 14
   desconto_maximo?: number // Item 23
   unidade_comercial?: string // ex: /Pç, /m, /br, /CX, /UN
+  nao_faturavel?: boolean // Item interno / não faturável (excluído de classificação e emissão fiscal)
   expand?: {
     grupo?: ProductGroupModel
   }

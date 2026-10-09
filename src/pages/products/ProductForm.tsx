@@ -89,6 +89,7 @@ export default function ProductForm() {
     lc116: '',
     cnae: '',
     codigo_municipal: '',
+    nao_faturavel: false,
     aliquota_icms: 0,
     aliquota_ipi: 0,
   })
@@ -196,6 +197,7 @@ export default function ProductForm() {
             lc116: rec.lc116 || '',
             cnae: rec.cnae || '',
             codigo_municipal: rec.codigo_municipal || '',
+            nao_faturavel: Boolean(rec.nao_faturavel),
             aliquota_icms: rec.aliquota_icms || 0,
             aliquota_ipi: rec.aliquota_ipi || 0,
           })
@@ -311,6 +313,7 @@ export default function ProductForm() {
         lc116: formData.lc116?.trim() || '',
         cnae: formData.cnae?.trim() || '',
         codigo_municipal: formData.codigo_municipal?.trim() || '',
+        nao_faturavel: Boolean(formData.nao_faturavel),
         aliquota_icms: Number(formData.aliquota_icms) || 0,
         aliquota_ipi: Number(formData.aliquota_ipi) || 0,
       }
@@ -989,6 +992,39 @@ export default function ProductForm() {
                   : 'Configuração tributária do serviço para emissão de NFS-e municipal (Prefeitura e Portal GOV / LC 116).'}
               </AlertDescription>
             </Alert>
+
+            {formData.tipo === 'Serviço' && (
+              <div className="p-3 bg-purple-50/70 border border-purple-200 rounded-lg flex items-center justify-between gap-3">
+                <div>
+                  <Label
+                    htmlFor="nao_faturavel_toggle"
+                    className="text-xs font-bold text-purple-900 cursor-pointer"
+                  >
+                    Marcar como Não Faturável (Uso Interno)
+                  </Label>
+                  <p className="text-[11px] text-purple-700">
+                    Itens como Salário do Funcionário, Provisão de Férias, Vale Transporte e
+                    Reembolsos são de custo interno da empresa e não devem ser faturados nem exigem
+                    códigos fiscais de NFS-e.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="nao_faturavel_toggle"
+                    checked={formData.nao_faturavel}
+                    onChange={(e) => setFormData({ ...formData, nao_faturavel: e.target.checked })}
+                    className="h-4 w-4 rounded text-purple-600 focus:ring-purple-500 cursor-pointer"
+                  />
+                  <Label
+                    htmlFor="nao_faturavel_toggle"
+                    className="text-xs font-semibold text-purple-900 cursor-pointer"
+                  >
+                    {formData.nao_faturavel ? 'Uso interno ativo' : 'Faturável normal'}
+                  </Label>
+                </div>
+              </div>
+            )}
 
             {formData.tipo === 'Produto' ? (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

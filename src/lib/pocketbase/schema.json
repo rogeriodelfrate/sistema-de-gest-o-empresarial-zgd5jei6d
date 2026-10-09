@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-09T17:58:22.141Z",
+  "generatedAt": "2026-10-09T18:12:09.119Z",
   "collections": [
     {
       "name": "users",
@@ -538,6 +538,12 @@
         {
           "name": "unidade_medida",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nao_faturavel",
+          "type": "bool",
           "required": false,
           "system": false
         }

@@ -64,7 +64,10 @@ export default function InvoiceForm() {
       try {
         const [custRes, prodRes] = await Promise.all([
           pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
-          pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
+          pb.collection('products').getFullList<ProductModel>({
+            sort: 'nome',
+            filter: 'nao_faturavel != true', // Exclui itens marcados como uso interno / não faturáveis
+          }),
         ])
         setCustomers(custRes)
         setProducts(prodRes)

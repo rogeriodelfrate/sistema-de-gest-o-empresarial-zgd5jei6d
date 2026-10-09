@@ -29,9 +29,19 @@ import {
   Check,
   X,
   FileText,
+  Download,
+  Upload,
+  AlertCircle,
+  ShieldCheck,
+  Building2,
 } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { Lc116Combobox } from '@/components/products/Lc116Combobox'
+import {
+  exportIncompleteServicesCsv,
+  isServiceFiscalIncomplete,
+} from '@/services/fiscalImportExportService'
+import { ImportFiscalDialog } from '@/components/products/ImportFiscalDialog'
 
 export default function ProductsList() {
   const [products, setProducts] = useState<ProductModel[]>([])
@@ -40,8 +50,10 @@ export default function ProductsList() {
   const [search, setSearch] = useState('')
   const [selectedGroup, setSelectedGroup] = useState<string>('all')
   const [selectedType, setSelectedType] = useState<string>('all')
+  const [fiscalFilter, setFiscalFilter] = useState<'all' | 'incomplete' | 'internal' | 'ok'>('all')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [importDialogOpen, setImportDialogOpen] = useState(false)
 
   // Edição rápida inline de campos fiscais de serviços (LC 116, CNAE, Cód Municipal)
   const [quickEditId, setQuickEditId] = useState<string | null>(null)
@@ -50,11 +62,13 @@ export default function ProductsList() {
     lc116: string
     cnae: string
     codigo_municipal: string
+    nao_faturavel: boolean
   }>({
     codigo_emissao: '',
     lc116: '',
     cnae: '',
     codigo_municipal: '',
+    nao_faturavel: false,
   })
   const [savingQuickEdit, setSavingQuickEdit] = useState(false)
 
@@ -125,6 +139,7 @@ export default function ProductsList() {
       lc116: p.lc116 || '',
       cnae: p.cnae || '',
       codigo_municipal: p.codigo_municipal || '',
+      nao_faturavel: Boolean(p.nao_faturavel),
     })
   }
 
@@ -140,6 +155,7 @@ export default function ProductsList() {
         lc116: quickEditFields.lc116,
         cnae: quickEditFields.cnae,
         codigo_municipal: quickEditFields.codigo_municipal,
+        nao_faturavel: quickEditFields.nao_faturavel,
       })
       toast({ title: 'Dados fiscais atualizados com sucesso!' })
       setProducts((prev) =>
@@ -157,13 +173,43 @@ export default function ProductsList() {
     }
   }
 
+  const incompleteServices = products.filter(
+    (p) => p.tipo === 'Serviço' && isServiceFiscalIncomplete(p),
+  )
+
+  const handleExportIncomplete = () => {
+    if (incompleteServices.length === 0) {
+      toast({
+        title: 'Nenhum serviço pendente',
+        description:
+          'Todos os serviços já possuem códigos fiscais preenchidos ou estão como uso interno!',
+      })
+      return
+    }
+    exportIncompleteServicesCsv(products)
+    toast({
+      title: 'Planilha gerada com sucesso!',
+      description: `${incompleteServices.length} serviços exportados para preenchimento fiscal.`,
+    })
+  }
+
   const filteredProducts = products.filter((p) => {
     const matchesSearch =
       p.nome.toLowerCase().includes(search.toLowerCase()) ||
       p.codigo.toLowerCase().includes(search.toLowerCase())
     const matchesGroup = selectedGroup === 'all' || p.grupo === selectedGroup
     const matchesType = selectedType === 'all' || p.tipo === selectedType
-    return matchesSearch && matchesGroup && matchesType
+
+    let matchesFiscal = true
+    if (fiscalFilter === 'incomplete') {
+      matchesFiscal = p.tipo === 'Serviço' && isServiceFiscalIncomplete(p)
+    } else if (fiscalFilter === 'internal') {
+      matchesFiscal = p.tipo === 'Serviço' && Boolean(p.nao_faturavel)
+    } else if (fiscalFilter === 'ok') {
+      matchesFiscal = p.tipo === 'Serviço' && !p.nao_faturavel && !isServiceFiscalIncomplete(p)
+    }
+
+    return matchesSearch && matchesGroup && matchesType && matchesFiscal
   })
 
   const canSeeCost = role === 'Admin' || role === 'Financeiro'
@@ -184,6 +230,32 @@ export default function ProductsList() {
               <FolderPlus className="mr-1.5 h-3.5 w-3.5" /> Grupos de Produtos
             </Button>
           </Link>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleExportIncomplete}
+            title="Exportar planilha de serviços sem classificação fiscal (XLSX/CSV)"
+            className="text-xs border-amber-300 text-amber-900 bg-amber-50/50 hover:bg-amber-100/70"
+          >
+            <Download className="mr-1.5 h-3.5 w-3.5 text-amber-700" />
+            Exportar Serviços sem Classificação
+            {incompleteServices.length > 0 && (
+              <Badge className="ml-1.5 bg-amber-600 hover:bg-amber-700 text-white text-[10px] px-1.5 py-0 h-4">
+                {incompleteServices.length}
+              </Badge>
+            )}
+          </Button>
+          {hasPermission('produtos', 'update') && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setImportDialogOpen(true)}
+              title="Importar classificação fiscal via planilha (XLSX/CSV)"
+              className="text-xs border-teal-300 text-teal-800 bg-teal-50/50 hover:bg-teal-100/70"
+            >
+              <Upload className="mr-1.5 h-3.5 w-3.5 text-teal-700" /> Importar Classificação Fiscal
+            </Button>
+          )}
           {hasPermission('produtos', 'create') && (
             <Link to="/produtos-servicos/novo">
               <Button
@@ -196,6 +268,43 @@ export default function ProductsList() {
           )}
         </div>
       </div>
+
+      {/* Banner de pendências fiscais quando houver serviços sem classificação */}
+      {incompleteServices.length > 0 && (
+        <div className="bg-amber-50/80 border border-amber-200 rounded-lg p-3 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+            <div>
+              <span className="font-semibold text-amber-900">
+                Atenção Fiscal: Existem {incompleteServices.length} serviço(s) com classificação
+                fiscal pendente
+              </span>
+              <p className="text-[11px] text-amber-700 mt-0.5">
+                Serviços sem código municipal ou LC 116 não podem ser emitidos em NFS-e. Itens
+                internos como Salário, Férias e VT podem ser marcados como{' '}
+                <em>Não faturável (uso interno)</em>.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setFiscalFilter('incomplete')}
+              className="h-7 text-xs border-amber-300 bg-white text-amber-900 hover:bg-amber-100"
+            >
+              Filtrar Pendentes ({incompleteServices.length})
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleExportIncomplete}
+              className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white"
+            >
+              <Download className="mr-1 h-3 w-3" /> Baixar Planilha
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Filter Bar */}
       <Card className="border-slate-200 shadow-sm">
@@ -235,6 +344,70 @@ export default function ProductsList() {
                 <option value="Serviço">Somente Serviços</option>
               </select>
             </div>
+          </div>
+
+          {/* Filtros Rápidos de Classificação Fiscal para Serviços */}
+          <div className="flex flex-wrap items-center gap-2 pt-3 mt-3 border-t border-slate-100 text-xs">
+            <span className="text-slate-500 text-[11px] font-medium mr-1">Filtro Fiscal:</span>
+            <Button
+              type="button"
+              variant={fiscalFilter === 'all' ? 'default' : 'ghost'}
+              size="sm"
+              onClick={() => setFiscalFilter('all')}
+              className={`h-6 text-[11px] px-2.5 rounded-full ${
+                fiscalFilter === 'all'
+                  ? 'bg-slate-800 text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              Todos
+            </Button>
+            <Button
+              type="button"
+              variant={fiscalFilter === 'incomplete' ? 'default' : 'ghost'}
+              size="sm"
+              onClick={() => setFiscalFilter('incomplete')}
+              className={`h-6 text-[11px] px-2.5 rounded-full ${
+                fiscalFilter === 'incomplete'
+                  ? 'bg-amber-600 text-white'
+                  : 'text-amber-800 hover:bg-amber-50'
+              }`}
+            >
+              <AlertCircle className="h-3 w-3 mr-1 text-amber-500" />
+              Pendentes ({incompleteServices.length})
+            </Button>
+            <Button
+              type="button"
+              variant={fiscalFilter === 'internal' ? 'default' : 'ghost'}
+              size="sm"
+              onClick={() => setFiscalFilter('internal')}
+              className={`h-6 text-[11px] px-2.5 rounded-full ${
+                fiscalFilter === 'internal'
+                  ? 'bg-purple-700 text-white'
+                  : 'text-purple-800 hover:bg-purple-50'
+              }`}
+            >
+              <Building2 className="h-3 w-3 mr-1 text-purple-600" />
+              Uso interno ({products.filter((p) => p.tipo === 'Serviço' && p.nao_faturavel).length})
+            </Button>
+            <Button
+              type="button"
+              variant={fiscalFilter === 'ok' ? 'default' : 'ghost'}
+              size="sm"
+              onClick={() => setFiscalFilter('ok')}
+              className={`h-6 text-[11px] px-2.5 rounded-full ${
+                fiscalFilter === 'ok' ? 'bg-teal-700 text-white' : 'text-teal-800 hover:bg-teal-50'
+              }`}
+            >
+              <ShieldCheck className="h-3 w-3 mr-1 text-teal-600" />
+              Classificados (
+              {
+                products.filter(
+                  (p) => p.tipo === 'Serviço' && !p.nao_faturavel && !isServiceFiscalIncomplete(p),
+                ).length
+              }
+              )
+            </Button>
           </div>
         </CardContent>
       </Card>
@@ -367,35 +540,67 @@ export default function ProductsList() {
                                     />
                                   </div>
                                 </div>
-                                <div className="flex items-center justify-end gap-1.5 pt-1">
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={cancelQuickEdit}
-                                    className="h-6 text-[10px] px-2 text-slate-600"
-                                  >
-                                    <X className="h-3 w-3 mr-1" /> Cancelar
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={savingQuickEdit}
-                                    onClick={() => saveQuickEdit(p.id)}
-                                    className="h-6 text-[10px] px-2.5 bg-teal-700 hover:bg-teal-800 text-white"
-                                  >
-                                    <Check className="h-3 w-3 mr-1" /> Salvar Códigos
-                                  </Button>
+                                <div className="flex items-center justify-between pt-1">
+                                  <label className="flex items-center gap-1.5 text-[11px] cursor-pointer text-purple-900 font-medium">
+                                    <input
+                                      type="checkbox"
+                                      checked={quickEditFields.nao_faturavel}
+                                      onChange={(e) =>
+                                        setQuickEditFields({
+                                          ...quickEditFields,
+                                          nao_faturavel: e.target.checked,
+                                        })
+                                      }
+                                      className="h-3.5 w-3.5 rounded text-purple-600 focus:ring-purple-500"
+                                    />
+                                    <span>Não faturável (uso interno / custo da empresa)</span>
+                                  </label>
+                                  <div className="flex items-center gap-1.5">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      onClick={cancelQuickEdit}
+                                      className="h-6 text-[10px] px-2 text-slate-600"
+                                    >
+                                      <X className="h-3 w-3 mr-1" /> Cancelar
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      disabled={savingQuickEdit}
+                                      onClick={() => saveQuickEdit(p.id)}
+                                      className="h-6 text-[10px] px-2.5 bg-teal-700 hover:bg-teal-800 text-white"
+                                    >
+                                      <Check className="h-3 w-3 mr-1" /> Salvar Códigos
+                                    </Button>
+                                  </div>
                                 </div>
                               </div>
                             ) : (
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                                <span className="text-slate-500">
-                                  {p.codigo_emissao ? `LC: ${p.codigo_emissao}` : 'LC: -'}
-                                  {p.lc116 ? ` (${p.lc116})` : ''}
-                                  {p.cnae ? ` | CNAE: ${p.cnae}` : ''}
-                                  {p.codigo_municipal ? ` | Mun: ${p.codigo_municipal}` : ''}
-                                </span>
+                                {p.nao_faturavel ? (
+                                  <Badge className="bg-purple-100 text-purple-800 border-purple-200 font-sans text-[10px] font-medium">
+                                    <Building2 className="h-3 w-3 mr-1" /> Uso interno
+                                  </Badge>
+                                ) : (
+                                  <>
+                                    <span className="text-slate-500">
+                                      {p.codigo_emissao ? `LC: ${p.codigo_emissao}` : 'LC: -'}
+                                      {p.lc116 ? ` (${p.lc116})` : ''}
+                                      {p.cnae ? ` | CNAE: ${p.cnae}` : ''}
+                                      {p.codigo_municipal ? ` | Mun: ${p.codigo_municipal}` : ''}
+                                    </span>
+                                    {isServiceFiscalIncomplete(p) && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-amber-400 text-amber-700 bg-amber-50 text-[9px] font-sans px-1 py-0 h-4"
+                                      >
+                                        Incompleto
+                                      </Badge>
+                                    )}
+                                  </>
+                                )}
                                 {hasPermission('produtos', 'update') && (
                                   <button
                                     type="button"
@@ -516,6 +721,13 @@ export default function ProductsList() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Import Fiscal Dialog */}
+      <ImportFiscalDialog
+        open={importDialogOpen}
+        onOpenChange={setImportDialogOpen}
+        onSuccess={loadData}
+      />
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>
