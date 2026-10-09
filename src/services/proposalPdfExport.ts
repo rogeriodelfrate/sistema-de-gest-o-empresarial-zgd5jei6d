@@ -1,4 +1,4 @@
-import { pb } from '@/lib/pocketbase/client'
+import pb from '@/lib/pocketbase/client'
 import { formatCurrency, formatDate, formatPhone, formatCPFCNPJ } from '@/lib/formatters'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { CustomerModel, ProposalModel, QuoteItemModel, CompanySettingsModel } from '@/types/erp'

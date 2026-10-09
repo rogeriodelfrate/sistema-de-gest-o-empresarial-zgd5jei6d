@@ -173,6 +173,59 @@ export interface VehicleExpenseModel extends RecordModel {
   }
 }
 
+export type EmployeeStatus = 'Ativo' | 'Férias' | 'Desligado'
+
+export type SancaoTipo =
+  | 'Advertência Verbal'
+  | 'Advertência Escrita'
+  | 'Suspensão'
+  | 'Demissão sem Justa Causa'
+  | 'Demissão com Justa Causa'
+
+export interface SancaoAdministrativa {
+  id: string
+  tipo: SancaoTipo
+  data: string
+  motivo: string
+  duracao?: string // ex: "3 dias" para Suspensão
+  registrado_em?: string
+}
+
+export interface HistoricoCargo {
+  id: string
+  data: string
+  cargo_de: string
+  cargo_para: string
+  observacao?: string
+}
+
+export interface FeriasItem {
+  id: string
+  periodo_aquisitivo_inicio?: string
+  periodo_aquisitivo_fim?: string
+  prazo_limite_gozo?: string
+  data_inicio: string
+  data_fim: string
+  dias: number
+  status: 'Programada' | 'Concedida' | 'Cancelada'
+  observacao?: string
+}
+
+export type BeneficioTipo = 'VT' | 'VR' | 'Combustível' | 'Ajuda de Custo' | 'Bolsa de Estudo'
+
+export interface BeneficioItem {
+  id: string
+  tipo: BeneficioTipo
+  valor?: number
+  ativo?: boolean
+  // Ajuda de Custo:
+  finalidade?: string
+  // Bolsa de Estudo:
+  curso?: string
+  duracao?: string
+  observacoes?: string
+}
+
 export interface EmployeeModel extends RecordModel {
   nome: string
   cargo: string
@@ -187,8 +240,13 @@ export interface EmployeeModel extends RecordModel {
   banco_horas_saldo?: number
   folgas_trabalhadas?: number
   data_admissao?: string
-  status?: 'Ativo' | 'Férias' | 'Afastado' | 'Desligado'
+  data_desligamento?: string
+  status?: EmployeeStatus | 'Afastado'
   observacoes?: string
+  historico_cargos?: HistoricoCargo[]
+  sancoes?: SancaoAdministrativa[]
+  historico_ferias?: FeriasItem[]
+  beneficios?: BeneficioItem[]
 }
 
 export interface EmployeeCourseModel extends RecordModel {

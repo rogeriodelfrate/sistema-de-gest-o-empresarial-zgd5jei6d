@@ -1,8 +1,19 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import pb from '@/lib/pocketbase/client'
-import { EmployeeModel, EmployeeCourseModel } from '@/types/erp'
-import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone } from '@/lib/formatters'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  EmployeeModel,
+  EmployeeCourseModel,
+  EmployeeStatus,
+  SancaoAdministrativa,
+  SancaoTipo,
+  HistoricoCargo,
+  FeriasItem,
+  BeneficioItem,
+  BeneficioTipo,
+} from '@/types/erp'
+import { formatCurrency, formatDate, formatCPFCNPJ } from '@/lib/formatters'
+import { calculateCltVacation } from '@/lib/cltVacation'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -13,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  DialogDescription,
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import {
@@ -22,45 +34,145 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { Checkbox } from '@/components/ui/checkbox'
 import { useToast } from '@/hooks/use-toast'
 import {
   Plus,
   Users,
   Award,
-  Clock,
   Calendar,
-  CheckCircle2,
   AlertTriangle,
   Edit2,
+  Filter,
+  ShieldAlert,
+  Palmtree,
+  Gift,
+  History,
+  Clock,
+  ArrowRight,
+  UserX,
+  FileText,
+  Trash2,
+  CheckCircle,
 } from 'lucide-react'
+
+// Tipos exatos de Sanção conforme Requisito 8:
+const SANCOES_OPCOES: SancaoTipo[] = [
+  'Advertência Verbal',
+  'Advertência Escrita',
+  'Suspensão',
+  'Demissão sem Justa Causa',
+  'Demissão com Justa Causa',
+]
+
+// Tipos exatos de Benefícios conforme Requisito 10:
+const BENEFICIOS_OPCOES: BeneficioTipo[] = [
+  'VT',
+  'VR',
+  'Combustível',
+  'Ajuda de Custo',
+  'Bolsa de Estudo',
+]
 
 export default function EmployeesModule() {
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
   const [courses, setCourses] = useState<EmployeeCourseModel[]>([])
   const [loading, setLoading] = useState(true)
 
-  // Dialogs
+  // Filtro de status na listagem: 'Todos' | 'Ativo' | 'Férias' | 'Desligado' (Requisito 6)
+  const [statusFilter, setStatusFilter] = useState<'Todos' | 'Ativo' | 'Férias' | 'Desligado'>(
+    'Todos',
+  )
+  const [searchTerm, setSearchTerm] = useState('')
+  const [activeTab, setActiveTab] = useState<'funcionarios' | 'cursos'>('funcionarios')
+
+  // Dialog Funcionário
   const [empDialogOpen, setEmpDialogOpen] = useState(false)
   const [editingEmp, setEditingEmp] = useState<EmployeeModel | null>(null)
 
+  // Dialog Curso/Treinamento
   const [courseDialogOpen, setCourseDialogOpen] = useState(false)
+  const [editingCourse, setEditingCourse] = useState<EmployeeCourseModel | null>(null)
+
+  // Dialog Sanção Administrativa (Requisito 8)
+  const [sancaoDialogOpen, setSancaoDialogOpen] = useState(false)
+  const [selectedEmpForSancao, setSelectedEmpForSancao] = useState<EmployeeModel | null>(null)
+  const [sancaoForm, setSancaoForm] = useState<{
+    tipo: SancaoTipo
+    data: string
+    motivo: string
+    duracao: string
+  }>({
+    tipo: 'Advertência Verbal',
+    data: new Date().toISOString().split('T')[0],
+    motivo: '',
+    duracao: '',
+  })
+
+  // Dialog Férias (Requisito 9)
+  const [feriasDialogOpen, setFeriasDialogOpen] = useState(false)
+  const [selectedEmpForFerias, setSelectedEmpForFerias] = useState<EmployeeModel | null>(null)
+  const [feriasForm, setFeriasForm] = useState<{
+    data_inicio: string
+    data_fim: string
+    dias: number
+    status: 'Programada' | 'Concedida' | 'Cancelada'
+    observacao: string
+  }>({
+    data_inicio: new Date().toISOString().split('T')[0],
+    data_fim: '',
+    dias: 30,
+    status: 'Programada',
+    observacao: '',
+  })
+
+  // Dialog Detalhes/Histórico do Funcionário
+  const [detailsDialogOpen, setDetailsDialogOpen] = useState(false)
+  const [selectedEmpForDetails, setSelectedEmpForDetails] = useState<EmployeeModel | null>(null)
+
   const { toast } = useToast()
 
-  const [empForm, setEmpForm] = useState({
+  // Formulário do Funcionário (inclui datas de admissão, desligamento, status e benefícios)
+  const [empForm, setEmpForm] = useState<{
+    nome: string
+    cargo: string
+    cpf: string
+    rg: string
+    email: string
+    telefone: string
+    tipo_contrato: 'CLT' | 'PJ' | 'Estágio' | 'Terceirizado'
+    salario_base: number
+    jornada_semanal: number
+    horario_trabalho: string
+    banco_horas_saldo: number
+    folgas_trabalhadas: number
+    data_admissao: string
+    data_desligamento: string
+    status: EmployeeStatus
+    observacoes: string
+    beneficios: BeneficioItem[]
+  }>({
     nome: '',
     cargo: '',
     cpf: '',
+    rg: '',
     email: '',
     telefone: '',
-    tipo_contrato: 'CLT' as any,
+    tipo_contrato: 'CLT',
     salario_base: 0,
     jornada_semanal: 44,
     horario_trabalho: '08:00 às 17:48 (Seg a Sex)',
     banco_horas_saldo: 0,
     folgas_trabalhadas: 0,
-    status: 'Ativo' as any,
+    data_admissao: '',
+    data_desligamento: '',
+    status: 'Ativo',
+    observacoes: '',
+    beneficios: [],
   })
 
+  // Formulário do Curso
   const [courseForm, setCourseForm] = useState({
     funcionario: '',
     nome_curso: '',
@@ -70,6 +182,7 @@ export default function EmployeesModule() {
     carga_horaria: 16,
     numero_certificado: '',
     status: 'Válido' as any,
+    observacoes: '',
   })
 
   const loadData = async () => {
@@ -91,7 +204,7 @@ export default function EmployeesModule() {
       console.error(err)
       toast({
         title: 'Erro',
-        description: 'Falha ao carregar funcionários.',
+        description: 'Falha ao carregar funcionários e cursos.',
         variant: 'destructive',
       })
     } finally {
@@ -103,13 +216,49 @@ export default function EmployeesModule() {
     loadData()
   }, [])
 
+  // Filtragem de funcionários
+  const filteredEmployees = useMemo(() => {
+    return employees.filter((emp) => {
+      // Filtro de status exato: Ativo, Férias, Desligado ou Todos
+      if (statusFilter !== 'Todos' && emp.status !== statusFilter) {
+        return false
+      }
+      if (searchTerm.trim()) {
+        const term = searchTerm.toLowerCase()
+        const matchName = emp.nome?.toLowerCase().includes(term)
+        const matchCargo = emp.cargo?.toLowerCase().includes(term)
+        const matchCpf = emp.cpf?.includes(term)
+        return matchName || matchCargo || matchCpf
+      }
+      return true
+    })
+  }, [employees, statusFilter, searchTerm])
+
+  // Contadores de status para visualização rápida
+  const statusCounts = useMemo(() => {
+    const counts = {
+      total: employees.length,
+      ativo: employees.filter((e) => e.status === 'Ativo').length,
+      ferias: employees.filter((e) => e.status === 'Férias').length,
+      desligado: employees.filter((e) => e.status === 'Desligado').length,
+    }
+    return counts
+  }, [employees])
+
+  // ==========================================
+  // HANDLERS: FUNCIONÁRIO
+  // ==========================================
   const handleOpenEmpDialog = (emp?: EmployeeModel) => {
     if (emp) {
       setEditingEmp(emp)
+      // Carregar benefícios existentes ou inicializar lista vazia
+      const benefs: BeneficioItem[] = Array.isArray(emp.beneficios) ? emp.beneficios : []
+
       setEmpForm({
-        nome: emp.nome,
-        cargo: emp.cargo,
+        nome: emp.nome || '',
+        cargo: emp.cargo || '',
         cpf: emp.cpf || '',
+        rg: emp.rg || '',
         email: emp.email || '',
         telefone: emp.telefone || '',
         tipo_contrato: emp.tipo_contrato || 'CLT',
@@ -118,7 +267,11 @@ export default function EmployeesModule() {
         horario_trabalho: emp.horario_trabalho || '08:00 às 17:48 (Seg a Sex)',
         banco_horas_saldo: emp.banco_horas_saldo || 0,
         folgas_trabalhadas: emp.folgas_trabalhadas || 0,
-        status: emp.status || 'Ativo',
+        data_admissao: emp.data_admissao ? emp.data_admissao.split('T')[0] : '',
+        data_desligamento: emp.data_desligamento ? emp.data_desligamento.split('T')[0] : '',
+        status: emp.status === 'Férias' || emp.status === 'Desligado' ? emp.status : 'Ativo',
+        observacoes: emp.observacoes || '',
+        beneficios: benefs,
       })
     } else {
       setEditingEmp(null)
@@ -126,6 +279,7 @@ export default function EmployeesModule() {
         nome: '',
         cargo: '',
         cpf: '',
+        rg: '',
         email: '',
         telefone: '',
         tipo_contrato: 'CLT',
@@ -134,10 +288,47 @@ export default function EmployeesModule() {
         horario_trabalho: '08:00 às 17:48 (Seg a Sex)',
         banco_horas_saldo: 0,
         folgas_trabalhadas: 0,
+        data_admissao: new Date().toISOString().split('T')[0],
+        data_desligamento: '',
         status: 'Ativo',
+        observacoes: '',
+        beneficios: [],
       })
     }
     setEmpDialogOpen(true)
+  }
+
+  // Alternar benefício selecionado
+  const toggleBeneficio = (tipo: BeneficioTipo) => {
+    setEmpForm((prev) => {
+      const exists = prev.beneficios.find((b) => b.tipo === tipo)
+      if (exists) {
+        return {
+          ...prev,
+          beneficios: prev.beneficios.filter((b) => b.tipo !== tipo),
+        }
+      } else {
+        const novo: BeneficioItem = {
+          id: Math.random().toString(36).substring(2, 9),
+          tipo,
+          ativo: true,
+          finalidade: tipo === 'Ajuda de Custo' ? '' : undefined,
+          curso: tipo === 'Bolsa de Estudo' ? '' : undefined,
+          duracao: tipo === 'Bolsa de Estudo' ? '' : undefined,
+        }
+        return {
+          ...prev,
+          beneficios: [...prev.beneficios, novo],
+        }
+      }
+    })
+  }
+
+  const updateBeneficioField = (tipo: BeneficioTipo, field: keyof BeneficioItem, value: any) => {
+    setEmpForm((prev) => ({
+      ...prev,
+      beneficios: prev.beneficios.map((b) => (b.tipo === tipo ? { ...b, [field]: value } : b)),
+    }))
   }
 
   const handleSaveEmp = async (e: React.FormEvent) => {
@@ -152,18 +343,296 @@ export default function EmployeesModule() {
     }
 
     try {
+      // Se status for Desligado e não tiver data_desligamento preenchida, preencher com a data atual se vazia
+      let finalDataDesligamento = empForm.data_desligamento
+      if (empForm.status === 'Desligado' && !finalDataDesligamento) {
+        finalDataDesligamento = new Date().toISOString().split('T')[0]
+      } else if (empForm.status !== 'Desligado' && !empForm.data_desligamento) {
+        finalDataDesligamento = ''
+      }
+
+      const payload: any = {
+        nome: empForm.nome.trim(),
+        cargo: empForm.cargo.trim(),
+        cpf: empForm.cpf.trim(),
+        rg: empForm.rg.trim(),
+        email: empForm.email.trim(),
+        telefone: empForm.telefone.trim(),
+        tipo_contrato: empForm.tipo_contrato,
+        salario_base: empForm.salario_base || 0,
+        jornada_semanal: empForm.jornada_semanal || 44,
+        horario_trabalho: empForm.horario_trabalho.trim(),
+        banco_horas_saldo: empForm.banco_horas_saldo || 0,
+        folgas_trabalhadas: empForm.folgas_trabalhadas || 0,
+        data_admissao: empForm.data_admissao || null,
+        data_desligamento: finalDataDesligamento || null,
+        status: empForm.status,
+        observacoes: empForm.observacoes || '',
+        beneficios: empForm.beneficios,
+      }
+
+      // Requisito 7: Mudança de cargo no formato "de > para" guardado no histórico
       if (editingEmp) {
-        await pb.collection('employees').update(editingEmp.id, empForm)
-        toast({ title: 'Funcionário atualizado!' })
+        const cargoAntigo = (editingEmp.cargo || '').trim()
+        const cargoNovo = empForm.cargo.trim()
+
+        if (cargoAntigo && cargoNovo && cargoAntigo.toLowerCase() !== cargoNovo.toLowerCase()) {
+          const historicoExistente: HistoricoCargo[] = Array.isArray(editingEmp.historico_cargos)
+            ? [...editingEmp.historico_cargos]
+            : []
+
+          const novaMudanca: HistoricoCargo = {
+            id: Math.random().toString(36).substring(2, 9),
+            data: new Date().toISOString().split('T')[0],
+            cargo_de: cargoAntigo,
+            cargo_para: cargoNovo,
+            observacao: `Alterado em ${new Date().toLocaleDateString('pt-BR')}`,
+          }
+
+          payload.historico_cargos = [...historicoExistente, novaMudanca]
+        }
+
+        await pb.collection('employees').update(editingEmp.id, payload)
+        toast({ title: 'Funcionário atualizado com sucesso!' })
       } else {
-        await pb.collection('employees').create(empForm)
+        await pb.collection('employees').create(payload)
         toast({ title: 'Funcionário cadastrado com sucesso!' })
       }
+
       setEmpDialogOpen(false)
       loadData()
     } catch (err: any) {
-      toast({ title: 'Erro ao salvar', description: err?.message, variant: 'destructive' })
+      console.error(err)
+      toast({
+        title: 'Erro ao salvar funcionário',
+        description: err?.message || 'Verifique os dados informados.',
+        variant: 'destructive',
+      })
     }
+  }
+
+  // Alteração rápida de status na listagem (Requisito 5)
+  const handleQuickStatusChange = async (emp: EmployeeModel, newStatus: EmployeeStatus) => {
+    try {
+      const updateData: any = { status: newStatus }
+      if (newStatus === 'Desligado' && !emp.data_desligamento) {
+        updateData.data_desligamento = new Date().toISOString().split('T')[0]
+      }
+      await pb.collection('employees').update(emp.id, updateData)
+      toast({
+        title: 'Status atualizado',
+        description: `${emp.nome} agora está "${newStatus}".`,
+      })
+      // Atualiza localmente
+      setEmployees((prev) => prev.map((e) => (e.id === emp.id ? { ...e, ...updateData } : e)))
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao atualizar status',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    }
+  }
+
+  // ==========================================
+  // HANDLERS: SANÇÃO ADMINISTRATIVA (Requisito 8)
+  // ==========================================
+  const handleOpenSancao = (emp: EmployeeModel) => {
+    setSelectedEmpForSancao(emp)
+    setSancaoForm({
+      tipo: 'Advertência Verbal',
+      data: new Date().toISOString().split('T')[0],
+      motivo: '',
+      duracao: '',
+    })
+    setSancaoDialogOpen(true)
+  }
+
+  const handleSaveSancao = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedEmpForSancao) return
+
+    if (!sancaoForm.motivo.trim()) {
+      toast({
+        title: 'Atenção',
+        description: 'Informe o motivo da sanção administrativa.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    if (sancaoForm.tipo === 'Suspensão' && !sancaoForm.duracao.trim()) {
+      toast({
+        title: 'Atenção',
+        description: 'Informe a duração da suspensão (ex: 3 dias).',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    try {
+      const sancoesAtuais: SancaoAdministrativa[] = Array.isArray(selectedEmpForSancao.sancoes)
+        ? [...selectedEmpForSancao.sancoes]
+        : []
+
+      const novaSancao: SancaoAdministrativa = {
+        id: Math.random().toString(36).substring(2, 9),
+        tipo: sancaoForm.tipo,
+        data: sancaoForm.data,
+        motivo: sancaoForm.motivo.trim(),
+        duracao: sancaoForm.tipo === 'Suspensão' ? sancaoForm.duracao.trim() : undefined,
+        registrado_em: new Date().toISOString(),
+      }
+
+      const updateData: any = {
+        sancoes: [...sancoesAtuais, novaSancao],
+      }
+
+      // Se a sanção for Demissão (com ou sem justa causa), atualiza automaticamente o status do funcionário para "Desligado"
+      if (
+        sancaoForm.tipo === 'Demissão com Justa Causa' ||
+        sancaoForm.tipo === 'Demissão sem Justa Causa'
+      ) {
+        updateData.status = 'Desligado'
+        if (!selectedEmpForSancao.data_desligamento) {
+          updateData.data_desligamento = sancaoForm.data
+        }
+      }
+
+      await pb.collection('employees').update(selectedEmpForSancao.id, updateData)
+      toast({
+        title: 'Sanção Administrativa registrada!',
+        description: `Registrado: ${sancaoForm.tipo} para ${selectedEmpForSancao.nome}.`,
+      })
+      setSancaoDialogOpen(false)
+      loadData()
+    } catch (err: any) {
+      console.error(err)
+      toast({
+        title: 'Erro ao registrar sanção',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    }
+  }
+
+  // ==========================================
+  // HANDLERS: FÉRIAS (Requisito 9)
+  // ==========================================
+  const handleOpenFerias = (emp: EmployeeModel) => {
+    setSelectedEmpForFerias(emp)
+    const calc = calculateCltVacation(emp.data_admissao)
+    const today = new Date().toISOString().split('T')[0]
+
+    setFeriasForm({
+      data_inicio: today,
+      data_fim: '',
+      dias: 30,
+      status: 'Programada',
+      observacao: calc
+        ? `Prazo CLT: até ${formatDate(calc.prazoLimiteGozo)} (Aquisitivo: ${formatDate(calc.periodoAquisitivoInicio)} a ${formatDate(calc.periodoAquisitivoFim)})`
+        : '',
+    })
+    setFeriasDialogOpen(true)
+  }
+
+  const handleSaveFerias = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedEmpForFerias) return
+
+    if (!feriasForm.data_inicio) {
+      toast({
+        title: 'Atenção',
+        description: 'Informe a data de início das férias.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    try {
+      const calc = calculateCltVacation(selectedEmpForFerias.data_admissao)
+      const feriasAtuais: FeriasItem[] = Array.isArray(selectedEmpForFerias.historico_ferias)
+        ? [...selectedEmpForFerias.historico_ferias]
+        : []
+
+      // Calcular data fim se não informada explicitamente
+      let dFim = feriasForm.data_fim
+      if (!dFim && feriasForm.data_inicio && feriasForm.dias) {
+        const dt = new Date(feriasForm.data_inicio)
+        dt.setDate(dt.getDate() + (feriasForm.dias - 1))
+        dFim = dt.toISOString().split('T')[0]
+      }
+
+      const novoItem: FeriasItem = {
+        id: Math.random().toString(36).substring(2, 9),
+        data_inicio: feriasForm.data_inicio,
+        data_fim: dFim || feriasForm.data_inicio,
+        dias: feriasForm.dias,
+        status: feriasForm.status,
+        observacao: feriasForm.observacao,
+        periodo_aquisitivo_inicio: calc?.periodoAquisitivoInicio,
+        periodo_aquisitivo_fim: calc?.periodoAquisitivoFim,
+        prazo_limite_gozo: calc?.prazoLimiteGozo,
+      }
+
+      const updatePayload: any = {
+        historico_ferias: [...feriasAtuais, novoItem],
+      }
+
+      // Se status for Concedida, pode atualizar o status atual do funcionário para "Férias"
+      if (feriasForm.status === 'Concedida') {
+        updatePayload.status = 'Férias'
+      }
+
+      await pb.collection('employees').update(selectedEmpForFerias.id, updatePayload)
+      toast({
+        title: 'Férias programadas com sucesso!',
+        description: `${feriasForm.dias} dias registrados para ${selectedEmpForFerias.nome}.`,
+      })
+      setFeriasDialogOpen(false)
+      loadData()
+    } catch (err: any) {
+      console.error(err)
+      toast({
+        title: 'Erro ao programar férias',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    }
+  }
+
+  // ==========================================
+  // HANDLERS: CURSOS / TREINAMENTOS (Requisitos 2, 3, 4)
+  // ==========================================
+  const handleOpenCourseDialog = (course?: EmployeeCourseModel) => {
+    if (course) {
+      setEditingCourse(course)
+      setCourseForm({
+        funcionario: course.funcionario,
+        nome_curso: course.nome_curso,
+        instituicao: course.instituicao || '',
+        data_conclusao: course.data_conclusao ? course.data_conclusao.split('T')[0] : '',
+        data_validade: course.data_validade ? course.data_validade.split('T')[0] : '',
+        carga_horaria: course.carga_horaria || 16,
+        numero_certificado: course.numero_certificado || '',
+        status: course.status || 'Válido',
+        observacoes: course.observacoes || '',
+      })
+    } else {
+      setEditingCourse(null)
+      setCourseForm({
+        funcionario: employees.length > 0 ? employees[0].id : '',
+        nome_curso: '',
+        instituicao: '',
+        data_conclusao: new Date().toISOString().split('T')[0],
+        data_validade: '',
+        carga_horaria: 16,
+        numero_certificado: '',
+        status: 'Válido',
+        observacoes: '',
+      })
+    }
+    setCourseDialogOpen(true)
   }
 
   const handleSaveCourse = async (e: React.FormEvent) => {
@@ -187,135 +656,496 @@ export default function EmployeesModule() {
         }
       }
 
-      await pb.collection('employee_courses').create({
+      const payload = {
         ...courseForm,
         status: st,
-      })
-      toast({ title: 'Curso/Treinamento registrado com sucesso!' })
+      }
+
+      if (editingCourse) {
+        // Requisito 4: Adicionar botão "Editar/Atualizar" para cada linha de curso da listagem
+        await pb.collection('employee_courses').update(editingCourse.id, payload)
+        toast({ title: 'Curso / Treinamento atualizado com sucesso!' })
+      } else {
+        await pb.collection('employee_courses').create(payload)
+        toast({ title: 'Curso / Treinamento registrado com sucesso!' })
+      }
+
       setCourseDialogOpen(false)
       loadData()
     } catch (err: any) {
-      toast({ title: 'Erro ao salvar curso', description: err?.message, variant: 'destructive' })
+      toast({
+        title: 'Erro ao salvar curso',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    }
+  }
+
+  const handleDeleteCourse = async (courseId: string) => {
+    if (!window.confirm('Tem certeza que deseja excluir este registro de curso?')) return
+    try {
+      await pb.collection('employee_courses').delete(courseId)
+      toast({ title: 'Curso excluído com sucesso.' })
+      loadData()
+    } catch (err: any) {
+      toast({ title: 'Erro ao excluir', description: err?.message, variant: 'destructive' })
     }
   }
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {/* CABEÇALHO DA ÁREA (Requisito 1: Área de Funcionários) */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <Users className="h-5 w-5 text-blue-900" /> Gestão de Funcionários & Equipe (Item 20)
+          <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
+            <span>Início</span>
+            <span>/</span>
+            <span className="font-semibold text-slate-800">Área de Funcionários</span>
+          </div>
+          <h2 className="text-xl lg:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+            <Users className="h-6 w-6 text-blue-900" /> Área de Funcionários
           </h2>
-          <p className="text-xs text-slate-500">
-            Controle de jornada, horas extras, folgas trabalhadas e validade de certificações
-            técnicas (NR-10, NR-35 etc).
+          <p className="text-xs text-slate-500 mt-0.5">
+            Gestão completa da equipe, histórico de cargos, férias (CLT), sanções administrativas,
+            benefícios e controle de certificações técnicas.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* Botões de Ação Principais (Requisito 2 e Requisito 3) */}
+        <div className="flex items-center flex-wrap gap-2">
+          {/* Requisito 2: manter o botão "Cursos / Treinamentos" */}
+          <Button
+            size="sm"
+            variant={activeTab === 'cursos' ? 'default' : 'outline'}
+            onClick={() => setActiveTab('cursos')}
+            className={`text-xs font-semibold ${
+              activeTab === 'cursos'
+                ? 'bg-blue-900 text-white'
+                : 'border-blue-900 text-blue-900 hover:bg-blue-50'
+            }`}
+          >
+            <Award className="mr-1.5 h-3.5 w-3.5" /> Cursos / Treinamentos
+          </Button>
+
+          {/* Requisito 3: Dentro da área de cursos (e acessível globalmente), o botão "Registrar Curso / Treinamento" */}
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setCourseDialogOpen(true)}
-            className="text-xs font-medium border-blue-900 text-blue-900 hover:bg-blue-50"
+            onClick={() => {
+              setActiveTab('cursos')
+              handleOpenCourseDialog()
+            }}
+            className="text-xs font-medium border-emerald-700 text-emerald-800 hover:bg-emerald-50 bg-white"
           >
-            <Award className="mr-1.5 h-3.5 w-3.5 text-blue-900" /> Registrar Curso / Treinamento
+            <Plus className="mr-1.5 h-3.5 w-3.5 text-emerald-700" /> Registrar Curso / Treinamento
           </Button>
+
+          {/* Botão Novo Funcionário */}
           <Button
             size="sm"
             onClick={() => handleOpenEmpDialog()}
-            className="bg-blue-900 hover:bg-blue-950 text-white font-medium text-xs"
+            className="bg-blue-900 hover:bg-blue-950 text-white font-semibold text-xs shadow-sm"
           >
             <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Funcionário
           </Button>
         </div>
       </div>
 
-      <Tabs defaultValue="funcionarios" className="w-full">
-        <TabsList className="bg-slate-100 p-1">
-          <TabsTrigger value="funcionarios" className="text-xs">
-            Funcionários ({employees.length})
-          </TabsTrigger>
-          <TabsTrigger value="cursos" className="text-xs">
-            Cursos & Treinamentos ({courses.length})
-          </TabsTrigger>
-        </TabsList>
+      {/* CARDS COM MÉTRICAS RÁPIDAS DE STATUS (Requisito 5 e 6) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Card
+          onClick={() => setStatusFilter('Todos')}
+          className={`cursor-pointer transition-all border ${
+            statusFilter === 'Todos'
+              ? 'border-blue-600 bg-blue-50/50 shadow-xs'
+              : 'border-slate-200 hover:bg-slate-50/60'
+          }`}
+        >
+          <CardContent className="p-3">
+            <div className="text-[11px] font-medium text-slate-500 uppercase">
+              Total de Funcionários
+            </div>
+            <div className="text-xl font-bold text-slate-900 mt-0.5">{statusCounts.total}</div>
+          </CardContent>
+        </Card>
 
-        {/* TAB FUNCIONÁRIOS */}
-        <TabsContent value="funcionarios" className="pt-4">
-          <Card className="border-slate-200 shadow-sm">
+        <Card
+          onClick={() => setStatusFilter('Ativo')}
+          className={`cursor-pointer transition-all border ${
+            statusFilter === 'Ativo'
+              ? 'border-emerald-600 bg-emerald-50/60 shadow-xs'
+              : 'border-slate-200 hover:bg-slate-50/60'
+          }`}
+        >
+          <CardContent className="p-3">
+            <div className="text-[11px] font-medium text-emerald-700 uppercase flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-emerald-500 inline-block" /> Ativo
+            </div>
+            <div className="text-xl font-bold text-emerald-900 mt-0.5">{statusCounts.ativo}</div>
+          </CardContent>
+        </Card>
+
+        <Card
+          onClick={() => setStatusFilter('Férias')}
+          className={`cursor-pointer transition-all border ${
+            statusFilter === 'Férias'
+              ? 'border-amber-600 bg-amber-50/60 shadow-xs'
+              : 'border-slate-200 hover:bg-slate-50/60'
+          }`}
+        >
+          <CardContent className="p-3">
+            <div className="text-[11px] font-medium text-amber-700 uppercase flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-amber-500 inline-block" /> Férias
+            </div>
+            <div className="text-xl font-bold text-amber-900 mt-0.5">{statusCounts.ferias}</div>
+          </CardContent>
+        </Card>
+
+        <Card
+          onClick={() => setStatusFilter('Desligado')}
+          className={`cursor-pointer transition-all border ${
+            statusFilter === 'Desligado'
+              ? 'border-rose-600 bg-rose-50/60 shadow-xs'
+              : 'border-slate-200 hover:bg-slate-50/60'
+          }`}
+        >
+          <CardContent className="p-3">
+            <div className="text-[11px] font-medium text-rose-700 uppercase flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-rose-500 inline-block" /> Desligado
+            </div>
+            <div className="text-xl font-bold text-rose-900 mt-0.5">{statusCounts.desligado}</div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* TABS PRINCIPAIS */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(val: any) => setActiveTab(val)}
+        className="w-full space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <TabsList className="bg-slate-100 p-1 w-full sm:w-auto">
+            <TabsTrigger value="funcionarios" className="text-xs font-semibold px-4">
+              <Users className="h-3.5 w-3.5 mr-1.5" /> Funcionários ({filteredEmployees.length})
+            </TabsTrigger>
+            <TabsTrigger value="cursos" className="text-xs font-semibold px-4">
+              <Award className="h-3.5 w-3.5 mr-1.5" /> Cursos & Treinamentos ({courses.length})
+            </TabsTrigger>
+          </TabsList>
+
+          {/* Requisito 6: Botão de filtro por status na listagem com opções Ativo, Férias, Desligado e Todos */}
+          {activeTab === 'funcionarios' && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg p-1 text-xs">
+                <Filter className="h-3.5 w-3.5 text-slate-400 ml-1.5 mr-0.5" />
+                <span className="text-[11px] font-medium text-slate-500 mr-1">Status:</span>
+                {(['Todos', 'Ativo', 'Férias', 'Desligado'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(st)}
+                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                      statusFilter === st
+                        ? st === 'Ativo'
+                          ? 'bg-emerald-600 text-white'
+                          : st === 'Férias'
+                            ? 'bg-amber-600 text-white'
+                            : st === 'Desligado'
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-blue-900 text-white'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+
+              <Input
+                placeholder="Buscar funcionário ou cargo..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="h-8 text-xs w-48 lg:w-60 bg-white"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* ========================================================= */}
+        {/* TAB 1: LISTAGEM DE FUNCIONÁRIOS */}
+        {/* ========================================================= */}
+        <TabsContent value="funcionarios" className="m-0 space-y-4">
+          <Card className="border-slate-200 shadow-sm overflow-hidden">
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                  <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                     <tr>
-                      <th className="px-4 py-3">Nome / Cargo</th>
-                      <th className="px-4 py-3">Contrato & Jornada</th>
-                      <th className="px-4 py-3 text-center">Banco de Horas</th>
-                      <th className="px-4 py-3 text-center">Folgas Trabalhadas</th>
-                      <th className="px-4 py-3 text-right">Salário Base</th>
+                      <th className="px-4 py-3">Funcionário / Cargo</th>
+                      <th className="px-4 py-3">Datas (Admissão / Saída)</th>
+                      <th className="px-4 py-3">Controle de Férias (CLT)</th>
+                      <th className="px-4 py-3">Benefícios & Histórico</th>
                       <th className="px-4 py-3 text-center">Status</th>
                       <th className="px-4 py-3 text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {employees.map((emp) => (
-                      <tr key={emp.id} className="hover:bg-slate-50/80">
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-slate-900">{emp.nome}</div>
-                          <div className="text-[11px] text-slate-500">{emp.cargo}</div>
-                          {emp.cpf && (
-                            <div className="text-[10px] font-mono text-slate-400">
-                              {formatCPFCNPJ(emp.cpf)}
+                    {filteredEmployees.map((emp) => {
+                      const vacationCalc = calculateCltVacation(emp.data_admissao)
+                      const isDesligado = emp.status === 'Desligado'
+                      const isFerias = emp.status === 'Férias'
+                      const sancoesCount = Array.isArray(emp.sancoes) ? emp.sancoes.length : 0
+                      const historicoCargoCount = Array.isArray(emp.historico_cargos)
+                        ? emp.historico_cargos.length
+                        : 0
+                      const beneficiosList = Array.isArray(emp.beneficios) ? emp.beneficios : []
+
+                      return (
+                        <tr
+                          key={emp.id}
+                          className={`hover:bg-slate-50/80 transition-colors ${
+                            isDesligado ? 'bg-slate-50/60 opacity-80' : ''
+                          }`}
+                        >
+                          {/* Nome e Cargo */}
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <div className="font-semibold text-slate-900 text-sm">{emp.nome}</div>
+                              {isDesligado && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] bg-rose-50 text-rose-700 border-rose-200 font-medium"
+                                >
+                                  Desligado
+                                </Badge>
+                              )}
                             </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 space-y-0.5">
-                          <Badge variant="outline" className="border-slate-300">
-                            {emp.tipo_contrato || 'CLT'} — {emp.jornada_semanal || 44}h/sem
-                          </Badge>
-                          <div className="text-[10px] text-slate-400">{emp.horario_trabalho}</div>
-                        </td>
-                        <td className="px-4 py-3 text-center font-mono">
-                          <span
-                            className={`px-2 py-0.5 rounded font-bold ${
-                              (emp.banco_horas_saldo || 0) > 0
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            {(emp.banco_horas_saldo || 0) > 0 ? `+${emp.banco_horas_saldo}h` : '0h'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-center font-mono font-bold text-slate-800">
-                          {emp.folgas_trabalhadas || 0} dia(s)
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono font-medium text-slate-800">
-                          {emp.salario_base ? formatCurrency(emp.salario_base) : '-'}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          <Badge
-                            className={
-                              emp.status === 'Ativo'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-slate-100 text-slate-600'
-                            }
-                          >
-                            {emp.status}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleOpenEmpDialog(emp)}
-                            className="text-xs text-blue-900 hover:text-blue-950 font-medium"
-                          >
-                            Editar
-                          </Button>
+                            <div className="text-[11px] font-medium text-blue-900 mt-0.5">
+                              {emp.cargo}
+                            </div>
+                            <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
+                              {emp.cpf && (
+                                <span className="font-mono">{formatCPFCNPJ(emp.cpf)}</span>
+                              )}
+                              {emp.tipo_contrato && <span>• {emp.tipo_contrato}</span>}
+                            </div>
+                          </td>
+
+                          {/* Datas: Admissão e Desligamento (Requisito 7) */}
+                          <td className="px-4 py-3 space-y-1">
+                            <div className="text-[11px]">
+                              <span className="text-slate-400 font-medium">Admissão: </span>
+                              <span className="font-semibold text-slate-800">
+                                {emp.data_admissao ? formatDate(emp.data_admissao) : '-'}
+                              </span>
+                            </div>
+                            {emp.data_desligamento ? (
+                              <div className="text-[11px] text-rose-700">
+                                <span className="font-medium text-slate-400">Desligamento: </span>
+                                <span className="font-semibold font-mono">
+                                  {formatDate(emp.data_desligamento)}
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="text-[10px] text-slate-400">Contrato ativo</div>
+                            )}
+                          </td>
+
+                          {/* Controle de Férias CLT (Requisito 9) */}
+                          <td className="px-4 py-3">
+                            {vacationCalc && !isDesligado ? (
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-1.5">
+                                  <Palmtree className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                  <span className="text-[11px] font-medium text-slate-700">
+                                    Limite gozo:
+                                  </span>
+                                  <span
+                                    className={`font-semibold font-mono ${
+                                      vacationCalc.isVencido
+                                        ? 'text-rose-700 bg-rose-50 px-1 rounded'
+                                        : vacationCalc.isAlertaProximo
+                                          ? 'text-amber-800 bg-amber-50 px-1 rounded'
+                                          : 'text-slate-900'
+                                    }`}
+                                  >
+                                    {formatDate(vacationCalc.prazoLimiteGozo)}
+                                  </span>
+                                </div>
+
+                                {vacationCalc.isVencido ? (
+                                  <Badge className="bg-rose-100 text-rose-800 text-[10px] hover:bg-rose-100">
+                                    Atenção: Prazo CLT Vencido
+                                  </Badge>
+                                ) : vacationCalc.isAlertaProximo ? (
+                                  <Badge className="bg-amber-100 text-amber-900 text-[10px] hover:bg-amber-100">
+                                    Vence em {vacationCalc.diasRestantesParaLimite} dias
+                                  </Badge>
+                                ) : (
+                                  <span className="text-[10px] text-slate-400 block">
+                                    Restam {vacationCalc.diasRestantesParaLimite} dias para o gozo
+                                  </span>
+                                )}
+                              </div>
+                            ) : isDesligado ? (
+                              <span className="text-slate-400 text-[11px]">
+                                Rescisão finalizada
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 text-[11px]">
+                                Sem data de admissão
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Benefícios e Histórico rápido */}
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap gap-1 max-w-[220px]">
+                              {beneficiosList.length > 0 ? (
+                                beneficiosList.map((b) => (
+                                  <Badge
+                                    key={b.id || b.tipo}
+                                    variant="outline"
+                                    className="text-[10px] bg-blue-50/50 text-blue-900 border-blue-200"
+                                  >
+                                    {b.tipo}
+                                  </Badge>
+                                ))
+                              ) : (
+                                <span className="text-[10px] text-slate-400">Nenhum benefício</span>
+                              )}
+                            </div>
+
+                            {/* Tags de histórico de cargos e sanções */}
+                            <div className="flex items-center gap-2 mt-1 text-[10px]">
+                              {historicoCargoCount > 0 && (
+                                <span className="text-slate-500 font-medium flex items-center gap-0.5">
+                                  <History className="h-3 w-3 text-slate-400" />
+                                  {historicoCargoCount} cargo(s) ant.
+                                </span>
+                              )}
+                              {sancoesCount > 0 && (
+                                <span className="text-rose-700 font-medium flex items-center gap-0.5 bg-rose-50 px-1 rounded">
+                                  <ShieldAlert className="h-3 w-3 text-rose-600" />
+                                  {sancoesCount} sanção(ões)
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Status do Funcionário Editável (Requisito 5: Ativo, Férias, Desligado) */}
+                          <td className="px-4 py-3 text-center">
+                            <Select
+                              value={
+                                emp.status === 'Férias' || emp.status === 'Desligado'
+                                  ? emp.status
+                                  : 'Ativo'
+                              }
+                              onValueChange={(val: EmployeeStatus) =>
+                                handleQuickStatusChange(emp, val)
+                              }
+                            >
+                              <SelectTrigger
+                                className={`h-7 text-xs font-semibold px-2 border ${
+                                  emp.status === 'Ativo'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                    : emp.status === 'Férias'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                      : 'bg-rose-50 text-rose-800 border-rose-300'
+                                }`}
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem
+                                  value="Ativo"
+                                  className="text-xs text-emerald-700 font-medium"
+                                >
+                                  Ativo
+                                </SelectItem>
+                                <SelectItem
+                                  value="Férias"
+                                  className="text-xs text-amber-700 font-medium"
+                                >
+                                  Férias
+                                </SelectItem>
+                                <SelectItem
+                                  value="Desligado"
+                                  className="text-xs text-rose-700 font-medium"
+                                >
+                                  Desligado
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </td>
+
+                          {/* Ações da linha do Funcionário */}
+                          <td className="px-4 py-3 text-right">
+                            <div className="flex items-center justify-end gap-1 flex-wrap">
+                              {/* Requisito 8: Botão "Sanção Administrativa" */}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenSancao(emp)}
+                                className="h-7 px-2 text-[11px] font-medium text-rose-700 border-rose-200 hover:bg-rose-50"
+                                title="Aplicar Sanção Administrativa"
+                              >
+                                <ShieldAlert className="h-3 w-3 mr-1 text-rose-600" />
+                                Sanção
+                              </Button>
+
+                              {/* Requisito 9: Botão de Férias */}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenFerias(emp)}
+                                className="h-7 px-2 text-[11px] font-medium text-amber-800 border-amber-200 hover:bg-amber-50"
+                                title="Controle de Férias CLT"
+                              >
+                                <Palmtree className="h-3 w-3 mr-1 text-amber-600" />
+                                Férias
+                              </Button>
+
+                              {/* Ver detalhes e histórico */}
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setSelectedEmpForDetails(emp)
+                                  setDetailsDialogOpen(true)
+                                }}
+                                className="h-7 px-2 text-[11px] text-slate-700 hover:bg-slate-100"
+                                title="Ver Histórico Completo"
+                              >
+                                <History className="h-3 w-3 mr-1 text-slate-500" />
+                                Histórico
+                              </Button>
+
+                              {/* Editar dados gerais */}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenEmpDialog(emp)}
+                                className="h-7 px-2 text-[11px] text-blue-900 border-blue-900/40 hover:bg-blue-50 font-medium"
+                              >
+                                <Edit2 className="h-3 w-3 mr-1" />
+                                Editar
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+
+                    {filteredEmployees.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-12 text-center text-slate-400">
+                          <Users className="h-8 w-8 mx-auto text-slate-300 mb-2" />
+                          Nenhum funcionário encontrado com os filtros atuais.
                         </td>
                       </tr>
-                    ))}
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -323,20 +1153,45 @@ export default function EmployeesModule() {
           </Card>
         </TabsContent>
 
-        {/* TAB CURSOS E TREINAMENTOS */}
-        <TabsContent value="cursos" className="pt-4">
-          <Card className="border-slate-200 shadow-sm">
+        {/* ========================================================= */}
+        {/* TAB 2: SEÇÃO DE CURSOS / TREINAMENTOS (Requisitos 2, 3, 4) */}
+        {/* ========================================================= */}
+        <TabsContent value="cursos" className="m-0 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-lg border border-slate-200">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Award className="h-5 w-5 text-blue-900" /> Gestão de Cursos & Certificações
+                Técnicas
+              </h3>
+              <p className="text-xs text-slate-500">
+                Monitore reciclagens e validades de normas regulamentadoras (NR-10, NR-35, CFTV,
+                etc).
+              </p>
+            </div>
+
+            {/* Requisito 3: Dentro da área de cursos, colocar o botão "Registrar Curso / Treinamento" */}
+            <Button
+              size="sm"
+              onClick={() => handleOpenCourseDialog()}
+              className="bg-blue-900 hover:bg-blue-950 text-white font-medium text-xs shadow-xs"
+            >
+              <Plus className="mr-1.5 h-3.5 w-3.5" /> Registrar Curso / Treinamento
+            </Button>
+          </div>
+
+          <Card className="border-slate-200 shadow-sm overflow-hidden">
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                  <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                     <tr>
                       <th className="px-4 py-3">Funcionário</th>
                       <th className="px-4 py-3">Curso / Treinamento</th>
                       <th className="px-4 py-3">Instituição</th>
                       <th className="px-4 py-3">Conclusão</th>
-                      <th className="px-4 py-3">Validade do Curso</th>
+                      <th className="px-4 py-3">Validade</th>
                       <th className="px-4 py-3 text-center">Status Validade</th>
+                      <th className="px-4 py-3 text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -346,12 +1201,22 @@ export default function EmployeesModule() {
                         <tr key={c.id} className="hover:bg-slate-50/80">
                           <td className="px-4 py-3 font-semibold text-slate-900">
                             {c.expand?.funcionario?.nome || '-'}
+                            {c.expand?.funcionario?.cargo && (
+                              <div className="text-[10px] text-slate-400 font-normal">
+                                {c.expand?.funcionario?.cargo}
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3">
                             <div className="font-bold text-blue-900">{c.nome_curso}</div>
                             {c.carga_horaria && (
                               <div className="text-[10px] text-slate-400">
-                                {c.carga_horaria} horas
+                                Carga horária: {c.carga_horaria}h
+                              </div>
+                            )}
+                            {c.numero_certificado && (
+                              <div className="text-[10px] font-mono text-slate-400">
+                                Cert.: {c.numero_certificado}
                               </div>
                             )}
                           </td>
@@ -381,12 +1246,35 @@ export default function EmployeesModule() {
                               {isExpired ? 'Vencido' : c.status || 'Válido'}
                             </Badge>
                           </td>
+
+                          {/* Requisito 4: botão "Editar/Atualizar" para cada linha de curso da listagem */}
+                          <td className="px-4 py-3 text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenCourseDialog(c)}
+                                className="h-7 px-2 text-xs text-blue-900 border-blue-200 hover:bg-blue-50 font-medium"
+                              >
+                                <Edit2 className="h-3 w-3 mr-1" /> Editar/Atualizar
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleDeleteCourse(c.id)}
+                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                                title="Excluir curso"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </td>
                         </tr>
                       )
                     })}
                     {courses.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="py-8 text-center text-slate-400">
+                        <td colSpan={7} className="py-12 text-center text-slate-400">
                           Nenhum treinamento ou curso técnico cadastrado.
                         </td>
                       </tr>
@@ -399,29 +1287,41 @@ export default function EmployeesModule() {
         </TabsContent>
       </Tabs>
 
-      {/* Dialog Funcionário */}
+      {/* ========================================================= */}
+      {/* DIALOG: CADASTRO / EDIÇÃO DE FUNCIONÁRIO (Requisitos 5, 7, 9, 10) */}
+      {/* ========================================================= */}
       <Dialog open={empDialogOpen} onOpenChange={setEmpDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Users className="h-5 w-5 text-blue-900" />
               {editingEmp ? 'Editar Funcionário' : 'Novo Funcionário'}
             </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Preencha os dados do colaborador, dados contratuais, datas de admissão/desligamento e
+              benefícios.
+            </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSaveEmp} className="space-y-4 pt-2">
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">Nome Completo *</Label>
-              <Input
-                value={empForm.nome}
-                onChange={(e) => setEmpForm({ ...empForm, nome: e.target.value })}
-                placeholder="Ex: Carlos Eduardo da Silva"
-                required
-                className="h-9 text-xs"
-              />
-            </div>
 
-            <div className="grid grid-cols-2 gap-3">
+          <form onSubmit={handleSaveEmp} className="space-y-4 pt-2">
+            {/* Dados Pessoais & Cargo */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1 sm:col-span-2">
+                <Label className="text-xs font-semibold text-slate-700">Nome Completo *</Label>
+                <Input
+                  value={empForm.nome}
+                  onChange={(e) => setEmpForm({ ...empForm, nome: e.target.value })}
+                  placeholder="Ex: Carlos Eduardo da Silva"
+                  required
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              {/* Cargo com indicação do formato De > Para se em edição (Requisito 7) */}
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">Cargo / Função *</Label>
+                <Label className="text-xs font-semibold text-slate-700">
+                  Cargo / Função Atual *
+                </Label>
                 <Input
                   value={empForm.cargo}
                   onChange={(e) => setEmpForm({ ...empForm, cargo: e.target.value })}
@@ -429,8 +1329,37 @@ export default function EmployeesModule() {
                   required
                   className="h-9 text-xs"
                 />
+                {editingEmp && editingEmp.cargo !== empForm.cargo && (
+                  <p className="text-[10px] text-amber-700 font-medium">
+                    Mudança detectada: "{editingEmp.cargo}" &rarr; "{empForm.cargo}" (será gravada
+                    no histórico de cargos).
+                  </p>
+                )}
               </div>
 
+              {/* Status do funcionário editável: Ativo, Férias, Desligado (Requisito 5) */}
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Status do Funcionário *
+                </Label>
+                <Select
+                  value={empForm.status}
+                  onValueChange={(val: EmployeeStatus) => setEmpForm({ ...empForm, status: val })}
+                >
+                  <SelectTrigger className="h-9 text-xs font-semibold">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Ativo">Ativo</SelectItem>
+                    <SelectItem value="Férias">Férias</SelectItem>
+                    <SelectItem value="Desligado">Desligado</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Documentos & Contato */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold text-slate-700">CPF</Label>
                 <Input
@@ -440,9 +1369,79 @@ export default function EmployeesModule() {
                   className="h-9 text-xs font-mono"
                 />
               </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">RG</Label>
+                <Input
+                  value={empForm.rg}
+                  onChange={(e) => setEmpForm({ ...empForm, rg: e.target.value })}
+                  placeholder="00.000.000-0"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Telefone</Label>
+                <Input
+                  value={empForm.telefone}
+                  onChange={(e) => setEmpForm({ ...empForm, telefone: e.target.value })}
+                  placeholder="(00) 00000-0000"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">E-mail</Label>
+                <Input
+                  type="email"
+                  value={empForm.email}
+                  onChange={(e) => setEmpForm({ ...empForm, email: e.target.value })}
+                  placeholder="email@empresa.com"
+                  className="h-9 text-xs"
+                />
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            {/* Datas do Funcionário: Admissão e Desligamento (Requisito 7) */}
+            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
+              <span className="text-xs font-bold text-slate-900 block flex items-center gap-1.5">
+                <Calendar className="h-4 w-4 text-blue-900" /> Datas Contratuais (Requisito 7 & 9)
+              </span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">Data de Admissão *</Label>
+                  <Input
+                    type="date"
+                    value={empForm.data_admissao}
+                    onChange={(e) => setEmpForm({ ...empForm, data_admissao: e.target.value })}
+                    required
+                    className="h-9 text-xs"
+                  />
+                  <p className="text-[10px] text-slate-400">
+                    Base de cálculo para o período aquisitivo e concessivo de férias (CLT).
+                  </p>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Data de Desligamento
+                  </Label>
+                  <Input
+                    type="date"
+                    value={empForm.data_desligamento}
+                    onChange={(e) => setEmpForm({ ...empForm, data_desligamento: e.target.value })}
+                    className="h-9 text-xs"
+                  />
+                  <p className="text-[10px] text-slate-400">
+                    Obrigatório se o funcionário estiver com status "Desligado".
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Contrato e Jornada */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold text-slate-700">Tipo de Contrato</Label>
                 <Select
@@ -474,56 +1473,131 @@ export default function EmployeesModule() {
                   className="h-9 text-xs"
                 />
               </div>
-            </div>
 
-            <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Horas Extras / Banco (h)
-                </Label>
+                <Label className="text-xs font-semibold text-slate-700">Jornada Semanal (h)</Label>
                 <Input
                   type="number"
-                  step="0.5"
-                  value={empForm.banco_horas_saldo || ''}
+                  value={empForm.jornada_semanal || ''}
                   onChange={(e) =>
-                    setEmpForm({ ...empForm, banco_horas_saldo: parseFloat(e.target.value) || 0 })
+                    setEmpForm({ ...empForm, jornada_semanal: parseInt(e.target.value) || 44 })
                   }
-                  placeholder="0"
+                  placeholder="44"
                   className="h-9 text-xs"
                 />
               </div>
+            </div>
 
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Folgas Trabalhadas (dias)
-                </Label>
-                <Input
-                  type="number"
-                  step="1"
-                  min="0"
-                  value={empForm.folgas_trabalhadas || ''}
-                  onChange={(e) =>
-                    setEmpForm({ ...empForm, folgas_trabalhadas: parseInt(e.target.value) || 0 })
-                  }
-                  placeholder="0"
-                  className="h-9 text-xs"
-                />
+            {/* SEÇÃO DE BENEFÍCIOS (Requisito 10) */}
+            <div className="p-3 bg-blue-50/40 rounded-lg border border-blue-200/60 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                    <Gift className="h-4 w-4 text-blue-800" /> Benefícios do Funcionário (Requisito
+                    10)
+                  </span>
+                  <p className="text-[10px] text-slate-500">
+                    Marque os benefícios concedidos e preencha os campos específicos quando
+                    aplicável.
+                  </p>
+                </div>
+              </div>
+
+              {/* Lista dos tipos EXATOS: VT, VR, Combustível, Ajuda de Custo, Bolsa de Estudo */}
+              <div className="space-y-2">
+                {BENEFICIOS_OPCOES.map((tipo) => {
+                  const item = empForm.beneficios.find((b) => b.tipo === tipo)
+                  const isChecked = !!item
+
+                  return (
+                    <div
+                      key={tipo}
+                      className={`p-2.5 rounded-md border transition-colors ${
+                        isChecked
+                          ? 'bg-white border-blue-300 shadow-2xs'
+                          : 'bg-slate-50/60 border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-800">
+                          <Checkbox
+                            checked={isChecked}
+                            onCheckedChange={() => toggleBeneficio(tipo)}
+                          />
+                          <span>{tipo}</span>
+                        </label>
+
+                        {isChecked && (
+                          <span className="text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded font-medium">
+                            Ativo
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Campos extras conforme Requisito 10:
+                          - Ajuda de Custo com campo "finalidade"
+                          - Bolsa de Estudo com indicação do curso e duração */}
+                      {isChecked && tipo === 'Ajuda de Custo' && (
+                        <div className="mt-2 pt-2 border-t border-slate-100">
+                          <Label className="text-[11px] font-semibold text-slate-700">
+                            Finalidade da Ajuda de Custo *
+                          </Label>
+                          <Input
+                            value={item?.finalidade || ''}
+                            onChange={(e) =>
+                              updateBeneficioField(tipo, 'finalidade', e.target.value)
+                            }
+                            placeholder="Ex: Reembolso de deslocamento operacional / Home office"
+                            className="h-8 text-xs mt-1"
+                          />
+                        </div>
+                      )}
+
+                      {isChecked && tipo === 'Bolsa de Estudo' && (
+                        <div className="mt-2 pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <Label className="text-[11px] font-semibold text-slate-700">
+                              Curso / Formação *
+                            </Label>
+                            <Input
+                              value={item?.curso || ''}
+                              onChange={(e) => updateBeneficioField(tipo, 'curso', e.target.value)}
+                              placeholder="Ex: Engenharia Elétrica / Pós-Graduação"
+                              className="h-8 text-xs mt-1"
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-[11px] font-semibold text-slate-700">
+                              Duração *
+                            </Label>
+                            <Input
+                              value={item?.duracao || ''}
+                              onChange={(e) =>
+                                updateBeneficioField(tipo, 'duracao', e.target.value)
+                              }
+                              placeholder="Ex: 2 anos / 4 semestres"
+                              className="h-8 text-xs mt-1"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             </div>
 
             <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">
-                Horário Padrão de Trabalho
-              </Label>
-              <Input
-                value={empForm.horario_trabalho}
-                onChange={(e) => setEmpForm({ ...empForm, horario_trabalho: e.target.value })}
-                placeholder="Ex: 08:00 às 17:48 (Seg a Sex)"
-                className="h-9 text-xs"
+              <Label className="text-xs font-semibold text-slate-700">Observações Gerais</Label>
+              <Textarea
+                value={empForm.observacoes}
+                onChange={(e) => setEmpForm({ ...empForm, observacoes: e.target.value })}
+                placeholder="Anotações de RH, restrições médicas, etc."
+                className="text-xs h-16"
               />
             </div>
 
-            <DialogFooter className="gap-2 pt-2">
+            <DialogFooter className="gap-2 pt-2 border-t border-slate-100">
               <Button
                 type="button"
                 variant="outline"
@@ -540,14 +1614,21 @@ export default function EmployeesModule() {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Treinamento/Curso */}
+      {/* ========================================================= */}
+      {/* DIALOG: REGISTRAR / EDITAR CURSO (Requisitos 3 e 4) */}
+      {/* ========================================================= */}
       <Dialog open={courseDialogOpen} onOpenChange={setCourseDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Registrar Curso / Certificação
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Award className="h-5 w-5 text-blue-900" />
+              {editingCourse ? 'Editar / Atualizar Curso' : 'Registrar Curso / Treinamento'}
             </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Vincule um treinamento, reciclagem ou certificação técnica a um funcionário.
+            </DialogDescription>
           </DialogHeader>
+
           <form onSubmit={handleSaveCourse} className="space-y-4 pt-2">
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-slate-700">Funcionário *</Label>
@@ -570,12 +1651,12 @@ export default function EmployeesModule() {
 
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-slate-700">
-                Nome do Curso / Norma Técnica *
+                Nome do Curso / Treinamento *
               </Label>
               <Input
                 value={courseForm.nome_curso}
                 onChange={(e) => setCourseForm({ ...courseForm, nome_curso: e.target.value })}
-                placeholder="Ex: NR-10 Segurança em Instalações Elétricas"
+                placeholder="Ex: NR-35 Trabalho em Altura / NR-10 Segurança em Eletricidade"
                 required
                 className="h-9 text-xs"
               />
@@ -588,7 +1669,7 @@ export default function EmployeesModule() {
               <Input
                 value={courseForm.instituicao}
                 onChange={(e) => setCourseForm({ ...courseForm, instituicao: e.target.value })}
-                placeholder="Ex: SENAI / Intelbras ITEC"
+                placeholder="Ex: SENAI / Intelbras ITEC / SGS"
                 className="h-9 text-xs"
               />
             </div>
@@ -616,6 +1697,50 @@ export default function EmployeesModule() {
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Carga Horária (h)</Label>
+                <Input
+                  type="number"
+                  value={courseForm.carga_horaria || ''}
+                  onChange={(e) =>
+                    setCourseForm({ ...courseForm, carga_horaria: parseInt(e.target.value) || 0 })
+                  }
+                  placeholder="16"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Nº do Certificado</Label>
+                <Input
+                  value={courseForm.numero_certificado}
+                  onChange={(e) =>
+                    setCourseForm({ ...courseForm, numero_certificado: e.target.value })
+                  }
+                  placeholder="Ex: CERT-2026-981"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Status da Certificação</Label>
+              <Select
+                value={courseForm.status}
+                onValueChange={(val: any) => setCourseForm({ ...courseForm, status: val })}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Válido">Válido</SelectItem>
+                  <SelectItem value="Reciclagem Pendente">Reciclagem Pendente</SelectItem>
+                  <SelectItem value="Vencido">Vencido</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
             <DialogFooter className="gap-2 pt-2">
               <Button
                 type="button"
@@ -626,10 +1751,457 @@ export default function EmployeesModule() {
                 Cancelar
               </Button>
               <Button type="submit" className="bg-blue-900 hover:bg-blue-950 text-white text-xs">
-                Salvar Curso
+                {editingCourse ? 'Atualizar Curso' : 'Salvar Curso'}
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================= */}
+      {/* DIALOG: SANÇÃO ADMINISTRATIVA (Requisito 8) */}
+      {/* ========================================================= */}
+      <Dialog open={sancaoDialogOpen} onOpenChange={setSancaoDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-rose-900 flex items-center gap-2">
+              <ShieldAlert className="h-5 w-5 text-rose-700" /> Sanção Administrativa
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Funcionário:{' '}
+              <span className="font-semibold text-slate-800">
+                {selectedEmpForSancao?.nome} ({selectedEmpForSancao?.cargo})
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSaveSancao} className="space-y-4 pt-2">
+            {/* Opções EXATAS conforme Requisito 8:
+                Advertência Verbal, Advertência Escrita, Suspensão, Demissão sem Justa Causa, Demissão com Justa Causa */}
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Tipo de Sanção *</Label>
+              <Select
+                value={sancaoForm.tipo}
+                onValueChange={(val: SancaoTipo) => setSancaoForm({ ...sancaoForm, tipo: val })}
+              >
+                <SelectTrigger className="h-9 text-xs font-semibold">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SANCOES_OPCOES.map((opc) => (
+                    <SelectItem key={opc} value={opc}>
+                      {opc}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Data da Ocorrência *</Label>
+              <Input
+                type="date"
+                value={sancaoForm.data}
+                onChange={(e) => setSancaoForm({ ...sancaoForm, data: e.target.value })}
+                required
+                className="h-9 text-xs"
+              />
+            </div>
+
+            {/* Duração se aplica especificamente no caso de Suspensão (ex. dias) conforme Requisito 8 */}
+            {sancaoForm.tipo === 'Suspensão' && (
+              <div className="space-y-1 p-2.5 bg-amber-50 rounded border border-amber-200">
+                <Label className="text-xs font-semibold text-amber-900">
+                  Duração da Suspensão * (ex: 3 dias)
+                </Label>
+                <Input
+                  value={sancaoForm.duracao}
+                  onChange={(e) => setSancaoForm({ ...sancaoForm, duracao: e.target.value })}
+                  placeholder="Ex: 3 dias / 1 semana"
+                  required
+                  className="h-8 text-xs bg-white"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Motivo e Descrição *</Label>
+              <Textarea
+                value={sancaoForm.motivo}
+                onChange={(e) => setSancaoForm({ ...sancaoForm, motivo: e.target.value })}
+                placeholder="Descreva o fato gerador da sanção disciplinar, testemunhas ou cláusulas contratuais infringidas..."
+                required
+                className="text-xs h-24"
+              />
+            </div>
+
+            {(sancaoForm.tipo === 'Demissão sem Justa Causa' ||
+              sancaoForm.tipo === 'Demissão com Justa Causa') && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded text-[11px] text-rose-800 flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                <span>
+                  Ao salvar uma sanção de demissão, o status do funcionário será atualizado para{' '}
+                  <strong>"Desligado"</strong> e a data de desligamento será preenchida.
+                </span>
+              </div>
+            )}
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSancaoDialogOpen(false)}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                className="bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold"
+              >
+                Registrar Sanção Administrativa
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================= */}
+      {/* DIALOG: CONTROLE DE FÉRIAS CLT (Requisito 9) */}
+      {/* ========================================================= */}
+      <Dialog open={feriasDialogOpen} onOpenChange={setFeriasDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-amber-900 flex items-center gap-2">
+              <Palmtree className="h-5 w-5 text-amber-700" /> Programação de Férias (CLT)
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Colaborador:{' '}
+              <span className="font-semibold text-slate-800">{selectedEmpForFerias?.nome}</span>
+            </DialogDescription>
+          </DialogHeader>
+
+          {/* Cálculo do Prazo Limite conforme CLT */}
+          {selectedEmpForFerias && (
+            <div className="p-3 bg-amber-50/70 rounded-lg border border-amber-200 space-y-2 text-xs">
+              {(() => {
+                const calc = calculateCltVacation(selectedEmpForFerias.data_admissao)
+                if (!calc) {
+                  return (
+                    <div className="text-rose-700 font-medium">
+                      O funcionário não possui data de admissão cadastrada para o cálculo CLT.
+                    </div>
+                  )
+                }
+
+                return (
+                  <>
+                    <div className="flex justify-between items-center text-[11px] border-b border-amber-200/60 pb-1">
+                      <span className="text-slate-600">Data de Admissão:</span>
+                      <span className="font-semibold text-slate-900 font-mono">
+                        {formatDate(calc.admissao.toISOString())}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center text-[11px] border-b border-amber-200/60 pb-1">
+                      <span className="text-slate-600">Período Aquisitivo:</span>
+                      <span className="font-semibold text-slate-900 font-mono">
+                        {formatDate(calc.periodoAquisitivoInicio)} até{' '}
+                        {formatDate(calc.periodoAquisitivoFim)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center pt-1 font-semibold">
+                      <span className="text-amber-950">Prazo Limite de Gozo (CLT):</span>
+                      <span
+                        className={`font-mono text-sm ${
+                          calc.isVencido ? 'text-rose-700 font-bold' : 'text-amber-900'
+                        }`}
+                      >
+                        {formatDate(calc.prazoLimiteGozo)}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-amber-900/80">
+                      * Conforme CLT, o gozo deve ocorrer em até 12 meses após o término do período
+                      aquisitivo correspondente.
+                    </p>
+                  </>
+                )
+              })()}
+            </div>
+          )}
+
+          <form onSubmit={handleSaveFerias} className="space-y-4 pt-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Data de Início *</Label>
+                <Input
+                  type="date"
+                  value={feriasForm.data_inicio}
+                  onChange={(e) => setFeriasForm({ ...feriasForm, data_inicio: e.target.value })}
+                  required
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Duração (dias)</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  max="30"
+                  value={feriasForm.dias}
+                  onChange={(e) =>
+                    setFeriasForm({ ...feriasForm, dias: parseInt(e.target.value) || 30 })
+                  }
+                  required
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Status das Férias</Label>
+              <Select
+                value={feriasForm.status}
+                onValueChange={(val: any) => setFeriasForm({ ...feriasForm, status: val })}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Programada">Programada</SelectItem>
+                  <SelectItem value="Concedida">Concedida (Em Gozo)</SelectItem>
+                  <SelectItem value="Cancelada">Cancelada</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Observações / Abono</Label>
+              <Input
+                value={feriasForm.observacao}
+                onChange={(e) => setFeriasForm({ ...feriasForm, observacao: e.target.value })}
+                placeholder="Ex: 20 dias + 10 dias de abono pecuniário"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setFeriasDialogOpen(false)}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                className="bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
+              >
+                Gravar no Histórico de Férias
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================= */}
+      {/* DIALOG: DETALHES & HISTÓRICO COMPLETO DO FUNCIONÁRIO */}
+      {/* ========================================================= */}
+      <Dialog open={detailsDialogOpen} onOpenChange={setDetailsDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <History className="h-5 w-5 text-blue-900" />
+              Histórico do Funcionário — {selectedEmpForDetails?.nome}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Cargo atual:{' '}
+              <span className="font-semibold text-blue-900">{selectedEmpForDetails?.cargo}</span> •
+              Status:{' '}
+              <Badge variant="outline" className="text-[10px] ml-1">
+                {selectedEmpForDetails?.status || 'Ativo'}
+              </Badge>
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-6 pt-2">
+            {/* 1. Histórico de Mudanças de Cargo (Requisito 7) */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider text-slate-500">
+                <ArrowRight className="h-3.5 w-3.5 text-blue-900" /> Mudanças de Cargo (De &gt;
+                Para)
+              </h4>
+              {selectedEmpForDetails?.historico_cargos &&
+              selectedEmpForDetails.historico_cargos.length > 0 ? (
+                <div className="space-y-2">
+                  {selectedEmpForDetails.historico_cargos.map((hc, idx) => (
+                    <div
+                      key={hc.id || idx}
+                      className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs flex items-center justify-between"
+                    >
+                      <div>
+                        <div className="font-semibold text-slate-900 flex items-center gap-2">
+                          <span className="text-slate-500 line-through">{hc.cargo_de}</span>
+                          <span className="text-blue-900 font-bold">&rarr;</span>
+                          <span className="text-blue-900 font-bold">{hc.cargo_para}</span>
+                        </div>
+                        {hc.observacao && (
+                          <div className="text-[10px] text-slate-400 mt-0.5">{hc.observacao}</div>
+                        )}
+                      </div>
+                      <span className="font-mono text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200 text-[11px]">
+                        {formatDate(hc.data)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 italic bg-slate-50 p-2.5 rounded border border-slate-100">
+                  Nenhuma mudança de cargo registrada. O cargo atual é o mesmo desde a contratação.
+                </p>
+              )}
+            </div>
+
+            {/* 2. Histórico de Sanções Administrativas (Requisito 8) */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider text-slate-500">
+                <ShieldAlert className="h-3.5 w-3.5 text-rose-700" /> Sanções Administrativas
+              </h4>
+              {selectedEmpForDetails?.sancoes && selectedEmpForDetails.sancoes.length > 0 ? (
+                <div className="space-y-2">
+                  {selectedEmpForDetails.sancoes.map((sanc, idx) => (
+                    <div
+                      key={sanc.id || idx}
+                      className="p-3 bg-rose-50/60 rounded-lg border border-rose-200 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between">
+                        <Badge className="bg-rose-700 text-white text-[11px] font-semibold">
+                          {sanc.tipo}
+                        </Badge>
+                        <span className="font-mono text-slate-600 text-[11px]">
+                          {formatDate(sanc.data)}
+                        </span>
+                      </div>
+                      {sanc.duracao && (
+                        <div className="text-[11px] text-amber-900 font-semibold">
+                          Duração da Suspensão: {sanc.duracao}
+                        </div>
+                      )}
+                      <p className="text-slate-700 text-[11px] pt-1">
+                        <strong>Motivo:</strong> {sanc.motivo}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 italic bg-slate-50 p-2.5 rounded border border-slate-100">
+                  Nenhuma sanção disciplinar registrada para este colaborador.
+                </p>
+              )}
+            </div>
+
+            {/* 3. Histórico de Férias Concedidas / Programadas (Requisito 9) */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider text-slate-500">
+                <Palmtree className="h-3.5 w-3.5 text-amber-700" /> Histórico de Férias
+              </h4>
+              {selectedEmpForDetails?.historico_ferias &&
+              selectedEmpForDetails.historico_ferias.length > 0 ? (
+                <div className="space-y-2">
+                  {selectedEmpForDetails.historico_ferias.map((fer, idx) => (
+                    <div
+                      key={fer.id || idx}
+                      className="p-2.5 bg-amber-50/50 rounded-lg border border-amber-200 text-xs flex items-center justify-between"
+                    >
+                      <div>
+                        <div className="font-semibold text-slate-900">
+                          {fer.dias} dias — {formatDate(fer.data_inicio)} até{' '}
+                          {formatDate(fer.data_fim)}
+                        </div>
+                        {fer.observacao && (
+                          <div className="text-[10px] text-slate-500">{fer.observacao}</div>
+                        )}
+                        {fer.prazo_limite_gozo && (
+                          <div className="text-[10px] text-amber-900">
+                            Prazo limite CLT: {formatDate(fer.prazo_limite_gozo)}
+                          </div>
+                        )}
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={
+                          fer.status === 'Concedida'
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            : 'bg-amber-100 text-amber-800 border-amber-300'
+                        }
+                      >
+                        {fer.status}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 italic bg-slate-50 p-2.5 rounded border border-slate-100">
+                  Nenhum registro de férias armazenado ainda.
+                </p>
+              )}
+            </div>
+
+            {/* 4. Benefícios Ativos (Requisito 10) */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider text-slate-500">
+                <Gift className="h-3.5 w-3.5 text-blue-800" /> Benefícios Atribuídos
+              </h4>
+              {selectedEmpForDetails?.beneficios && selectedEmpForDetails.beneficios.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {selectedEmpForDetails.beneficios.map((b, idx) => (
+                    <div
+                      key={b.id || idx}
+                      className="p-2.5 bg-blue-50/40 rounded-lg border border-blue-200 text-xs space-y-0.5"
+                    >
+                      <div className="font-bold text-blue-950 flex items-center justify-between">
+                        <span>{b.tipo}</span>
+                        <span className="text-[10px] text-emerald-700 bg-emerald-50 px-1 rounded">
+                          Ativo
+                        </span>
+                      </div>
+                      {b.finalidade && (
+                        <div className="text-[11px] text-slate-600">
+                          <strong>Finalidade:</strong> {b.finalidade}
+                        </div>
+                      )}
+                      {b.curso && (
+                        <div className="text-[11px] text-slate-600">
+                          <strong>Curso:</strong> {b.curso}
+                        </div>
+                      )}
+                      {b.duracao && (
+                        <div className="text-[11px] text-slate-600">
+                          <strong>Duração:</strong> {b.duracao}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 italic bg-slate-50 p-2.5 rounded border border-slate-100">
+                  Nenhum benefício associado a este colaborador.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter className="pt-4 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDetailsDialogOpen(false)}
+              className="text-xs"
+            >
+              Fechar
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T23:22:08.970Z",
+  "generatedAt": "2026-10-09T04:38:41.417Z",
   "collections": [
     {
       "name": "users",
@@ -2853,6 +2853,36 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "data_desligamento",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_cargos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sancoes",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "historico_ferias",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "beneficios",
+          "type": "json",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
