@@ -193,10 +193,11 @@ export interface SancaoAdministrativa {
 
 export interface HistoricoCargo {
   id: string
-  data: string
+  data: string // data real de início do novo cargo
   cargo_de: string
   cargo_para: string
   observacao?: string
+  atualizado_em?: string // timestamp de quando foi editado/criado
 }
 
 export interface FeriasItem {

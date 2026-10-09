@@ -75,6 +75,53 @@ const BENEFICIOS_OPCOES: BeneficioTipo[] = [
   'Bolsa de Estudo',
 ]
 
+/**
+ * Calcula a duração legível em anos, meses e dias entre duas datas
+ */
+function formatRoleDuration(
+  startDateStr: string | null | undefined,
+  endDateStr: string | null | undefined,
+): string {
+  if (!startDateStr) return '—'
+  const start = new Date(startDateStr.split('T')[0] + 'T00:00:00')
+  if (isNaN(start.getTime())) return '—'
+
+  const end = endDateStr ? new Date(endDateStr.split('T')[0] + 'T00:00:00') : new Date()
+  if (isNaN(end.getTime())) return '—'
+
+  if (end < start) {
+    return '0 dias'
+  }
+
+  let years = end.getFullYear() - start.getFullYear()
+  let months = end.getMonth() - start.getMonth()
+  let days = end.getDate() - start.getDate()
+
+  if (days < 0) {
+    months -= 1
+    const prevMonthLastDay = new Date(end.getFullYear(), end.getMonth(), 0).getDate()
+    days += prevMonthLastDay
+  }
+
+  if (months < 0) {
+    years -= 1
+    months += 12
+  }
+
+  const parts: string[] = []
+  if (years > 0) {
+    parts.push(`${years} ${years === 1 ? 'ano' : 'anos'}`)
+  }
+  if (months > 0) {
+    parts.push(`${months} ${months === 1 ? 'mês' : 'meses'}`)
+  }
+  if (days > 0 || parts.length === 0) {
+    parts.push(`${days} ${days === 1 ? 'dia' : 'dias'}`)
+  }
+
+  return parts.join(', ')
+}
+
 export default function EmployeesModule() {
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
   const [courses, setCourses] = useState<EmployeeCourseModel[]>([])
@@ -151,6 +198,7 @@ export default function EmployeesModule() {
     data_desligamento: string
     status: EmployeeStatus
     observacoes: string
+    data_mudanca_cargo: string // Data real (retroativa) caso haja alteração de cargo
     beneficios: BeneficioItem[]
   }>({
     nome: '',
@@ -169,8 +217,132 @@ export default function EmployeesModule() {
     data_desligamento: '',
     status: 'Ativo',
     observacoes: '',
+    data_mudanca_cargo: '',
     beneficios: [],
   })
+
+  // Estado para edição direta de item do histórico de cargos (Requisito 3)
+  const [editingRoleItem, setEditingRoleItem] = useState<{
+    id: string
+    data: string
+    cargo_de: string
+    cargo_para: string
+    observacao: string
+  } | null>(null)
+  const [roleEditDialogOpen, setRoleEditDialogOpen] = useState(false)
+
+  // Handlers para editar item do histórico de cargos
+  const handleOpenEditRoleItem = (hc: HistoricoCargo) => {
+    setEditingRoleItem({
+      id: hc.id,
+      data: hc.data ? hc.data.split('T')[0] : '',
+      cargo_de: hc.cargo_de,
+      cargo_para: hc.cargo_para,
+      observacao: hc.observacao || '',
+    })
+    setRoleEditDialogOpen(true)
+  }
+
+  const handleSaveRoleItem = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedEmpForDetails || !editingRoleItem) return
+
+    if (!editingRoleItem.data) {
+      toast({
+        title: 'Atenção',
+        description: 'Informe a data real de vigência da mudança de cargo.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    try {
+      const historicoAtual: HistoricoCargo[] = Array.isArray(selectedEmpForDetails.historico_cargos)
+        ? [...selectedEmpForDetails.historico_cargos]
+        : []
+
+      const novoHistorico = historicoAtual.map((h) => {
+        if (h.id === editingRoleItem.id) {
+          return {
+            ...h,
+            data: editingRoleItem.data,
+            cargo_de: editingRoleItem.cargo_de.trim(),
+            cargo_para: editingRoleItem.cargo_para.trim(),
+            observacao: editingRoleItem.observacao.trim(),
+            atualizado_em: new Date().toISOString(),
+          }
+        }
+        return h
+      })
+
+      // Ordenar cronologicamente por data
+      novoHistorico.sort((a, b) => new Date(a.data).getTime() - new Date(b.data).getTime())
+
+      await pb.collection('employees').update(selectedEmpForDetails.id, {
+        historico_cargos: novoHistorico,
+      })
+
+      // Atualiza funcionário em detalhes e na listagem
+      setSelectedEmpForDetails((prev) =>
+        prev ? { ...prev, historico_cargos: novoHistorico } : prev,
+      )
+      setEmployees((prev) =>
+        prev.map((e) =>
+          e.id === selectedEmpForDetails.id ? { ...e, historico_cargos: novoHistorico } : e,
+        ),
+      )
+
+      toast({
+        title: 'Histórico de cargo atualizado!',
+        description: 'Data e cargos salvos com sucesso.',
+      })
+      setRoleEditDialogOpen(false)
+    } catch (err: any) {
+      console.error(err)
+      toast({
+        title: 'Erro ao atualizar histórico',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    }
+  }
+
+  const handleDeleteRoleItem = async (itemId: string) => {
+    if (!selectedEmpForDetails) return
+    if (!window.confirm('Deseja realmente remover esta alteração do histórico de cargos?')) return
+
+    try {
+      const historicoAtual: HistoricoCargo[] = Array.isArray(selectedEmpForDetails.historico_cargos)
+        ? [...selectedEmpForDetails.historico_cargos]
+        : []
+
+      const novoHistorico = historicoAtual.filter((h) => h.id !== itemId)
+
+      await pb.collection('employees').update(selectedEmpForDetails.id, {
+        historico_cargos: novoHistorico,
+      })
+
+      setSelectedEmpForDetails((prev) =>
+        prev ? { ...prev, historico_cargos: novoHistorico } : prev,
+      )
+      setEmployees((prev) =>
+        prev.map((e) =>
+          e.id === selectedEmpForDetails.id ? { ...e, historico_cargos: novoHistorico } : e,
+        ),
+      )
+
+      toast({
+        title: 'Item removido',
+        description: 'Mudança de cargo removida do histórico.',
+      })
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao excluir item',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    }
+  }
 
   // Formulário do Curso
   const [courseForm, setCourseForm] = useState({
@@ -271,6 +443,7 @@ export default function EmployeesModule() {
         data_desligamento: emp.data_desligamento ? emp.data_desligamento.split('T')[0] : '',
         status: emp.status === 'Férias' || emp.status === 'Desligado' ? emp.status : 'Ativo',
         observacoes: emp.observacoes || '',
+        data_mudanca_cargo: new Date().toISOString().split('T')[0],
         beneficios: benefs,
       })
     } else {
@@ -292,6 +465,7 @@ export default function EmployeesModule() {
         data_desligamento: '',
         status: 'Ativo',
         observacoes: '',
+        data_mudanca_cargo: new Date().toISOString().split('T')[0],
         beneficios: [],
       })
     }
@@ -381,12 +555,14 @@ export default function EmployeesModule() {
             ? [...editingEmp.historico_cargos]
             : []
 
+          const dataReal = empForm.data_mudanca_cargo || new Date().toISOString().split('T')[0]
           const novaMudanca: HistoricoCargo = {
             id: Math.random().toString(36).substring(2, 9),
-            data: new Date().toISOString().split('T')[0],
+            data: dataReal,
             cargo_de: cargoAntigo,
             cargo_para: cargoNovo,
             observacao: `Alterado em ${new Date().toLocaleDateString('pt-BR')}`,
+            atualizado_em: new Date().toISOString(),
           }
 
           payload.historico_cargos = [...historicoExistente, novaMudanca]
@@ -713,7 +889,7 @@ export default function EmployeesModule() {
 
         {/* Botões de Ação Principais (Requisito 2 e Requisito 3) */}
         <div className="flex items-center flex-wrap gap-2">
-          {/* Requisito 2: manter o botão "Cursos / Treinamentos" */}
+          {/* Botão Cursos / Treinamentos (alterna para a aba de cursos) */}
           <Button
             size="sm"
             variant={activeTab === 'cursos' ? 'default' : 'outline'}
@@ -725,19 +901,6 @@ export default function EmployeesModule() {
             }`}
           >
             <Award className="mr-1.5 h-3.5 w-3.5" /> Cursos / Treinamentos
-          </Button>
-
-          {/* Requisito 3: Dentro da área de cursos (e acessível globalmente), o botão "Registrar Curso / Treinamento" */}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setActiveTab('cursos')
-              handleOpenCourseDialog()
-            }}
-            className="text-xs font-medium border-emerald-700 text-emerald-800 hover:bg-emerald-50 bg-white"
-          >
-            <Plus className="mr-1.5 h-3.5 w-3.5 text-emerald-700" /> Registrar Curso / Treinamento
           </Button>
 
           {/* Botão Novo Funcionário */}
@@ -1083,16 +1246,16 @@ export default function EmployeesModule() {
                           {/* Ações da linha do Funcionário */}
                           <td className="px-4 py-3 text-right">
                             <div className="flex items-center justify-end gap-1 flex-wrap">
-                              {/* Requisito 8: Botão "Sanção Administrativa" */}
+                              {/* Botão "Disciplina" (Sanção Disciplinar) */}
                               <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleOpenSancao(emp)}
                                 className="h-7 px-2 text-[11px] font-medium text-rose-700 border-rose-200 hover:bg-rose-50"
-                                title="Aplicar Sanção Administrativa"
+                                title="Disciplina / Sanção Disciplinar"
                               >
                                 <ShieldAlert className="h-3 w-3 mr-1 text-rose-600" />
-                                Sanção
+                                Disciplina
                               </Button>
 
                               {/* Requisito 9: Botão de Férias */}
@@ -1317,7 +1480,7 @@ export default function EmployeesModule() {
                 />
               </div>
 
-              {/* Cargo com indicação do formato De > Para se em edição (Requisito 7) */}
+              {/* Cargo com indicação do formato De > Para se em edição (Requisito 3) */}
               <div className="space-y-1">
                 <Label className="text-xs font-semibold text-slate-700">
                   Cargo / Função Atual *
@@ -1330,10 +1493,28 @@ export default function EmployeesModule() {
                   className="h-9 text-xs"
                 />
                 {editingEmp && editingEmp.cargo !== empForm.cargo && (
-                  <p className="text-[10px] text-amber-700 font-medium">
-                    Mudança detectada: "{editingEmp.cargo}" &rarr; "{empForm.cargo}" (será gravada
-                    no histórico de cargos).
-                  </p>
+                  <div className="p-2.5 bg-amber-50/90 rounded border border-amber-200 space-y-1.5 mt-1">
+                    <p className="text-[11px] text-amber-800 font-semibold">
+                      Mudança detectada: "{editingEmp.cargo}" &rarr; "{empForm.cargo}"
+                    </p>
+                    <div>
+                      <Label className="text-[10px] font-semibold text-amber-900 block">
+                        Data Real da Mudança de Cargo (permite retroativa) *
+                      </Label>
+                      <Input
+                        type="date"
+                        value={empForm.data_mudanca_cargo}
+                        onChange={(e) =>
+                          setEmpForm({ ...empForm, data_mudanca_cargo: e.target.value })
+                        }
+                        required
+                        className="h-7 text-xs bg-white border-amber-300 mt-0.5"
+                      />
+                      <span className="text-[10px] text-amber-700 block mt-0.5">
+                        Indique a data em que o novo cargo passou a vigorar.
+                      </span>
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -1765,7 +1946,7 @@ export default function EmployeesModule() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-rose-900 flex items-center gap-2">
-              <ShieldAlert className="h-5 w-5 text-rose-700" /> Sanção Administrativa
+              <ShieldAlert className="h-5 w-5 text-rose-700" /> Sanção Disciplinar
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
               Funcionário:{' '}
@@ -1859,7 +2040,7 @@ export default function EmployeesModule() {
                 type="submit"
                 className="bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold"
               >
-                Registrar Sanção Administrativa
+                Registrar Sanção Disciplinar
               </Button>
             </DialogFooter>
           </form>
@@ -2026,39 +2207,182 @@ export default function EmployeesModule() {
           </DialogHeader>
 
           <div className="space-y-6 pt-2">
-            {/* 1. Histórico de Mudanças de Cargo (Requisito 7) */}
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider text-slate-500">
-                <ArrowRight className="h-3.5 w-3.5 text-blue-900" /> Mudanças de Cargo (De &gt;
-                Para)
-              </h4>
+            {/* 1. Histórico de Mudanças de Cargo e Linha do Tempo (Requisito 3) */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider text-slate-500">
+                  <ArrowRight className="h-3.5 w-3.5 text-blue-900" /> Histórico de Cargos & Linha
+                  do Tempo
+                </h4>
+                <span className="text-[10px] text-slate-400">
+                  Ordenado por data real de início do cargo
+                </span>
+              </div>
+
+              {/* Cargo Atual em Destaque com período */}
+              <div className="p-3 bg-blue-50/70 rounded-lg border border-blue-200 text-xs">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Badge className="bg-blue-900 text-white text-[10px]">Cargo Atual</Badge>
+                    <span className="font-bold text-blue-950 text-sm">
+                      {selectedEmpForDetails?.cargo}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-blue-900 bg-white px-2 py-0.5 rounded border border-blue-200">
+                    Em aberto (vigente)
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-600 mt-1.5 flex items-center justify-between flex-wrap gap-1">
+                  <span>
+                    <strong>Início neste cargo: </strong>
+                    {(() => {
+                      const hist = selectedEmpForDetails?.historico_cargos
+                      if (hist && hist.length > 0) {
+                        const sorted = [...hist].sort(
+                          (a, b) => new Date(a.data).getTime() - new Date(b.data).getTime(),
+                        )
+                        const last = sorted[sorted.length - 1]
+                        return formatDate(last.data)
+                      }
+                      return selectedEmpForDetails?.data_admissao
+                        ? `${formatDate(selectedEmpForDetails.data_admissao)} (Admissão)`
+                        : 'Desde a admissão'
+                    })()}
+                  </span>
+                  <span className="text-slate-500 font-medium">
+                    {(() => {
+                      const hist = selectedEmpForDetails?.historico_cargos
+                      let startDateStr = selectedEmpForDetails?.data_admissao
+                      if (hist && hist.length > 0) {
+                        const sorted = [...hist].sort(
+                          (a, b) => new Date(a.data).getTime() - new Date(b.data).getTime(),
+                        )
+                        startDateStr = sorted[sorted.length - 1].data
+                      }
+                      return formatRoleDuration(startDateStr, null)
+                    })()}
+                  </span>
+                </div>
+              </div>
+
+              {/* Lista dos registros de mudanças no histórico com data editável e período calculado */}
               {selectedEmpForDetails?.historico_cargos &&
               selectedEmpForDetails.historico_cargos.length > 0 ? (
                 <div className="space-y-2">
-                  {selectedEmpForDetails.historico_cargos.map((hc, idx) => (
-                    <div
-                      key={hc.id || idx}
-                      className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs flex items-center justify-between"
-                    >
-                      <div>
-                        <div className="font-semibold text-slate-900 flex items-center gap-2">
-                          <span className="text-slate-500 line-through">{hc.cargo_de}</span>
-                          <span className="text-blue-900 font-bold">&rarr;</span>
-                          <span className="text-blue-900 font-bold">{hc.cargo_para}</span>
+                  <div className="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
+                    <History className="h-3.5 w-3.5 text-slate-500" />
+                    Transições e Cargos Anteriores:
+                  </div>
+
+                  {(() => {
+                    const sorted = [...selectedEmpForDetails.historico_cargos].sort(
+                      (a, b) => new Date(a.data).getTime() - new Date(b.data).getTime(),
+                    )
+
+                    return sorted.map((hc, idx) => {
+                      // O cargo_de foi exercido da data anterior (ou admissão) até a data deste registro
+                      const prevChange = idx > 0 ? sorted[idx - 1] : null
+                      const cargoDeInicio = prevChange
+                        ? prevChange.data
+                        : selectedEmpForDetails.data_admissao || null
+                      const cargoDeFim = hc.data
+                      const duracaoCargoDe = formatRoleDuration(cargoDeInicio, cargoDeFim)
+
+                      // O cargo_para vigora a partir de hc.data até o próximo registro (se houver)
+                      const nextChange = idx < sorted.length - 1 ? sorted[idx + 1] : null
+                      const cargoParaFim = nextChange ? nextChange.data : null
+                      const duracaoCargoPara = formatRoleDuration(hc.data, cargoParaFim)
+
+                      return (
+                        <div
+                          key={hc.id || idx}
+                          className="p-3 bg-slate-50 hover:bg-slate-100/70 transition-colors rounded-lg border border-slate-200 text-xs space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="font-semibold text-slate-900 flex items-center gap-2 flex-wrap">
+                                <span className="text-slate-500 line-through bg-slate-200/60 px-1.5 py-0.5 rounded">
+                                  {hc.cargo_de}
+                                </span>
+                                <span className="text-blue-900 font-bold">&rarr;</span>
+                                <span className="text-blue-950 font-bold bg-blue-100/70 px-1.5 py-0.5 rounded text-sm">
+                                  {hc.cargo_para}
+                                </span>
+                              </div>
+                              {hc.observacao && (
+                                <div className="text-[11px] text-slate-500 mt-1">
+                                  {hc.observacao}
+                                </div>
+                              )}
+                              {hc.atualizado_em && (
+                                <div className="text-[10px] text-slate-400">
+                                  Registrado / editado em:{' '}
+                                  {new Date(hc.atualizado_em).toLocaleString('pt-BR')}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenEditRoleItem(hc)}
+                                className="h-7 px-2 text-[11px] font-medium border-blue-300 text-blue-900 hover:bg-blue-50"
+                                title="Editar data retroativa e dados deste cargo"
+                              >
+                                <Edit2 className="h-3 w-3 mr-1" /> Editar Data
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleDeleteRoleItem(hc.id)}
+                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                                title="Excluir do histórico"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+
+                          {/* Período de duração detalhado */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-slate-200/70 text-[11px]">
+                            <div className="bg-white p-2 rounded border border-slate-200">
+                              <span className="text-slate-400 block text-[10px] uppercase font-semibold">
+                                Cargo Anterior ({hc.cargo_de}):
+                              </span>
+                              <div className="font-medium text-slate-700">
+                                {cargoDeInicio ? formatDate(cargoDeInicio) : 'Início'} até{' '}
+                                {formatDate(cargoDeFim)}
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-semibold">
+                                Duração: {duracaoCargoDe}
+                              </div>
+                            </div>
+
+                            <div className="bg-white p-2 rounded border border-slate-200">
+                              <span className="text-blue-900 block text-[10px] uppercase font-semibold">
+                                Cargo Promovido ({hc.cargo_para}):
+                              </span>
+                              <div className="font-medium text-blue-950 font-mono">
+                                Início: {formatDate(hc.data)}
+                                {cargoParaFim ? ` até ${formatDate(cargoParaFim)}` : ' (em aberto)'}
+                              </div>
+                              <div className="text-[10px] text-blue-900 font-semibold">
+                                Duração: {duracaoCargoPara}
+                              </div>
+                            </div>
+                          </div>
                         </div>
-                        {hc.observacao && (
-                          <div className="text-[10px] text-slate-400 mt-0.5">{hc.observacao}</div>
-                        )}
-                      </div>
-                      <span className="font-mono text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200 text-[11px]">
-                        {formatDate(hc.data)}
-                      </span>
-                    </div>
-                  ))}
+                      )
+                    })
+                  })()}
                 </div>
               ) : (
-                <p className="text-xs text-slate-400 italic bg-slate-50 p-2.5 rounded border border-slate-100">
-                  Nenhuma mudança de cargo registrada. O cargo atual é o mesmo desde a contratação.
+                <p className="text-xs text-slate-400 italic bg-slate-50 p-3 rounded border border-slate-100">
+                  Nenhuma mudança de cargo anterior registrada. O cargo atual é o mesmo desde a
+                  contratação.
                 </p>
               )}
             </div>
@@ -2202,6 +2526,111 @@ export default function EmployeesModule() {
               Fechar
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================= */}
+      {/* DIALOG: EDITAR DATA RETROATIVA / DETALHES DE CARGO */}
+      {/* ========================================================= */}
+      <Dialog open={roleEditDialogOpen} onOpenChange={setRoleEditDialogOpen}>
+        <DialogContent className="max-w-md">
+          <form onSubmit={handleSaveRoleItem}>
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Edit2 className="h-5 w-5 text-blue-900" />
+                Editar Histórico de Cargo
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-500">
+                Ajuste a data real (retroativa) de início do cargo para que os períodos de duração
+                fiquem fiéis à realidade.
+              </DialogDescription>
+            </DialogHeader>
+
+            {editingRoleItem && (
+              <div className="space-y-3 py-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Data Real da Mudança (Data de Início do Novo Cargo) *
+                  </Label>
+                  <Input
+                    type="date"
+                    value={editingRoleItem.data}
+                    onChange={(e) =>
+                      setEditingRoleItem({ ...editingRoleItem, data: e.target.value })
+                    }
+                    required
+                    className="h-9 text-xs"
+                  />
+                  <span className="text-[10px] text-slate-500">
+                    Esta data define o término do cargo anterior e o início do novo.
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Cargo Anterior (De) *
+                    </Label>
+                    <Input
+                      value={editingRoleItem.cargo_de}
+                      onChange={(e) =>
+                        setEditingRoleItem({ ...editingRoleItem, cargo_de: e.target.value })
+                      }
+                      required
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Novo Cargo (Para) *
+                    </Label>
+                    <Input
+                      value={editingRoleItem.cargo_para}
+                      onChange={(e) =>
+                        setEditingRoleItem({ ...editingRoleItem, cargo_para: e.target.value })
+                      }
+                      required
+                      className="h-8 text-xs font-semibold text-blue-950"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Observações / Motivo da Promoção
+                  </Label>
+                  <Textarea
+                    value={editingRoleItem.observacao}
+                    onChange={(e) =>
+                      setEditingRoleItem({ ...editingRoleItem, observacao: e.target.value })
+                    }
+                    rows={2}
+                    placeholder="Ex: Promoção por mérito, aprovação em teste técnico..."
+                    className="text-xs"
+                  />
+                </div>
+              </div>
+            )}
+
+            <DialogFooter className="pt-3 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setRoleEditDialogOpen(false)}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                className="bg-blue-900 hover:bg-blue-800 text-white text-xs font-semibold"
+              >
+                Salvar Alterações
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>
