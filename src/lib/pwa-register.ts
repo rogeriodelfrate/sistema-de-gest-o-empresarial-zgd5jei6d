@@ -2,7 +2,7 @@
  * Registro seguro e simplificado do Service Worker no navegador com detecção
  * e recarregamento automático de nova versão de build
  */
-export const APP_VERSION = '0.0.78'
+export const APP_VERSION = '0.0.80'
 
 /**
  * Metadados do build para exibição técnica, auditoria e conferência de versão
@@ -12,7 +12,7 @@ export const BUILD_INFO = {
   buildLabel: `Build v${APP_VERSION}`,
   appName: 'Sistema de Gestão Empresarial — RD',
   shortName: 'RD Gestão',
-  // Data e hora de referência do build atual (v0.0.79)
+  // Data e hora de referência do build atual (v0.0.80)
   buildDate: new Date().toISOString(),
   get backendUrl() {
     return (
@@ -22,26 +22,106 @@ export const BUILD_INFO = {
   },
 }
 
+/**
+ * Limpa todos os caches legados do CacheStorage
+ */
+async function purgeOldCaches(): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window)) return
+  try {
+    const names = await window.caches.keys()
+    const currentStatic = `rd-gestao-v${APP_VERSION}-app-shell`
+    const currentRuntime = `rd-gestao-v${APP_VERSION}-runtime`
+    await Promise.all(
+      names.map((name) => {
+        // Se for cache de versão antiga ou de formato rd-gestao-* antigo, remove
+        if (name !== currentStatic && name !== currentRuntime) {
+          console.log('[PWA Client] Limpando cache antigo:', name)
+          return window.caches.delete(name)
+        }
+        return Promise.resolve(false)
+      }),
+    )
+  } catch (e) {
+    console.warn('[PWA Client] Erro ao purgar caches antigos:', e)
+  }
+}
+
+/**
+ * Registra o Service Worker versionado (/sw-<APP_VERSION>.js) com fallback para /sw.js
+ */
+async function registerVersionedSW(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null
+
+  const versionedUrl = `/sw-${APP_VERSION}.js`
+  const fallbackUrl = `/sw.js?v=${APP_VERSION}`
+
+  try {
+    console.log(`[PWA] Tentando registrar Service Worker versionado: ${versionedUrl}`)
+    const reg = await navigator.serviceWorker.register(versionedUrl, {
+      scope: '/',
+      updateViaCache: 'none',
+    })
+    console.log(`[PWA] Service Worker versionado registrado com sucesso (${versionedUrl})`)
+    return reg
+  } catch (primaryErr) {
+    console.warn(
+      `[PWA] Falha ao registrar SW versionado (${versionedUrl}). Tentando fallback para ${fallbackUrl}:`,
+      primaryErr,
+    )
+    try {
+      const fallbackReg = await navigator.serviceWorker.register(fallbackUrl, {
+        scope: '/',
+        updateViaCache: 'none',
+      })
+      console.log(`[PWA] Fallback de Service Worker registrado (${fallbackUrl})`)
+      return fallbackReg
+    } catch (fallbackErr) {
+      console.error('[PWA] Falha geral ao registrar Service Worker:', fallbackErr)
+      return null
+    }
+  }
+}
+
+/**
+ * Executa auto-recuperação caso o SW ativo reporte versão defasada
+ */
+async function handleOutdatedActiveSW(oldVersionDetected: string): Promise<void> {
+  console.warn(
+    `[PWA Client] SW ativo reportou versão legada (${oldVersionDetected} vs ${APP_VERSION}). Executando auto-recuperação...`,
+  )
+
+  // 1. Desregistrar todos os SWs ativos
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations()
+    await Promise.all(registrations.map((r) => r.unregister()))
+    console.log('[PWA Client] SWs antigos desregistrados.')
+  } catch (err) {
+    console.warn('[PWA Client] Erro ao desregistrar SWs:', err)
+  }
+
+  // 2. Limpar todos os caches antigos 'rd-gestao-*'
+  await purgeOldCaches()
+
+  // 3. Registrar o novo SW versionado
+  await registerVersionedSW()
+
+  // 4. Recarregar a página uma única vez com guard de sessão
+  const reloadKey = `rd_pwa_sw_reloaded_${APP_VERSION}`
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    if (!window.sessionStorage.getItem(reloadKey)) {
+      window.sessionStorage.setItem(reloadKey, '1')
+      console.warn(`[PWA Client] Recarregando página para ativar build v${APP_VERSION}...`)
+      window.location.reload()
+    }
+  }
+}
+
 export function registerServiceWorker() {
   if (typeof window === 'undefined') return
 
   if ('serviceWorker' in navigator) {
     // Purga imediata de caches antigos via API CacheStorage do window
-    if ('caches' in window) {
-      window.caches
-        .keys()
-        .then((names) => {
-          const currentStatic = `rd-gestao-v${APP_VERSION}-app-shell`
-          const currentRuntime = `rd-gestao-v${APP_VERSION}-runtime`
-          names.forEach((name) => {
-            if (name !== currentStatic && name !== currentRuntime) {
-              console.log('[PWA Client] Limpando cache antigo localmente:', name)
-              window.caches.delete(name)
-            }
-          })
-        })
-        .catch(() => {})
-    }
+    purgeOldCaches()
 
     const initSW = () => {
       // 1. Verificar se o controller ativo é um legado que não corresponde à APP_VERSION
@@ -54,26 +134,27 @@ export function registerServiceWorker() {
             answered = true
             const data = event.data || {}
             if (data.version && data.version !== APP_VERSION) {
-              console.warn(
-                `[PWA Client] SW ativo reportou versão legada (${data.version} vs ${APP_VERSION}). Purgando SWs legados...`,
-              )
-              navigator.serviceWorker.getRegistrations().then((regs) => {
-                regs.forEach((r) => r.unregister())
-              })
+              handleOutdatedActiveSW(data.version)
             }
           }
 
           navigator.serviceWorker.controller.postMessage({ type: 'GET_VERSION' }, [channel.port2])
 
-          // Se o SW não responder em 600ms, é um SW legado (ex: rd-gestao-v2 que não suporta GET_VERSION)
+          // Se o SW não responder em 600ms, é um SW legado (ex: que não suporta GET_VERSION)
           setTimeout(() => {
             if (!answered) {
-              console.warn(
-                '[PWA Client] SW ativo não respondeu ao GET_VERSION (SW legado detectado). Purgando...',
-              )
-              navigator.serviceWorker.getRegistrations().then((regs) => {
-                regs.forEach((r) => r.unregister())
-              })
+              // Checa se a scriptURL do controller contém o arquivo atual
+              const scriptUrl = navigator.serviceWorker.controller?.scriptURL || ''
+              if (
+                !scriptUrl.includes(`sw-${APP_VERSION}.js`) &&
+                !scriptUrl.includes(`v=${APP_VERSION}`)
+              ) {
+                console.warn(
+                  '[PWA Client] SW ativo não respondeu ao GET_VERSION e tem URL desatualizada. Purgando...',
+                  scriptUrl,
+                )
+                handleOutdatedActiveSW('desconhecida/sem-resposta')
+              }
             }
           }, 600)
         } catch (e) {
@@ -81,11 +162,10 @@ export function registerServiceWorker() {
         }
       }
 
-      // 2. Registrar com query de versão e updateViaCache: 'none'
-      // A query muda a chave de cache da CDN e updateViaCache: 'none' impede o navegador de usar cache HTTP no sw.js
-      navigator.serviceWorker
-        .register(`/sw.js?v=${APP_VERSION}`, { scope: '/', updateViaCache: 'none' })
+      // 2. Registrar com caminho versionado (/sw-<APP_VERSION>.js) com fallback
+      registerVersionedSW()
         .then((registration) => {
+          if (!registration) return
           // Checar se há versão mais recente imediatamente
           registration.update().catch(() => {})
 

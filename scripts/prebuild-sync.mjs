@@ -15,13 +15,18 @@ function syncAppVersion() {
 
   console.log(`[prebuild-sync] Sincronizando versão v${version} nos arquivos essenciais...`)
 
-  // 1. Sincronizar public/sw.js
+  // 1. Sincronizar public/sw.js e emitir cópia versionada public/sw-<versão>.js
   const swPath = path.join(rootDir, 'public/sw.js')
   if (fs.existsSync(swPath)) {
     let swContent = fs.readFileSync(swPath, 'utf8')
     swContent = swContent.replace(/const APP_VERSION = '.*?'/, `const APP_VERSION = '${version}'`)
     fs.writeFileSync(swPath, swContent, 'utf8')
     console.log(`[prebuild-sync] public/sw.js atualizado para v${version}`)
+
+    // Também emitir o SW com nome versionado (ex: public/sw-0.0.80.js)
+    const versionedSwPath = path.join(rootDir, `public/sw-${version}.js`)
+    fs.writeFileSync(versionedSwPath, swContent, 'utf8')
+    console.log(`[prebuild-sync] public/sw-${version}.js gerado com sucesso`)
   }
 
   // 2. Sincronizar src/lib/pwa-register.ts
