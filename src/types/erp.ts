@@ -743,6 +743,8 @@ export interface FiscalSettingsModel extends RecordModel {
   provedor?: 'nuvem_fiscal' | 'focus_nfe' | 'enotas' | 'nenhum'
   ambiente?: 'producao' | 'homologacao'
   token_nuvem_fiscal?: string
+  token_homologacao_focus?: string
+  token_producao_focus?: string
   client_id_focus?: string
   client_secret_focus?: string
   token_enotas?: string

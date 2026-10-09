@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-09T17:20:41.726Z",
+  "generatedAt": "2026-10-09T17:37:11.827Z",
   "collections": [
     {
       "name": "users",
@@ -2160,6 +2160,18 @@
         {
           "name": "cnaes_secundarios",
           "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "token_homologacao_focus",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "token_producao_focus",
+          "type": "text",
           "required": false,
           "system": false
         }

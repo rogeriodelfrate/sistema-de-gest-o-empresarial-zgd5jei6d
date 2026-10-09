@@ -51,6 +51,8 @@ export default function FiscalModule() {
     provedor: 'nenhum' as 'nuvem_fiscal' | 'focus_nfe' | 'enotas' | 'nenhum',
     ambiente: 'homologacao' as 'producao' | 'homologacao',
     token_nuvem_fiscal: '',
+    token_homologacao_focus: '',
+    token_producao_focus: '',
     client_id_focus: '',
     client_secret_focus: '',
     token_enotas: '',
@@ -92,6 +94,8 @@ export default function FiscalModule() {
           provedor: s.provedor || 'nenhum',
           ambiente: s.ambiente || 'homologacao',
           token_nuvem_fiscal: s.token_nuvem_fiscal || '',
+          token_homologacao_focus: s.token_homologacao_focus || '',
+          token_producao_focus: s.token_producao_focus || s.client_id_focus || '',
           client_id_focus: s.client_id_focus || '',
           client_secret_focus: s.client_secret_focus || '',
           token_enotas: s.token_enotas || '',
@@ -378,31 +382,60 @@ export default function FiscalModule() {
               )}
 
               {formData.provedor === 'focus_nfe' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">Client ID Focus</Label>
-                    <Input
-                      value={formData.client_id_focus}
-                      onChange={(e) =>
-                        setFormData({ ...formData, client_id_focus: e.target.value })
-                      }
-                      placeholder="Identificador do cliente Focus..."
-                      className="h-9 text-xs font-mono"
-                    />
+                <div className="space-y-3">
+                  <div className="rounded-md bg-sky-50 border border-sky-200 p-3 text-[11px] text-sky-900 leading-relaxed">
+                    <span className="font-semibold text-sky-950 block mb-0.5">
+                      Como obter seus tokens no Painel da Focus NFe:
+                    </span>
+                    Acesse o <strong>Painel da Focus NFe</strong> &gt; menu{' '}
+                    <strong>Painel API</strong> &gt; <strong>Tokens</strong>. Copie o token de
+                    homologação (para testes) e o token de produção (para emissão real). A Focus NFe
+                    utiliza autenticação HTTP Basic com o token como usuário e senha em branco.
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      Client Secret Focus
-                    </Label>
-                    <Input
-                      type="password"
-                      value={formData.client_secret_focus}
-                      onChange={(e) =>
-                        setFormData({ ...formData, client_secret_focus: e.target.value })
-                      }
-                      placeholder="Chave secreta..."
-                      className="h-9 text-xs font-mono"
-                    />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs font-semibold text-slate-700">
+                          Token de Homologação (Focus NFe)
+                        </Label>
+                        <span className="text-[10px] text-slate-500 font-medium">Testes</span>
+                      </div>
+                      <Input
+                        type="password"
+                        value={formData.token_homologacao_focus}
+                        onChange={(e) =>
+                          setFormData({ ...formData, token_homologacao_focus: e.target.value })
+                        }
+                        placeholder="Token de Homologação (ex: wI8q...)"
+                        className="h-9 text-xs font-mono"
+                      />
+                      <p className="text-[11px] text-slate-500">
+                        Usado no ambiente de Homologação para testes (documentos sem validade
+                        fiscal).
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs font-semibold text-slate-700">
+                          Token de Produção (Focus NFe)
+                        </Label>
+                        <span className="text-[10px] text-emerald-600 font-semibold">Oficial</span>
+                      </div>
+                      <Input
+                        type="password"
+                        value={formData.token_producao_focus}
+                        onChange={(e) =>
+                          setFormData({ ...formData, token_producao_focus: e.target.value })
+                        }
+                        placeholder="Token de Produção ou Principal..."
+                        className="h-9 text-xs font-mono"
+                      />
+                      <p className="text-[11px] text-slate-500">
+                        Usado no ambiente de Produção para emitir notas com validade fiscal oficial.
+                      </p>
+                    </div>
                   </div>
                 </div>
               )}
