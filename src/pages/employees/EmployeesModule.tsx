@@ -466,9 +466,35 @@ export default function EmployeesModule() {
     loadData()
   }, [])
 
-  // Filtragem de funcionários
+  // Determina o funcionário logado vinculado (via campo user na collection employees)
+  const loggedEmployee = useMemo(() => {
+    if (!user) return null
+    return (
+      employees.find((e) => e.user === user.id) ||
+      employees.find(
+        (e) => e.email && user.email && e.email.toLowerCase() === user.email.toLowerCase(),
+      ) ||
+      null
+    )
+  }, [employees, user])
+
+  // Filtragem de funcionários: Perfil "Funcionário" só vê a própria ficha em modo leitura
   const filteredEmployees = useMemo(() => {
-    return employees.filter((emp) => {
+    let baseList = employees
+
+    if (isFuncionarioOnly) {
+      if (loggedEmployee) {
+        baseList = [loggedEmployee]
+      } else {
+        baseList = employees.filter(
+          (emp) =>
+            emp.user === user?.id ||
+            (emp.email && user?.email && emp.email.toLowerCase() === user.email.toLowerCase()),
+        )
+      }
+    }
+
+    return baseList.filter((emp) => {
       // Filtro de status exato: Ativo, Férias, Desligado ou Todos
       if (statusFilter !== 'Todos' && emp.status !== statusFilter) {
         return false
@@ -482,7 +508,7 @@ export default function EmployeesModule() {
       }
       return true
     })
-  }, [employees, statusFilter, searchTerm])
+  }, [employees, isFuncionarioOnly, loggedEmployee, user, statusFilter, searchTerm])
 
   // Contadores de status para visualização rápida
   const statusCounts = useMemo(() => {
@@ -880,6 +906,65 @@ export default function EmployeesModule() {
     setFeriasDialogOpen(true)
   }
 
+  // Confirmação de ciência de programação de férias pelo próprio colaborador
+  const handleConfirmCienciaFerias = async (feriasItem: FeriasItem, employeeId: string) => {
+    try {
+      const targetEmp = employees.find((e) => e.id === employeeId) || selectedEmpForDetails
+      if (!targetEmp) throw new Error('Funcionário não localizado.')
+
+      const feriasAtuais: FeriasItem[] = Array.isArray(targetEmp.historico_ferias)
+        ? [...targetEmp.historico_ferias]
+        : []
+
+      const novaLista = feriasAtuais.map((f) =>
+        (f.id && f.id === feriasItem.id) ||
+        (!f.id && f.data_inicio === feriasItem.data_inicio && f.dias === feriasItem.dias)
+          ? {
+              ...f,
+              ciencia_funcionario: true,
+              data_ciencia_funcionario: new Date().toISOString(),
+            }
+          : f,
+      )
+
+      await pb.collection('employees').update(employeeId, {
+        historico_ferias: novaLista,
+      })
+
+      setEmployees((prev) =>
+        prev.map((e) => (e.id === employeeId ? { ...e, historico_ferias: novaLista } : e)),
+      )
+
+      if (selectedEmpForDetails && selectedEmpForDetails.id === employeeId) {
+        setSelectedEmpForDetails((prev) => (prev ? { ...prev, historico_ferias: novaLista } : prev))
+      }
+
+      toast({
+        title: 'Ciência registrada com sucesso!',
+        description: 'Você confirmou ciência do período programado de férias.',
+      })
+    } catch (err: any) {
+      console.error(err)
+      toast({
+        title: 'Erro ao confirmar ciência',
+        description: err?.message || 'Falha ao salvar confirmação.',
+        variant: 'destructive',
+      })
+    }
+  }
+
+  // Handlers para abrir diálogos de EPIs, Ferramentas/Uniformes e Atestados
+  const handleOpenItemsDialog = (emp: EmployeeModel, mode: 'epi' | 'tools_uniforms') => {
+    setSelectedEmpForItems(emp)
+    setItemsDialogMode(mode)
+    setItemsDialogOpen(true)
+  }
+
+  const handleOpenAtestadosDialog = (emp: EmployeeModel) => {
+    setSelectedEmpForAtestados(emp)
+    setAtestadosDialogOpen(true)
+  }
+
   const handleSaveFerias = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedEmpForFerias) return
@@ -1121,8 +1206,16 @@ export default function EmployeesModule() {
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Gestão completa da equipe, histórico de cargos, férias (CLT), sanções administrativas,
-            benefícios e controle de certificações técnicas.
+            EPIs, ferramentas, uniformes e controle de atestados médicos.
           </p>
+          {isFuncionarioOnly && (
+            <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-blue-50 border border-blue-200 text-xs text-blue-900 font-medium">
+              <Users className="h-3.5 w-3.5 text-blue-700" />
+              <span>
+                Acesso restrito ao seu cadastro pessoal (modo leitura com confirmação de ciências).
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Botões de Ação Principais (Requisito 2 e Requisito 3) */}
@@ -1141,14 +1234,16 @@ export default function EmployeesModule() {
             <Award className="mr-1.5 h-3.5 w-3.5" /> Cursos / Treinamentos
           </Button>
 
-          {/* Botão Novo Funcionário */}
-          <Button
-            size="sm"
-            onClick={() => handleOpenEmpDialog()}
-            className="bg-blue-900 hover:bg-blue-950 text-white font-semibold text-xs shadow-sm"
-          >
-            <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Funcionário
-          </Button>
+          {/* Botão Novo Funcionário (apenas gestores/administradores) */}
+          {canEditEmployees && (
+            <Button
+              size="sm"
+              onClick={() => handleOpenEmpDialog()}
+              className="bg-blue-900 hover:bg-blue-950 text-white font-semibold text-xs shadow-sm"
+            >
+              <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Funcionário
+            </Button>
+          )}
         </div>
       </div>
 
@@ -1285,8 +1380,8 @@ export default function EmployeesModule() {
                     <tr>
                       <th className="px-4 py-3">Funcionário / Cargo</th>
                       <th className="px-4 py-3">Datas (Admissão / Saída)</th>
-                      <th className="px-4 py-3">Controle de Férias (CLT)</th>
-                      <th className="px-4 py-3">Benefícios & Histórico</th>
+                      <th className="px-4 py-3">EPIs &amp; Ferramentas</th>
+                      <th className="px-4 py-3">Férias &amp; Benefícios</th>
                       <th className="px-4 py-3 text-center">Status</th>
                       <th className="px-4 py-3 text-right">Ações</th>
                     </tr>
@@ -1301,6 +1396,44 @@ export default function EmployeesModule() {
                         ? emp.historico_cargos.length
                         : 0
                       const beneficiosList = Array.isArray(emp.beneficios) ? emp.beneficios : []
+
+                      // Itens do funcionário
+                      const empItems = employeeItems.filter((it) => it.funcionario === emp.id)
+                      const empEpis = empItems.filter((it) => it.categoria === 'EPI')
+                      const empToolsUniforms = empItems.filter(
+                        (it) => it.categoria === 'Ferramenta' || it.categoria === 'Uniforme',
+                      )
+                      const empAtestados = employeeAtestados.filter(
+                        (at) => at.funcionario === emp.id,
+                      )
+
+                      // Alertas de reposição (30 dias antes do vencimento ou vencido)
+                      const todayMs = new Date().setHours(0, 0, 0, 0)
+                      const itensAlertaReposicao = empItems.filter((it) => {
+                        if (!it.data_validade_reposicao) return false
+                        const valMs = new Date(
+                          it.data_validade_reposicao.split('T')[0] + 'T00:00:00',
+                        ).getTime()
+                        const diffDias = Math.ceil((valMs - todayMs) / (1000 * 60 * 60 * 24))
+                        return diffDias <= 30
+                      })
+
+                      // Alerta de itens pendentes de confirmação de ciência de recebimento
+                      const itensPendentesCiencia = empItems.filter((it) => !it.ciencia_recebimento)
+                      // Alerta de itens pendentes de ciência de desconto (Mau Uso / Extravio)
+                      const itensPendentesDesconto = empItems.filter(
+                        (it) =>
+                          (it.motivo_reposicao === 'Mau Uso' ||
+                            it.motivo_reposicao === 'Extravio') &&
+                          !it.ciencia_desconto,
+                      )
+
+                      const isSelf =
+                        (user && emp.user === user.id) ||
+                        (user &&
+                          emp.email &&
+                          user.email &&
+                          emp.email.toLowerCase() === user.email.toLowerCase())
 
                       return (
                         <tr
@@ -1319,6 +1452,11 @@ export default function EmployeesModule() {
                                   className="text-[10px] bg-rose-50 text-rose-700 border-rose-200 font-medium"
                                 >
                                   Desligado
+                                </Badge>
+                              )}
+                              {isSelf && (
+                                <Badge className="bg-blue-100 text-blue-900 text-[10px] hover:bg-blue-100 border border-blue-200">
+                                  Seu Cadastro
                                 </Badge>
                               )}
                             </div>
@@ -1353,17 +1491,89 @@ export default function EmployeesModule() {
                             )}
                           </td>
 
-                          {/* Controle de Férias CLT (Requisito 9) */}
+                          {/* EPIs, Ferramentas, Uniformes e Alertas de Reposição (Requisito da tarefa) */}
                           <td className="px-4 py-3">
-                            {vacationCalc && !isDesligado ? (
-                              <div className="space-y-1">
+                            <div className="space-y-1.5">
+                              {/* Alerta Visual de Reposição a 30 dias do vencimento */}
+                              {itensAlertaReposicao.length > 0 && (
+                                <div className="flex items-center gap-1.5 p-1 bg-amber-50 rounded border border-amber-300 text-[10px] text-amber-900 font-semibold animate-pulse">
+                                  <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0" />
+                                  <span>
+                                    {itensAlertaReposicao.length} item(ns) com reposição pendente/em
+                                    30 dias!
+                                  </span>
+                                </div>
+                              )}
+
+                              {/* Alertas de ciência pendente do colaborador */}
+                              {itensPendentesCiencia.length > 0 && (
+                                <div className="text-[10px] text-blue-800 font-medium flex items-center gap-1">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-blue-600 inline-block" />
+                                  <span>
+                                    {itensPendentesCiencia.length} recebimento(s) pendente(s) de
+                                    ciência
+                                  </span>
+                                </div>
+                              )}
+                              {itensPendentesDesconto.length > 0 && (
+                                <div className="text-[10px] text-rose-700 font-medium flex items-center gap-1">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-rose-600 inline-block" />
+                                  <span>
+                                    {itensPendentesDesconto.length} ciência(s) de desconto
+                                    pendente(s)
+                                  </span>
+                                </div>
+                              )}
+
+                              {/* Atalhos rápidos para diálogos */}
+                              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenItemsDialog(emp, 'epi')}
+                                  className="h-6 px-1.5 text-[10px] font-medium text-blue-900 border-blue-200 hover:bg-blue-50"
+                                  title="Ver e gerenciar EPIs do funcionário"
+                                >
+                                  <Shield className="h-3 w-3 mr-1 text-blue-700" />
+                                  EPIs ({empEpis.length})
+                                </Button>
+
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenItemsDialog(emp, 'tools_uniforms')}
+                                  className="h-6 px-1.5 text-[10px] font-medium text-amber-900 border-amber-200 hover:bg-amber-50"
+                                  title="Ver e gerenciar Ferramentas e Uniformes"
+                                >
+                                  <Wrench className="h-3 w-3 mr-1 text-amber-700" />
+                                  Ferram./Unif. ({empToolsUniforms.length})
+                                </Button>
+
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenAtestadosDialog(emp)}
+                                  className="h-6 px-1.5 text-[10px] font-medium text-slate-800 border-slate-300 hover:bg-slate-50"
+                                  title="Ver atestados e afastamentos médicos"
+                                >
+                                  <FileText className="h-3 w-3 mr-1 text-slate-600" />
+                                  Atestados ({empAtestados.length})
+                                </Button>
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Férias CLT e Benefícios */}
+                          <td className="px-4 py-3">
+                            <div className="space-y-1">
+                              {vacationCalc && !isDesligado ? (
                                 <div className="flex items-center gap-1.5">
                                   <Palmtree className="h-3.5 w-3.5 text-amber-600 shrink-0" />
                                   <span className="text-[11px] font-medium text-slate-700">
-                                    Limite gozo:
+                                    Limite:
                                   </span>
                                   <span
-                                    className={`font-semibold font-mono ${
+                                    className={`font-semibold font-mono text-[11px] ${
                                       vacationCalc.isVencido
                                         ? 'text-rose-700 bg-rose-50 px-1 rounded'
                                         : vacationCalc.isAlertaProximo
@@ -1374,144 +1584,164 @@ export default function EmployeesModule() {
                                     {formatDate(vacationCalc.prazoLimiteGozo)}
                                   </span>
                                 </div>
+                              ) : isDesligado ? (
+                                <span className="text-slate-400 text-[10px]">
+                                  Rescisão finalizada
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 text-[10px]">
+                                  Sem data de admissão
+                                </span>
+                              )}
 
-                                {vacationCalc.isVencido ? (
-                                  <Badge className="bg-rose-100 text-rose-800 text-[10px] hover:bg-rose-100">
-                                    Atenção: Prazo CLT Vencido
-                                  </Badge>
-                                ) : vacationCalc.isAlertaProximo ? (
-                                  <Badge className="bg-amber-100 text-amber-900 text-[10px] hover:bg-amber-100">
-                                    Vence em {vacationCalc.diasRestantesParaLimite} dias
-                                  </Badge>
+                              <div className="flex flex-wrap gap-1 max-w-[200px] pt-0.5">
+                                {beneficiosList.length > 0 ? (
+                                  beneficiosList.slice(0, 3).map((b) => (
+                                    <Badge
+                                      key={b.id || b.tipo}
+                                      variant="outline"
+                                      className="text-[9px] bg-blue-50/50 text-blue-900 border-blue-200 py-0"
+                                    >
+                                      {b.tipo}
+                                    </Badge>
+                                  ))
                                 ) : (
-                                  <span className="text-[10px] text-slate-400 block">
-                                    Restam {vacationCalc.diasRestantesParaLimite} dias para o gozo
+                                  <span className="text-[10px] text-slate-400">Sem benefícios</span>
+                                )}
+                                {beneficiosList.length > 3 && (
+                                  <span className="text-[9px] text-slate-400">
+                                    +{beneficiosList.length - 3}
                                   </span>
                                 )}
                               </div>
-                            ) : isDesligado ? (
-                              <span className="text-slate-400 text-[11px]">
-                                Rescisão finalizada
-                              </span>
-                            ) : (
-                              <span className="text-slate-400 text-[11px]">
-                                Sem data de admissão
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Benefícios e Histórico rápido */}
-                          <td className="px-4 py-3">
-                            <div className="flex flex-wrap gap-1 max-w-[220px]">
-                              {beneficiosList.length > 0 ? (
-                                beneficiosList.map((b) => (
-                                  <Badge
-                                    key={b.id || b.tipo}
-                                    variant="outline"
-                                    className="text-[10px] bg-blue-50/50 text-blue-900 border-blue-200"
-                                  >
-                                    {b.tipo}
-                                  </Badge>
-                                ))
-                              ) : (
-                                <span className="text-[10px] text-slate-400">Nenhum benefício</span>
-                              )}
-                            </div>
-
-                            {/* Tags de histórico de cargos e sanções */}
-                            <div className="flex items-center gap-2 mt-1 text-[10px]">
-                              {historicoCargoCount > 0 && (
-                                <span className="text-slate-500 font-medium flex items-center gap-0.5">
-                                  <History className="h-3 w-3 text-slate-400" />
-                                  {historicoCargoCount} cargo(s) ant.
-                                </span>
-                              )}
-                              {sancoesCount > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenSancao(emp)}
-                                  className="text-rose-700 hover:text-rose-900 font-medium flex items-center gap-0.5 bg-rose-50 hover:bg-rose-100 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
-                                  title="Ver e gerenciar sanções deste funcionário"
-                                >
-                                  <ShieldAlert className="h-3 w-3 text-rose-600" />
-                                  {sancoesCount} sanção(ões)
-                                </button>
-                              )}
                             </div>
                           </td>
 
-                          {/* Status do Funcionário Editável (Requisito 5: Ativo, Férias, Desligado) */}
+                          {/* Status do Funcionário Editável ou Somente Leitura */}
                           <td className="px-4 py-3 text-center">
-                            <Select
-                              value={
-                                emp.status === 'Férias' || emp.status === 'Desligado'
-                                  ? emp.status
-                                  : 'Ativo'
-                              }
-                              onValueChange={(val: EmployeeStatus) =>
-                                handleQuickStatusChange(emp, val)
-                              }
-                            >
-                              <SelectTrigger
-                                className={`h-7 text-xs font-semibold px-2 border ${
-                                  emp.status === 'Ativo'
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                    : emp.status === 'Férias'
-                                      ? 'bg-amber-50 text-amber-800 border-amber-300'
-                                      : 'bg-rose-50 text-rose-800 border-rose-300'
-                                }`}
+                            {canEditEmployees ? (
+                              <Select
+                                value={
+                                  emp.status === 'Férias' || emp.status === 'Desligado'
+                                    ? emp.status
+                                    : 'Ativo'
+                                }
+                                onValueChange={(val: EmployeeStatus) =>
+                                  handleQuickStatusChange(emp, val)
+                                }
                               >
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem
-                                  value="Ativo"
-                                  className="text-xs text-emerald-700 font-medium"
+                                <SelectTrigger
+                                  className={`h-7 text-xs font-semibold px-2 border ${
+                                    emp.status === 'Ativo'
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                      : emp.status === 'Férias'
+                                        ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                        : 'bg-rose-50 text-rose-800 border-rose-300'
+                                  }`}
                                 >
-                                  Ativo
-                                </SelectItem>
-                                <SelectItem
-                                  value="Férias"
-                                  className="text-xs text-amber-700 font-medium"
-                                >
-                                  Férias
-                                </SelectItem>
-                                <SelectItem
-                                  value="Desligado"
-                                  className="text-xs text-rose-700 font-medium"
-                                >
-                                  Desligado
-                                </SelectItem>
-                              </SelectContent>
-                            </Select>
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem
+                                    value="Ativo"
+                                    className="text-xs text-emerald-700 font-medium"
+                                  >
+                                    Ativo
+                                  </SelectItem>
+                                  <SelectItem
+                                    value="Férias"
+                                    className="text-xs text-amber-700 font-medium"
+                                  >
+                                    Férias
+                                  </SelectItem>
+                                  <SelectItem
+                                    value="Desligado"
+                                    className="text-xs text-rose-700 font-medium"
+                                  >
+                                    Desligado
+                                  </SelectItem>
+                                </SelectContent>
+                              </Select>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className={
+                                  emp.status === 'Ativo'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300 text-xs font-semibold'
+                                    : emp.status === 'Férias'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-300 text-xs font-semibold'
+                                      : 'bg-rose-50 text-rose-800 border-rose-300 text-xs font-semibold'
+                                }
+                              >
+                                {emp.status || 'Ativo'}
+                              </Badge>
+                            )}
                           </td>
 
                           {/* Ações da linha do Funcionário */}
                           <td className="px-4 py-3 text-right">
                             <div className="flex items-center justify-end gap-1 flex-wrap">
-                              {/* Botão "Disciplina" (Sanção Disciplinar) */}
+                              {/* Botões EPIs, Ferramentas e Atestados com destaque */}
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => handleOpenSancao(emp)}
-                                className="h-7 px-2 text-[11px] font-medium text-rose-700 border-rose-200 hover:bg-rose-50"
-                                title="Disciplina / Sanção Disciplinar"
+                                onClick={() => handleOpenItemsDialog(emp, 'epi')}
+                                className="h-7 px-2 text-[11px] font-medium text-blue-900 border-blue-300 hover:bg-blue-50"
+                                title="Abrir ficha e termo de EPIs"
                               >
-                                <ShieldAlert className="h-3 w-3 mr-1 text-rose-600" />
-                                Disciplina
+                                <Shield className="h-3 w-3 mr-1 text-blue-800" />
+                                EPIs
                               </Button>
 
-                              {/* Requisito 9: Botão de Férias */}
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => handleOpenFerias(emp)}
-                                className="h-7 px-2 text-[11px] font-medium text-amber-800 border-amber-200 hover:bg-amber-50"
-                                title="Controle de Férias CLT"
+                                onClick={() => handleOpenItemsDialog(emp, 'tools_uniforms')}
+                                className="h-7 px-2 text-[11px] font-medium text-amber-900 border-amber-300 hover:bg-amber-50"
+                                title="Abrir ficha de Ferramentas e Uniformes"
                               >
-                                <Palmtree className="h-3 w-3 mr-1 text-amber-600" />
-                                Férias
+                                <Wrench className="h-3 w-3 mr-1 text-amber-700" />
+                                Ferramentas / Uniformes
                               </Button>
+
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenAtestadosDialog(emp)}
+                                className="h-7 px-2 text-[11px] font-medium text-slate-700 border-slate-300 hover:bg-slate-50"
+                                title="Atestados Médicos e Afastamentos"
+                              >
+                                <FileText className="h-3 w-3 mr-1 text-slate-700" />
+                                Atestados Médicos
+                              </Button>
+
+                              {/* Sanção Disciplinar (apenas gestão) */}
+                              {canEditEmployees && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenSancao(emp)}
+                                  className="h-7 px-2 text-[11px] font-medium text-rose-700 border-rose-200 hover:bg-rose-50"
+                                  title="Disciplina / Sanção Disciplinar"
+                                >
+                                  <ShieldAlert className="h-3 w-3 mr-1 text-rose-600" />
+                                  Disciplina
+                                </Button>
+                              )}
+
+                              {/* Requisito 9: Botão de Férias */}
+                              {canEditEmployees && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenFerias(emp)}
+                                  className="h-7 px-2 text-[11px] font-medium text-amber-800 border-amber-200 hover:bg-amber-50"
+                                  title="Controle de Férias CLT"
+                                >
+                                  <Palmtree className="h-3 w-3 mr-1 text-amber-600" />
+                                  Férias
+                                </Button>
+                              )}
 
                               {/* Ver detalhes e histórico */}
                               <Button
@@ -1522,22 +1752,24 @@ export default function EmployeesModule() {
                                   setDetailsDialogOpen(true)
                                 }}
                                 className="h-7 px-2 text-[11px] text-slate-700 hover:bg-slate-100"
-                                title="Ver Histórico Completo"
+                                title="Ver Histórico Completo e Ciências"
                               >
                                 <History className="h-3 w-3 mr-1 text-slate-500" />
                                 Histórico
                               </Button>
 
-                              {/* Editar dados gerais */}
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleOpenEmpDialog(emp)}
-                                className="h-7 px-2 text-[11px] text-blue-900 border-blue-900/40 hover:bg-blue-50 font-medium"
-                              >
-                                <Edit2 className="h-3 w-3 mr-1" />
-                                Editar
-                              </Button>
+                              {/* Editar dados gerais (apenas gestão) */}
+                              {canEditEmployees && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenEmpDialog(emp)}
+                                  className="h-7 px-2 text-[11px] text-blue-900 border-blue-900/40 hover:bg-blue-50 font-medium"
+                                >
+                                  <Edit2 className="h-3 w-3 mr-1" />
+                                  Editar
+                                </Button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2797,8 +3029,22 @@ export default function EmployeesModule() {
                             Prazo limite CLT: {formatDate(fer.prazo_limite_gozo)}
                           </div>
                         )}
+                        {/* Status de ciência do funcionário */}
+                        {fer.ciencia_funcionario ? (
+                          <div className="text-[10px] text-emerald-700 font-medium flex items-center gap-1 pt-0.5">
+                            <CheckCircle className="h-3 w-3 text-emerald-600" />
+                            <span>
+                              Ciência confirmada pelo colaborador em{' '}
+                              {formatDate(fer.data_ciencia_funcionario || '')}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-amber-800 font-medium pt-0.5">
+                            Pendente de confirmação de ciência pelo colaborador
+                          </div>
+                        )}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
                         <Badge
                           variant="outline"
                           className={
@@ -2811,6 +3057,30 @@ export default function EmployeesModule() {
                         >
                           {fer.status}
                         </Badge>
+
+                        {/* Botão para o próprio colaborador dar ciência da programação */}
+                        {!fer.ciencia_funcionario &&
+                          fer.status === 'Programada' &&
+                          ((user && selectedEmpForDetails.user === user.id) ||
+                            (user &&
+                              selectedEmpForDetails.email &&
+                              user.email &&
+                              selectedEmpForDetails.email.toLowerCase() ===
+                                user.email.toLowerCase())) && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() =>
+                                handleConfirmCienciaFerias(fer, selectedEmpForDetails.id)
+                              }
+                              className="h-7 px-2 text-[11px] bg-emerald-700 hover:bg-emerald-800 text-white font-medium"
+                              title="Confirmar ciência do período programado de férias"
+                            >
+                              <FileCheck className="h-3 w-3 mr-1" />
+                              Confirmar Ciência de Férias
+                            </Button>
+                          )}
+
                         {canEditEmployees && (
                           <Button
                             type="button"
@@ -3156,6 +3426,52 @@ export default function EmployeesModule() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* ========================================================= */}
+      {/* DIÁLOGOS INTEGRADORES: EPIS, FERRAMENTAS/UNIFORMES E ATESTADOS */}
+      {/* ========================================================= */}
+      <EmployeeItemsDialog
+        open={itemsDialogOpen}
+        onOpenChange={setItemsDialogOpen}
+        employee={selectedEmpForItems}
+        mode={itemsDialogMode}
+        canManage={canEditEmployees}
+        isSelfEmployee={Boolean(
+          selectedEmpForItems &&
+          user &&
+          (selectedEmpForItems.user === user.id ||
+            (selectedEmpForItems.email &&
+              user.email &&
+              selectedEmpForItems.email.toLowerCase() === user.email.toLowerCase())),
+        )}
+        items={
+          selectedEmpForItems
+            ? employeeItems.filter((i) => i.funcionario === selectedEmpForItems.id)
+            : []
+        }
+        onItemUpdated={loadData}
+      />
+
+      <EmployeeAtestadosDialog
+        open={atestadosDialogOpen}
+        onOpenChange={setAtestadosDialogOpen}
+        employee={selectedEmpForAtestados}
+        canManage={canEditEmployees}
+        isSelfEmployee={Boolean(
+          selectedEmpForAtestados &&
+          user &&
+          (selectedEmpForAtestados.user === user.id ||
+            (selectedEmpForAtestados.email &&
+              user.email &&
+              selectedEmpForAtestados.email.toLowerCase() === user.email.toLowerCase())),
+        )}
+        atestados={
+          selectedEmpForAtestados
+            ? employeeAtestados.filter((a) => a.funcionario === selectedEmpForAtestados.id)
+            : []
+        }
+        onAtestadosUpdated={loadData}
+      />
     </div>
   )
 }

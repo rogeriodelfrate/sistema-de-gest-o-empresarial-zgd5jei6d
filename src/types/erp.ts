@@ -201,7 +201,7 @@ export interface HistoricoCargo {
 }
 
 export interface FeriasItem {
-  id: string
+  id?: string
   periodo_aquisitivo_inicio?: string
   periodo_aquisitivo_fim?: string
   prazo_limite_gozo?: string
@@ -210,8 +210,9 @@ export interface FeriasItem {
   dias: number
   status: 'Programada' | 'Concedida' | 'Cancelada'
   observacao?: string
+  ciencia_funcionario?: boolean
+  data_ciencia_funcionario?: string
 }
-
 export type BeneficioTipo = 'VT' | 'VR' | 'Combustível' | 'Ajuda de Custo' | 'Bolsa de Estudo'
 
 export interface BeneficioItem {

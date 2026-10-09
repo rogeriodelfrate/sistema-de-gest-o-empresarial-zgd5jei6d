@@ -32,6 +32,7 @@ interface EmployeeAtestadosDialogProps {
   onOpenChange: (open: boolean) => void
   employee: EmployeeModel | null
   canManage: boolean
+  isSelfEmployee?: boolean
   atestados: EmployeeAtestadoModel[]
   onAtestadosUpdated: () => void
 }
@@ -41,6 +42,7 @@ export const EmployeeAtestadosDialog: React.FC<EmployeeAtestadosDialogProps> = (
   onOpenChange,
   employee,
   canManage,
+  isSelfEmployee = false,
   atestados,
   onAtestadosUpdated,
 }) => {
@@ -150,8 +152,8 @@ export const EmployeeAtestadosDialog: React.FC<EmployeeAtestadosDialogProps> = (
           </DialogDescription>
         </DialogHeader>
 
-        {/* Botão de adicionar atestado (apenas gestão) */}
-        {canManage && (
+        {/* Botão de adicionar atestado (gestão OU o próprio funcionário anexando) */}
+        {(canManage || isSelfEmployee) && (
           <div className="flex justify-between items-center border-b border-slate-200 pb-3">
             <span className="text-xs font-semibold text-slate-700">
               Total de atestados anexados: {atestados.length}
@@ -163,13 +165,13 @@ export const EmployeeAtestadosDialog: React.FC<EmployeeAtestadosDialogProps> = (
               className="h-8 text-xs bg-blue-900 hover:bg-blue-950 text-white"
             >
               <Plus className="h-3.5 w-3.5 mr-1" />
-              {showAddForm ? 'Fechar Formulário' : 'Anexar Novo Atestado'}
+              {showAddForm ? 'Fechar Formulário' : 'Anexar Atestado'}
             </Button>
           </div>
         )}
 
         {/* Formulário de Upload */}
-        {showAddForm && canManage && (
+        {showAddForm && (canManage || isSelfEmployee) && (
           <form
             onSubmit={handleSaveAtestado}
             className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-4"
@@ -302,9 +304,9 @@ export const EmployeeAtestadosDialog: React.FC<EmployeeAtestadosDialogProps> = (
             <div className="text-center py-8 text-slate-400 bg-slate-50 rounded-lg border border-slate-200">
               <FileText className="h-8 w-8 mx-auto text-slate-300 mb-1" />
               <p className="text-xs font-medium">Nenhum atestado médico registrado.</p>
-              {canManage && (
+              {(canManage || isSelfEmployee) && (
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Clique em &quot;Anexar Novo Atestado&quot; para enviar comprovantes médicos e
+                  Clique em &quot;Anexar Atestado&quot; para enviar comprovantes médicos e
                   afastamentos.
                 </p>
               )}
