@@ -13,17 +13,20 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Upload,
   FileSpreadsheet,
-  CheckCircle2,
   AlertTriangle,
-  XCircle,
-  HelpCircle,
   Loader2,
-  FileText,
   Info,
+  Trash2,
+  Building2,
+  Check,
+  CheckCircle2,
 } from 'lucide-react'
 import {
   importFiscalClassification,
   ImportClassificationResult,
+  processUnclassifiedItems,
+  ProcessUnclassifiedActionSummary,
+  EXPECTED_HEADERS_DESCRIPTION,
 } from '@/services/fiscalImportExportService'
 import { useToast } from '@/hooks/use-toast'
 
@@ -37,6 +40,9 @@ export function ImportFiscalDialog({ open, onOpenChange, onSuccess }: ImportFisc
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<ImportClassificationResult | null>(null)
+  const [processingAction, setProcessingAction] = useState(false)
+  const [actionSummary, setActionSummary] = useState<ProcessUnclassifiedActionSummary | null>(null)
+  const [showConfirmDelete, setShowConfirmDelete] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const { toast } = useToast()
 
@@ -44,6 +50,8 @@ export function ImportFiscalDialog({ open, onOpenChange, onSuccess }: ImportFisc
     if (e.target.files && e.target.files[0]) {
       setFile(e.target.files[0])
       setResult(null)
+      setActionSummary(null)
+      setShowConfirmDelete(false)
     }
   }
 
@@ -52,8 +60,7 @@ export function ImportFiscalDialog({ open, onOpenChange, onSuccess }: ImportFisc
 
     setLoading(true)
     try {
-      const text = await file.text()
-      const res = await importFiscalClassification(text, file.name)
+      const res = await importFiscalClassification(file)
       setResult(res)
 
       if (res.updatedCount > 0 || res.markedNonBillableCount > 0) {
@@ -80,9 +87,44 @@ export function ImportFiscalDialog({ open, onOpenChange, onSuccess }: ImportFisc
     }
   }
 
+  const handleExecuteUnclassifiedAction = async (action: 'delete' | 'mark_non_billable') => {
+    if (!result || result.unclassifiedItems.length === 0) return
+
+    setProcessingAction(true)
+    try {
+      const summary = await processUnclassifiedItems(result.unclassifiedItems, action)
+      setActionSummary(summary)
+      setShowConfirmDelete(false)
+
+      if (action === 'delete') {
+        toast({
+          title: 'Ação executada com sucesso',
+          description: `${summary.deletedCount} excluídos, ${summary.preservedBecauseReferencedCount} convertidos para uso interno por estarem em orçamentos/OS.`,
+        })
+      } else {
+        toast({
+          title: 'Itens atualizados',
+          description: `${summary.markedNonBillableCount} serviços marcados como uso interno.`,
+        })
+      }
+
+      onSuccess()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao processar ação',
+        description: err?.message || 'Falha na operação.',
+        variant: 'destructive',
+      })
+    } finally {
+      setProcessingAction(false)
+    }
+  }
+
   const handleClose = () => {
     setFile(null)
     setResult(null)
+    setActionSummary(null)
+    setShowConfirmDelete(false)
     onOpenChange(false)
   }
 
@@ -169,6 +211,19 @@ export function ImportFiscalDialog({ open, onOpenChange, onSuccess }: ImportFisc
         ) : (
           /* Relatório Detalhado de Importação */
           <div className="space-y-4 py-2">
+            {result.processedSheetName && (
+              <div className="text-[11px] text-slate-500 flex items-center gap-1.5 bg-slate-50 p-2 rounded border border-slate-200">
+                <FileSpreadsheet className="h-3.5 w-3.5 text-teal-600" />
+                <span>
+                  Aba processada:{' '}
+                  <strong className="text-slate-800 font-medium">
+                    {result.processedSheetName}
+                  </strong>{' '}
+                  ({result.totalProcessed} itens analisados)
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 text-center">
                 <div className="text-xl font-bold text-emerald-800">{result.updatedCount}</div>
@@ -190,6 +245,134 @@ export function ImportFiscalDialog({ open, onOpenChange, onSuccess }: ImportFisc
               </div>
             </div>
 
+            {/* SEÇÃO NOVA: Itens Não Classificados e Ações Solicitadas pelo Usuário */}
+            {result.unclassifiedItems.length > 0 && !actionSummary && (
+              <div className="bg-amber-50/90 border border-amber-300 rounded-xl p-3.5 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <h4 className="text-xs font-bold text-amber-950">
+                      Itens sem classificação na planilha ({result.unclassifiedItems.length})
+                    </h4>
+                    <p className="text-[11px] text-amber-800 mt-0.5">
+                      Estes serviços vieram sem Código LC e sem Código Municipal preenchidos.
+                      Escolha o que fazer com eles:
+                    </p>
+                  </div>
+                </div>
+
+                {/* Lista colapsável / prévia dos itens não classificados */}
+                <div className="bg-white rounded-md border border-amber-200 max-h-36 overflow-y-auto text-[11px] divide-y divide-amber-100">
+                  {result.unclassifiedItems.map((item) => (
+                    <div key={item.id} className="p-2 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-semibold text-slate-900">
+                          {item.codigo}
+                        </span>
+                        <span className="text-slate-700">{item.nome}</span>
+                      </div>
+                      {item.grupoNome && (
+                        <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                          {item.grupoNome}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {!showConfirmDelete ? (
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={processingAction}
+                      onClick={() => handleExecuteUnclassifiedAction('mark_non_billable')}
+                      className="text-xs border-purple-300 text-purple-900 bg-purple-50 hover:bg-purple-100 h-8"
+                    >
+                      <Building2 className="mr-1.5 h-3.5 w-3.5 text-purple-700" />
+                      Marcar todos como Uso Interno
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={processingAction}
+                      onClick={() => setShowConfirmDelete(true)}
+                      className="text-xs bg-rose-700 hover:bg-rose-800 text-white h-8"
+                    >
+                      <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                      Excluir itens do catálogo...
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="bg-rose-50 border border-rose-300 rounded-lg p-3 space-y-2">
+                    <p className="text-xs font-semibold text-rose-900">
+                      Confirmar exclusão de {result.unclassifiedItems.length} itens?
+                    </p>
+                    <p className="text-[11px] text-rose-700 leading-relaxed">
+                      A exclusão de itens do catálogo é definitiva. Se algum item estiver vinculado
+                      a orçamentos, propostas ou ordens de serviço existentes, ele{' '}
+                      <strong>NÃO será excluído</strong> para preservar seu histórico — em vez
+                      disso, será automaticamente convertido para{' '}
+                      <em>Uso interno (não faturável)</em>.
+                    </p>
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={processingAction}
+                        onClick={() => setShowConfirmDelete(false)}
+                        className="text-xs h-7"
+                      >
+                        Cancelar
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={processingAction}
+                        onClick={() => handleExecuteUnclassifiedAction('delete')}
+                        className="bg-rose-700 hover:bg-rose-800 text-white text-xs h-7"
+                      >
+                        {processingAction ? (
+                          <>
+                            <Loader2 className="mr-1.5 h-3 w-3 animate-spin" /> Excluindo...
+                          </>
+                        ) : (
+                          'Sim, excluir definitivamente'
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Resumo da Ação em Itens Não Classificados executada */}
+            {actionSummary && (
+              <Alert className="bg-teal-50 border-teal-300 text-teal-900 text-xs">
+                <CheckCircle2 className="h-4 w-4 text-teal-600" />
+                <AlertTitle className="font-bold text-xs">
+                  Ação em itens não classificados concluída
+                </AlertTitle>
+                <AlertDescription className="text-[11px] mt-1 space-y-1">
+                  <p>• {actionSummary.deletedCount} item(ns) excluído(s) definitivamente.</p>
+                  {actionSummary.preservedBecauseReferencedCount > 0 && (
+                    <p className="text-amber-800 font-medium">
+                      • {actionSummary.preservedBecauseReferencedCount} item(ns) preservado(s) e
+                      convertido(s) para uso interno por estarem referenciados em orçamentos,
+                      propostas ou ordens de serviço.
+                    </p>
+                  )}
+                  {actionSummary.markedNonBillableCount > 0 && (
+                    <p>
+                      • {actionSummary.markedNonBillableCount} item(ns) marcado(s) como uso interno.
+                    </p>
+                  )}
+                </AlertDescription>
+              </Alert>
+            )}
+
             {/* Lista de Não Encontrados */}
             {result.notFoundCodes.length > 0 && (
               <Alert
@@ -207,7 +390,7 @@ export function ImportFiscalDialog({ open, onOpenChange, onSuccess }: ImportFisc
             )}
 
             {/* Lista com o resumo dos itens processados */}
-            <div className="border border-slate-200 rounded-lg overflow-hidden max-h-60 overflow-y-auto">
+            <div className="border border-slate-200 rounded-lg overflow-hidden max-h-56 overflow-y-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 sticky top-0">
                   <tr>
