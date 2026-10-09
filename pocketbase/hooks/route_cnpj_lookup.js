@@ -209,7 +209,47 @@ routerAdd(
       }
     }
 
+    // Se encontrou dados mas o código IBGE do município veio vazio ou '0',
+    // tenta obter o código IBGE através do CEP via BrasilAPI CEP v2
     if (result) {
+      const hasIbge =
+        result.codigo_municipio_ibge &&
+        result.codigo_municipio_ibge !== '0' &&
+        result.codigo_municipio_ibge.trim() !== ''
+
+      if (!hasIbge && result.cep) {
+        const cleanCep = String(result.cep).replace(/\D/g, '')
+        if (cleanCep.length === 8) {
+          try {
+            const cepRes = $http.send({
+              url: 'https://brasilapi.com.br/api/cep/v2/' + cleanCep,
+              method: 'GET',
+              headers: {
+                'User-Agent': 'MiniERP-SkipCloud/1.0 (Consulta Cadastral)',
+                Accept: 'application/json',
+              },
+              timeout: 5,
+            })
+            if (cepRes.statusCode === 200 && cepRes.json) {
+              const cepData = cepRes.json
+              let ibgeFromCep = ''
+              if (cepData.ibge && cepData.ibge.city) {
+                ibgeFromCep = String(cepData.ibge.city)
+              } else if (cepData.city_ibge_code) {
+                ibgeFromCep = String(cepData.city_ibge_code)
+              } else if (cepData.ibge && typeof cepData.ibge === 'string') {
+                ibgeFromCep = cepData.ibge
+              }
+              if (ibgeFromCep && ibgeFromCep !== '0') {
+                result.codigo_municipio_ibge = ibgeFromCep
+              }
+            }
+          } catch (cepErr) {
+            // falha silenciosa no enriquecimento do CEP, segue com o resultado
+          }
+        }
+      }
+
       return e.json(200, {
         ok: true,
         provedor: providerUsed,

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { SupplierModel } from '@/types/erp'
-import { formatCPFCNPJ, formatPhone } from '@/lib/formatters'
+import { formatCPFCNPJ, formatCEP, formatPhone } from '@/lib/formatters'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,6 +46,10 @@ export default function SuppliersList() {
     email: '',
     telefone: '',
     contato_nome: '',
+    cep: '',
+    logradouro: '',
+    numero: '',
+    bairro: '',
     cidade: '',
     uf: 'SP',
     observacoes: '',
@@ -88,6 +92,10 @@ export default function SuppliersList() {
         email: supp.email || '',
         telefone: supp.telefone || '',
         contato_nome: supp.contato_nome || '',
+        cep: supp.cep || '',
+        logradouro: supp.logradouro || '',
+        numero: supp.numero || '',
+        bairro: supp.bairro || '',
         cidade: supp.cidade || '',
         uf: supp.uf || 'SP',
         observacoes: supp.observacoes || '',
@@ -105,6 +113,10 @@ export default function SuppliersList() {
         email: '',
         telefone: '',
         contato_nome: '',
+        cep: '',
+        logradouro: '',
+        numero: '',
+        bairro: '',
         cidade: '',
         uf: 'SP',
         observacoes: '',
@@ -357,7 +369,7 @@ export default function SuppliersList() {
                       }
                       setFetchingCNPJ(true)
                       try {
-                        const res = await lookupCnpj(cleanCnpj)
+                        const res = await lookupCnpj(cleanCnpj, formData.cep)
                         if (res.success && res.data) {
                           const d = res.data
                           setFormData((prev) => ({
@@ -366,6 +378,10 @@ export default function SuppliersList() {
                             nome_fantasia: d.nome_fantasia || prev.nome_fantasia,
                             cidade: d.municipio || prev.cidade,
                             uf: d.uf || prev.uf,
+                            cep: d.cep ? formatCEP(d.cep) : prev.cep,
+                            logradouro: d.logradouro || prev.logradouro,
+                            numero: d.numero || prev.numero,
+                            bairro: d.bairro || prev.bairro,
                             email: d.email || prev.email,
                             telefone: d.telefone ? formatPhone(d.telefone) : prev.telefone,
                             contato_nome: d.contato_nome || prev.contato_nome,
@@ -373,7 +389,9 @@ export default function SuppliersList() {
                           }))
                           toast({
                             title: `CNPJ localizado (${res.provider})`,
-                            description: d.razao_social || 'Dados preenchidos com sucesso.',
+                            description: d.razao_social
+                              ? `${d.razao_social}${d.codigo_municipio_ibge ? ` (IBGE: ${d.codigo_municipio_ibge})` : ''}`
+                              : 'Dados preenchidos com sucesso.',
                           })
                         } else {
                           toast({
@@ -445,6 +463,103 @@ export default function SuppliersList() {
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   placeholder="comercial@fornecedor.com.br"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">CEP</Label>
+                </div>
+                <Input
+                  value={formData.cep}
+                  onChange={(e) => setFormData({ ...formData, cep: formatCEP(e.target.value) })}
+                  onBlur={async () => {
+                    const clean = formData.cep.replace(/\D/g, '')
+                    if (clean.length === 8) {
+                      try {
+                        let got = false
+                        try {
+                          const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${clean}`)
+                          if (r.ok) {
+                            const data = await r.json()
+                            const ibge =
+                              data.ibge?.city ||
+                              data.city_ibge_code ||
+                              (typeof data.ibge === 'string' ? data.ibge : '') ||
+                              ''
+                            setFormData((prev) => ({
+                              ...prev,
+                              logradouro: data.street || prev.logradouro,
+                              bairro: data.neighborhood || prev.bairro,
+                              cidade: data.city || prev.cidade,
+                              uf: data.state || prev.uf,
+                            }))
+                            got = true
+                            toast({
+                              title: 'CEP localizado',
+                              description: `${data.city} - ${data.state}${ibge ? ` (IBGE: ${ibge})` : ''}`,
+                            })
+                          }
+                        } catch {
+                          /* intentionally ignored */
+                        }
+
+                        if (!got) {
+                          const r = await fetch(`https://viacep.com.br/ws/${clean}/json/`)
+                          if (r.ok) {
+                            const data = await r.json()
+                            if (!data.erro) {
+                              setFormData((prev) => ({
+                                ...prev,
+                                logradouro: data.logradouro || prev.logradouro,
+                                bairro: data.bairro || prev.bairro,
+                                cidade: data.localidade || prev.cidade,
+                                uf: data.uf || prev.uf,
+                              }))
+                              toast({
+                                title: 'CEP localizado',
+                                description: `${data.localidade} - ${data.uf}${data.ibge ? ` (IBGE: ${data.ibge})` : ''}`,
+                              })
+                            }
+                          }
+                        }
+                      } catch (err) {
+                        console.error(err)
+                      }
+                    }
+                  }}
+                  placeholder="00000-000"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Logradouro / Rua</Label>
+                <Input
+                  value={formData.logradouro}
+                  onChange={(e) => setFormData({ ...formData, logradouro: e.target.value })}
+                  placeholder="Ex: Av. Paulista"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Número</Label>
+                <Input
+                  value={formData.numero}
+                  onChange={(e) => setFormData({ ...formData, numero: e.target.value })}
+                  placeholder="1000"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Bairro</Label>
+                <Input
+                  value={formData.bairro}
+                  onChange={(e) => setFormData({ ...formData, bairro: e.target.value })}
+                  placeholder="Centro"
                   className="h-9 text-xs"
                 />
               </div>

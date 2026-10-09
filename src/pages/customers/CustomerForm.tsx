@@ -142,7 +142,7 @@ export default function CustomerForm() {
 
     setFetchingCNPJ(true)
     try {
-      const result = await lookupCnpj(cleanCnpj)
+      const result = await lookupCnpj(cleanCnpj, formData.cep)
 
       if (result.success && result.data) {
         const d = result.data
@@ -200,23 +200,28 @@ export default function CustomerForm() {
       setFetchingCEP(true)
       try {
         let gotData = false
-        // 1. Tenta BrasilAPI v2 (traz código IBGE)
+        // 1. Tenta BrasilAPI v2 (traz código IBGE em data.ibge.city ou data.city_ibge_code)
         try {
           const resB = await fetch(`https://brasilapi.com.br/api/cep/v2/${cleanCep}`)
           if (resB.ok) {
             const dataB = await resB.json()
+            const ibgeFromCep =
+              dataB.ibge?.city ||
+              dataB.city_ibge_code ||
+              (typeof dataB.ibge === 'string' ? dataB.ibge : '') ||
+              ''
             setFormData((prev) => ({
               ...prev,
               logradouro: dataB.street || prev.logradouro,
               bairro: dataB.neighborhood || prev.bairro,
               cidade: dataB.city || prev.cidade,
               uf: dataB.state || prev.uf,
-              codigo_municipio_ibge: dataB.ibge ? String(dataB.ibge) : prev.codigo_municipio_ibge,
+              codigo_municipio_ibge: ibgeFromCep ? String(ibgeFromCep) : prev.codigo_municipio_ibge,
             }))
             gotData = true
             toast({
               title: 'CEP localizado',
-              description: `${dataB.city} - ${dataB.state} (IBGE: ${dataB.ibge || 'N/D'})`,
+              description: `${dataB.city} - ${dataB.state} (IBGE: ${ibgeFromCep || 'N/D'})`,
             })
           }
         } catch {
