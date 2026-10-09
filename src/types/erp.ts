@@ -340,6 +340,12 @@ export interface InboundInvoiceItemDesmembramento {
 export interface InboundInvoiceItem {
   codigo: string
   descricao: string
+  nome_personalizado?: string // Nome editado pelo usuário antes de dar entrada
+  produto_id?: string // ID do produto do catálogo vinculado
+  produto_codigo?: string // Código do produto no catálogo
+  produto_nome?: string // Nome oficial do produto no catálogo
+  vinculo_automatico?: boolean // Se foi casado automaticamente com link pré-existente
+  link_id?: string // ID do registro na collection nfe_item_links se houver
   ncm?: string
   cfop?: string
   unidade?: string
@@ -348,6 +354,19 @@ export interface InboundInvoiceItem {
   subtotal: number
   movimentar_estoque?: boolean
   desmembramento?: InboundInvoiceItemDesmembramento
+}
+
+export interface NfeItemLinkModel extends RecordModel {
+  supplier_cnpj?: string
+  supplier_product_code?: string
+  supplier_description?: string
+  supplier_description_normalized?: string
+  ncm?: string
+  product: string
+  custom_name?: string
+  expand?: {
+    product?: ProductModel
+  }
 }
 
 export interface InboundInvoiceModel extends RecordModel {

@@ -1,6 +1,20 @@
 import React, { useState, useEffect } from 'react'
 import pb from '@/lib/pocketbase/client'
-import { InboundInvoiceModel, UnitModel, InboundInvoiceItemDesmembramento } from '@/types/erp'
+import {
+  InboundInvoiceModel,
+  UnitModel,
+  InboundInvoiceItemDesmembramento,
+  ProductModel,
+  NfeItemLinkModel,
+} from '@/types/erp'
+import {
+  getAllNfeItemLinks,
+  findMatchingLink,
+  saveNfeItemLink,
+  deleteNfeItemLink,
+  normalizeItemText,
+} from '@/services/nfeItemLinkService'
+import { ProductCombobox } from '@/components/products/ProductCombobox'
 import { formatCurrency, formatDate, formatCPFCNPJ } from '@/lib/formatters'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -35,11 +49,22 @@ import {
   Trash2,
   PackageOpen,
   Info,
+  Link2,
+  Unlink,
+  Edit2,
+  CheckCircle2,
+  Sparkles,
 } from 'lucide-react'
 
 interface ParsedItemWithForm {
   codigo: string
   descricao: string
+  nome_personalizado?: string
+  produto_id?: string
+  produto_codigo?: string
+  produto_nome?: string
+  vinculo_automatico?: boolean
+  link_id?: string
   ncm?: string
   cfop?: string
   unidade?: string
@@ -58,6 +83,8 @@ interface ParsedItemWithForm {
 export default function InboundInvoicesModule() {
   const [invoices, setInvoices] = useState<InboundInvoiceModel[]>([])
   const [units, setUnits] = useState<UnitModel[]>([])
+  const [catalogProducts, setCatalogProducts] = useState<ProductModel[]>([])
+  const [cachedLinks, setCachedLinks] = useState<NfeItemLinkModel[]>([])
   const [loading, setLoading] = useState(true)
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false)
   const [manualEntryDialogOpen, setManualEntryDialogOpen] = useState(false)
@@ -66,6 +93,191 @@ export default function InboundInvoicesModule() {
   const [importing, setImporting] = useState(false)
   const [dontTrackStock, setDontTrackStock] = useState(false)
   const { toast } = useToast()
+
+  // Diálogo de Vincular ao Catálogo
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false)
+  const [linkItemIndex, setLinkItemIndex] = useState<number | null>(null)
+  const [selectedCatalogProductId, setSelectedCatalogProductId] = useState<string>('')
+  const [savingLink, setSavingLink] = useState(false)
+
+  // Diálogo de Alterar Nome do Item
+  const [editNameDialogOpen, setEditNameDialogOpen] = useState(false)
+  const [editNameItemIndex, setEditNameItemIndex] = useState<number | null>(null)
+  const [tempEditedName, setTempEditedName] = useState<string>('')
+  const [savePreferenceForFuture, setSavePreferenceForFuture] = useState<boolean>(true)
+
+  // Abrir diálogo de vínculo
+  const handleOpenLinkDialog = (itemIdx: number) => {
+    if (!parsedData) return
+    const it = parsedData.itens[itemIdx]
+    setLinkItemIndex(itemIdx)
+    setSelectedCatalogProductId(it.produto_id || '')
+    setLinkDialogOpen(true)
+  }
+
+  // Confirmar vínculo com catálogo e salvar persistência se aplicável
+  const handleConfirmLink = async () => {
+    if (linkItemIndex === null || !parsedData) return
+    const it = parsedData.itens[linkItemIndex]
+    if (!selectedCatalogProductId) {
+      toast({
+        title: 'Selecione um produto',
+        description: 'Escolha um item do catálogo para vincular.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    const prod = catalogProducts.find((p) => p.id === selectedCatalogProductId)
+    if (!prod) return
+
+    setSavingLink(true)
+    try {
+      // Salva vínculo persistente na collection nfe_item_links
+      const saved = await saveNfeItemLink({
+        supplierCnpj: parsedData.emitente_cnpj,
+        supplierProductCode: it.codigo,
+        supplierDescription: it.descricao,
+        ncm: it.ncm,
+        productId: prod.id,
+        customName: it.nome_personalizado || '',
+      })
+
+      // Atualizar cache de links
+      const updatedLinks = await getAllNfeItemLinks()
+      setCachedLinks(updatedLinks)
+
+      // Atualizar o item da nota atual
+      const updatedItens = [...parsedData.itens]
+      updatedItens[linkItemIndex] = {
+        ...it,
+        produto_id: prod.id,
+        produto_codigo: prod.codigo,
+        produto_nome: prod.nome,
+        vinculo_automatico: false,
+        link_id: saved.id,
+      }
+
+      setParsedData({
+        ...parsedData,
+        itens: updatedItens,
+      })
+
+      setLinkDialogOpen(false)
+      setLinkItemIndex(null)
+      toast({
+        title: 'Vínculo salvo com sucesso!',
+        description: `O item "${it.descricao}" agora está vinculado a "${prod.nome}". Próximas notas deste fornecedor serão reconhecidas automaticamente.`,
+      })
+    } catch (err: any) {
+      console.error('Erro ao salvar vínculo:', err)
+      toast({
+        title: 'Erro ao salvar vínculo',
+        description: err?.message || 'Falha ao gravar na collection nfe_item_links',
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingLink(false)
+    }
+  }
+
+  // Desvincular item (remover da tela e deletar da persistência se houver)
+  const handleUnlinkItem = async (itemIdx: number) => {
+    if (!parsedData) return
+    const it = parsedData.itens[itemIdx]
+
+    if (it.link_id) {
+      try {
+        await deleteNfeItemLink(it.link_id)
+        const updatedLinks = await getAllNfeItemLinks()
+        setCachedLinks(updatedLinks)
+      } catch (err) {
+        console.error('Erro ao remover vínculo persistido:', err)
+      }
+    }
+
+    const updatedItens = [...parsedData.itens]
+    updatedItens[itemIdx] = {
+      ...it,
+      produto_id: undefined,
+      produto_codigo: undefined,
+      produto_nome: undefined,
+      vinculo_automatico: false,
+      link_id: undefined,
+    }
+
+    setParsedData({
+      ...parsedData,
+      itens: updatedItens,
+    })
+
+    toast({
+      title: 'Item desvinculado',
+      description: 'O vínculo com o catálogo foi removido deste item.',
+    })
+  }
+
+  // Abrir diálogo de editar nome
+  const handleOpenEditName = (itemIdx: number) => {
+    if (!parsedData) return
+    const it = parsedData.itens[itemIdx]
+    setEditNameItemIndex(itemIdx)
+    setTempEditedName(it.nome_personalizado || it.descricao)
+    setSavePreferenceForFuture(true)
+    setEditNameDialogOpen(true)
+  }
+
+  // Confirmar edição de nome
+  const handleConfirmEditName = async () => {
+    if (editNameItemIndex === null || !parsedData) return
+    const it = parsedData.itens[editNameItemIndex]
+    const trimmed = tempEditedName.trim()
+
+    if (!trimmed) {
+      toast({
+        title: 'Nome inválido',
+        description: 'Informe um nome descritivo para o item.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    const updatedItens = [...parsedData.itens]
+    updatedItens[editNameItemIndex] = {
+      ...it,
+      nome_personalizado: trimmed,
+    }
+
+    setParsedData({
+      ...parsedData,
+      itens: updatedItens,
+    })
+
+    // Se o usuário marcou para salvar preferência e o item possui produto vinculado ou vínculo prévio
+    if (savePreferenceForFuture && it.produto_id) {
+      try {
+        await saveNfeItemLink({
+          supplierCnpj: parsedData.emitente_cnpj,
+          supplierProductCode: it.codigo,
+          supplierDescription: it.descricao,
+          ncm: it.ncm,
+          productId: it.produto_id,
+          customName: trimmed,
+        })
+        const updatedLinks = await getAllNfeItemLinks()
+        setCachedLinks(updatedLinks)
+      } catch (err) {
+        console.error('Erro ao salvar preferência de nome no vínculo:', err)
+      }
+    }
+
+    setEditNameDialogOpen(false)
+    setEditNameItemIndex(null)
+    toast({
+      title: 'Nome atualizado!',
+      description: `O item entrará com o nome "${trimmed}".`,
+    })
+  }
 
   // Condições de pagamento
   const [paymentMode, setPaymentMode] = useState<'a_vista' | 'parcelado'>('a_vista')
@@ -132,11 +344,11 @@ export default function InboundInvoicesModule() {
     },
   ])
 
-  // Carregar notas e unidades
+  // Carregar notas, unidades, produtos do catálogo e vínculos de NF-e salvos
   const loadData = async () => {
     try {
       setLoading(true)
-      const [invRes, unitsRes] = await Promise.all([
+      const [invRes, unitsRes, prodsRes, linksRes] = await Promise.all([
         pb.collection('inbound_invoices').getFullList<InboundInvoiceModel>({
           sort: '-data_emissao',
         }),
@@ -146,14 +358,23 @@ export default function InboundInvoicesModule() {
             sort: 'ordem,nome',
           })
           .catch(() => []),
+        pb
+          .collection('products')
+          .getFullList<ProductModel>({
+            sort: 'nome',
+          })
+          .catch(() => []),
+        getAllNfeItemLinks().catch(() => []),
       ])
       setInvoices(invRes)
       setUnits(unitsRes)
+      setCatalogProducts(prodsRes)
+      setCachedLinks(linksRes)
     } catch (err) {
       console.error(err)
       toast({
         title: 'Erro',
-        description: 'Não foi possível carregar notas de entrada ou unidades.',
+        description: 'Não foi possível carregar dados de notas, produtos ou vínculos.',
         variant: 'destructive',
       })
     } finally {
@@ -247,9 +468,47 @@ export default function InboundInvoicesModule() {
               suggestedDestUnit = 'un'
             }
 
+            // Tentar casamento automático com links pré-existentes na collection nfe_item_links
+            const match = findMatchingLink(
+              {
+                supplierCnpj: emitCNPJ,
+                supplierProductCode: cProd,
+                supplierDescription: xProd,
+                ncm: NCM,
+              },
+              cachedLinks,
+            )
+
+            // Se não encontrou link específico, tentar casamento exato com catálogo por código ou nome
+            let autoProdId = match?.productId
+            let autoProdCodigo = match?.productCode
+            let autoProdNome = match?.productName
+            let isAutoLinked = Boolean(match)
+            let matchedLinkId = match?.linkId
+
+            if (!autoProdId) {
+              const exactProd = catalogProducts.find(
+                (p) =>
+                  (p.codigo && p.codigo.trim().toLowerCase() === cProd.trim().toLowerCase()) ||
+                  (p.nome && normalizeItemText(p.nome) === normalizeItemText(xProd)),
+              )
+              if (exactProd) {
+                autoProdId = exactProd.id
+                autoProdCodigo = exactProd.codigo
+                autoProdNome = exactProd.nome
+                isAutoLinked = true
+              }
+            }
+
             parsedItems.push({
               codigo: cProd,
               descricao: xProd,
+              nome_personalizado: match?.customName || '',
+              produto_id: autoProdId || undefined,
+              produto_codigo: autoProdCodigo || undefined,
+              produto_nome: autoProdNome || undefined,
+              vinculo_automatico: isAutoLinked,
+              link_id: matchedLinkId || undefined,
               ncm: NCM,
               cfop: CFOP,
               unidade: uCom,
@@ -419,6 +678,12 @@ export default function InboundInvoicesModule() {
         return {
           codigo: it.codigo,
           descricao: it.descricao,
+          nome_personalizado: it.nome_personalizado || '',
+          produto_id: it.produto_id || '',
+          produto_codigo: it.produto_codigo || '',
+          produto_nome: it.produto_nome || '',
+          vinculo_automatico: Boolean(it.vinculo_automatico),
+          link_id: it.link_id || '',
           ncm: it.ncm || '',
           cfop: it.cfop || '',
           unidade: it.unidade || 'UN',
@@ -490,18 +755,44 @@ export default function InboundInvoicesModule() {
           : ''
 
         try {
-          const foundProd = await pb
-            .collection('products')
-            .getFirstListItem(`codigo="${it.codigo}" || nome="${it.descricao}"`)
+          let foundProd: ProductModel | null = null
+
+          // Prioridade 1: ID direto do produto vinculado pelo usuário ou por auto-vinculação
+          if (it.produto_id) {
+            try {
+              foundProd = await pb.collection('products').getOne<ProductModel>(it.produto_id)
+            } catch {
+              foundProd = null
+            }
+          }
+
+          // Prioridade 2: Busca por código ou nome original ou nome personalizado
+          if (!foundProd) {
+            const queries = []
+            if (it.codigo) queries.push(`codigo="${it.codigo}"`)
+            if (it.nome_personalizado) queries.push(`nome="${it.nome_personalizado}"`)
+            if (it.descricao) queries.push(`nome="${it.descricao}"`)
+
+            if (queries.length > 0) {
+              try {
+                foundProd = await pb
+                  .collection('products')
+                  .getFirstListItem<ProductModel>(queries.join(' || '))
+              } catch {
+                foundProd = null
+              }
+            }
+          }
 
           if (foundProd) {
+            const nomeEfetivo = it.nome_personalizado || it.descricao
             await pb.collection('stock_movements').create({
               produto: foundProd.id,
               tipo: 'entrada',
               quantidade: quantidadeParaEstoque,
               motivo: 'compra',
               data: new Date().toISOString(),
-              observacoes: `Entrada NF-e ${parsedData.numero_nota} (${parsedData.emitente_nome})${obsDesmembramento}`,
+              observacoes: `Entrada NF-e ${parsedData.numero_nota} (${parsedData.emitente_nome}) - Item: "${nomeEfetivo}"${obsDesmembramento}`,
             })
 
             // Atualizar último preço pago (calculado por unidade final se desmembrado)
@@ -673,6 +964,63 @@ export default function InboundInvoicesModule() {
 
     const totalProd = manualItems.reduce((acc, it) => acc + (it.subtotal || 0), 0)
 
+    // Tentar auto-vinculação também nos itens manuais
+    const itemsWithMatching: ParsedItemWithForm[] = manualItems.map((it) => {
+      const match = findMatchingLink(
+        {
+          supplierCnpj: manualNotaForm.emitente_cnpj,
+          supplierProductCode: it.codigo,
+          supplierDescription: it.descricao,
+          ncm: it.ncm,
+        },
+        cachedLinks,
+      )
+
+      let autoProdId = match?.productId || it.produto_id
+      let autoProdCodigo = match?.productCode || it.produto_codigo
+      let autoProdNome = match?.productName || it.produto_nome
+      let isAutoLinked = Boolean(match || it.produto_id)
+      let matchedLinkId = match?.linkId || it.link_id
+
+      if (!autoProdId) {
+        const exactProd = catalogProducts.find(
+          (p) =>
+            (p.codigo && p.codigo.trim().toLowerCase() === it.codigo.trim().toLowerCase()) ||
+            (p.nome && normalizeItemText(p.nome) === normalizeItemText(it.descricao)),
+        )
+        if (exactProd) {
+          autoProdId = exactProd.id
+          autoProdCodigo = exactProd.codigo
+          autoProdNome = exactProd.nome
+          isAutoLinked = true
+        }
+      }
+
+      return {
+        codigo: it.codigo,
+        descricao: it.descricao,
+        ncm: it.ncm,
+        cfop: it.cfop,
+        unidade: it.unidade,
+        quantidade: it.quantidade,
+        preco_unitario: it.preco_unitario,
+        subtotal: it.subtotal,
+        movimentar_estoque: it.movimentar_estoque ?? true,
+        desmembramento: it.desmembramento || {
+          ativo: false,
+          fator_conversao: 1,
+          unidade_destino: it.unidade || 'un',
+          quantidade_final: it.quantidade,
+        },
+        nome_personalizado: it.nome_personalizado || match?.customName || '',
+        produto_id: autoProdId || undefined,
+        produto_codigo: autoProdCodigo || undefined,
+        produto_nome: autoProdNome || undefined,
+        vinculo_automatico: isAutoLinked,
+        link_id: matchedLinkId || undefined,
+      }
+    })
+
     setParsedData({
       chave_acesso: `MANUAL-${Date.now()}`,
       numero_nota: manualNotaForm.numero_nota,
@@ -685,7 +1033,7 @@ export default function InboundInvoicesModule() {
       valor_total: totalProd,
       valor_produtos: totalProd,
       origem: 'Digitação Manual',
-      itens: manualItems,
+      itens: itemsWithMatching,
     })
 
     setCustomPayableAmount(totalProd)
@@ -938,11 +1286,12 @@ export default function InboundInvoicesModule() {
                     <table className="w-full text-left">
                       <thead className="bg-slate-100 text-slate-600 font-semibold sticky top-0 z-10 border-b">
                         <tr>
-                          <th className="px-3 py-2 text-center w-24">Entrar Estoque?</th>
-                          <th className="px-3 py-2">Item / Descrição</th>
+                          <th className="px-3 py-2 text-center w-20">Entrar Estoque?</th>
+                          <th className="px-3 py-2">Item na Nota &amp; Catálogo Vinculado</th>
+                          <th className="px-3 py-2 text-center">Ações / Vínculo</th>
                           <th className="px-3 py-2 text-center">Qtd. Nota</th>
                           <th className="px-3 py-2 text-center">Desmembramento</th>
-                          <th className="px-3 py-2 text-center">Qtd. Final Estoque</th>
+                          <th className="px-3 py-2 text-center">Qtd. Final</th>
                           <th className="px-3 py-2 text-right">Subtotal</th>
                         </tr>
                       </thead>
@@ -957,6 +1306,11 @@ export default function InboundInvoicesModule() {
                             ? it.desmembramento.unidade_destino
                             : it.unidade
 
+                          const isLinked = Boolean(it.produto_id)
+                          const hasCustomName = Boolean(
+                            it.nome_personalizado && it.nome_personalizado !== it.descricao,
+                          )
+
                           return (
                             <tr
                               key={idx}
@@ -964,9 +1318,9 @@ export default function InboundInvoicesModule() {
                                 isStockOn ? 'hover:bg-slate-50/70' : 'bg-slate-50/90 opacity-70'
                               }
                             >
-                              {/* Toggle Individual de Estoque (Item 3) */}
-                              <td className="px-3 py-2.5 text-center">
-                                <div className="flex flex-col items-center gap-1">
+                              {/* Toggle Individual de Estoque */}
+                              <td className="px-3 py-2.5 text-center align-top">
+                                <div className="flex flex-col items-center gap-1 mt-1">
                                   <Checkbox
                                     checked={isStockOn}
                                     onCheckedChange={(val) =>
@@ -983,22 +1337,125 @@ export default function InboundInvoicesModule() {
                                 </div>
                               </td>
 
-                              {/* Descrição e Código */}
-                              <td className="px-3 py-2.5">
-                                <div className="font-semibold text-slate-900">{it.descricao}</div>
-                                <div className="text-[11px] font-mono text-slate-500">
-                                  Cód: {it.codigo} {it.ncm ? `• NCM ${it.ncm}` : ''}
+                              {/* Descrição, Nome Personalizado e Catálogo Vinculado */}
+                              <td className="px-3 py-2.5 align-top">
+                                <div className="space-y-1.5">
+                                  {/* Nome na Nota (XML) */}
+                                  <div>
+                                    <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+                                      Descrição na Nota:
+                                    </div>
+                                    <div className="font-semibold text-slate-900 leading-snug">
+                                      {it.descricao}
+                                    </div>
+                                    <div className="text-[11px] font-mono text-slate-500">
+                                      Cód: {it.codigo} {it.ncm ? `• NCM: ${it.ncm}` : ''}
+                                    </div>
+                                  </div>
+
+                                  {/* Nome Editado / Personalizado (se houver) */}
+                                  {hasCustomName && (
+                                    <div className="bg-amber-50/90 border border-amber-200/80 p-1.5 rounded text-[11px]">
+                                      <span className="font-bold text-amber-900">
+                                        Nome alterado p/ estoque:{' '}
+                                      </span>
+                                      <span className="font-medium text-amber-950">
+                                        {it.nome_personalizado}
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  {/* Produto do Catálogo Vinculado */}
+                                  <div className="pt-0.5">
+                                    {isLinked ? (
+                                      <div className="flex flex-wrap items-center gap-1.5 bg-blue-50/90 border border-blue-200 p-1.5 rounded text-[11px]">
+                                        <CheckCircle2 className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+                                        <span className="text-blue-900 font-bold">Catálogo:</span>
+                                        <span className="font-semibold text-slate-800">
+                                          {it.produto_nome ||
+                                            catalogProducts.find((p) => p.id === it.produto_id)
+                                              ?.nome}
+                                        </span>
+                                        {(it.produto_codigo ||
+                                          catalogProducts.find((p) => p.id === it.produto_id)
+                                            ?.codigo) && (
+                                          <span className="font-mono text-[10px] text-blue-800 bg-blue-100/80 px-1 py-0.2 rounded">
+                                            #
+                                            {it.produto_codigo ||
+                                              catalogProducts.find((p) => p.id === it.produto_id)
+                                                ?.codigo}
+                                          </span>
+                                        )}
+                                        {it.vinculo_automatico && (
+                                          <Badge className="bg-indigo-100 text-indigo-800 border-indigo-200 text-[9px] py-0 px-1 font-semibold gap-0.5">
+                                            <Sparkles className="h-2.5 w-2.5" /> Auto-vinculado
+                                          </Badge>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <div className="flex items-center gap-1 text-[11px] text-amber-800 bg-amber-50/50 p-1 rounded border border-amber-200/50">
+                                        <Unlink className="h-3 w-3 text-amber-600" />
+                                        <span>Sem vínculo com o catálogo</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+
+                              {/* Ações de Vínculo e Edição de Nome */}
+                              <td className="px-3 py-2.5 align-top text-center">
+                                <div className="flex flex-col items-center gap-1.5">
+                                  {/* Botão Vincular / Alterar Vínculo */}
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleOpenLinkDialog(idx)}
+                                    className={`h-7 text-[11px] gap-1 w-full justify-center ${
+                                      isLinked
+                                        ? 'border-blue-300 text-blue-900 hover:bg-blue-50'
+                                        : 'border-emerald-600 text-emerald-800 hover:bg-emerald-50 font-semibold'
+                                    }`}
+                                  >
+                                    <Link2 className="h-3 w-3" />
+                                    {isLinked ? 'Alterar Vínculo' : 'Vincular ao Catálogo'}
+                                  </Button>
+
+                                  {/* Botão Alterar Nome */}
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleOpenEditName(idx)}
+                                    className="h-7 text-[11px] gap-1 w-full justify-center border-slate-300 text-slate-700 hover:bg-slate-100"
+                                  >
+                                    <Edit2 className="h-3 w-3" />
+                                    {hasCustomName ? 'Editar Nome' : 'Alterar Nome'}
+                                  </Button>
+
+                                  {/* Botão Desvincular se estiver vinculado */}
+                                  {isLinked && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => handleUnlinkItem(idx)}
+                                      className="h-5 text-[10px] text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-1 py-0"
+                                    >
+                                      <Unlink className="h-2.5 w-2.5 mr-1" /> Desvincular
+                                    </Button>
+                                  )}
                                 </div>
                               </td>
 
                               {/* Qtd Original Nota */}
-                              <td className="px-3 py-2.5 text-center font-mono">
+                              <td className="px-3 py-2.5 align-top text-center font-mono">
                                 <span className="font-bold text-slate-800">{it.quantidade}</span>{' '}
                                 <span className="text-slate-500">{it.unidade}</span>
                               </td>
 
-                              {/* Ação de Desmembramento (Item 2) */}
-                              <td className="px-3 py-2.5 text-center">
+                              {/* Ação de Desmembramento */}
+                              <td className="px-3 py-2.5 align-top text-center">
                                 {isDesmembrado ? (
                                   <div className="inline-flex flex-col items-center">
                                     <Badge className="bg-purple-100 text-purple-800 text-[10px] gap-1 font-semibold mb-1">
@@ -1029,7 +1486,7 @@ export default function InboundInvoicesModule() {
                               </td>
 
                               {/* Qtd Final no Estoque */}
-                              <td className="px-3 py-2.5 text-center">
+                              <td className="px-3 py-2.5 align-top text-center">
                                 {isStockOn ? (
                                   <div className="font-mono">
                                     <span className="font-bold text-blue-900 text-sm">
@@ -1052,7 +1509,7 @@ export default function InboundInvoicesModule() {
                               </td>
 
                               {/* Subtotal */}
-                              <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900">
+                              <td className="px-3 py-2.5 align-top text-right font-mono font-bold text-slate-900">
                                 {formatCurrency(it.subtotal)}
                               </td>
                             </tr>
@@ -1577,6 +2034,204 @@ export default function InboundInvoicesModule() {
         </DialogContent>
       </Dialog>
 
+      {/* ===================== MODAL DE VINCULAR ITEM AO CATÁLOGO ===================== */}
+      <Dialog
+        open={linkDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setLinkDialogOpen(false)
+            setLinkItemIndex(null)
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Link2 className="h-5 w-5 text-blue-900" /> Vincular Item da Nota ao Catálogo
+            </DialogTitle>
+          </DialogHeader>
+
+          {linkItemIndex !== null && parsedData && (
+            <div className="space-y-4 pt-2 text-xs">
+              {/* Item da Nota */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-1">
+                <div className="text-[10px] uppercase font-bold text-slate-500">
+                  Item Vindo da Nota Fiscal (Fornecedor: {parsedData.emitente_nome})
+                </div>
+                <div className="font-bold text-slate-900 text-sm">
+                  {parsedData.itens[linkItemIndex].descricao}
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-slate-600 font-mono text-[11px] pt-0.5">
+                  <span>
+                    Cód. Fornecedor: <strong>{parsedData.itens[linkItemIndex].codigo}</strong>
+                  </span>
+                  {parsedData.itens[linkItemIndex].ncm && (
+                    <span>
+                      NCM: <strong>{parsedData.itens[linkItemIndex].ncm}</strong>
+                    </span>
+                  )}
+                  <span>
+                    Un: <strong>{parsedData.itens[linkItemIndex].unidade}</strong>
+                  </span>
+                </div>
+              </div>
+
+              {/* Seletor com autocomplete de Produto */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold text-slate-800">
+                  Selecione o Produto correspondente no Catálogo *:
+                </Label>
+                <ProductCombobox
+                  products={catalogProducts}
+                  selectedId={selectedCatalogProductId}
+                  onSelectProduct={(productId) => setSelectedCatalogProductId(productId)}
+                  placeholder="Pesquise por nome, código de barras, código interno ou NCM..."
+                  autoClearOnSelect={false}
+                />
+                <p className="text-[11px] text-slate-500">
+                  Ao confirmar, esta regra será salva. Toda vez que este fornecedor emitir uma nota
+                  com este mesmo código ou descrição, o ERP fará a associação automaticamente.
+                </p>
+              </div>
+
+              {/* Detalhe do Produto Selecionado */}
+              {selectedCatalogProductId && (
+                <div className="p-2.5 bg-blue-50/70 border border-blue-200 rounded-md">
+                  {(() => {
+                    const sel = catalogProducts.find((p) => p.id === selectedCatalogProductId)
+                    if (!sel) return null
+                    return (
+                      <div className="space-y-1">
+                        <div className="text-[10px] font-bold text-blue-900 uppercase">
+                          Produto Selecionado:
+                        </div>
+                        <div className="font-semibold text-slate-900 text-xs">{sel.nome}</div>
+                        <div className="text-[11px] font-mono text-slate-600 flex gap-3">
+                          {sel.codigo && <span>Código: #{sel.codigo}</span>}
+                          {sel.ncm && <span>NCM: {sel.ncm}</span>}
+                          {sel.unidade && <span>Un: {sel.unidade}</span>}
+                          {sel.preco_venda ? (
+                            <span>Preço: {formatCurrency(sel.preco_venda)}</span>
+                          ) : null}
+                        </div>
+                      </div>
+                    )
+                  })()}
+                </div>
+              )}
+
+              <DialogFooter className="gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setLinkDialogOpen(false)
+                    setLinkItemIndex(null)
+                  }}
+                  className="text-xs"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  disabled={!selectedCatalogProductId || savingLink}
+                  onClick={handleConfirmLink}
+                  className="bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold"
+                >
+                  {savingLink ? 'Salvando Vínculo...' : 'Confirmar Vínculo'}
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ===================== MODAL DE ALTERAR NOME DO ITEM ===================== */}
+      <Dialog
+        open={editNameDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditNameDialogOpen(false)
+            setEditNameItemIndex(null)
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Edit2 className="h-5 w-5 text-blue-900" /> Alterar Nome do Produto na Entrada
+            </DialogTitle>
+          </DialogHeader>
+
+          {editNameItemIndex !== null && parsedData && (
+            <div className="space-y-4 pt-2 text-xs">
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
+                <div className="text-[10px] uppercase font-bold text-slate-500">
+                  Nome Original no XML:
+                </div>
+                <div className="font-medium text-slate-700 text-xs mt-0.5">
+                  {parsedData.itens[editNameItemIndex].descricao}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="customItemName" className="text-xs font-bold text-slate-800">
+                  Novo Nome para Entrada em Estoque *:
+                </Label>
+                <Input
+                  id="customItemName"
+                  value={tempEditedName}
+                  onChange={(e) => setTempEditedName(e.target.value)}
+                  placeholder="Ex: Cabo de Rede Furukawa Cat6 Azul 100m"
+                  className="h-9 text-xs"
+                  autoFocus
+                />
+                <p className="text-[11px] text-slate-500">
+                  Este nome será gravado na movimentação de estoque física desta entrada.
+                </p>
+              </div>
+
+              <div className="flex items-start gap-2 pt-1 p-2 bg-blue-50/50 rounded border border-blue-100">
+                <Checkbox
+                  id="savePrefFuture"
+                  checked={savePreferenceForFuture}
+                  onCheckedChange={(checked) => setSavePreferenceForFuture(Boolean(checked))}
+                  className="mt-0.5"
+                />
+                <Label
+                  htmlFor="savePrefFuture"
+                  className="text-xs text-blue-950 cursor-pointer font-medium leading-relaxed"
+                >
+                  Salvar este nome como preferência/vínculo para as próximas notas deste mesmo
+                  item/fornecedor.
+                </Label>
+              </div>
+
+              <DialogFooter className="gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setEditNameDialogOpen(false)
+                    setEditNameItemIndex(null)
+                  }}
+                  className="text-xs"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleConfirmEditName}
+                  className="bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold"
+                >
+                  Confirmar Alteração
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {/* ===================== MODAL DETALHES DA NOTA ===================== */}
       <Dialog open={detailsDialogOpen} onOpenChange={setDetailsDialogOpen}>
         <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
@@ -1625,7 +2280,7 @@ export default function InboundInvoicesModule() {
                   <table className="w-full text-left">
                     <thead className="bg-slate-50 text-slate-500 font-semibold border-b">
                       <tr>
-                        <th className="px-3 py-2">Item / Descrição</th>
+                        <th className="px-3 py-2">Item / Descrição &amp; Catálogo</th>
                         <th className="px-3 py-2 text-center">Qtd. Nota</th>
                         <th className="px-3 py-2 text-center">Desmembramento</th>
                         <th className="px-3 py-2 text-center">Entrou no Estoque?</th>
@@ -1636,14 +2291,43 @@ export default function InboundInvoicesModule() {
                       {selectedInvoice.itens_json?.map((it: any, idx: number) => {
                         const hasDesmembr = it.desmembramento?.ativo
                         const isStockOn = it.movimentar_estoque !== false
+                        const hasCustomName = Boolean(
+                          it.nome_personalizado && it.nome_personalizado !== it.descricao,
+                        )
+                        const hasCatLink = Boolean(it.produto_id || it.produto_nome)
 
                         return (
                           <tr key={idx}>
                             <td className="px-3 py-2 font-medium">
-                              <div>{it.descricao}</div>
+                              <div className="text-slate-900 font-semibold">{it.descricao}</div>
                               <div className="text-[10px] font-mono text-slate-400">
-                                Cód: {it.codigo}
+                                Cód. Fornecedor: {it.codigo} {it.ncm ? `• NCM: ${it.ncm}` : ''}
                               </div>
+                              {hasCustomName && (
+                                <div className="text-[11px] text-amber-900 font-medium mt-0.5">
+                                  Nome entrada: <strong>{it.nome_personalizado}</strong>
+                                </div>
+                              )}
+                              {hasCatLink && (
+                                <div className="flex items-center gap-1 text-[11px] text-blue-900 font-semibold mt-0.5">
+                                  <Link2 className="h-3 w-3 text-blue-700" />
+                                  <span>
+                                    Catálogo:{' '}
+                                    {it.produto_nome ||
+                                      catalogProducts.find((p) => p.id === it.produto_id)?.nome}
+                                  </span>
+                                  {it.produto_codigo && (
+                                    <span className="font-mono text-[10px] text-blue-700">
+                                      (#{it.produto_codigo})
+                                    </span>
+                                  )}
+                                  {it.vinculo_automatico && (
+                                    <Badge className="bg-indigo-50 text-indigo-700 border-indigo-200 text-[9px] py-0 px-1 font-semibold ml-1">
+                                      Auto-vinculado
+                                    </Badge>
+                                  )}
+                                </div>
+                              )}
                             </td>
                             <td className="px-3 py-2 text-center font-mono">
                               {it.quantidade} {it.unidade}
