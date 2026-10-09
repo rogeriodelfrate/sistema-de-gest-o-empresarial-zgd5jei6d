@@ -24,6 +24,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/hooks/use-toast'
 import { Plus, Search, Truck, Building2, Phone, Mail, Edit2, Trash2, Loader2 } from 'lucide-react'
+import { lookupCnpj } from '@/services/cnpjService'
 
 export default function SuppliersList() {
   const [suppliers, setSuppliers] = useState<SupplierModel[]>([])
@@ -32,6 +33,7 @@ export default function SuppliersList() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingSupplier, setEditingSupplier] = useState<SupplierModel | null>(null)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [fetchingCNPJ, setFetchingCNPJ] = useState(false)
   const { toast } = useToast()
 
   const [formData, setFormData] = useState({
@@ -336,7 +338,72 @@ export default function SuppliersList() {
               </div>
 
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">CNPJ / CPF</Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">CNPJ / CPF</Label>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    disabled={fetchingCNPJ}
+                    onClick={async () => {
+                      const cleanCnpj = formData.documento.replace(/\D/g, '')
+                      if (cleanCnpj.length !== 14) {
+                        toast({
+                          title: 'CNPJ inválido ou incompleto',
+                          description: `O documento digitado possui ${cleanCnpj.length} dígitos. Informe os 14 dígitos numéricos do CNPJ para buscar.`,
+                          variant: 'destructive',
+                        })
+                        return
+                      }
+                      setFetchingCNPJ(true)
+                      try {
+                        const res = await lookupCnpj(cleanCnpj)
+                        if (res.success && res.data) {
+                          const d = res.data
+                          setFormData((prev) => ({
+                            ...prev,
+                            nome_razao: d.razao_social || prev.nome_razao,
+                            nome_fantasia: d.nome_fantasia || prev.nome_fantasia,
+                            cidade: d.municipio || prev.cidade,
+                            uf: d.uf || prev.uf,
+                            email: d.email || prev.email,
+                            telefone: d.telefone ? formatPhone(d.telefone) : prev.telefone,
+                            contato_nome: d.contato_nome || prev.contato_nome,
+                            inscricao_estadual: d.inscricao_estadual || prev.inscricao_estadual,
+                          }))
+                          toast({
+                            title: `CNPJ localizado (${res.provider})`,
+                            description: d.razao_social || 'Dados preenchidos com sucesso.',
+                          })
+                        } else {
+                          toast({
+                            title: 'CNPJ não encontrado',
+                            description:
+                              res.error || 'Não foi possível localizar este CNPJ na base pública.',
+                            variant: 'destructive',
+                          })
+                        }
+                      } catch (err: any) {
+                        toast({
+                          title: 'Falha na consulta',
+                          description: err?.message || 'Erro ao conectar aos serviços cadastrais.',
+                          variant: 'destructive',
+                        })
+                      } finally {
+                        setFetchingCNPJ(false)
+                      }
+                    }}
+                    className="h-auto p-0 text-[11px] text-blue-700 hover:text-blue-900 font-semibold"
+                  >
+                    {fetchingCNPJ ? (
+                      <span className="flex items-center gap-1">
+                        <Loader2 className="h-3 w-3 animate-spin" /> Consultando...
+                      </span>
+                    ) : (
+                      '🔍 Buscar CNPJ'
+                    )}
+                  </Button>
+                </div>
                 <Input
                   value={formData.documento}
                   onChange={(e) =>

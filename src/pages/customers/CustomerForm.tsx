@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { formatCPFCNPJ, formatCEP, formatPhone } from '@/lib/formatters'
+import { lookupCnpj } from '@/services/cnpjService'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -127,13 +128,13 @@ export default function CustomerForm() {
     }
   }, [id])
 
-  // Item 4: Busca por CNPJ via BrasilAPI com fallback ReceitaWS
+  // Item 4: Busca resiliente por CNPJ com múltiplos provedores em cascata
   const handleSearchCNPJ = async () => {
     const cleanCnpj = formData.documento.replace(/\D/g, '')
     if (cleanCnpj.length !== 14) {
       toast({
-        title: 'CNPJ inválido',
-        description: 'Digite os 14 dígitos do CNPJ para buscar.',
+        title: 'CNPJ inválido ou incompleto',
+        description: `O CNPJ digitado contém ${cleanCnpj.length} dígitos. Informe os 14 dígitos numéricos para efetuar a busca cadastral.`,
         variant: 'destructive',
       })
       return
@@ -141,83 +142,50 @@ export default function CustomerForm() {
 
     setFetchingCNPJ(true)
     try {
-      // 1ª tentativa: BrasilAPI
-      let success = false
-      try {
-        const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cleanCnpj}`)
-        if (res.ok) {
-          const data = await res.json()
-          setFormData((prev) => ({
-            ...prev,
-            nome_razao: data.razao_social || prev.nome_razao,
-            nome_fantasia: data.nome_fantasia || prev.nome_fantasia,
-            logradouro: data.logradouro || prev.logradouro,
-            numero: data.numero || prev.numero,
-            complemento: data.complemento || prev.complemento,
-            bairro: data.bairro || prev.bairro,
-            cidade: data.municipio || prev.cidade,
-            uf: data.uf || prev.uf,
-            cep: data.cep ? formatCEP(data.cep) : prev.cep,
-            codigo_municipio_ibge: data.codigo_municipio_ibge
-              ? String(data.codigo_municipio_ibge)
-              : prev.codigo_municipio_ibge,
-            email: data.email || prev.email,
-            telefone: data.ddd_telefone_1 ? formatPhone(data.ddd_telefone_1) : prev.telefone,
-            contato_nome:
-              data.qsa && data.qsa.length > 0 ? data.qsa[0].nome_socio : prev.contato_nome,
-          }))
-          toast({
-            title: 'CNPJ encontrado (BrasilAPI)',
-            description: `${data.razao_social || 'Dados preenchidos'}`,
-          })
-          success = true
-        }
-      } catch (e) {
-        console.warn('BrasilAPI CNPJ failed, trying ReceitaWS fallback...', e)
-      }
+      const result = await lookupCnpj(cleanCnpj)
 
-      // Fallback: ReceitaWS
-      if (!success) {
-        const res = await fetch(`https://receitaws.com.br/v1/cnpj/${cleanCnpj}`)
-        if (res.ok) {
-          const data = await res.json()
-          if (data.status === 'OK') {
-            setFormData((prev) => ({
-              ...prev,
-              nome_razao: data.nome || prev.nome_razao,
-              nome_fantasia: data.fantasia || prev.nome_fantasia,
-              logradouro: data.logradouro || prev.logradouro,
-              numero: data.numero || prev.numero,
-              complemento: data.complemento || prev.complemento,
-              bairro: data.bairro || prev.bairro,
-              cidade: data.municipio || prev.cidade,
-              uf: data.uf || prev.uf,
-              cep: data.cep ? formatCEP(data.cep) : prev.cep,
-              email: data.email || prev.email,
-              telefone: data.telefone ? formatPhone(data.telefone) : prev.telefone,
-              contato_nome: data.qsa && data.qsa.length > 0 ? data.qsa[0].nome : prev.contato_nome,
-            }))
-            toast({
-              title: 'CNPJ encontrado (ReceitaWS)',
-              description: `${data.nome || 'Dados preenchidos'}`,
-            })
-            success = true
-          }
-        }
-      }
+      if (result.success && result.data) {
+        const d = result.data
+        setFormData((prev) => ({
+          ...prev,
+          nome_razao: d.razao_social || prev.nome_razao,
+          nome_fantasia: d.nome_fantasia || prev.nome_fantasia,
+          logradouro: d.logradouro || prev.logradouro,
+          numero: d.numero || prev.numero,
+          complemento: d.complemento || prev.complemento,
+          bairro: d.bairro || prev.bairro,
+          cidade: d.municipio || prev.cidade,
+          uf: d.uf || prev.uf,
+          cep: d.cep ? formatCEP(d.cep) : prev.cep,
+          codigo_municipio_ibge: d.codigo_municipio_ibge || prev.codigo_municipio_ibge,
+          email: d.email || prev.email,
+          telefone: d.telefone ? formatPhone(d.telefone) : prev.telefone,
+          contato_nome: d.contato_nome || prev.contato_nome,
+          inscricao_estadual: d.inscricao_estadual || prev.inscricao_estadual,
+        }))
 
-      if (!success) {
+        toast({
+          title: `CNPJ localizado (${result.provider})`,
+          description: d.razao_social
+            ? `${d.razao_social}${d.municipio ? ` — ${d.municipio}/${d.uf}` : ''}`
+            : 'Dados cadastrais preenchidos com sucesso.',
+        })
+      } else {
         toast({
           title: 'CNPJ não encontrado',
-          description: 'Verifique o número ou preencha os dados manualmente.',
+          description:
+            result.error ||
+            'Não foi possível encontrar a empresa informada. Verifique os dígitos ou preencha os dados manualmente.',
           variant: 'destructive',
         })
       }
     } catch (err: any) {
       console.error('Erro ao buscar CNPJ:', err)
       toast({
-        title: 'Erro na consulta',
-        description: 'Não foi possível consultar os dados da Receita no momento.',
+        title: 'Falha na consulta do CNPJ',
+        description:
+          err?.message ||
+          'Não foi possível conectar aos serviços cadastrais. Preencha os campos manualmente.',
         variant: 'destructive',
       })
     } finally {
@@ -231,8 +199,8 @@ export default function CustomerForm() {
     if (cleanCep.length === 8) {
       setFetchingCEP(true)
       try {
-        // Tenta BrasilAPI primeiro pois já traz código IBGE do município
-        let gotIbge = false
+        let gotData = false
+        // 1. Tenta BrasilAPI v2 (traz código IBGE)
         try {
           const resB = await fetch(`https://brasilapi.com.br/api/cep/v2/${cleanCep}`)
           if (resB.ok) {
@@ -243,11 +211,11 @@ export default function CustomerForm() {
               bairro: dataB.neighborhood || prev.bairro,
               cidade: dataB.city || prev.cidade,
               uf: dataB.state || prev.uf,
-              codigo_municipio_ibge: dataB.ibge || prev.codigo_municipio_ibge,
+              codigo_municipio_ibge: dataB.ibge ? String(dataB.ibge) : prev.codigo_municipio_ibge,
             }))
-            gotIbge = true
+            gotData = true
             toast({
-              title: 'CEP localizado com Código IBGE',
+              title: 'CEP localizado',
               description: `${dataB.city} - ${dataB.state} (IBGE: ${dataB.ibge || 'N/D'})`,
             })
           }
@@ -255,22 +223,26 @@ export default function CustomerForm() {
           /* intentionally ignored */
         }
 
-        if (!gotIbge) {
+        // 2. Fallback ViaCEP
+        if (!gotData) {
           const res = await fetch(`https://viacep.com.br/ws/${cleanCep}/json/`)
-          const data = await res.json()
-          if (!data.erro) {
-            setFormData((prev) => ({
-              ...prev,
-              logradouro: data.logradouro || prev.logradouro,
-              bairro: data.bairro || prev.bairro,
-              cidade: data.localidade || prev.cidade,
-              uf: data.uf || prev.uf,
-              codigo_municipio_ibge: data.ibge || prev.codigo_municipio_ibge,
-            }))
-            toast({
-              title: 'CEP localizado',
-              description: `${data.localidade} - ${data.uf} (IBGE: ${data.ibge || 'N/D'})`,
-            })
+          if (res.ok) {
+            const data = await res.json()
+            if (!data.erro) {
+              setFormData((prev) => ({
+                ...prev,
+                logradouro: data.logradouro || prev.logradouro,
+                bairro: data.bairro || prev.bairro,
+                cidade: data.localidade || prev.cidade,
+                uf: data.uf || prev.uf,
+                codigo_municipio_ibge: data.ibge ? String(data.ibge) : prev.codigo_municipio_ibge,
+              }))
+              gotData = true
+              toast({
+                title: 'CEP localizado',
+                description: `${data.localidade} - ${data.uf} (IBGE: ${data.ibge || 'N/D'})`,
+              })
+            }
           }
         }
       } catch (err) {
