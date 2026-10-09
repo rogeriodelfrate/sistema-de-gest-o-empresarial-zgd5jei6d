@@ -10,7 +10,11 @@ import {
   FeriasItem,
   BeneficioItem,
   BeneficioTipo,
+  EmployeeItemModel,
+  EmployeeAtestadoModel,
 } from '@/types/erp'
+import { EmployeeItemsDialog } from './EmployeeItemsDialog'
+import { EmployeeAtestadosDialog } from './EmployeeAtestadosDialog'
 import { formatCurrency, formatDate, formatCPFCNPJ } from '@/lib/formatters'
 import { calculateCltVacation } from '@/lib/cltVacation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -66,6 +70,10 @@ import {
   FileText,
   Trash2,
   CheckCircle,
+  Shield,
+  Wrench,
+  Shirt,
+  FileCheck,
 } from 'lucide-react'
 
 // Tipos exatos de Sanção conforme Requisito 8:
@@ -134,11 +142,30 @@ function formatRoleDuration(
 }
 
 export default function EmployeesModule() {
-  const { hasPermission, isAdmin } = useAuth()
+  const { user, hasPermission, isAdmin, isGestor, isSupervisor, isCoordenador, isFuncionarioOnly } =
+    useAuth()
+
+  // Administradores, Gestores, Coordenadores e Supervisores poderão ver e editar
   const canEditEmployees =
-    isAdmin || hasPermission('configuracoes', 'editar') || hasPermission('configuracoes', 'excluir')
+    isAdmin ||
+    isGestor ||
+    isSupervisor ||
+    isCoordenador ||
+    hasPermission('funcionarios', 'editar') ||
+    hasPermission('funcionarios', 'excluir') ||
+    hasPermission('configuracoes', 'editar')
 
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
+  const [employeeItems, setEmployeeItems] = useState<EmployeeItemModel[]>([])
+  const [employeeAtestados, setEmployeeAtestados] = useState<EmployeeAtestadoModel[]>([])
+
+  // Diálogos novos: EPIs, Ferramentas/Uniformes, Atestados
+  const [itemsDialogOpen, setItemsDialogOpen] = useState(false)
+  const [itemsDialogMode, setItemsDialogMode] = useState<'epi' | 'tools_uniforms'>('epi')
+  const [selectedEmpForItems, setSelectedEmpForItems] = useState<EmployeeModel | null>(null)
+
+  const [atestadosDialogOpen, setAtestadosDialogOpen] = useState(false)
+  const [selectedEmpForAtestados, setSelectedEmpForAtestados] = useState<EmployeeModel | null>(null)
   const [courses, setCourses] = useState<EmployeeCourseModel[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -395,15 +422,31 @@ export default function EmployeesModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [eRes, cRes] = await Promise.all([
+      const [eRes, cRes, itemsRes, atestRes] = await Promise.all([
         pb.collection('employees').getFullList<EmployeeModel>({ sort: 'nome' }),
         pb.collection('employee_courses').getFullList<EmployeeCourseModel>({
           sort: 'data_validade',
           expand: 'funcionario',
         }),
+        pb
+          .collection('employee_items')
+          .getFullList<EmployeeItemModel>({
+            sort: '-data_entrega',
+            expand: 'funcionario',
+          })
+          .catch(() => [] as EmployeeItemModel[]),
+        pb
+          .collection('employee_atestados')
+          .getFullList<EmployeeAtestadoModel>({
+            sort: '-data_emissao',
+            expand: 'funcionario',
+          })
+          .catch(() => [] as EmployeeAtestadoModel[]),
       ])
       setEmployees(eRes)
       setCourses(cRes)
+      setEmployeeItems(itemsRes)
+      setEmployeeAtestados(atestRes)
       if (eRes.length > 0 && !courseForm.funcionario) {
         setCourseForm((prev) => ({ ...prev, funcionario: eRes[0].id }))
       }
@@ -411,7 +454,7 @@ export default function EmployeesModule() {
       console.error(err)
       toast({
         title: 'Erro',
-        description: 'Falha ao carregar funcionários e cursos.',
+        description: 'Falha ao carregar dados de funcionários.',
         variant: 'destructive',
       })
     } finally {

@@ -75,7 +75,7 @@ const navItems: NavItem[] = [
     label: 'Área de Funcionários',
     path: '/funcionarios',
     icon: UserCheck,
-    module: 'configuracoes',
+    module: 'funcionarios',
   },
   { label: 'Centros de Custo', path: '/centros-custo', icon: PieChart, module: 'financeiro' },
   { label: 'Notas de Compra (XML)', path: '/notas-compra', icon: FileUp, module: 'fiscal' },

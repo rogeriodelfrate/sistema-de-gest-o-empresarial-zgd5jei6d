@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-09T12:31:09.082Z",
+  "generatedAt": "2026-10-09T12:51:10.585Z",
   "collections": [
     {
       "name": "users",
@@ -2883,6 +2883,13 @@
           "type": "json",
           "required": false,
           "system": false
+        },
+        {
+          "name": "user",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
         }
       ],
       "indexes": [
@@ -3574,6 +3581,212 @@
       "indexes": [
         "CREATE INDEX idx_prop_vers_prop ON proposal_versions (proposta)",
         "CREATE INDEX idx_prop_vers_num ON proposal_versions (numero)"
+      ]
+    },
+    {
+      "name": "employee_items",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "categoria",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["EPI", "Ferramenta", "Uniforme"]
+        },
+        {
+          "name": "nome_item",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "ca",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_entrega",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_validade_reposicao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_entrega",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Nova", "Reposição"]
+        },
+        {
+          "name": "motivo_reposicao",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Desgaste Natural", "Mau Uso", "Extravio", "Furto"]
+        },
+        {
+          "name": "valor_desconto",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_recebimento",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_ciencia_recebimento",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_desconto",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_ciencia_desconto",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "texto_ciencia_desconto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_emp_items_func ON employee_items (funcionario)",
+        "CREATE INDEX idx_emp_items_cat ON employee_items (categoria)",
+        "CREATE INDEX idx_emp_items_val ON employee_items (data_validade_reposicao)"
+      ]
+    },
+    {
+      "name": "employee_atestados",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "data_emissao",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "dias_afastamento",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cid",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "medico_crm",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "motivo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "arquivo",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_emp_atestados_func ON employee_atestados (funcionario)",
+        "CREATE INDEX idx_emp_atestados_data ON employee_atestados (data_emissao DESC)"
       ]
     }
   ]

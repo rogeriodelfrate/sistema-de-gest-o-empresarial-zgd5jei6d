@@ -227,6 +227,45 @@ export interface BeneficioItem {
   observacoes?: string
 }
 
+export type EmployeeItemCategoria = 'EPI' | 'Ferramenta' | 'Uniforme'
+export type ToolEntregaTipo = 'Nova' | 'Reposição'
+export type ToolMotivoReposicao = 'Desgaste Natural' | 'Mau Uso' | 'Extravio' | 'Furto'
+
+export interface EmployeeItemModel extends RecordModel {
+  funcionario: string
+  categoria: EmployeeItemCategoria
+  nome_item: string
+  ca?: string // Certificado de Aprovação (para EPI)
+  data_entrega: string
+  data_validade_reposicao?: string // Para EPI e Uniforme
+  tipo_entrega?: ToolEntregaTipo
+  motivo_reposicao?: ToolMotivoReposicao
+  valor_desconto?: number
+  observacoes?: string
+  ciencia_recebimento?: boolean
+  data_ciencia_recebimento?: string
+  ciencia_desconto?: boolean
+  data_ciencia_desconto?: string
+  texto_ciencia_desconto?: string
+  expand?: {
+    funcionario?: EmployeeModel
+  }
+}
+
+export interface EmployeeAtestadoModel extends RecordModel {
+  funcionario: string
+  data_emissao: string
+  dias_afastamento?: number
+  cid?: string
+  medico_crm?: string
+  motivo?: string
+  arquivo?: string // PocketBase file name
+  observacoes?: string
+  expand?: {
+    funcionario?: EmployeeModel
+  }
+}
+
 export interface EmployeeModel extends RecordModel {
   nome: string
   cargo: string
@@ -248,6 +287,7 @@ export interface EmployeeModel extends RecordModel {
   sancoes?: SancaoAdministrativa[]
   historico_ferias?: FeriasItem[]
   beneficios?: BeneficioItem[]
+  user?: string // vínculo opcional com users
 }
 
 export interface EmployeeCourseModel extends RecordModel {

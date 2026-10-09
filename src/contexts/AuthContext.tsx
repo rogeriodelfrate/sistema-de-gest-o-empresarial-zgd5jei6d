@@ -10,6 +10,7 @@ export type AccessLevel =
   | 'Técnico'
   | 'Operacional'
   | 'Administrativo'
+  | 'Funcionário'
 
 export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor' | AccessLevel
 
@@ -46,6 +47,7 @@ export const SYSTEM_MODULES = [
   { id: 'estoque', label: 'Estoque' },
   { id: 'financeiro', label: 'Financeiro' },
   { id: 'fiscal', label: 'Fiscal' },
+  { id: 'funcionarios', label: 'Área de Funcionários' },
   { id: 'configuracoes', label: 'Usuários & Configurações' },
 ] as const
 
@@ -91,6 +93,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: true,
     },
     fiscal: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
+    funcionarios: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
+    },
     configuracoes: {
       consultar: true,
       incluir: true,
@@ -152,6 +161,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: false,
     },
     fiscal: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
+    funcionarios: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
     configuracoes: {
       consultar: true,
       incluir: true,
@@ -231,6 +247,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
     },
+    funcionarios: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
     configuracoes: {
       consultar: false,
       incluir: false,
@@ -302,6 +325,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       incluir: false,
       editar: false,
       alterar_status: false,
+      excluir: false,
+    },
+    funcionarios: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
       excluir: false,
     },
     configuracoes: {
@@ -377,6 +407,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: false,
     },
     fiscal: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    funcionarios: {
       consultar: false,
       incluir: false,
       editar: false,
@@ -462,6 +499,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
     },
+    funcionarios: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
     configuracoes: {
       consultar: false,
       incluir: false,
@@ -523,8 +567,101 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: false,
     },
     fiscal: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
+    funcionarios: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
     configuracoes: {
       consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+  },
+  Funcionário: {
+    dashboard: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    clientes: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    produtos: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    grupos: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ambientes_sistemas: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    propostas_contratos: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ordens_servico: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    estoque: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    financeiro: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    fiscal: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    funcionarios: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    configuracoes: {
+      consultar: false, // não tem acesso às configurações gerais da empresa/usuários
       incluir: false,
       editar: false,
       alterar_status: false,
@@ -545,8 +682,10 @@ export interface AuthContextType {
   isAdmin: boolean
   isGestor: boolean
   isSupervisor: boolean
+  isCoordenador: boolean
   isTecnico: boolean
   isConsultor: boolean
+  isFuncionarioOnly: boolean
   login: (email: string, pass: string) => Promise<void>
   logout: () => void
   refreshUser: () => Promise<void>
@@ -656,9 +795,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isGestor = isAdmin || nivelAcesso === 'Gestor' || userRolesList.includes('Gestor')
   const isSupervisor =
     isAdmin || isGestor || nivelAcesso === 'Supervisor' || userRolesList.includes('Supervisor')
+  const isCoordenador = isSupervisor // Coordenadores compartilham prerrogativas de supervisão/gestão
   const isTecnico = isAdmin || userRolesList.includes('Técnico')
   const isConsultor =
     isAdmin || userRolesList.includes('Consultor Comercial') || role === 'Consultor'
+  const isFuncionarioOnly =
+    !isAdmin &&
+    !isGestor &&
+    !isSupervisor &&
+    (nivelAcesso === 'Funcionário' || userRolesList.includes('Funcionário'))
 
   const hasRole = (r: AccessLevel): boolean => {
     if (isAdmin) return true
@@ -709,8 +854,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       m === 'subgrupos-produtos'
     )
       return 'grupos'
-    if (m === 'usuarios' || m === 'configuracoes' || m === 'settings' || m === 'funcionarios')
-      return 'configuracoes'
+    if (m === 'funcionarios') return 'funcionarios'
+    if (m === 'usuarios' || m === 'configuracoes' || m === 'settings') return 'configuracoes'
     if (m === 'centros-custo' || m === 'financeiro') return 'financeiro'
     if (m === 'notas-compra' || m === 'fiscal') return 'fiscal'
     if (m === 'numeros-serie' || m === 'estoque') return 'estoque'
@@ -732,6 +877,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!user) return false
     // Administrador tem acesso total a tudo
     if (isAdmin) return true
+
+    // Funcionário tem permissão explícita para consultar o módulo de funcionários
+    if (
+      isFuncionarioOnly &&
+      module === 'funcionarios' &&
+      (action === 'consultar' || action === 'view')
+    ) {
+      return true
+    }
 
     const normMod = normalizeModule(module)
     const normAct = normalizeAction(action)
@@ -763,8 +917,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAdmin,
         isGestor,
         isSupervisor,
+        isCoordenador,
         isTecnico,
         isConsultor,
+        isFuncionarioOnly,
         login,
         logout,
         refreshUser,

@@ -64,6 +64,7 @@ const ACCESS_LEVELS_LIST: AccessLevel[] = [
   'Técnico',
   'Operacional',
   'Administrativo',
+  'Funcionário',
 ]
 
 interface UserItem {

@@ -271,7 +271,7 @@ export default function App() {
               <Route
                 path="/funcionarios"
                 element={
-                  <ProtectedRoute requiredModule="configuracoes" requiredAction="consultar">
+                  <ProtectedRoute requiredModule="funcionarios" requiredAction="consultar">
                     <EmployeesModule />
                   </ProtectedRoute>
                 }
