@@ -116,7 +116,7 @@ export default function InboundInvoicesModule() {
   }
 
   // Confirmar vínculo com catálogo e salvar persistência se aplicável
-  const handleConfirmLink = async () => {
+  const handleConfirmLink = async (targetProductId?: string) => {
     try {
       if (
         linkItemIndex === null ||
@@ -133,7 +133,8 @@ export default function InboundInvoicesModule() {
       }
 
       const it = parsedData.itens[linkItemIndex]
-      if (!selectedCatalogProductId) {
+      const prodIdToLink = targetProductId || selectedCatalogProductId
+      if (!prodIdToLink) {
         toast({
           title: 'Selecione um produto',
           description: 'Escolha um item do catálogo para vincular.',
@@ -142,7 +143,7 @@ export default function InboundInvoicesModule() {
         return
       }
 
-      const prod = catalogProducts.find((p) => p.id === selectedCatalogProductId)
+      const prod = catalogProducts.find((p) => p.id === prodIdToLink)
       if (!prod) {
         toast({
           title: 'Produto não encontrado',
@@ -2155,7 +2156,12 @@ export default function InboundInvoicesModule() {
                 <ProductCombobox
                   products={catalogProducts}
                   selectedId={selectedCatalogProductId}
-                  onSelectProduct={(productId) => setSelectedCatalogProductId(productId)}
+                  onSelectProduct={(productId) => {
+                    setSelectedCatalogProductId(productId)
+                    if (productId) {
+                      handleConfirmLink(productId)
+                    }
+                  }}
                   placeholder="Pesquise por nome, código de barras, código interno ou NCM..."
                   autoClearOnSelect={false}
                 />
@@ -2206,7 +2212,7 @@ export default function InboundInvoicesModule() {
                 <Button
                   type="button"
                   disabled={!selectedCatalogProductId || savingLink}
-                  onClick={handleConfirmLink}
+                  onClick={() => handleConfirmLink()}
                   className="bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold"
                 >
                   {savingLink ? 'Salvando Vínculo...' : 'Confirmar Vínculo'}

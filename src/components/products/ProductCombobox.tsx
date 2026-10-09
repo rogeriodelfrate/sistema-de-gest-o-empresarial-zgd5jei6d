@@ -110,13 +110,19 @@ export function ProductCombobox({
     }
   }, [isOpen])
 
+  // Ref para evitar duplo disparo entre onPointerDown/onMouseDown e onClick
+  const lastSelectedAtRef = useRef<number>(0)
+
   // Fecha dropdown ao clicar fora (considera container e portal)
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      const target = event.target as Node
-      const inContainer = containerRef.current && containerRef.current.contains(target)
-      const inDropdown = dropdownRef.current && dropdownRef.current.contains(target)
-      if (!inContainer && !inDropdown) {
+      const target = event.target as Node | null
+      const inContainer = containerRef.current && target && containerRef.current.contains(target)
+      const inDropdown = dropdownRef.current && target && dropdownRef.current.contains(target)
+      const isPortalCombobox =
+        target instanceof Element && Boolean(target.closest('[data-portal-combobox="true"]'))
+
+      if (!inContainer && !inDropdown && !isPortalCombobox) {
         setIsOpen(false)
         if (autoClearOnSelect) {
           setSearchFilter('')
@@ -361,7 +367,20 @@ export function ProductCombobox({
               <div className="p-1 border-b border-slate-100">
                 <button
                   type="button"
-                  onClick={() => {
+                  onPointerDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    extraAction.onSelect()
+                    setIsOpen(false)
+                    if (autoClearOnSelect) setSearchFilter('')
+                  }}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
                     extraAction.onSelect()
                     setIsOpen(false)
                     if (autoClearOnSelect) setSearchFilter('')
@@ -446,13 +465,31 @@ export function ProductCombobox({
                       type="button"
                       role="option"
                       aria-selected={Boolean(isSelected)}
+                      onPointerDown={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        lastSelectedAtRef.current = Date.now()
+                        handleSelect(p.id)
+                      }}
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        if (Date.now() - lastSelectedAtRef.current > 300) {
+                          lastSelectedAtRef.current = Date.now()
+                          handleSelect(p.id)
+                        }
+                      }}
                       onClick={(e) => {
                         e.preventDefault()
                         e.stopPropagation()
-                        handleSelect(p.id)
+                        // Fallback se pointerdown/mousedown não dispararam
+                        if (Date.now() - lastSelectedAtRef.current > 300) {
+                          lastSelectedAtRef.current = Date.now()
+                          handleSelect(p.id)
+                        }
                       }}
                       className={cn(
-                        'w-full text-left px-2.5 py-2 rounded flex items-center justify-between gap-3 hover:bg-teal-50/80 transition-colors group',
+                        'w-full text-left px-2.5 py-2 rounded flex items-center justify-between gap-3 hover:bg-teal-50/80 transition-colors group cursor-pointer',
                         isSelected ? 'bg-teal-50 text-teal-950 font-medium' : 'text-slate-700',
                       )}
                     >
