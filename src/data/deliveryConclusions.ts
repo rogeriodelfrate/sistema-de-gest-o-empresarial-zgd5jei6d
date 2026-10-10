@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-100',
+    version: 'v0.0.100',
+    title: 'Rastreamento de Notas Recebidas e Regras de Automação',
+    conclusion:
+      'Entregue o novo módulo de Notas Recebidas emitidas contra o CNPJ da empresa, integrado à Focus NFe e SEFAZ. O painel inclui três regras automáticas configuráveis: 1) Manifestação automática com Ciência da Operação imediata e download do XML completo; 2) Entrada financeira automática com geração de Contas a Pagar quando todos os itens já estiverem cadastrados no catálogo (se houver item novo, a nota aguarda conferência manual com segurança); 3) Entrada automática no Estoque Central, respeitando a memória "Não movimentar estoque" para itens que não afetam estoque físico. O fluxo de importação manual de XML em Notas de Compra continua 100% ativo como retaguarda.',
+    date: '2025-05-24',
+    category: 'Fiscal & Automações',
+  },
+  {
     id: 'v0-0-99',
     version: 'v0.0.99',
     title: 'Exclusão de Item do Estoque com Justificativa Obrigatória',
@@ -253,5 +262,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '23 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.99'
+export const LAST_DELIVERY_UPDATE = '24 de maio de 2025'
+export const CURRENT_BUILD_VERSION = 'v0.0.100'

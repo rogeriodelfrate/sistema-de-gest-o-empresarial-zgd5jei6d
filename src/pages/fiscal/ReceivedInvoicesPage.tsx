@@ -341,11 +341,7 @@ export function ReceivedInvoicesPage() {
     if (!matchesSearch) return false
 
     if (activeTab === 'pendentes') {
-      return (
-        inv.status_automacao === 'Aguardando conferência manual' ||
-        inv.status === 'Importada' ||
-        inv.status === 'Rascunho'
-      )
+      return inv.status_automacao === 'Aguardando conferência manual' || inv.status === 'Importada'
     }
     if (activeTab === 'manifestadas') {
       return (
@@ -370,10 +366,7 @@ export function ReceivedInvoicesPage() {
   // Contadores rápidos para resumo
   const countTotal = invoices.length
   const countPendentes = invoices.filter(
-    (i) =>
-      i.status_automacao === 'Aguardando conferência manual' ||
-      i.status === 'Importada' ||
-      i.status === 'Rascunho',
+    (i) => i.status_automacao === 'Aguardando conferência manual' || i.status === 'Importada',
   ).length
   const countEntradasAuto = invoices.filter(
     (i) =>
