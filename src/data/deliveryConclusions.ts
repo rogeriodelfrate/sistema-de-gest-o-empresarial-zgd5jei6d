@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-112',
+    version: 'v0.0.112',
+    title: 'Assistente IA: Busca Tolerante de Clientes e Produtos e Dicionário de Campos',
+    conclusion:
+      'Corrigida a definição do agente nativo Skip Cloud ("erp-assistant") via migration com prompt estruturado e dicionário oficial de campos das coleções (customers: nome_razao, nome_fantasia, documento, cidade, status; products: codigo, nome, tipo, preco_venda; quotes, proposals, invoices, stock_locations, users: name). A busca de clientes agora opera de forma tolerante a maiúsculas/minúsculas, acentos e siglas, com instrução expressa no prompt para testar variações e listar clientes ativos antes de declarar inexistência. Na camada de aplicação (assistantActionsService.ts), a rotina de busca de clientes e itens do catálogo foi enriquecida com normalização Unicode NFD e fallback tolerante em memória. A busca pelo cliente "Condomínio Brás F2" (CONDOMINIO BRAS F2) foi validada com sucesso direto no banco. Versão 0.0.112 sincronizada em todos os arquivos de build e PWA.',
+    date: '2026-10-09',
+    category: 'IA & Automação ERP',
+  },
+  {
     id: 'v0-0-111',
     version: 'v0.0.111',
     title: 'Assistente IA: Remoção de Atalhos Fixos de Exemplo e Interface de Chat Limpa',
@@ -335,4 +344,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '09 de março de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.111'
+export const CURRENT_BUILD_VERSION = 'v0.0.112'

@@ -33,17 +33,81 @@ export async function createProposalFromAssistant(
   try {
     const { customerQuery, environmentName = 'Geral', items, observacoes, userId } = params
 
-    // 1. Localizar Cliente
-    const cleanCustomerQuery = customerQuery.replace(/'/g, "\\'")
-    const customers = await pb.collection('customers').getFullList<CustomerModel>({
-      filter: `nome_razao ~ '${cleanCustomerQuery}' || nome_fantasia ~ '${cleanCustomerQuery}'`,
+    // 1. Localizar Cliente com tolerância a acentos, maiúsculas/minúsculas e variações de palavras
+    const normalizeStr = (str: string) =>
+      (str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+
+    const rawQuery = customerQuery.trim()
+    const cleanCustomerQuery = rawQuery.replace(/'/g, "\\'")
+    const unaccentedQuery = normalizeStr(rawQuery).replace(/'/g, "\\'")
+
+    // Primeira tentativa: contains direto com a query informada ou sem acento
+    let customers = await pb.collection('customers').getFullList<CustomerModel>({
+      filter: `nome_razao ~ '${cleanCustomerQuery}' || nome_fantasia ~ '${cleanCustomerQuery}' || nome_razao ~ '${unaccentedQuery}' || nome_fantasia ~ '${unaccentedQuery}' || documento ~ '${cleanCustomerQuery}'`,
       sort: '-created',
     })
+
+    // Se não encontrou, tenta buscar por tokens significativos (ex: "Condomínio", "Brás", "F2")
+    if (!customers || customers.length === 0) {
+      const tokens = rawQuery
+        .split(/[\s,.-]+/)
+        .map((t) => t.trim())
+        .filter(
+          (t) =>
+            t.length >= 2 &&
+            !['de', 'do', 'da', 'dos', 'das', 'e', 'para', 'o', 'a', 'os', 'as'].includes(
+              t.toLowerCase(),
+            ),
+        )
+
+      for (const token of tokens) {
+        const cleanToken = token.replace(/'/g, "\\'")
+        const unaccentedToken = normalizeStr(token).replace(/'/g, "\\'")
+        const partialMatches = await pb.collection('customers').getFullList<CustomerModel>({
+          filter: `nome_razao ~ '${cleanToken}' || nome_fantasia ~ '${cleanToken}' || nome_razao ~ '${unaccentedToken}' || nome_fantasia ~ '${unaccentedToken}'`,
+          sort: '-created',
+        })
+        if (partialMatches && partialMatches.length > 0) {
+          customers = partialMatches
+          break
+        }
+      }
+    }
+
+    // Se ainda não encontrou com filtro direto, busca os clientes ativos e compara na memória com normalização
+    if (!customers || customers.length === 0) {
+      const allActive = await pb.collection('customers').getFullList<CustomerModel>({
+        filter: "status = 'Ativo'",
+        sort: 'nome_razao',
+      })
+      const normTarget = normalizeStr(rawQuery)
+      const matchedMemory = allActive.filter((c) => {
+        const nr = normalizeStr(c.nome_razao)
+        const nf = normalizeStr(c.nome_fantasia)
+        const doc = (c.documento || '').replace(/\D/g, '')
+        const targetDoc = rawQuery.replace(/\D/g, '')
+        if (targetDoc && targetDoc.length >= 6 && doc.includes(targetDoc)) return true
+        return (
+          nr.includes(normTarget) ||
+          normTarget.includes(nr) ||
+          nf.includes(normTarget) ||
+          normTarget.includes(nf) ||
+          (normTarget.includes('bras') && (nr.includes('bras') || nf.includes('bras')))
+        )
+      })
+      if (matchedMemory.length > 0) {
+        customers = matchedMemory
+      }
+    }
 
     if (!customers || customers.length === 0) {
       return {
         ok: false,
-        message: `Não foi encontrado nenhum cliente com o nome "${customerQuery}". Por favor, verifique o cadastro de clientes.`,
+        message: `Não foi encontrado nenhum cliente correspondente a "${customerQuery}". Verifique o cadastro de clientes.`,
       }
     }
 
@@ -71,11 +135,20 @@ export async function createProposalFromAssistant(
 
     for (const spec of items) {
       const q = spec.query.toLowerCase().trim()
+      const normQ = normalizeStr(spec.query)
       const matched = allProducts.find((p) => {
         const pNome = (p.nome || '').toLowerCase()
         const pDesc = (p.descricao || '').toLowerCase()
         const pCod = (p.codigo || '').toLowerCase()
-        return pNome.includes(q) || pDesc.includes(q) || pCod.includes(q)
+        const pNomeNorm = normalizeStr(p.nome)
+        const pDescNorm = normalizeStr(p.descricao)
+        return (
+          pNome.includes(q) ||
+          pDesc.includes(q) ||
+          pCod.includes(q) ||
+          pNomeNorm.includes(normQ) ||
+          pDescNorm.includes(normQ)
+        )
       })
 
       const qty = Math.max(1, spec.quantity || 1)
