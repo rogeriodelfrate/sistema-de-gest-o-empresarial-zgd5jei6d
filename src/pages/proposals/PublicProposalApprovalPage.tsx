@@ -31,6 +31,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone } from '@/lib/formatters'
+import pb from '@/lib/pocketbase/client'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { rdLogoUrl } from '@/assets/logo'
 import { rdAssinaturaUrl } from '@/assets/assinatura'

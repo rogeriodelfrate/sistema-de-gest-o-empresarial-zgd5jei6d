@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-105',
+    version: 'v0.0.105',
+    title: 'Envio de Proposta pelo WhatsApp e Aprovação Pública Sem Login',
+    conclusion:
+      'Disponibilizada a página pública de visualização e aprovação de propostas (/proposta/:token e /p/:token) fora da barreira de login, permitindo ao cliente visualizar a proposta comercial oficial no padrão RD Engenharia & Segurança e responder instantaneamente com os botões "Aceitar Proposta" ou "Recusar" (com justificativa). Ao aprovar, o aceite é registrado com data/hora e IP no backend e a fatura de entrada/sinal no Financeiro é gerada automaticamente. O diálogo de compartilhamento via WhatsApp gera o link direto formatado com mensagem personalizada. Corrigida a fábrica/importação de conexão PocketBase (pb) e garantida a auto-cura de versão para celulares e PWA.',
+    date: '2025-05-24',
+    category: 'Comercial & WhatsApp',
+  },
+  {
     id: 'v0-0-104',
     version: 'v0.0.104',
     title: 'Correção Definitiva do Link de DANFE e Endpoint Proxy Seguro',
@@ -290,4 +299,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '24 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.104'
+export const CURRENT_BUILD_VERSION = 'v0.0.105'

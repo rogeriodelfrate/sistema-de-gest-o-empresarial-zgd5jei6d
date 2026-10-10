@@ -69,6 +69,7 @@ export default function App() {
         <Routes>
           {/* Public Approval & Shared Document Routes (sem autenticação) */}
           <Route path="/proposta/:token" element={<PublicProposalApprovalPage />} />
+          <Route path="/p/:token" element={<PublicProposalApprovalPage />} />
 
           {/* Public Auth Routes */}
           <Route element={<PublicRoute />}>
