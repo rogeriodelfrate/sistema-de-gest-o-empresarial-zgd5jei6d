@@ -126,6 +126,10 @@ export async function duplicateProposal(
     modalidade: sourceProp.modalidade || null,
     meses_locacao: sourceProp.meses_locacao || 0,
     taxa_implantacao: sourceProp.taxa_implantacao || 0,
+    public_token:
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID().replace(/-/g, '')
+        : Math.random().toString(36).substring(2) + Date.now().toString(36),
   }
 
   const createdProposal = await pb

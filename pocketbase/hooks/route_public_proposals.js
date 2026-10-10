@@ -8,12 +8,6 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
     token = e.request.pathValue('token')
   } catch (_) {}
   if (!token) {
-    try {
-      token =
-        (e.requestInfo && e.requestInfo().pathParams && e.requestInfo().pathParams.token) || ''
-    } catch (_) {}
-  }
-  if (!token) {
     return e.json(400, { ok: false, message: 'Token não fornecido' })
   }
 
@@ -25,17 +19,10 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
     if (list && list.length > 0) {
       proposal = list[0]
     }
-  } catch (err) {
-    // Tentar buscar por ID caso token seja o ID da proposta
-    try {
-      proposal = app.findRecordById('proposals', token)
-    } catch (_) {
-      return e.json(500, { ok: false, message: 'Erro ao buscar proposta: ' + err.message })
-    }
-  }
+  } catch (_) {}
 
   if (!proposal) {
-    // Tentar fallback por ID caso o token passado seja o id
+    // Tentar fallback por ID caso o token passado seja o id da proposta
     try {
       proposal = app.findRecordById('proposals', token)
     } catch (_) {}
@@ -185,12 +172,6 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     token = e.request.pathValue('token')
   } catch (_) {}
   if (!token) {
-    try {
-      token =
-        (e.requestInfo && e.requestInfo().pathParams && e.requestInfo().pathParams.token) || ''
-    } catch (_) {}
-  }
-  if (!token) {
     return e.json(400, { ok: false, message: 'Token não fornecido' })
   }
 
@@ -230,13 +211,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     if (list && list.length > 0) {
       proposal = list[0]
     }
-  } catch (err) {
-    try {
-      proposal = app.findRecordById('proposals', token)
-    } catch (_) {
-      return e.json(500, { ok: false, message: 'Erro ao buscar proposta: ' + err.message })
-    }
-  }
+  } catch (_) {}
 
   if (!proposal) {
     try {

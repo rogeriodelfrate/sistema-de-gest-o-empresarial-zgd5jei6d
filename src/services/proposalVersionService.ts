@@ -265,6 +265,10 @@ export async function restoreProposalVersion(params: {
     prazo_execucao: restoredData.prazo_execucao ?? currentProposal.prazo_execucao ?? '',
     ocultar_valores_servicos:
       restoredData.ocultar_valores_servicos ?? currentProposal.ocultar_valores_servicos ?? false,
+    public_token:
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID().replace(/-/g, '')
+        : Math.random().toString(36).substring(2) + Date.now().toString(36),
   }
 
   const createdProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload, {
@@ -653,6 +657,10 @@ export async function createProposalVariation(
       customFormData?.ocultar_valores_servicos ??
       originalProposal.ocultar_valores_servicos ??
       false,
+    public_token:
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID().replace(/-/g, '')
+        : Math.random().toString(36).substring(2) + Date.now().toString(36),
   }
 
   const createdProposal = await pb

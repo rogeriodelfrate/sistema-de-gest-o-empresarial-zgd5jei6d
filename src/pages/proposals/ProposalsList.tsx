@@ -826,7 +826,26 @@ export default function ProposalsList() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => setWhatsappShareTarget(p)}
+                            onClick={async () => {
+                              let targetProposal = p
+                              if (!p.public_token) {
+                                const generatedToken =
+                                  typeof crypto !== 'undefined' && crypto.randomUUID
+                                    ? crypto.randomUUID().replace(/-/g, '')
+                                    : Math.random().toString(36).substring(2) +
+                                      Date.now().toString(36)
+                                try {
+                                  targetProposal = await pb
+                                    .collection('proposals')
+                                    .update<ProposalModel>(p.id, {
+                                      public_token: generatedToken,
+                                    })
+                                } catch (err) {
+                                  console.warn('Erro ao atualizar public_token:', err)
+                                }
+                              }
+                              setWhatsappShareTarget(targetProposal)
+                            }}
                             title="Compartilhar por WhatsApp (PDF e link com aprovação online)"
                             className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
                           >

@@ -1019,6 +1019,13 @@ export default function ProposalForm() {
           })
         }
 
+        // Garantir que a proposta possua sempre um public_token estável e único
+        const currentOrNewToken =
+          loadedProposal?.public_token ||
+          (typeof crypto !== 'undefined' && crypto.randomUUID
+            ? crypto.randomUUID().replace(/-/g, '')
+            : Math.random().toString(36).substring(2) + Date.now().toString(36))
+
         const proposalPayload: any = {
           numero: formData.numero,
           versao: targetVersion,
@@ -1039,6 +1046,7 @@ export default function ProposalForm() {
           observacoes_padrao_texto: formData.observacoes_padrao_texto,
           prazo_execucao: formData.prazo_execucao,
           ocultar_valores_servicos: formData.ocultar_valores_servicos,
+          public_token: currentOrNewToken,
         }
 
         if (isEditing && id) {
@@ -1187,7 +1195,25 @@ export default function ProposalForm() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setWhatsappShareOpen(true)}
+              onClick={async () => {
+                if (!loadedProposal.public_token) {
+                  const generatedToken =
+                    typeof crypto !== 'undefined' && crypto.randomUUID
+                      ? crypto.randomUUID().replace(/-/g, '')
+                      : Math.random().toString(36).substring(2) + Date.now().toString(36)
+                  try {
+                    const updated = await pb
+                      .collection('proposals')
+                      .update<ProposalModel>(loadedProposal.id, {
+                        public_token: generatedToken,
+                      })
+                    setLoadedProposal(updated)
+                  } catch (err) {
+                    console.warn('Erro ao atualizar public_token da proposta:', err)
+                  }
+                }
+                setWhatsappShareOpen(true)
+              }}
               className="text-xs border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold shadow-2xs flex items-center gap-1.5"
               title="Compartilhar proposta por WhatsApp com PDF e Link de Aceite/Recusa"
             >

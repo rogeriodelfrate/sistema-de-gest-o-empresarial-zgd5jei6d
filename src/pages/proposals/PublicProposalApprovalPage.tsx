@@ -137,16 +137,18 @@ export const PublicProposalApprovalPage: React.FC = () => {
       try {
         setLoading(true)
         setError(null)
-        const res = await fetch(`/backend/v1/rd/public/propostas/${encodeURIComponent(token)}`, {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json',
-          },
-        })
 
-        const json = await res.json()
-        if (!res.ok || !json.ok || !json.proposal) {
-          throw new Error(json.message || 'Proposta não encontrada ou link expirado.')
+        // Usar pb.send para chamar o endpoint seguro no PocketBase backend
+        const json = await pb.send<any>(
+          `/backend/v1/rd/public/propostas/${encodeURIComponent(token)}`,
+          {
+            method: 'GET',
+            requestKey: null,
+          },
+        )
+
+        if (!json || !json.ok || !json.proposal) {
+          throw new Error(json?.message || 'Proposta não encontrada ou link expirado.')
         }
 
         if (isMounted) {
@@ -177,22 +179,19 @@ export const PublicProposalApprovalPage: React.FC = () => {
     if (!token || submittingAction) return
     try {
       setSubmittingAction(true)
-      const res = await fetch(
+      const json = await pb.send<any>(
         `/backend/v1/rd/public/propostas/${encodeURIComponent(token)}/responder`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify({
+          body: {
             acao: 'aceitar',
-          }),
+          },
+          requestKey: null,
         },
       )
-      const json = await res.json()
-      if (!res.ok || !json.ok) {
-        throw new Error(json.message || 'Falha ao confirmar o aceite da proposta.')
+
+      if (!json || !json.ok) {
+        throw new Error(json?.message || 'Falha ao confirmar o aceite da proposta.')
       }
 
       setActionSuccess('Aceita')
@@ -223,23 +222,20 @@ export const PublicProposalApprovalPage: React.FC = () => {
     if (!token || submittingAction) return
     try {
       setSubmittingAction(true)
-      const res = await fetch(
+      const json = await pb.send<any>(
         `/backend/v1/rd/public/propostas/${encodeURIComponent(token)}/responder`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify({
+          body: {
             acao: 'recusar',
             motivo: rejectReason,
-          }),
+          },
+          requestKey: null,
         },
       )
-      const json = await res.json()
-      if (!res.ok || !json.ok) {
-        throw new Error(json.message || 'Falha ao registrar a recusa da proposta.')
+
+      if (!json || !json.ok) {
+        throw new Error(json?.message || 'Falha ao registrar a recusa da proposta.')
       }
 
       setRejectDialogOpen(false)
