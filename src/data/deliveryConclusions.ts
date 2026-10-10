@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-101',
+    version: 'v0.0.101',
+    title: 'Rastreamento de Notas Recebidas, Manifestação e Automações Fiscais',
+    conclusion:
+      'Entregue a nova tela "Notas Recebidas" no módulo fiscal, rastreando automaticamente todas as notas emitidas contra o CNPJ da empresa via Focus NFe e SEFAZ. O painel permite manifestação do destinatário manual (Ciência da Operação, Confirmação da Operação, Desconhecimento da Operação e Operação Não Realizada com justificativa), download do XML completo, filtros rápidos e auditoria completa. Foram adicionadas três regras de automação independentes com botão de ligar/desligar em Configurações fiscais: (1) manifestação automática com ciência imediata; (2) entrada financeira automática gerando contas a pagar quando todos os itens da nota já estiverem cadastrados no catálogo (caso contrário, a nota fica em "Aguardando conferência manual" para total segurança); e (3) entrada automática no Estoque Central para os itens catalogados, de forma independente da regra financeira. Também foi integrada a opção "Não movimentar estoque" no cadastro de produtos: itens marcados entram normalmente no financeiro, mas nunca alteram o saldo do estoque físico nas entradas automáticas.',
+    date: '2025-05-24',
+    category: 'Fiscal & Automações',
+  },
+  {
     id: 'v0-0-100',
     version: 'v0.0.100',
     title: 'Rastreamento de Notas Recebidas e Regras de Automação',
@@ -263,4 +272,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '24 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.100'
+export const CURRENT_BUILD_VERSION = 'v0.0.101'
