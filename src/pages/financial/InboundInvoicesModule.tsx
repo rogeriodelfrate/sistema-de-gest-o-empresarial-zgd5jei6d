@@ -844,6 +844,11 @@ export default function InboundInvoicesModule() {
     const fator = Math.max(1, Number(desmembramentoForm.fator_conversao) || 1)
     const isAtivo = desmembramentoForm.ativo
     const finalQty = isAtivo ? it.quantidade * fator : it.quantidade
+    const unitDest = desmembramentoForm.unidade_destino || 'un'
+    const novoCustoUnitario =
+      isAtivo && finalQty > 0
+        ? Number(((it.subtotal || it.quantidade * it.preco_unitario) / finalQty).toFixed(4))
+        : it.preco_unitario
 
     const updated = [...parsedData.itens]
     updated[desmembramentoItemIndex] = {
@@ -851,7 +856,7 @@ export default function InboundInvoicesModule() {
       desmembramento: {
         ativo: isAtivo,
         fator_conversao: fator,
-        unidade_destino: desmembramentoForm.unidade_destino || 'un',
+        unidade_destino: unitDest,
         quantidade_final: finalQty,
       },
     }
@@ -865,7 +870,7 @@ export default function InboundInvoicesModule() {
     toast({
       title: isAtivo ? 'Desmembramento configurado' : 'Desmembramento desativado',
       description: isAtivo
-        ? `Item desmembrado em ${finalQty} ${desmembramentoForm.unidade_destino}.`
+        ? `Item desmembrado em ${finalQty} ${unitDest} a ${formatCurrency(novoCustoUnitario)}/un.`
         : 'O item entrará com a quantidade original da nota.',
     })
   }
@@ -930,9 +935,19 @@ export default function InboundInvoicesModule() {
           ? it.desmembramento.quantidade_final
           : it.quantidade
 
+        // Custo unitário efetivo da unidade desmembrada = total da linha / unidades desmembradas
+        const custoUnitarioEfetivo =
+          it.desmembramento?.ativo && quantidadeParaEstoque > 0
+            ? Number(
+                (
+                  (it.subtotal || it.quantidade * it.preco_unitario) / quantidadeParaEstoque
+                ).toFixed(4),
+              )
+            : it.preco_unitario || 0
+
         const obsDesmembramento = it.desmembramento?.ativo
-          ? ` [Desmembrado: ${it.quantidade} ${it.unidade} x ${it.desmembramento.fator_conversao} = ${quantidadeParaEstoque} ${it.desmembramento.unidade_destino}]`
-          : ''
+          ? ` [Desmembrado: ${it.quantidade} ${it.unidade} x ${it.desmembramento.fator_conversao} = ${quantidadeParaEstoque} ${it.desmembramento.unidade_destino} a ${formatCurrency(custoUnitarioEfetivo)}/un]`
+          : ` [Custo unit: ${formatCurrency(custoUnitarioEfetivo)}]`
 
         try {
           let foundProd: ProductModel | null = null
@@ -968,7 +983,9 @@ export default function InboundInvoicesModule() {
           if (!foundProd) {
             const nextCode = await getNextSequence('products', 'PRO')
             const prodNome = it.nome_personalizado?.trim() || it.descricao
-            const unitMedida = (it.unidade || 'UN').toUpperCase()
+            const unitMedida = it.desmembramento?.ativo
+              ? (it.desmembramento.unidade_destino || 'UN').toUpperCase()
+              : (it.unidade || 'UN').toUpperCase()
 
             const newProdPayload = {
               codigo: nextCode,
@@ -978,13 +995,15 @@ export default function InboundInvoicesModule() {
               ncm: it.ncm || '',
               cfop: it.cfop || '5.102',
               unidade_medida: unitMedida,
-              unidade_comercial: it.unidade || 'UN',
-              custo_unitario: it.preco_unitario || 0,
-              preco_venda: Number(((it.preco_unitario || 0) * 1.5).toFixed(2)),
+              unidade_comercial: it.desmembramento?.ativo
+                ? (it.desmembramento.unidade_destino || 'UN').toUpperCase()
+                : it.unidade || 'UN',
+              custo_unitario: custoUnitarioEfetivo,
+              preco_venda: Number((custoUnitarioEfetivo * 1.5).toFixed(2)),
               markup: 1.5,
               estoque_minimo: 0,
               fornecedor_padrao: parsedData.emitente_nome,
-              ultimo_preco_pago: it.preco_unitario || 0,
+              ultimo_preco_pago: custoUnitarioEfetivo,
               nao_faturavel: false,
             }
 
@@ -1026,13 +1045,10 @@ export default function InboundInvoicesModule() {
               observacoes: `Entrada NF-e ${parsedData.numero_nota} (${parsedData.emitente_nome}) - Item: "${nomeEfetivo}"${obsDesmembramento}`,
             })
 
-            // Atualizar último preço pago (calculado por unidade final se desmembrado)
-            const precoUnitarioCalculado = it.desmembramento?.ativo
-              ? Number((it.subtotal / quantidadeParaEstoque).toFixed(4))
-              : it.preco_unitario
-
+            // Atualizar custo_unitario e ultimo_preco_pago do produto com o custo unitário efetivo
             await pb.collection('products').update(foundProd.id, {
-              ultimo_preco_pago: precoUnitarioCalculado,
+              custo_unitario: custoUnitarioEfetivo,
+              ultimo_preco_pago: custoUnitarioEfetivo,
               fornecedor_padrao: parsedData.emitente_nome,
             })
             itensMovimentadosCount++
@@ -1849,8 +1865,15 @@ export default function InboundInvoicesModule() {
                               </td>
 
                               {/* Subtotal */}
-                              <td className="px-3 py-2.5 align-top text-right font-mono font-bold text-slate-900">
-                                {formatCurrency(it.subtotal)}
+                              <td className="px-3 py-2.5 align-top text-right font-mono">
+                                <div className="font-bold text-slate-900">
+                                  {formatCurrency(it.subtotal)}
+                                </div>
+                                {isDesmembrado && finalQty > 0 && (
+                                  <div className="text-[10px] text-purple-700 font-normal">
+                                    {formatCurrency((it.subtotal || 0) / finalQty)}/{finalUnit}
+                                  </div>
+                                )}
                               </td>
                             </tr>
                           )
@@ -2117,12 +2140,12 @@ export default function InboundInvoicesModule() {
                   </div>
 
                   {/* Resumo visual do cálculo */}
-                  <div className="p-2.5 bg-white rounded border border-purple-200 text-xs text-purple-950 font-medium">
-                    <div className="flex items-center gap-1.5 font-bold text-purple-900 mb-1">
-                      <Info className="h-4 w-4" /> Resumo do Estoque:
+                  <div className="p-2.5 bg-white rounded border border-purple-200 text-xs text-purple-950 font-medium space-y-1.5">
+                    <div className="flex items-center gap-1.5 font-bold text-purple-900">
+                      <Info className="h-4 w-4" /> Resumo da Quantidade e Custo Unitário:
                     </div>
                     <div>
-                      {parsedData.itens[desmembramentoItemIndex].quantidade}{' '}
+                      Quantidade final: {parsedData.itens[desmembramentoItemIndex].quantidade}{' '}
                       {parsedData.itens[desmembramentoItemIndex].unidade} &times;{' '}
                       {desmembramentoForm.fator_conversao} ={' '}
                       <span className="font-bold text-sm text-purple-900 font-mono">
@@ -2132,6 +2155,37 @@ export default function InboundInvoicesModule() {
                       </span>{' '}
                       entrando no estoque físico.
                     </div>
+                    {(() => {
+                      const curItem = parsedData.itens[desmembramentoItemIndex]
+                      const totalLinha =
+                        curItem.subtotal || curItem.quantidade * curItem.preco_unitario
+                      const finalQtyCalc =
+                        curItem.quantidade * (Number(desmembramentoForm.fator_conversao) || 1)
+                      const novoUnitario =
+                        finalQtyCalc > 0 ? totalLinha / finalQtyCalc : curItem.preco_unitario
+                      return (
+                        <div className="pt-1 border-t border-purple-100 flex flex-col gap-0.5">
+                          <div>
+                            Valor total da linha:{' '}
+                            <strong className="font-mono text-slate-800">
+                              {formatCurrency(totalLinha)}
+                            </strong>{' '}
+                            (permanece o mesmo na nota e no financeiro)
+                          </div>
+                          <div>
+                            Novo custo unitário:{' '}
+                            <strong className="font-mono text-purple-900 text-sm">
+                              {formatCurrency(novoUnitario)}
+                            </strong>
+                            <span className="text-slate-500 text-[11px]">
+                              {' '}
+                              / {desmembramentoForm.unidade_destino} ({formatCurrency(totalLinha)}{' '}
+                              &divide; {finalQtyCalc})
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    })()}
                   </div>
                 </div>
               )}
