@@ -273,6 +273,11 @@ export const StockDeliveryReceiptDialog: React.FC<StockDeliveryReceiptDialogProp
                           Cód: {item.codigo}
                         </span>
                       )}
+                      {item.negado && item.motivo_negacao && (
+                        <div className="text-[10px] text-rose-700 font-medium mt-0.5">
+                          🚫 Item Negado / Recusado: {item.motivo_negacao}
+                        </div>
+                      )}
                       {item.divergencia && item.divergencia_motivo && (
                         <div className="text-[10px] text-amber-700 font-medium mt-0.5">
                           ⚠️ Divergência: {item.divergencia_motivo}
@@ -286,10 +291,23 @@ export const StockDeliveryReceiptDialog: React.FC<StockDeliveryReceiptDialogProp
                       {item.quantidade_enviada}
                     </td>
                     <td className="p-2 border border-slate-200 text-right font-mono font-bold text-slate-900">
-                      {item.confirmado ? item.quantidade_recebida : '—'}
+                      {item.negado ? (
+                        <span className="text-rose-700">0 (Negado)</span>
+                      ) : item.confirmado ? (
+                        item.quantidade_recebida
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td className="p-2 border border-slate-200 text-center">
-                      {item.confirmado ? (
+                      {item.negado ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
+                          Recusado em{' '}
+                          {item.data_confirmacao
+                            ? formatDate(item.data_confirmacao)
+                            : formatDate(delivery.updated)}
+                        </span>
+                      ) : item.confirmado ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
                           <CheckCircle className="h-3 w-3" />
                           Recebido em{' '}

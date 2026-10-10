@@ -470,6 +470,8 @@ export interface StockDeliveryItem {
   confirmado: boolean
   divergencia: boolean
   divergencia_motivo?: string
+  negado?: boolean
+  motivo_negacao?: string
   data_confirmacao?: string
   movimento_saida_id?: string
   movimento_entrada_id?: string
@@ -483,7 +485,7 @@ export interface StockDeliveryModel extends RecordModel {
   ordem_servico?: string
   proposta?: string
   tipo_origem?: 'proposta_os' | 'transferencia_manual' | 'avulso'
-  status: 'pendente' | 'confirmado_parcial' | 'confirmado_total' | 'cancelado'
+  status: 'pendente' | 'confirmado_parcial' | 'confirmado_total' | 'cancelado' | 'negado'
   itens: StockDeliveryItem[]
   observacoes?: string
   enviado_por?: string
@@ -880,19 +882,24 @@ export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor'
 export async function getNextSequence(collection: string, prefix: string): Promise<string> {
   try {
     const { default: pb } = await import('@/lib/pocketbase/client')
-    // Busca registros que comecem com o prefixo para encontrar o maior número sequencial real
-    const records = await pb
-      .collection(collection)
-      .getFullList({
-        filter: `codigo ~ "${prefix}-"`,
-        fields: 'codigo',
+    // Coleções que usam 'numero' em vez de 'codigo'
+    const codeField = collection === 'products' ? 'codigo' : 'numero'
+    let records: any[] = []
+    try {
+      records = await pb.collection(collection).getFullList({
+        filter: `${codeField} ~ "${prefix}-"`,
+        fields: codeField,
       })
-      .catch(() => [])
+    } catch {
+      // Se falhar a query pelo campo principal, tenta sem filtro
+      records = []
+    }
 
     let maxNum = 0
     const regex = new RegExp(`^${prefix}-(\\d+)`, 'i')
     records.forEach((r: any) => {
-      const match = r.codigo?.match(regex)
+      const valStr = r[codeField] || r.codigo || r.numero
+      const match = valStr?.match(regex)
       if (match && match[1]) {
         const val = parseInt(match[1], 10)
         if (!isNaN(val) && val > maxNum) {

@@ -73,6 +73,8 @@ import {
   Edit2,
   User,
   MapPin,
+  Ban,
+  XCircle,
 } from 'lucide-react'
 
 type ViewFilterType = 'with_entry' | 'in_stock' | 'zero_stock' | 'all'
@@ -186,6 +188,10 @@ export default function InventoryOverview() {
   const [selectedDeliveryReceipt, setSelectedDeliveryReceipt] = useState<StockDeliveryModel | null>(
     null,
   )
+
+  // Estado para exclusão de entrega pendente
+  const [deliveryToDelete, setDeliveryToDelete] = useState<StockDeliveryModel | null>(null)
+  const [deletingDelivery, setDeletingDelivery] = useState(false)
   const [receiptDialogOpen, setReceiptDialogOpen] = useState(false)
 
   // Modal 6: Gestão Manual de Localizações (Criar / Editar / Excluir)
@@ -702,6 +708,31 @@ export default function InventoryOverview() {
       })
     } finally {
       setMinSubmitting(false)
+    }
+  }
+
+  // ==================== FLUXO: EXCLUIR TRANSFERÊNCIA/ENTREGA PENDENTE ====================
+  const handleDeletePendingDelivery = async () => {
+    if (!deliveryToDelete) return
+    setDeletingDelivery(true)
+    try {
+      const { deletePendingDelivery } = await import('@/services/stockDeliveryService')
+      await deletePendingDelivery(deliveryToDelete.id)
+      toast({
+        title: 'Transferência excluída!',
+        description: `A transferência ${deliveryToDelete.numero || deliveryToDelete.id} foi excluída com sucesso.`,
+      })
+      setDeliveryToDelete(null)
+      loadData()
+    } catch (err: any) {
+      console.error(err)
+      toast({
+        title: 'Erro ao excluir transferência',
+        description: err?.message || 'Falha ao excluir transferência pendente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setDeletingDelivery(false)
     }
   }
 
@@ -2151,17 +2182,25 @@ export default function InventoryOverview() {
                           <Badge
                             className={`text-[10px] ${
                               deliv.status === 'confirmado_total'
-                                ? 'bg-emerald-100 text-emerald-800'
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                                 : deliv.status === 'confirmado_parcial'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-blue-100 text-blue-800'
+                                  ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                  : deliv.status === 'negado'
+                                    ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                    : deliv.status === 'cancelado'
+                                      ? 'bg-slate-200 text-slate-700 border-slate-300'
+                                      : 'bg-blue-100 text-blue-800 border-blue-300'
                             }`}
                           >
                             {deliv.status === 'confirmado_total'
                               ? 'Confirmado Total'
                               : deliv.status === 'confirmado_parcial'
                                 ? 'Confirmado c/ Divergência'
-                                : 'Pendente de Conferência'}
+                                : deliv.status === 'negado'
+                                  ? 'Negado pelo Técnico'
+                                  : deliv.status === 'cancelado'
+                                    ? 'Cancelado'
+                                    : 'Pendente de Conferência'}
                           </Badge>
                           {deliv.tipo_origem === 'proposta_os' && (
                             <Badge
@@ -2236,6 +2275,22 @@ export default function InventoryOverview() {
 
                       {/* Ações da Entrega */}
                       <div className="flex items-center justify-end gap-2 pt-1">
+                        {/* Botão de Excluir Transferência: Visível apenas enquanto pendente e para quem pode mover estoque/gestores */}
+                        {canMoveStock &&
+                          deliv.status === 'pendente' &&
+                          !(deliv.itens || []).some((i) => i.confirmado) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setDeliveryToDelete(deliv)}
+                              className="h-7 text-xs border-rose-200 text-rose-700 bg-rose-50/60 hover:bg-rose-100 hover:border-rose-300"
+                              title="Excluir transferência pendente"
+                            >
+                              <Trash2 className="mr-1.5 h-3 w-3 text-rose-600" />
+                              Excluir Transferência
+                            </Button>
+                          )}
+
                         <Button
                           size="sm"
                           variant="outline"
@@ -2304,6 +2359,88 @@ export default function InventoryOverview() {
         onOpenChange={setReceiptDialogOpen}
         delivery={selectedDeliveryReceipt}
       />
+
+      {/* DIÁLOGO DE CONFIRMAÇÃO: EXCLUIR TRANSFERÊNCIA PENDENTE */}
+      <Dialog open={!!deliveryToDelete} onOpenChange={(open) => !open && setDeliveryToDelete(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <div className="flex items-center gap-2 text-rose-700">
+              <AlertTriangle className="h-5 w-5 text-rose-600" />
+              <DialogTitle className="text-slate-900">Excluir Transferência Pendente</DialogTitle>
+            </div>
+            <DialogDescription className="text-xs text-slate-500">
+              Esta ação não pode ser desfeita.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-2 space-y-2 text-xs text-slate-700">
+            <p>
+              Tem certeza de que deseja excluir a transferência{' '}
+              <strong className="font-mono text-slate-900 font-bold">
+                {deliveryToDelete?.numero || deliveryToDelete?.id}
+              </strong>
+              ?
+            </p>
+            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded text-[11px] space-y-1">
+              <div>
+                Origem:{' '}
+                <strong>
+                  {deliveryToDelete?.expand?.localizacao_origem?.nome || 'Estoque Central'}
+                </strong>
+              </div>
+              <div>
+                Destino:{' '}
+                <strong>
+                  {deliveryToDelete?.expand?.localizacao_destino?.nome || 'Carro do Técnico'}
+                </strong>
+              </div>
+              <div>
+                Técnico:{' '}
+                <strong>
+                  {deliveryToDelete?.expand?.tecnico?.name ||
+                    deliveryToDelete?.expand?.tecnico?.email ||
+                    'Não informado'}
+                </strong>
+              </div>
+              <div className="text-slate-500">
+                Itens: {(deliveryToDelete?.itens || []).map((i) => i.nome).join(', ')}
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Como esta transferência ainda está pendente e não foi confirmada pelo técnico, o
+              registro será cancelado/removido sem impactar o saldo final das localizações.
+            </p>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDeliveryToDelete(null)}
+              disabled={deletingDelivery}
+              className="text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleDeletePendingDelivery}
+              disabled={deletingDelivery}
+              className="text-xs bg-rose-700 hover:bg-rose-800 text-white font-semibold"
+            >
+              {deletingDelivery ? (
+                <>
+                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> Excluindo...
+                </>
+              ) : (
+                'Sim, Excluir Transferência'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* ======================================================== */}
       {/* MODAL: GERENCIAMENTO DE LOCALIZAÇÕES DE ESTOQUE (v0.0.96) */}

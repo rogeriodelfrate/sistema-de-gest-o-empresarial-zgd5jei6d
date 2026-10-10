@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-10T12:13:59.205Z",
+  "generatedAt": "2026-10-10T12:46:02.356Z",
   "collections": [
     {
       "name": "users",
@@ -590,7 +590,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["venda", "compra", "ajuste", "perda", "os", "producao"]
+          "selectValues": ["venda", "compra", "ajuste", "perda", "os", "producao", "transferencia"]
         },
         {
           "name": "data",
@@ -4258,7 +4258,13 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["pendente", "confirmado_parcial", "confirmado_total", "cancelado"]
+          "selectValues": [
+            "pendente",
+            "confirmado_parcial",
+            "confirmado_total",
+            "cancelado",
+            "negado"
+          ]
         },
         {
           "name": "itens",

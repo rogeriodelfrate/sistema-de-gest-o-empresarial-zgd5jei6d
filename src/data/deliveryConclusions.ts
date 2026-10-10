@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-97',
+    version: 'v0.0.97',
+    title: 'Negação de Recebimento, Exclusão de Transferência Pendente e Crédito Automático',
+    conclusion:
+      'Adicionada a opção "Negar" na confirmação de entrega pelo técnico (por item ou para a entrega inteira, com motivo obrigatório e estorno contábil automático para a origem). Implementado botão "Excluir Transferência" para cancelamento seguro enquanto a entrega estiver pendente. Corrigido o crédito automático no estoque do técnico no momento da confirmação com suporte a transferências no banco de dados e remoção dos registros de transferências incorretas.',
+    date: '2025-05-22',
+    category: 'Estoque Multi-Localização',
+  },
+  {
     id: 'v0-0-96',
     version: 'v0.0.96',
     title: 'Gestão Manual de Localizações de Estoque (Veículos e Técnicos)',
@@ -226,5 +235,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '21 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.96'
+export const LAST_DELIVERY_UPDATE = '22 de maio de 2025'
+export const CURRENT_BUILD_VERSION = 'v0.0.97'

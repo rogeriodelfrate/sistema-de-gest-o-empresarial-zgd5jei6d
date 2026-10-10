@@ -169,8 +169,8 @@ export async function confirmDeliveryItem(
     expand: 'tecnico,localizacao_origem,localizacao_destino,ordem_servico,proposta',
   })
 
-  if (delivery.status === 'cancelado') {
-    throw new Error('Esta entrega foi cancelada e não pode mais receber confirmações.')
+  if (delivery.status === 'cancelado' || delivery.status === 'negado') {
+    throw new Error('Esta entrega foi encerrada e não pode mais receber confirmações.')
   }
 
   const items = [...(delivery.itens || [])]
@@ -193,19 +193,24 @@ export async function confirmDeliveryItem(
   // 1. Registrar a entrada no estoque do técnico para a quantidade REALMENTE recebida
   let entradaId: string | undefined
   if (qtdRecebida > 0) {
-    const movEntrada = await pb.collection('stock_movements').create({
-      produto: item.produtoId,
-      tipo: 'entrada',
-      quantidade: qtdRecebida,
-      motivo: 'transferencia',
-      data: nowIso,
-      localizacao_origem: delivery.localizacao_origem,
-      localizacao_destino: delivery.localizacao_destino,
-      observacoes: `Recebimento confirmado pelo técnico ${tecnicoUsuario.name || tecnicoUsuario.email} (Entrega ${delivery.numero || delivery.id}) [${item.categoria || 'Item'}]`,
-      usuario: tecnicoUsuario.id,
-      entrega: delivery.id,
-    })
-    entradaId = movEntrada.id
+    try {
+      const movEntrada = await pb.collection('stock_movements').create({
+        produto: item.produtoId,
+        tipo: 'entrada',
+        quantidade: qtdRecebida,
+        motivo: 'transferencia',
+        data: nowIso,
+        localizacao_origem: delivery.localizacao_origem,
+        localizacao_destino: delivery.localizacao_destino,
+        observacoes: `Recebimento confirmado pelo técnico ${tecnicoUsuario.name || tecnicoUsuario.email} (Entrega ${delivery.numero || delivery.id}) [${item.categoria || 'Item'}]`,
+        usuario: tecnicoUsuario.id,
+        entrega: delivery.id,
+      })
+      entradaId = movEntrada.id
+    } catch (entErr) {
+      console.error('Erro ao criar movimento de entrada no destino:', entErr)
+      throw entErr
+    }
   }
 
   // 2. Se o técnico recebeu MENOS do que foi enviado da origem,
@@ -237,26 +242,34 @@ export async function confirmDeliveryItem(
   item.divergencia_motivo = temDivergencia
     ? divergenciaMotivo || 'Quantidade divergente'
     : undefined
+  item.negado = false
   item.data_confirmacao = nowIso
   item.movimento_entrada_id = entradaId
 
   items[itemIndex] = item
 
-  // Checar se todos os itens foram confirmados
-  const allConfirmed = items.every((i) => i.confirmado)
-  const anyDivergence = items.some((i) => i.divergencia)
-  const newStatus = allConfirmed
-    ? anyDivergence
-      ? 'confirmado_parcial'
-      : 'confirmado_total'
-    : 'pendente'
+  // Checar se todos os itens foram confirmados ou negados
+  const allProcessed = items.every((i) => i.confirmado || i.negado)
+  const allDenied = items.every((i) => i.negado)
+  const anyDivergenceOrDenial = items.some((i) => i.divergencia || i.negado)
+
+  let newStatus: StockDeliveryModel['status'] = 'pendente'
+  if (allProcessed) {
+    if (allDenied) {
+      newStatus = 'negado'
+    } else if (anyDivergenceOrDenial) {
+      newStatus = 'confirmado_parcial'
+    } else {
+      newStatus = 'confirmado_total'
+    }
+  }
 
   const updatePayload: Partial<StockDeliveryModel> = {
     itens: items,
     status: newStatus,
   }
 
-  if (allConfirmed) {
+  if (allProcessed) {
     updatePayload.data_conclusao_termo = nowIso
     updatePayload.termo_assinado_por_nome =
       tecnicoUsuario.name || tecnicoUsuario.email || 'Técnico Responsável'
@@ -271,8 +284,194 @@ export async function confirmDeliveryItem(
 
   return {
     delivery: updatedDelivery,
-    completed: allConfirmed,
+    completed: allProcessed,
   }
+}
+
+export interface DenyDeliveryItemParams {
+  deliveryId: string
+  itemId: string
+  motivoNegacao: string
+  tecnicoUsuario: { id: string; name?: string; email?: string }
+}
+
+/**
+ * Nega o recebimento de UM item da entrega pelo técnico.
+ * A quantidade total enviada deste item é estornada para a localização de origem (ex: Central),
+ * mantendo o saldo contábil íntegro, e o item é marcado como negado.
+ */
+export async function denyDeliveryItem(
+  params: DenyDeliveryItemParams,
+): Promise<{ delivery: StockDeliveryModel; completed: boolean }> {
+  const { deliveryId, itemId, motivoNegacao, tecnicoUsuario } = params
+
+  if (!motivoNegacao || !motivoNegacao.trim()) {
+    throw new Error('O motivo da negação do item é obrigatório.')
+  }
+
+  const delivery = await pb.collection('stock_deliveries').getOne<StockDeliveryModel>(deliveryId, {
+    expand: 'tecnico,localizacao_origem,localizacao_destino,ordem_servico,proposta',
+  })
+
+  if (delivery.status === 'cancelado' || delivery.status === 'negado') {
+    throw new Error('Esta entrega já foi finalizada e não pode mais receber alterações.')
+  }
+
+  const items = [...(delivery.itens || [])]
+  const itemIndex = items.findIndex((i) => i.id === itemId)
+  if (itemIndex === -1) {
+    throw new Error('Item não encontrado na entrega.')
+  }
+
+  const item = { ...items[itemIndex] }
+  if (item.confirmado || item.negado) {
+    throw new Error('Este item já foi processado anteriormente.')
+  }
+
+  const nowIso = new Date().toISOString()
+  const qtdEnviada = Number(item.quantidade_enviada) || 0
+
+  // 1. Se o item já gerou movimento de saída na origem ao ser enviado,
+  // estornar toda a quantidade de volta para a localização de origem.
+  if (qtdEnviada > 0) {
+    try {
+      await pb.collection('stock_movements').create({
+        produto: item.produtoId,
+        tipo: 'entrada',
+        quantidade: qtdEnviada,
+        motivo: 'ajuste',
+        data: nowIso,
+        localizacao_origem: delivery.localizacao_destino,
+        localizacao_destino: delivery.localizacao_origem,
+        observacoes: `Estorno por negação de item na Entrega ${delivery.numero || delivery.id}: "${item.nome}" (${qtdEnviada} ${item.unidade || 'UN'}) negado pelo técnico. Motivo: ${motivoNegacao}`,
+        usuario: tecnicoUsuario.id,
+        entrega: delivery.id,
+      })
+    } catch (revertErr) {
+      console.error('Erro ao estornar item negado para a origem:', revertErr)
+    }
+  }
+
+  // Atualizar dados do item
+  item.confirmado = false
+  item.negado = true
+  item.quantidade_recebida = 0
+  item.motivo_negacao = motivoNegacao.trim()
+  item.data_confirmacao = nowIso
+
+  items[itemIndex] = item
+
+  // Checar status da entrega
+  const allProcessed = items.every((i) => i.confirmado || i.negado)
+  const allDenied = items.every((i) => i.negado)
+  const anyDivergenceOrDenial = items.some((i) => i.divergencia || i.negado)
+
+  let newStatus: StockDeliveryModel['status'] = 'pendente'
+  if (allProcessed) {
+    if (allDenied) {
+      newStatus = 'negado'
+    } else if (anyDivergenceOrDenial) {
+      newStatus = 'confirmado_parcial'
+    } else {
+      newStatus = 'confirmado_total'
+    }
+  }
+
+  const updatePayload: Partial<StockDeliveryModel> = {
+    itens: items,
+    status: newStatus,
+  }
+
+  if (allProcessed) {
+    updatePayload.data_conclusao_termo = nowIso
+    updatePayload.termo_assinado_por_nome =
+      tecnicoUsuario.name || tecnicoUsuario.email || 'Técnico Responsável'
+    updatePayload.termo_hash = `TR-${delivery.numero || delivery.id}-${Date.now().toString(36).toUpperCase()}`
+  }
+
+  const updatedDelivery = await pb
+    .collection('stock_deliveries')
+    .update<StockDeliveryModel>(delivery.id, updatePayload, {
+      expand: 'tecnico,localizacao_origem,localizacao_destino,ordem_servico,proposta,enviado_por',
+    })
+
+  return {
+    delivery: updatedDelivery,
+    completed: allProcessed,
+  }
+}
+
+export interface DenyAllDeliveryParams {
+  deliveryId: string
+  motivoNegacao: string
+  tecnicoUsuario: { id: string; name?: string; email?: string }
+}
+
+/**
+ * Nega TODOS os itens restantes da entrega de uma só vez.
+ * Cada item pendente é estornado para a localização de origem (ex: Central),
+ * e a entrega muda para status 'negado' (ou 'confirmado_parcial' caso algum já tenha sido aceito).
+ */
+export async function denyAllDeliveryItems(
+  params: DenyAllDeliveryParams,
+): Promise<StockDeliveryModel> {
+  const { deliveryId, motivoNegacao, tecnicoUsuario } = params
+
+  if (!motivoNegacao || !motivoNegacao.trim()) {
+    throw new Error('O motivo da negação da entrega é obrigatório.')
+  }
+
+  const delivery = await pb.collection('stock_deliveries').getOne<StockDeliveryModel>(deliveryId)
+
+  for (const item of delivery.itens || []) {
+    if (!item.confirmado && !item.negado) {
+      await denyDeliveryItem({
+        deliveryId,
+        itemId: item.id,
+        motivoNegacao,
+        tecnicoUsuario,
+      })
+    }
+  }
+
+  return await pb.collection('stock_deliveries').getOne<StockDeliveryModel>(deliveryId, {
+    expand: 'tecnico,localizacao_origem,localizacao_destino,ordem_servico,proposta,enviado_por',
+  })
+}
+
+/**
+ * Exclui uma entrega de estoque enquanto ela ainda estiver no status "pendente" (nenhum item confirmado).
+ * Caso já exista algum movimento registrado atrelado a ela, remove-os ou impede a exclusão.
+ */
+export async function deletePendingDelivery(deliveryId: string): Promise<boolean> {
+  const delivery = await pb.collection('stock_deliveries').getOne<StockDeliveryModel>(deliveryId)
+
+  if (delivery.status !== 'pendente') {
+    throw new Error('Apenas transferências/entregas com status "pendente" podem ser excluídas.')
+  }
+
+  const hasConfirmedItem = (delivery.itens || []).some(
+    (item) => item.confirmado || (item.quantidade_recebida && item.quantidade_recebida > 0),
+  )
+  if (hasConfirmedItem) {
+    throw new Error('Esta entrega já possui itens confirmados e não pode ser excluída.')
+  }
+
+  // Deletar movimentos de saída vinculados à entrega caso existam
+  try {
+    const movements = await pb.collection('stock_movements').getFullList({
+      filter: `entrega = "${deliveryId}"`,
+    })
+    for (const mov of movements) {
+      await pb.collection('stock_movements').delete(mov.id)
+    }
+  } catch (movErr) {
+    console.warn('Nenhum movimento vinculado encontrado ou erro ao limpar movimentos:', movErr)
+  }
+
+  // Excluir o registro de entrega
+  await pb.collection('stock_deliveries').delete(deliveryId)
+  return true
 }
 
 /**
@@ -306,7 +505,7 @@ export async function confirmAllDeliveryItems(params: {
  */
 export async function listStockDeliveries(options?: {
   tecnicoId?: string
-  status?: 'pendente' | 'confirmado_parcial' | 'confirmado_total' | 'cancelado' | 'all'
+  status?: 'pendente' | 'confirmado_parcial' | 'confirmado_total' | 'cancelado' | 'negado' | 'all'
   limit?: number
 }): Promise<StockDeliveryModel[]> {
   try {
