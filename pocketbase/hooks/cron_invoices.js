@@ -88,8 +88,12 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         // Provedor ativo configurado: simular/emitir
         try {
           invoice.set('status', 'Emitida')
-          invoice.set('numero_provedor', 'DOC-' + Math.floor(100000 + Math.random() * 900000))
-          invoice.set('url_provedor', 'https://fiscal.provedor.com/doc/' + invoice.get('numero'))
+          const autoNum = 'DOC-' + Math.floor(100000 + Math.random() * 900000)
+          invoice.set('numero_provedor', autoNum)
+          invoice.set(
+            'url_provedor',
+            '/backend/v1/fiscal/nfe/' + encodeURIComponent(autoNum) + '/danfe',
+          )
           emittedCount++
         } catch (emitErr) {
           invoice.set('status', 'Rascunho')

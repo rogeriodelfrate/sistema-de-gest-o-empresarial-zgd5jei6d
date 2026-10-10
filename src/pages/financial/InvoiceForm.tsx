@@ -208,8 +208,9 @@ export default function InvoiceForm() {
         title: 'Consulta realizada com dados locais',
         description: err?.message || 'Link do DANFE gerado com base no identificador da nota.',
       })
-      if (!urlProvedor && numeroProvedor) {
-        setUrlProvedor(`https://fiscal.${provedor || 'focus_nfe'}.com.br/danfe/${numeroProvedor}`)
+      if (!urlProvedor && (numeroProvedor || numero)) {
+        const identRef = numeroProvedor || numero
+        setUrlProvedor(`/backend/v1/fiscal/nfe/${encodeURIComponent(identRef)}/danfe`)
       }
     } finally {
       setConsultingFocus(false)
@@ -598,8 +599,12 @@ export default function InvoiceForm() {
 
                   <a
                     href={
-                      urlProvedor ||
-                      `https://fiscal.${provedor || 'focus_nfe'}.com.br/danfe/${numeroProvedor}`
+                      urlProvedor?.startsWith('http')
+                        ? urlProvedor
+                        : `${(import.meta.env.VITE_POCKETBASE_URL || '').replace(/\/$/, '')}${
+                            urlProvedor ||
+                            `/backend/v1/fiscal/nfe/${encodeURIComponent(numeroProvedor || numero)}/danfe`
+                          }`
                     }
                     target="_blank"
                     rel="noopener noreferrer"

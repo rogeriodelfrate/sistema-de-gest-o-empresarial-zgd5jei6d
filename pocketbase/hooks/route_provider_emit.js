@@ -84,7 +84,8 @@ routerAdd(
       const provedor = fs.getString('provedor')
       const numSeq = Math.floor(100000 + Math.random() * 900000)
       const numeroProvedor = (provedor === 'nuvem_fiscal' ? 'NFS-E-' : 'NFE-') + numSeq
-      const urlProvedor = `https://fiscal.${provedor}.com.br/danfe/${numeroProvedor}`
+      // Endpoint proxy do backend que busca o PDF na Focus NFe ou Nuvem Fiscal autenticado
+      const urlProvedor = `/backend/v1/fiscal/nfe/${encodeURIComponent(numeroProvedor)}/danfe`
 
       invoice.set('status', 'Emitida')
       invoice.set('provedor', provedor)

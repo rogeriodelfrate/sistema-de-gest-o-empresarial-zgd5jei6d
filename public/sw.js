@@ -1,8 +1,8 @@
 /**
- * Service Worker PWA para o Sistema de Gestão Empresarial — RD (Fallback padrão)
+ * Service Worker PWA para o Sistema de Gestão Empresarial — RD (Fallback padrão v0.0.104)
  */
 
-const APP_VERSION = '0.0.102'
+const APP_VERSION = '0.0.104'
 const CACHE_VERSION = `rd-gestao-v${APP_VERSION}`
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`
@@ -73,7 +73,11 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  if (url.pathname.startsWith('/api/') || url.pathname.includes('/api/collections/')) {
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.includes('/api/collections/') ||
+    url.pathname.startsWith('/backend/')
+  ) {
     event.respondWith(
       fetch(request).catch(() => {
         return new Response(

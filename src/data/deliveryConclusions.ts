@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-104',
+    version: 'v0.0.104',
+    title: 'Correção Definitiva do Link de DANFE e Endpoint Proxy Seguro',
+    conclusion:
+      'Solucionado o erro DNS_PROBE_FINISHED_NXDOMAIN que ocorria ao tentar abrir o DANFE da fatura REC-002 e demais faturas emitidas via Focus NFe. O domínio inexistente ("fiscal.focus_nfe.com.br") foi substituído em definitivo pelo endpoint de proxy seguro do backend (/backend/v1/fiscal/nfe/{numero}/danfe), que consulta a Focus NFe com as credenciais salvas em fiscal_settings e entrega o PDF diretamente (ou via link oficial autorizado), sem expor tokens na URL do usuário. As faturas existentes no banco foram migradas para o novo endpoint, os botões "Ver DANFE" e "Consultar Nota" nas telas de Faturas (InvoicesList e InvoiceForm) foram atualizados, e a compatibilidade do backend com o pool isolado de execução do PocketBase (Goja) foi restabelecida com deploy e testes 100% validados.',
+    date: '2025-05-24',
+    category: 'Fiscal & Financeiro',
+  },
+  {
     id: 'v0-0-102',
     version: 'v0.0.102',
     title: 'Consulta de Notas Emitidas na Focus/SEFAZ e Acesso Mobile a Notas Recebidas',
@@ -281,4 +290,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '24 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.102'
+export const CURRENT_BUILD_VERSION = 'v0.0.104'
