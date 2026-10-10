@@ -170,7 +170,7 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
           </p>
         </div>
 
-        {/* NOVIDADE v0.0.89/v0.0.90: ATALHO PARA CONCLUSÕES & ÁUDIO */}
+        {/* NOVIDADE v0.0.89/v0.0.90/v0.0.91: ATALHO PARA CONCLUSÕES & ÁUDIO */}
         <div className="rounded-xl bg-teal-50 border border-teal-200/80 p-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="p-1.5 rounded-lg bg-teal-600 text-white shrink-0">

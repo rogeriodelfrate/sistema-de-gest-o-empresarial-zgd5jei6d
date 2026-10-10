@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-91',
+    version: 'v0.0.91',
+    title: 'Estabilidade do player de voz',
+    conclusion:
+      'Eliminado o corte de áudio na leitura em voz alta. Substituído o keep-alive por vigia silencioso sem pausas forçadas, reduzido o tamanho dos trechos e adicionada autorrecuperação automática.',
+    date: '2025-05-18',
+    category: 'Áudio & Entregas',
+  },
+  {
     id: 'v0-0-90',
     version: 'v0.0.90',
     title: 'Áudio contínuo e chunking',
@@ -173,4 +182,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '18 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.90'
+export const CURRENT_BUILD_VERSION = 'v0.0.91'

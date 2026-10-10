@@ -50,43 +50,31 @@ export default function ConclusoesAudioPage() {
   const currentChunkIndexRef = useRef<number>(0)
   const isPlayingRef = useRef<boolean>(false)
   const isPausedRef = useRef<boolean>(false)
-  const keepAliveIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const watchdogIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const watchdogStallCountRef = useRef<number>(0)
   const activeItemIdRef = useRef<string | null>(null)
   const speechRateRef = useRef<number>(1.0)
   const playSessionIdRef = useRef<number>(0)
+  const retryCountForCurrentChunkRef = useRef<number>(0)
 
   // Sincronizar ref de velocidade
   useEffect(() => {
     speechRateRef.current = speechRate
   }, [speechRate])
 
-  // Iniciar e limpar o keepAlive reforçado do Chrome (evita que o SpeechSynthesis corte após 10-15s)
-  const startKeepAlive = useCallback(() => {
-    if (keepAliveIntervalRef.current) {
-      clearInterval(keepAliveIntervalRef.current)
+  // Parar watchdog
+  const stopWatchdog = useCallback(() => {
+    if (watchdogIntervalRef.current) {
+      clearInterval(watchdogIntervalRef.current)
+      watchdogIntervalRef.current = null
     }
-    // Intervalo de 6s para contornar o corte do Chrome com margem de segurança
-    keepAliveIntervalRef.current = setInterval(() => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
-          window.speechSynthesis.pause()
-          window.speechSynthesis.resume()
-        }
-      }
-    }, 6000)
-  }, [])
-
-  const stopKeepAlive = useCallback(() => {
-    if (keepAliveIntervalRef.current) {
-      clearInterval(keepAliveIntervalRef.current)
-      keepAliveIntervalRef.current = null
-    }
+    watchdogStallCountRef.current = 0
   }, [])
 
   // Parar fala completamente
   const stopSpeech = useCallback(() => {
     playSessionIdRef.current += 1
-    stopKeepAlive()
+    stopWatchdog()
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel()
     }
@@ -95,10 +83,11 @@ export default function ConclusoesAudioPage() {
     queueChunksRef.current = []
     chunkIndexRef.current = 0
     currentChunkIndexRef.current = 0
+    retryCountForCurrentChunkRef.current = 0
     activeItemIdRef.current = null
     setActiveItemId(null)
     setPlaybackMode('idle')
-  }, [stopKeepAlive])
+  }, [stopWatchdog])
 
   // Carregar vozes disponíveis
   useEffect(() => {
@@ -145,10 +134,13 @@ export default function ConclusoesAudioPage() {
   }, [availableVoices, selectedVoiceUri])
 
   /**
-   * Divide uma string em pedaços curtos (até ~150-200 caracteres), respeitando
-   * limites de frases ([.!?…]) e nunca cortando no meio de uma palavra.
+   * Divide uma string em pedaços curtos (alvo de ~90-100 caracteres no máximo),
+   * respeitando limites de frases ([.!?…]), pontuações secundárias (, ; : —) e
+   * palavras, nunca cortando no meio de uma palavra.
+   * Chunks curtos garantem que cada utterance fique bem abaixo da janela do bug
+   * do Chrome (~10-15s), evitando que o navegador congele ou silencie a fala.
    */
-  const splitTextIntoChunks = useCallback((text: string, maxChunkLength = 160): string[] => {
+  const splitTextIntoChunks = useCallback((text: string, maxChunkLength = 95): string[] => {
     const cleanText = text.replace(/\s+/g, ' ').trim()
     if (!cleanText) return []
     if (cleanText.length <= maxChunkLength) return [cleanText]
@@ -158,108 +150,55 @@ export default function ConclusoesAudioPage() {
     const chunks: string[] = []
     let currentBuffer = ''
 
+    const pushBuffer = () => {
+      if (currentBuffer.trim().length > 0) {
+        chunks.push(currentBuffer.trim())
+        currentBuffer = ''
+      }
+    }
+
+    const appendOrPush = (piece: string) => {
+      const trimmed = piece.trim()
+      if (!trimmed) return
+      if (currentBuffer.length === 0) {
+        currentBuffer = trimmed
+      } else if (`${currentBuffer} ${trimmed}`.length <= maxChunkLength) {
+        currentBuffer = `${currentBuffer} ${trimmed}`
+      } else {
+        pushBuffer()
+        currentBuffer = trimmed
+      }
+    }
+
     for (const rawSentence of rawSentences) {
       const sentence = rawSentence.trim()
       if (!sentence) continue
 
-      // Se a sentença couber no buffer atual
-      if (currentBuffer.length === 0) {
-        if (sentence.length <= maxChunkLength) {
-          currentBuffer = sentence
-        } else {
-          // Sentença longa: dividir por pontuações secundárias (, ; :) ou palavras
-          const subParts = sentence.match(/[^,;:—]+[,;:—]*(?:\s+|$)/g) || [sentence]
-          for (const rawPart of subParts) {
-            const part = rawPart.trim()
-            if (!part) continue
-
-            if (currentBuffer.length === 0) {
-              if (part.length <= maxChunkLength) {
-                currentBuffer = part
-              } else {
-                // Parte ainda longa demais: quebrar por palavras
-                const words = part.split(' ')
-                for (const word of words) {
-                  if (!word) continue
-                  if (currentBuffer.length === 0) {
-                    currentBuffer = word
-                  } else if (`${currentBuffer} ${word}`.length <= maxChunkLength) {
-                    currentBuffer = `${currentBuffer} ${word}`
-                  } else {
-                    chunks.push(currentBuffer)
-                    currentBuffer = word
-                  }
-                }
-              }
-            } else if (`${currentBuffer} ${part}`.length <= maxChunkLength) {
-              currentBuffer = `${currentBuffer} ${part}`
-            } else {
-              chunks.push(currentBuffer)
-              if (part.length <= maxChunkLength) {
-                currentBuffer = part
-              } else {
-                const words = part.split(' ')
-                for (const word of words) {
-                  if (!word) continue
-                  if (currentBuffer.length === 0) {
-                    currentBuffer = word
-                  } else if (`${currentBuffer} ${word}`.length <= maxChunkLength) {
-                    currentBuffer = `${currentBuffer} ${word}`
-                  } else {
-                    chunks.push(currentBuffer)
-                    currentBuffer = word
-                  }
-                }
-              }
-            }
-          }
-        }
-      } else if (`${currentBuffer} ${sentence}`.length <= maxChunkLength) {
-        currentBuffer = `${currentBuffer} ${sentence}`
+      if (sentence.length <= maxChunkLength) {
+        appendOrPush(sentence)
       } else {
-        chunks.push(currentBuffer)
-        if (sentence.length <= maxChunkLength) {
-          currentBuffer = sentence
-        } else {
-          // Sentença longa após esvaziar o buffer
-          const subParts = sentence.match(/[^,;:—]+[,;:—]*(?:\s+|$)/g) || [sentence]
-          currentBuffer = ''
-          for (const rawPart of subParts) {
-            const part = rawPart.trim()
-            if (!part) continue
+        // Sentença longa: dividir por pontuações intermediárias (, ; : —)
+        const subParts = sentence.match(/[^,;:—]+[,;:—]*(?:\s+|$)/g) || [sentence]
+        for (const rawPart of subParts) {
+          const part = rawPart.trim()
+          if (!part) continue
 
-            if (currentBuffer.length === 0) {
-              if (part.length <= maxChunkLength) {
-                currentBuffer = part
-              } else {
-                const words = part.split(' ')
-                for (const word of words) {
-                  if (!word) continue
-                  if (currentBuffer.length === 0) {
-                    currentBuffer = word
-                  } else if (`${currentBuffer} ${word}`.length <= maxChunkLength) {
-                    currentBuffer = `${currentBuffer} ${word}`
-                  } else {
-                    chunks.push(currentBuffer)
-                    currentBuffer = word
-                  }
-                }
-              }
-            } else if (`${currentBuffer} ${part}`.length <= maxChunkLength) {
-              currentBuffer = `${currentBuffer} ${part}`
-            } else {
-              chunks.push(currentBuffer)
-              currentBuffer = part
+          if (part.length <= maxChunkLength) {
+            appendOrPush(part)
+          } else {
+            // Trecho ainda longo: dividir por palavras
+            const words = part.split(' ')
+            for (const rawWord of words) {
+              const word = rawWord.trim()
+              if (!word) continue
+              appendOrPush(word)
             }
           }
         }
       }
     }
 
-    if (currentBuffer.trim().length > 0) {
-      chunks.push(currentBuffer.trim())
-    }
-
+    pushBuffer()
     return chunks.filter((c) => c.length > 0)
   }, [])
 
@@ -272,7 +211,7 @@ export default function ConclusoesAudioPage() {
 
       for (const item of items) {
         const fullItemText = `Versão ${item.version}. ${item.title}. ${item.conclusion}`
-        const textChunks = splitTextIntoChunks(fullItemText, 160)
+        const textChunks = splitTextIntoChunks(fullItemText, 95)
 
         textChunks.forEach((chunkText, idx) => {
           result.push({
@@ -287,6 +226,71 @@ export default function ConclusoesAudioPage() {
     },
     [splitTextIntoChunks],
   )
+
+  // Vigia (watchdog) não intrusivo para monitorar a reprodução do SpeechSynthesis
+  // NUNCA chama pause()/resume() em ciclo quando tudo está correndo normalmente!
+  const startWatchdog = useCallback(() => {
+    if (watchdogIntervalRef.current) {
+      clearInterval(watchdogIntervalRef.current)
+    }
+    watchdogStallCountRef.current = 0
+
+    watchdogIntervalRef.current = setInterval(() => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+
+      // Se a sessão parou ou foi pausada pelo usuário, não faz nada
+      if (!isPlayingRef.current || isPausedRef.current) {
+        watchdogStallCountRef.current = 0
+        return
+      }
+
+      const synth = window.speechSynthesis
+
+      // 1. Se estiver pausado pelo navegador/sistema SEM que o usuário tenha clicado em Pausar:
+      // despausar pontualmente (uma única chamada resume())
+      if (synth.paused && !isPausedRef.current) {
+        console.warn(
+          '[Watchdog] Síntese pausada pelo sistema sem solicitação do usuário. Retomando...',
+        )
+        synth.resume()
+        watchdogStallCountRef.current = 0
+        return
+      }
+
+      // 2. Se a fila espera fala ativa ("playing"), mas nem speaking nem pending estão ativos:
+      // Pode ser que o Chrome tenha dropado a utterance ou travado a fila silenciosamente
+      if (!synth.speaking && !synth.pending) {
+        watchdogStallCountRef.current += 1
+        console.warn(
+          `[Watchdog] Silêncio inesperado detectado (${watchdogStallCountRef.current}/2 verificações).`,
+        )
+
+        // Se persistir por duas verificações seguidas (~6-8s de silêncio travado)
+        if (watchdogStallCountRef.current >= 2) {
+          console.warn(
+            '[Watchdog] Fila de fala aparentemente congelada. Cancelando e reiniciando chunk atual com segurança...',
+          )
+          watchdogStallCountRef.current = 0
+
+          try {
+            synth.cancel()
+          } catch {
+            // ignorar
+          }
+
+          // Reiniciar a leitura do chunk atual após pequena pausa
+          setTimeout(() => {
+            if (isPlayingRef.current && !isPausedRef.current) {
+              playCurrentChunk()
+            }
+          }, 150)
+        }
+      } else {
+        // Fala está ativa ou utterance pendente na fila do navegador normalmente
+        watchdogStallCountRef.current = 0
+      }
+    }, 3500)
+  }, []) // playCurrentChunk é chamado dinamicamente
 
   // Reproduz o chunk apontado por chunkIndexRef.current
   const playCurrentChunk = useCallback(() => {
@@ -329,6 +333,9 @@ export default function ConclusoesAudioPage() {
       if (chunkEnded) return
       chunkEnded = true
 
+      // Resetar contador de retry ao finalizar com sucesso
+      retryCountForCurrentChunkRef.current = 0
+
       // Se a sessão de play mudou (cancel/stop), ignorar
       if (sessionId !== playSessionIdRef.current) return
       if (!isPlayingRef.current) return
@@ -340,8 +347,8 @@ export default function ConclusoesAudioPage() {
         return
       }
 
-      // Se foi o último chunk desta conclusão, fazer uma pausa curta de 400ms antes da próxima
-      const delay = chunk.isLastOfItem ? 400 : 80
+      // Se foi o último chunk desta conclusão, fazer uma pausa curta de 350ms antes da próxima
+      const delay = chunk.isLastOfItem ? 350 : 60
       setTimeout(() => {
         if (
           sessionId === playSessionIdRef.current &&
@@ -362,13 +369,44 @@ export default function ConclusoesAudioPage() {
       if (e.error === 'interrupted' || e.error === 'canceled') {
         return
       }
-      console.warn('[SpeechSynthesis] Erro no chunk:', e.error, chunk.text)
+
+      console.warn(
+        `[SpeechSynthesis] Erro no chunk ${index + 1}/${queue.length} (${e.error}):`,
+        chunk.text,
+      )
+
+      // Se o erro for synthesis-failed, audio-busy ou outro erro recuperável,
+      // tentar reexecutar o chunk atual UMA vez antes de avançar
+      if (retryCountForCurrentChunkRef.current === 0) {
+        retryCountForCurrentChunkRef.current = 1
+        console.warn('[SpeechSynthesis] Tentando reexecutar chunk atual uma vez...')
+        setTimeout(() => {
+          if (
+            sessionId === playSessionIdRef.current &&
+            isPlayingRef.current &&
+            !isPausedRef.current
+          ) {
+            playCurrentChunk()
+          }
+        }, 200)
+        return
+      }
+
+      // Se já tentou o retry uma vez, avançar normalmente
+      retryCountForCurrentChunkRef.current = 0
       handleChunkFinish()
     }
 
-    startKeepAlive()
-    window.speechSynthesis.speak(utterance)
-  }, [getSelectedVoice, startKeepAlive, stopSpeech])
+    // Iniciar vigia se ainda não estiver ativo
+    startWatchdog()
+
+    try {
+      window.speechSynthesis.speak(utterance)
+    } catch (err) {
+      console.warn('[SpeechSynthesis] Falha ao disparar speak():', err)
+      handleChunkFinish()
+    }
+  }, [getSelectedVoice, startWatchdog, stopSpeech])
 
   // Iniciar "Ouvir todas as conclusões" com chunking
   const handlePlayAll = () => {
@@ -382,9 +420,11 @@ export default function ConclusoesAudioPage() {
     playSessionIdRef.current += 1
     isPlayingRef.current = true
     isPausedRef.current = false
+    retryCountForCurrentChunkRef.current = 0
     queueChunksRef.current = chunks
     chunkIndexRef.current = 0
     currentChunkIndexRef.current = 0
+    watchdogStallCountRef.current = 0
     setPlaybackMode('playing_all')
 
     playCurrentChunk()
@@ -408,9 +448,11 @@ export default function ConclusoesAudioPage() {
     playSessionIdRef.current += 1
     isPlayingRef.current = true
     isPausedRef.current = false
+    retryCountForCurrentChunkRef.current = 0
     queueChunksRef.current = chunks
     chunkIndexRef.current = 0
     currentChunkIndexRef.current = 0
+    watchdogStallCountRef.current = 0
     setPlaybackMode('playing_single')
 
     playCurrentChunk()
@@ -423,7 +465,7 @@ export default function ConclusoesAudioPage() {
     if (playbackMode === 'paused') {
       // Retomar reprodução
       isPausedRef.current = false
-      startKeepAlive()
+      startWatchdog()
 
       const isMultiItem = queueChunksRef.current.some(
         (c) => c.itemId !== queueChunksRef.current[0]?.itemId,
@@ -440,7 +482,7 @@ export default function ConclusoesAudioPage() {
     } else if (playbackMode === 'playing_all' || playbackMode === 'playing_single') {
       // Pausar
       isPausedRef.current = true
-      stopKeepAlive()
+      stopWatchdog()
       setPlaybackMode('paused')
       window.speechSynthesis.pause()
     }
@@ -464,6 +506,7 @@ export default function ConclusoesAudioPage() {
       if (currentItemChunkIndex >= 0) {
         // Cancelar a utterance em andamento sem zerar a fila
         playSessionIdRef.current += 1
+        retryCountForCurrentChunkRef.current = 0
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
           window.speechSynthesis.cancel()
         }
