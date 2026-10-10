@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-102',
+    version: 'v0.0.102',
+    title: 'Consulta de Notas Emitidas na Focus/SEFAZ e Acesso Mobile a Notas Recebidas',
+    conclusion:
+      'Solucionados os dois problemas reportados na v0.0.101: 1) O acesso à tela "Notas Recebidas (DF-e)" foi fixado com destaque no menu lateral desktop e no drawer mobile (com fechamento automático ao tocar no celular) e mapeado com permissão direta para o módulo fiscal, além de atalho no topo do módulo Fiscal e botões em evidência ("Buscar Novas Notas Agora" e interruptores das 3 regras de automação). 2) Implementada a consulta completa de notas fiscais emitidas no Financeiro: ao emitir faturas via provedor (ex: Focus NFe contra a FM Logística), a nota vai para a Focus e SEFAZ; agora tanto na listagem de faturas quanto na edição/detalhes é exibido o número do provedor, o status fiscal, o botão "Ver DANFE / Abrir Nota Oficial" (com fallback automático se a URL estiver vazia em notas antigas) e o novo botão "Consultar Situação na Focus" conectado ao endpoint de backend (/backend/v1/fiscal/nfe/{numero}/consultar) com atualização imediata no ERP e no histórico da fatura.',
+    date: '2025-05-24',
+    category: 'Fiscal & Financeiro',
+  },
+  {
     id: 'v0-0-101',
     version: 'v0.0.101',
     title: 'Rastreamento de Notas Recebidas, Manifestação e Automações Fiscais',
@@ -272,4 +281,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '24 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.101'
+export const CURRENT_BUILD_VERSION = 'v0.0.102'

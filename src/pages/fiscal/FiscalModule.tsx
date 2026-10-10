@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { FiscalSettingsModel, InvoiceModel } from '@/types/erp'
 import { formatCurrency, formatDate } from '@/lib/formatters'
@@ -227,16 +228,29 @@ export default function FiscalModule() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900">
-            Módulo Fiscal & Emissão de Documentos
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-xl font-bold tracking-tight text-slate-900">
+              Módulo Fiscal &amp; Emissão de Documentos
+            </h2>
+          </div>
           <p className="text-xs text-slate-500">
             Integração com Nuvem Fiscal, Focus NFe e eNotas, dados da empresa emissora e lista de
             rascunhos.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/notas-recebidas">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs font-semibold gap-1.5 border-sky-300 text-sky-900 bg-sky-50 hover:bg-sky-100 shadow-2xs"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-sky-700" />
+              Ver Notas Recebidas (DF-e)
+            </Button>
+          </Link>
           {isConnected ? (
             <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 py-1 px-3 text-xs flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />

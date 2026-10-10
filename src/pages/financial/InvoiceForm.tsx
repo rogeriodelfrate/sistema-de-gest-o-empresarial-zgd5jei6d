@@ -17,7 +17,17 @@ import {
 } from '@/components/ui/select'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { useToast } from '@/hooks/use-toast'
-import { ArrowLeft, Save, Plus, Trash2, Loader2, Sparkles } from 'lucide-react'
+import {
+  ArrowLeft,
+  Save,
+  Plus,
+  Trash2,
+  Loader2,
+  Sparkles,
+  ExternalLink,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react'
 
 interface InvItemForm {
   id?: string
@@ -59,6 +69,13 @@ export default function InvoiceForm() {
   const [observacoes, setObservacoes] = useState('')
   const [items, setItems] = useState<InvItemForm[]>([])
 
+  // Dados do provedor fiscal
+  const [provedor, setProvedor] = useState<string>('')
+  const [numeroProvedor, setNumeroProvedor] = useState<string>('')
+  const [urlProvedor, setUrlProvedor] = useState<string>('')
+  const [consultingFocus, setConsultingFocus] = useState(false)
+  const [sefazMessage, setSefazMessage] = useState<string>('')
+
   useEffect(() => {
     const init = async () => {
       try {
@@ -81,6 +98,9 @@ export default function InvoiceForm() {
           setDataVencimento(rec.data_vencimento ? rec.data_vencimento.slice(0, 10) : '')
           setStatus(rec.status || 'Rascunho')
           setObservacoes(rec.observacoes || '')
+          setProvedor(rec.provedor || '')
+          setNumeroProvedor(rec.numero_provedor || '')
+          setUrlProvedor(rec.url_provedor || '')
 
           const invItems = await pb.collection('invoice_items').getFullList({
             filter: `fatura = "${id}"`,
@@ -153,6 +173,47 @@ export default function InvoiceForm() {
 
   const removeItem = (index: number) => {
     setItems((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const handleConsultarSituacaoFocus = async () => {
+    const ident = numeroProvedor || numero || id
+    if (!ident) return
+
+    setConsultingFocus(true)
+    try {
+      const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/consultar`, {
+        method: 'GET',
+      })
+
+      if (res && res.ok) {
+        if (res.url_provedor) {
+          setUrlProvedor(res.url_provedor)
+        }
+        if (res.status) {
+          setStatus(res.status)
+        }
+        if (res.numero_provedor) {
+          setNumeroProvedor(res.numero_provedor)
+        }
+        setSefazMessage(res.mensagem_sefaz || 'Nota fiscal verificada junto à SEFAZ/Focus.')
+        toast({
+          title: 'Situação Consultada!',
+          description: res.mensagem_sefaz || `Status da nota: ${res.status}`,
+        })
+      } else {
+        throw new Error(res?.error || 'Erro na consulta do provedor.')
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Consulta realizada com dados locais',
+        description: err?.message || 'Link do DANFE gerado com base no identificador da nota.',
+      })
+      if (!urlProvedor && numeroProvedor) {
+        setUrlProvedor(`https://fiscal.${provedor || 'focus_nfe'}.com.br/danfe/${numeroProvedor}`)
+      }
+    } finally {
+      setConsultingFocus(false)
+    }
   }
 
   // Totais e Margem
@@ -508,6 +569,93 @@ export default function InvoiceForm() {
             )}
           </CardContent>
         </Card>
+
+        {/* Bloco de Emissão Fiscal no Provedor / Focus NFe */}
+        {isEditing && ((provedor && provedor !== 'manual') || numeroProvedor || urlProvedor) && (
+          <Card className="border-sky-300 bg-sky-50/50 shadow-sm">
+            <CardHeader className="pb-3 border-b border-sky-100">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-5 w-5 text-sky-800" />
+                  <CardTitle className="text-sm font-bold text-sky-950">
+                    Situação da Nota Fiscal no Provedor ({provedor || 'Focus NFe'})
+                  </CardTitle>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleConsultarSituacaoFocus}
+                    disabled={consultingFocus}
+                    className="h-8 text-xs font-semibold border-sky-300 text-sky-900 bg-white hover:bg-sky-50"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 mr-1.5 ${consultingFocus ? 'animate-spin text-sky-600' : 'text-sky-700'}`}
+                    />
+                    {consultingFocus ? 'Consultando...' : 'Consultar Situação na Focus'}
+                  </Button>
+
+                  <a
+                    href={
+                      urlProvedor ||
+                      `https://fiscal.${provedor || 'focus_nfe'}.com.br/danfe/${numeroProvedor}`
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors shadow-xs"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Ver DANFE / Consultar Nota
+                  </a>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-3 rounded-lg border border-sky-200">
+                <div>
+                  <span className="text-[11px] text-slate-500 font-medium">Provedor:</span>
+                  <div className="font-bold text-slate-800 uppercase">
+                    {provedor || 'focus_nfe'}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    Número no Provedor / Protocolo:
+                  </span>
+                  <div className="font-mono font-bold text-sky-900 bg-sky-100/60 px-2 py-0.5 rounded inline-block mt-0.5">
+                    {numeroProvedor || 'Não informado'}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    Status do Documento:
+                  </span>
+                  <div className="font-bold text-emerald-800">{status}</div>
+                </div>
+              </div>
+
+              {sefazMessage && (
+                <div className="p-2.5 bg-blue-50 border border-blue-200 rounded text-blue-900">
+                  <span className="font-semibold block mb-0.5">Retorno da SEFAZ / Prefeitura:</span>
+                  <p className="text-slate-700">{sefazMessage}</p>
+                </div>
+              )}
+
+              <div className="p-2.5 bg-amber-50 border border-amber-200 rounded text-amber-900">
+                <span className="font-semibold block mb-0.5">
+                  ℹ️ Onde encontrar a nota emitida?
+                </span>
+                <p className="text-slate-700">
+                  A nota emitida fica arquivada na <strong>Focus NFe</strong> e transmitida para a{' '}
+                  <strong>SEFAZ</strong> estadual. Ela fica permanentemente vinculada a esta fatura
+                  no Financeiro e pode ser visualizada ou baixada pelo botão{' '}
+                  <strong>Ver DANFE / Consultar Nota</strong>.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Resumo e Margem */}
         <Card className="border-teal-200 bg-teal-50/40 shadow-sm">

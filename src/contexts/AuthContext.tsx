@@ -905,7 +905,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (m === 'funcionarios') return 'funcionarios'
     if (m === 'usuarios' || m === 'configuracoes' || m === 'settings') return 'configuracoes'
     if (m === 'centros-custo' || m === 'financeiro') return 'financeiro'
-    if (m === 'notas-compra' || m === 'fiscal') return 'fiscal'
+    if (m === 'notas-compra' || m === 'notas-recebidas' || m === 'fiscal') return 'fiscal'
     if (m === 'numeros-serie' || m === 'estoque') return 'estoque'
     if (m === 'cliente' || m === 'clientes') return 'clientes'
     if (m === 'dashboard') return 'dashboard'

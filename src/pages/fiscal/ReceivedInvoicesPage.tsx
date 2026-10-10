@@ -381,36 +381,48 @@ export function ReceivedInvoicesPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
-            <span className="p-2 bg-blue-100 text-blue-900 rounded-lg">
-              <FileCheck2 className="h-5 w-5" />
+            <span className="p-2 bg-sky-100 text-sky-900 rounded-lg">
+              <FileCheck2 className="h-5 w-5 text-sky-800" />
             </span>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Notas Recebidas (Emitidas contra a Empresa)
-            </h1>
+            <div>
+              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900">
+                Notas Recebidas (Emitidas contra a Empresa)
+              </h1>
+              <span className="text-[11px] font-semibold text-sky-800 bg-sky-50 px-2 py-0.5 rounded border border-sky-200 inline-block mt-0.5">
+                Rastreamento DF-e • SEFAZ / Focus NFe
+              </span>
+            </div>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Rastreamento de DF-e, manifestação do destinatário na SEFAZ e regras de automação
-            fiscal, financeira e de estoque.
+          <p className="text-xs text-slate-500 mt-1.5">
+            Pesquisa automática de notas contra o CNPJ da RD Engenharia, manifestação do
+            destinatário e regras de automação financeira e de estoque.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Link to="/notas-compra">
-            <Button variant="outline" size="sm" className="h-9 text-xs gap-1.5 border-slate-300">
-              <Upload className="h-3.5 w-3.5" />
-              Importação Manual de XML
-            </Button>
-          </Link>
-
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
           <Button
-            size="sm"
+            size="default"
             onClick={handlePollNewNotes}
             disabled={polling}
-            className="h-9 text-xs gap-2 bg-blue-900 hover:bg-blue-950 text-white font-semibold shadow-xs"
+            className="h-11 sm:h-10 px-4 text-xs sm:text-sm gap-2 bg-blue-900 hover:bg-blue-950 text-white font-bold shadow-md hover:shadow-lg transition-all rounded-lg border-2 border-blue-700/60"
+            title="Consultar SEFAZ via Focus NFe para buscar novas notas emitidas contra seu CNPJ"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${polling ? 'animate-spin' : ''}`} />
-            {polling ? 'Consultando SEFAZ/Focus...' : 'Buscar Novas Notas'}
+            <RefreshCw
+              className={`h-4 w-4 ${polling ? 'animate-spin text-amber-300' : 'text-amber-400'}`}
+            />
+            {polling ? 'Consultando SEFAZ/Focus...' : '🔍 Buscar Novas Notas Agora'}
           </Button>
+
+          <Link to="/notas-compra" className="w-full sm:w-auto">
+            <Button
+              variant="outline"
+              size="default"
+              className="w-full h-11 sm:h-10 text-xs sm:text-xs gap-1.5 border-slate-300 hover:bg-slate-100"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Importar XML Manual
+            </Button>
+          </Link>
         </div>
       </div>
 
@@ -448,23 +460,28 @@ export function ReceivedInvoicesPage() {
 
       {/* PAINEL DE REGRAS DE AUTOMAÇÃO */}
       <Card className="border-slate-200 shadow-sm bg-gradient-to-br from-white to-slate-50/50">
-        <CardHeader className="pb-3 border-b border-slate-100">
+        <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/70">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Sliders className="h-4 w-4 text-blue-900" />
-              <CardTitle className="text-sm font-bold text-slate-900">
-                Regras de Automação de Entrada
-              </CardTitle>
+              <Sliders className="h-5 w-5 text-blue-900" />
+              <div>
+                <CardTitle className="text-sm md:text-base font-bold text-slate-900">
+                  Interruptores das 3 Regras de Automação
+                </CardTitle>
+                <span className="text-[10px] text-slate-500 font-medium">
+                  Ative ou desative cada regra individualmente com um toque
+                </span>
+              </div>
             </div>
             {savingRules && (
-              <span className="text-[11px] text-blue-700 animate-pulse font-medium">
+              <span className="text-[11px] text-blue-700 animate-pulse font-medium bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
                 Salvando alterações de regra...
               </span>
             )}
           </div>
-          <CardDescription className="text-xs text-slate-500">
+          <CardDescription className="text-xs text-slate-600 mt-1">
             Configure quais passos o ERP deve executar sozinho ao detectar ou receber notas fiscais
-            emitidas contra seu CNPJ.
+            emitidas contra seu CNPJ (Manifestação, Entrada Financeira e Entrada no Estoque).
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-4 space-y-4">

@@ -79,11 +79,16 @@ const navItems: NavItem[] = [
     icon: UserCheck,
     module: 'funcionarios',
   },
-  { label: 'Centros de Custo', path: '/centros-custo', icon: PieChart, module: 'financeiro' },
-  { label: 'Notas Recebidas', path: '/notas-recebidas', icon: ShieldCheck, module: 'fiscal' },
-  { label: 'Notas de Compra (XML)', path: '/notas-compra', icon: FileUp, module: 'fiscal' },
   { label: 'Financeiro', path: '/financeiro', icon: DollarSign, module: 'financeiro' },
-  { label: 'Fiscal', path: '/fiscal', icon: Receipt, module: 'fiscal' },
+  { label: 'Centros de Custo', path: '/centros-custo', icon: PieChart, module: 'financeiro' },
+  { label: 'Fiscal (Emissão)', path: '/fiscal', icon: Receipt, module: 'fiscal' },
+  {
+    label: 'Notas Recebidas (DF-e)',
+    path: '/notas-recebidas',
+    icon: ShieldCheck,
+    module: 'fiscal',
+  },
+  { label: 'Notas de Compra (XML)', path: '/notas-compra', icon: FileUp, module: 'fiscal' },
   { label: 'Configurações', path: '/configuracoes', icon: Settings, module: 'configuracoes' },
 ]
 
@@ -242,23 +247,34 @@ export default function Layout() {
             const isActive =
               location.pathname === item.path ||
               (item.path !== '/dashboard' && location.pathname.startsWith(item.path))
+            const isHighlight = item.path === '/notas-recebidas'
 
             return (
               <Link
                 key={item.path}
                 to={item.path}
-                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                   isActive
                     ? 'bg-slate-800 text-amber-400 border-l-4 border-amber-500 pl-2.5 shadow-sm'
-                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                    : isHighlight
+                      ? 'text-sky-300 bg-sky-950/40 hover:bg-slate-800/80 hover:text-white border border-sky-500/20'
+                      : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
                 }`}
               >
-                <Icon className={`h-4.5 w-4.5 ${isActive ? 'text-amber-400' : 'text-slate-400'}`} />
-                <span className="truncate">{item.label}</span>
+                <span className="flex items-center gap-3 truncate">
+                  <Icon
+                    className={`h-4.5 w-4.5 shrink-0 ${isActive ? 'text-amber-400' : isHighlight ? 'text-sky-400' : 'text-slate-400'}`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {isHighlight && !isActive && (
+                  <span className="text-[9px] bg-sky-500/20 text-sky-300 px-1.5 py-0.5 rounded font-mono shrink-0">
+                    DF-e
+                  </span>
+                )}
               </Link>
             )
           })}
-
           {/* Atalho rápido para Instalar App no Menu Lateral (some quando já estiver instalado) */}
           {!isStandalone && !isInstalled && (
             <div className="pt-2 mt-2 border-t border-slate-800/80">
@@ -409,19 +425,32 @@ export default function Layout() {
                 const isActive =
                   location.pathname === item.path ||
                   (item.path !== '/dashboard' && location.pathname.startsWith(item.path))
+                const isHighlight = item.path === '/notas-recebidas'
 
                 return (
                   <Link
                     key={item.path}
                     to={item.path}
-                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                    onClick={() => setMobileOpen(false)}
+                    className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                       isActive
                         ? 'bg-slate-800 text-amber-400 border-l-4 border-amber-500 pl-2.5'
-                        : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                        : isHighlight
+                          ? 'text-sky-300 bg-sky-950/40 hover:bg-slate-800/80 hover:text-white border border-sky-500/20'
+                          : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
                     }`}
                   >
-                    <Icon className="h-4.5 w-4.5" />
-                    <span>{item.label}</span>
+                    <span className="flex items-center gap-3 truncate">
+                      <Icon
+                        className={`h-4.5 w-4.5 shrink-0 ${isActive ? 'text-amber-400' : isHighlight ? 'text-sky-400' : 'text-slate-400'}`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {isHighlight && !isActive && (
+                      <span className="text-[9px] bg-sky-500/20 text-sky-300 px-1.5 py-0.5 rounded font-mono shrink-0">
+                        DF-e
+                      </span>
+                    )}
                   </Link>
                 )
               })}
