@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-90',
+    version: 'v0.0.90',
+    title: 'Áudio contínuo e chunking',
+    conclusion:
+      'Corrigido o corte da reprodução de áudio após 10 segundos: implementada divisão em trechos curtos com fila contínua e sinal de atividade regular para o navegador, permitindo ouvir o resumo completo sem interrupções.',
+    date: '2025-05-18',
+    category: 'Áudio & Entregas',
+  },
+  {
     id: 'v0-0-89',
     version: 'v0.0.89',
     title: 'Conclusões & Áudio',
@@ -164,4 +173,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '18 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.89'
+export const CURRENT_BUILD_VERSION = 'v0.0.90'
