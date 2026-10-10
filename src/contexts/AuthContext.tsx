@@ -51,6 +51,7 @@ export const SYSTEM_MODULES = [
   { id: 'financeiro', label: 'Financeiro' },
   { id: 'fiscal', label: 'Fiscal' },
   { id: 'funcionarios', label: 'Área de Funcionários' },
+  { id: 'ponto_jornada', label: 'Ponto & Jornada' },
   { id: 'configuracoes', label: 'Usuários & Configurações' },
 ] as const
 
@@ -104,6 +105,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
     },
     fiscal: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
     funcionarios: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
+    },
+    ponto_jornada: {
       consultar: true,
       incluir: true,
       editar: true,
@@ -179,6 +187,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
     },
     fiscal: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
     funcionarios: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    ponto_jornada: {
       consultar: true,
       incluir: true,
       editar: true,
@@ -272,6 +287,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: true,
       excluir: false,
     },
+    ponto_jornada: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
     configuracoes: {
       consultar: false,
       incluir: false,
@@ -355,6 +377,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
     funcionarios: {
       consultar: false,
       incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ponto_jornada: {
+      consultar: true,
+      incluir: true,
       editar: false,
       alterar_status: false,
       excluir: false,
@@ -447,6 +476,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
     },
+    ponto_jornada: {
+      consultar: true,
+      incluir: true,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
     configuracoes: {
       consultar: false,
       incluir: false,
@@ -534,6 +570,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
     },
+    ponto_jornada: {
+      consultar: true,
+      incluir: true,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
     configuracoes: {
       consultar: false,
       incluir: false,
@@ -605,6 +648,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
     funcionarios: {
       consultar: true,
       incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ponto_jornada: {
+      consultar: true,
+      incluir: true,
       editar: false,
       alterar_status: false,
       excluir: false,
@@ -696,6 +746,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
     },
+    ponto_jornada: {
+      consultar: true,
+      incluir: true,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
     configuracoes: {
       consultar: false, // não tem acesso às configurações gerais da empresa/usuários
       incluir: false,
@@ -723,6 +780,7 @@ export interface AuthContextType {
   isConsultor: boolean
   isFuncionarioOnly: boolean
   canMoveStock: boolean
+  canManagePonto: boolean
   login: (email: string, pass: string) => Promise<void>
   logout: () => void
   refreshUser: () => Promise<void>
@@ -853,6 +911,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isCoordenador ||
     !!permissionsMatrix?.estoque?.movimentar_estoque
 
+  // Permissão "Gerenciar Ponto": Admin e Gestor por padrão, ou permissão explícita
+  const canManagePonto =
+    isAdmin ||
+    isGestor ||
+    userRolesList.includes('Administrador') ||
+    userRolesList.includes('Gestor') ||
+    !!permissionsMatrix?.ponto_jornada?.alterar_status ||
+    !!permissionsMatrix?.ponto_jornada?.editar
+
   const hasRole = (r: AccessLevel): boolean => {
     if (isAdmin) return true
     return userRolesList.includes(r) || nivelAcesso === r
@@ -909,6 +976,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (m === 'numeros-serie' || m === 'estoque') return 'estoque'
     if (m === 'cliente' || m === 'clientes') return 'clientes'
     if (m === 'dashboard') return 'dashboard'
+    if (m === 'ponto' || m === 'ponto-jornada' || m === 'ponto_jornada') return 'ponto_jornada'
     return m
   }
 
@@ -971,6 +1039,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isConsultor,
         isFuncionarioOnly,
         canMoveStock,
+        canManagePonto,
         login,
         logout,
         refreshUser,

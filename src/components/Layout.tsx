@@ -42,7 +42,7 @@ import { usePwaInstall } from '@/hooks/use-pwa-install'
 import { PwaInstallDialog } from '@/components/pwa/PwaInstallDialog'
 import { AboutDialog } from '@/components/AboutDialog'
 import { BUILD_INFO } from '@/lib/pwa-register'
-import { Download, Info } from 'lucide-react'
+import { Download, Info, Clock } from 'lucide-react'
 
 interface NavItem {
   label: string
@@ -79,6 +79,12 @@ const navItems: NavItem[] = [
     path: '/funcionarios',
     icon: UserCheck,
     module: 'funcionarios',
+  },
+  {
+    label: 'Ponto & Jornada',
+    path: '/ponto-jornada',
+    icon: Clock,
+    module: 'ponto_jornada',
   },
   { label: 'Financeiro', path: '/financeiro', icon: DollarSign, module: 'financeiro' },
   { label: 'Centros de Custo', path: '/centros-custo', icon: PieChart, module: 'financeiro' },

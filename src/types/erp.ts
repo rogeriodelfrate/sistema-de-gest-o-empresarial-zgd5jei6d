@@ -972,6 +972,52 @@ export async function getNextSequence(collection: string, prefix: string): Promi
   }
 }
 
+export type TimeClockType = 'entrada' | 'intervalo_saida' | 'intervalo_retorno' | 'saida'
+
+export interface TimeClockEntryModel extends RecordModel {
+  funcionario: string
+  tipo: TimeClockType
+  timestamp_servidor: string
+  origem: 'app' | 'web' | 'ajuste_manual'
+  foto?: string
+  latitude?: number
+  longitude?: number
+  localizacao_precisao?: number
+  localizacao_texto?: string
+  sem_geolocalizacao?: boolean
+  hash_anterior?: string
+  hash_registro: string
+  ip_origem?: string
+  user_agent?: string
+  expand?: {
+    funcionario?: UserModel
+  }
+}
+
+export type TimeAdjustmentType = 'inclusao_manual' | 'estorno' | 'correcao_horario'
+export type TimeAdjustmentStatus = 'pendente' | 'aprovado' | 'rejeitado'
+
+export interface TimeAdjustmentModel extends RecordModel {
+  funcionario: string
+  registro_original?: string
+  tipo_ajuste: TimeAdjustmentType
+  tipo_marcacao: TimeClockType
+  data_referencia: string
+  horario_ajustado: string
+  justificativa: string
+  status: TimeAdjustmentStatus
+  solicitado_por?: string
+  aprovado_por?: string
+  data_aprovacao?: string
+  parecer_gestor?: string
+  expand?: {
+    funcionario?: UserModel
+    registro_original?: TimeClockEntryModel
+    solicitado_por?: UserModel
+    aprovado_por?: UserModel
+  }
+}
+
 export interface CompanySettingsModel extends RecordModel {
   singleton_key: string
   nome?: string

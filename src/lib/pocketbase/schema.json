@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-10T20:45:40.322Z",
+  "generatedAt": "2026-10-10T21:38:07.647Z",
   "collections": [
     {
       "name": "users",
@@ -3070,6 +3070,24 @@
           "required": false,
           "system": false,
           "collectionRef": "users"
+        },
+        {
+          "name": "jornada_entrada_padrao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "jornada_saida_padrao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "jornada_intervalo_minutos",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -4407,6 +4425,236 @@
         "CREATE INDEX idx_stock_deliv_status ON stock_deliveries (status)",
         "CREATE INDEX idx_stock_deliv_os ON stock_deliveries (ordem_servico)",
         "CREATE INDEX idx_stock_deliv_prop ON stock_deliveries (proposta)"
+      ]
+    },
+    {
+      "name": "time_clock_entries",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["entrada", "intervalo_saida", "intervalo_retorno", "saida"]
+        },
+        {
+          "name": "timestamp_servidor",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "origem",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["app", "web", "ajuste_manual"]
+        },
+        {
+          "name": "foto",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "latitude",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "longitude",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "localizacao_precisao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "localizacao_texto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sem_geolocalizacao",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "hash_anterior",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "hash_registro",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "ip_origem",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "user_agent",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_tce_func ON time_clock_entries (funcionario)",
+        "CREATE INDEX idx_tce_timestamp ON time_clock_entries (timestamp_servidor DESC)",
+        "CREATE INDEX idx_tce_tipo ON time_clock_entries (tipo)"
+      ]
+    },
+    {
+      "name": "time_adjustments",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "registro_original",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "time_clock_entries"
+        },
+        {
+          "name": "tipo_ajuste",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["inclusao_manual", "estorno", "correcao_horario"]
+        },
+        {
+          "name": "tipo_marcacao",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["entrada", "intervalo_saida", "intervalo_retorno", "saida"]
+        },
+        {
+          "name": "data_referencia",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "horario_ajustado",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "justificativa",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["pendente", "aprovado", "rejeitado"]
+        },
+        {
+          "name": "solicitado_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "aprovado_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "data_aprovacao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parecer_gestor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_tadj_func ON time_adjustments (funcionario)",
+        "CREATE INDEX idx_tadj_status ON time_adjustments (status)",
+        "CREATE INDEX idx_tadj_data ON time_adjustments (data_referencia)"
       ]
     }
   ]

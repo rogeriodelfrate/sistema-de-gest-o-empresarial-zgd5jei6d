@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-117',
+    version: 'v0.0.117',
+    title:
+      'Módulo Ponto & Jornada (Portaria MTE 671/2021) com Selfie, GPS e Espelho com Assinatura',
+    conclusion:
+      'Implantado o módulo completo de Ponto & Jornada com total conformidade à Portaria MTE 671/2021 e otimizado para celulares (PWA). A tela de marcação pelo funcionário traz botões grandes para Entrada, Saída de Intervalo, Retorno e Saída Final (com sugestão inteligente do próximo registro), captura obrigatória de selfie via câmera frontal/traseira, registro de geolocalização por GPS e gravação de data/hora oficial do servidor com hash encadeado antifraude e log de auditoria. Respeitando a imutabilidade exigida pela norma trabalhista, marcações são invioláveis (sem edição direta ou exclusão), com correções efetuadas exclusivamente por ajustes com justificativa auditável e fluxo de aprovação por gestores. O painel do gestor inclui Espelho de Ponto com cálculo diário de horas normais, extras e faltas, sinalização de turnos incompletos, aprovação de solicitações de ajuste e geração do relatório mensal em PDF com layout timbrado RD e campo de assinatura/ciência do colaborador. Versão v0.0.117 sincronizada em todos os pontos do sistema.',
+    date: '2026-10-11',
+    category: 'RH & Ponto Eletrônico',
+  },
+  {
     id: 'v0-0-116',
     version: 'v0.0.116',
     title: 'Resolução Estrita de Catálogo, PDF Fidedigno e Envio WhatsApp no Assistente IA',
@@ -370,5 +380,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '10 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.116'
+export const LAST_DELIVERY_UPDATE = '11 de outubro de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.117'
