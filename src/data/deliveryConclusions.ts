@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-113',
+    version: 'v0.0.113',
+    title: 'Correção da Busca de Clientes no Assistente IA e Busca Tolerante',
+    conclusion:
+      'Correção da busca de clientes no Assistente IA — tolerância a acentos/maiúsculas, busca por palavras-chave, proibição de negar existência de cliente sem listar ativos, dicionário de campos e busca tolerante de itens do catálogo.',
+    date: '2026-10-10',
+    category: 'IA & Automação ERP',
+  },
+  {
     id: 'v0-0-112',
     version: 'v0.0.112',
     title: 'Assistente IA: Busca Tolerante de Clientes e Produtos e Dicionário de Campos',
@@ -343,5 +352,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '09 de março de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.112'
+export const LAST_DELIVERY_UPDATE = '10 de outubro de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.113'

@@ -833,7 +833,7 @@ Você pode abrir a proposta para complementar itens, enviar agora por e-mail ou 
             <span className="flex items-center gap-1">
               <Info className="h-3 w-3" /> O assistente respeita as permissões do usuário logado.
             </span>
-            <span>Skip Cloud AI Agent v0.0.112</span>
+            <span>Skip Cloud AI Agent v0.0.113</span>
           </div>
         </div>
       </Card>
