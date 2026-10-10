@@ -192,11 +192,19 @@ export default function RDDocumentLayout({
     quote?.meios_pagamento || ['Boleto Bancário', 'Transferência Bancária / TED', 'PIX']
 
   // Forma de Pagamento e Detalhe
-  const formaTipoResolvida =
+  const rawFormaTipo =
     formaPagamentoTipo ||
     proposal?.forma_pagamento_tipo ||
     quote?.forma_pagamento_tipo ||
     '50% Sinal + 50% ao Término'
+
+  const formaTipoResolvida = (() => {
+    if (rawFormaTipo === 'a_vista' || rawFormaTipo.toLowerCase() === 'a_vista') return 'À Vista'
+    if (rawFormaTipo === 'faturado') return 'Faturado _____ dias'
+    if (rawFormaTipo === 'parcelas' || rawFormaTipo === 'parcelado') return 'Parcelas _____'
+    if (rawFormaTipo === '50_50' || rawFormaTipo === 'sinal_50') return '50% Sinal + 50% ao Término'
+    return rawFormaTipo
+  })()
 
   const formaDetalheResolvido =
     formaPagamentoDetalhe ||

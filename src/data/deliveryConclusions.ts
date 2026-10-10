@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-116',
+    version: 'v0.0.116',
+    title: 'Resolução Estrita de Catálogo, PDF Fidedigno e Envio WhatsApp no Assistente IA',
+    conclusion:
+      'Correção definitiva da geração de propostas via Assistente IA (como testado no Condomínio Brás F2). Os itens e serviços solicitados em linguagem natural agora são rigorosamente resolvidos contra o catálogo real da RD (com nomes oficiais completos e preços de tabela reais, eliminando fragmentações como "câm" ou "Font" e preços zerados). Cláusulas instrutivas como "com o motivo...", "com PDF" ou números de telefone foram expurgadas do escopo de itens para evitar fantasmas. Quantitativos foram normalizados (ex: DVR quantidade 1 e não 12V). Condições de pagamento informadas ("em duas vezes") agora são gravadas e impressas de forma legível ("Parcelas _____ - 2x"). O pedido de envio por WhatsApp foi integrado na ação com botão direto de compartilhamento, link público e prévia do PDF timbrado. Migrations do agente Skip Cloud com slug obrigatório foram aplicadas e versão v0.0.116 sincronizada.',
+    date: '2026-10-10',
+    category: 'IA & Automação ERP',
+  },
+  {
     id: 'v0-0-114',
     version: 'v0.0.114',
     title: 'Correção da Criação de Proposta no Assistente IA (Validade e Status de Produtos)',
@@ -362,4 +371,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '10 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.114'
+export const CURRENT_BUILD_VERSION = 'v0.0.116'

@@ -16,6 +16,10 @@ export interface CreateProposalFromAssistantParams {
   }>
   observacoes?: string
   userId?: string
+  formaPagamentoTipo?: string
+  formaPagamentoDetalhe?: string
+  prazoExecucao?: string
+  meiosPagamento?: string[]
 }
 
 export interface AssistantActionResult {
@@ -31,7 +35,17 @@ export async function createProposalFromAssistant(
   params: CreateProposalFromAssistantParams,
 ): Promise<AssistantActionResult> {
   try {
-    const { customerQuery, environmentName = 'Geral', items, observacoes, userId } = params
+    const {
+      customerQuery,
+      environmentName = 'Geral',
+      items,
+      observacoes,
+      userId,
+      formaPagamentoTipo = '50% Sinal + 50% ao Término',
+      formaPagamentoDetalhe = '50% de entrada no aceite e 50% na conclusão da obra.',
+      prazoExecucao = '10 a 15 dias úteis',
+      meiosPagamento = ['Boleto Bancário', 'PIX'],
+    } = params
 
     // 1. Localizar Cliente com tolerância a acentos, maiúsculas/minúsculas e variações de palavras
     const normalizeStr = (str: string) =>
@@ -127,38 +141,123 @@ export async function createProposalFromAssistant(
       preco: number
       tipo: 'produto' | 'servico'
       subtotal: number
+      unidade?: string
     }> = []
 
     let totalGeral = 0
     let totalProdutos = 0
     let totalServicos = 0
 
-    for (const spec of items) {
-      const q = spec.query.toLowerCase().trim()
-      const normQ = normalizeStr(spec.query)
-      const matched = allProducts.find((p) => {
-        const pNome = (p.nome || '').toLowerCase()
-        const pDesc = (p.descricao || '').toLowerCase()
-        const pCod = (p.codigo || '').toLowerCase()
-        const pNomeNorm = normalizeStr(p.nome)
-        const pDescNorm = normalizeStr(p.descricao)
-        return (
-          pNome.includes(q) ||
-          pDesc.includes(q) ||
-          pCod.includes(q) ||
-          pNomeNorm.includes(normQ) ||
-          pDescNorm.includes(normQ)
+    // Função de pontuação inteligente para casar termo pedido com produto do catálogo
+    const findBestProductMatch = (
+      query: string,
+      tipoPreferido?: 'produto' | 'servico',
+    ): ProductModel | null => {
+      const cleanTokens = normalizeStr(query)
+        .split(/[^a-z0-9]+/)
+        .filter(
+          (t) =>
+            t.length >= 2 &&
+            !['com', 'sem', 'de', 'da', 'do', 'para', 'em', 'um', 'uma'].includes(t),
         )
-      })
+
+      if (cleanTokens.length === 0) return null
+
+      let bestScore = 0
+      let bestMatch: ProductModel | null = null
+
+      for (const prod of allProducts) {
+        const prodTipo = (prod.tipo || '').toLowerCase().startsWith('serv') ? 'servico' : 'produto'
+        // Bônus se tipo bater com a preferência
+        let score = tipoPreferido && prodTipo === tipoPreferido ? 5 : 0
+
+        const normNome = normalizeStr(prod.nome)
+        const normDesc = normalizeStr(prod.descricao)
+        const normCod = normalizeStr(prod.codigo)
+        const fullProdText = `${normNome} ${normDesc} ${normCod}`
+
+        let matchedTokens = 0
+        for (const token of cleanTokens) {
+          if (normNome.includes(token)) {
+            matchedTokens++
+            score += 10
+            // Bônus se for palavra-chave exata ou prefixo
+            if (normNome.split(/[^a-z0-9]+/).some((w) => w === token || w.startsWith(token))) {
+              score += 5
+            }
+          } else if (fullProdText.includes(token)) {
+            matchedTokens++
+            score += 4
+          }
+        }
+
+        // Casos especiais de alta precisão
+        if (cleanTokens.includes('1220b') || cleanTokens.includes('1220')) {
+          if (normNome.includes('1220b') || normNome.includes('vhl 1220')) score += 50
+        }
+        if (cleanTokens.includes('1316') || cleanTokens.includes('mhdx')) {
+          if (normNome.includes('mhdx 1316') || normNome.includes('1316')) score += 50
+        }
+        if (cleanTokens.includes('fonte') && cleanTokens.includes('1a')) {
+          if (normNome.includes('fonte') && normNome.includes('1a')) score += 40
+        }
+        if (
+          cleanTokens.includes('tubular') &&
+          (cleanTokens.includes('1') || cleanTokens.includes('polegada'))
+        ) {
+          if (
+            normNome.includes('tubular') &&
+            (normNome.includes('1"') || normNome.includes('1 pol'))
+          )
+            score += 50
+        }
+        if (cleanTokens.includes('instalacao') && cleanTokens.includes('camera')) {
+          if (normNome.includes('instalacao de camera')) score += 50
+        }
+        if (cleanTokens.includes('instalacao') && cleanTokens.includes('dvr')) {
+          if (normNome.includes('instalacao de dvr')) score += 50
+        }
+
+        // Penalização se tiver muitos tokens da query que não constam no produto
+        if (matchedTokens >= 1 && score > bestScore) {
+          bestScore = score
+          bestMatch = prod
+        }
+      }
+
+      // Limiar mínimo para considerar match válido (evita falsos positivos como casamento acidental de 1 letra)
+      return bestScore >= 10 ? bestMatch : null
+    }
+
+    for (const spec of items) {
+      const q = spec.query.trim()
+      const rawTipo = spec.tipo
+      const tipoPreferido: 'produto' | 'servico' | undefined = rawTipo
+        ? rawTipo.toLowerCase().startsWith('serv')
+          ? 'servico'
+          : 'produto'
+        : undefined
+
+      const matched = findBestProductMatch(q, tipoPreferido)
 
       const qty = Math.max(1, spec.quantity || 1)
-      const preco = spec.preco_unitario ?? (matched ? matched.preco_venda || 0 : 0)
-      const rawTipo = spec.tipo ?? (matched ? matched.tipo || 'produto' : 'produto')
-      const tipo: 'produto' | 'servico' = rawTipo.toLowerCase().startsWith('serv')
-        ? 'servico'
-        : 'produto'
-      const nome = spec.nome_customizado || (matched ? matched.nome : spec.query)
-      const subtotal = qty * preco
+      const preco =
+        spec.preco_unitario !== undefined && spec.preco_unitario > 0
+          ? spec.preco_unitario
+          : matched
+            ? matched.preco_venda || 0
+            : 0
+
+      const tipo: 'produto' | 'servico' =
+        matched && matched.tipo
+          ? matched.tipo.toLowerCase().startsWith('serv')
+            ? 'servico'
+            : 'produto'
+          : tipoPreferido || 'produto'
+
+      // Se encontrou no catálogo, usa SEMPRE o NOME COMPLETO oficial do catálogo!
+      const nome = matched ? matched.nome : spec.nome_customizado || spec.query
+      const subtotal = Math.round(qty * preco * 100) / 100
 
       builtItems.push({
         produtoId: matched ? matched.id : null,
@@ -167,6 +266,10 @@ export async function createProposalFromAssistant(
         preco,
         tipo,
         subtotal,
+        unidade:
+          matched?.unidade_medida ||
+          matched?.unidade_comercial ||
+          (tipo === 'servico' ? 'SERVIÇO' : 'UN'),
       })
 
       totalGeral += subtotal
@@ -194,10 +297,10 @@ export async function createProposalFromAssistant(
       validade: validadeDate,
       status: 'Rascunho',
       observacoes: observacoes || 'Proposta elaborada com auxílio do Assistente de IA.',
-      meios_pagamento: ['Boleto Bancário', 'PIX'],
-      forma_pagamento_tipo: 'a_vista',
-      forma_pagamento_detalhe: 'Sinal de 50% e saldo na entrega/conclusão.',
-      prazo_execucao: '10 a 15 dias úteis',
+      meios_pagamento: meiosPagamento,
+      forma_pagamento_tipo: formaPagamentoTipo,
+      forma_pagamento_detalhe: formaPagamentoDetalhe,
+      prazo_execucao: prazoExecucao,
     }
 
     let createdQuote: any
@@ -254,12 +357,12 @@ export async function createProposalFromAssistant(
       status: 'Rascunho',
       orcamento_origem: createdQuote.id,
       vendedor: userId || null,
-      meios_pagamento: ['Boleto Bancário', 'PIX'],
-      forma_pagamento_tipo: 'a_vista',
-      forma_pagamento_detalhe: 'Sinal de 50% e saldo na conclusão.',
+      meios_pagamento: meiosPagamento,
+      forma_pagamento_tipo: formaPagamentoTipo,
+      forma_pagamento_detalhe: formaPagamentoDetalhe,
       condicoes_garantia_texto: 'Garantia de 12 meses sobre equipamentos e serviços instalados.',
       observacoes_padrao_texto: observacoes || 'Proposta elaborada pelo Assistente Inteligente RD.',
-      prazo_execucao: '10 a 15 dias úteis',
+      prazo_execucao: prazoExecucao,
       public_token: publicToken,
       historico_versoes: [
         {

@@ -285,23 +285,33 @@ Digite sua solicitação ou dúvida abaixo:`,
 
   // Ação 1: Criar Proposta
   const handleActionCreateProposal = async (command: string) => {
-    // Extrai cliente especificado pelo usuário na mensagem
+    // 1. Extração estruturada do Cliente
     let customerName = ''
-    const match = command.match(/cliente\s+([A-Za-z0-9À-ÿ\s]+?)(?=\s+(na|no|com|em|para|$))/i)
-    if (match && match[1]) {
-      customerName = match[1].trim()
+    const matchClient = command.match(
+      /cliente\s+([A-Za-z0-9À-ÿ\s]+?)(?=\s+(?:com\s+o\s+motivo|com\s+motivo|com|na|no|em|para|$))/i,
+    )
+    if (matchClient && matchClient[1]) {
+      customerName = matchClient[1].trim()
     } else {
-      // Tenta capturar após "para "
       const paraMatch = command.match(
-        /para\s+(?:o\s+|a\s+)?([A-Za-z0-9À-ÿ\s]+?)(?=\s+(?:na|no|com|em|área|area|ambiente|$))/i,
+        /para\s+(?:o\s+|a\s+)?([A-Za-z0-9À-ÿ\s]+?)(?=\s+(?:com\s+o\s+motivo|com\s+motivo|com|na|no|em|área|area|ambiente|$))/i,
       )
       if (paraMatch && paraMatch[1]) {
         customerName = paraMatch[1].trim()
       }
     }
 
+    // Extrai motivo / assunto se mencionado (ex: "com o motivo instalação de câmeras")
+    let motivoAssunto = ''
+    const motivoMatch = command.match(
+      /motivo\s+([A-Za-z0-9À-ÿ\s]+?)(?=\s+(?:e\s+contendo|contendo|com\s+os\s+seguintes|com\s+itens|com\s+o\s+seguinte|com\s+seguinte|$))/i,
+    )
+    if (motivoMatch && motivoMatch[1]) {
+      motivoAssunto = motivoMatch[1].trim()
+    }
+
     // Extrai ambiente se mencionado
-    let environmentName = 'Geral'
+    let environmentName = motivoAssunto || 'Geral'
     const envMatch = command.match(
       /(?:área|area|ambiente)\s+([A-Za-z0-9À-ÿ\s]+?)(?=\s+(com|para|e|$))/i,
     )
@@ -324,7 +334,84 @@ Digite sua solicitação ou dúvida abaixo:`,
       return
     }
 
-    // Itens dinâmicos: verifica se o usuário mencionou termos no comando
+    // 2. Extração de Condições de Pagamento, Prazo de Execução, Meios de Pagamento e Pedido de Envio WhatsApp
+    let formaPagamentoTipo = '50% Sinal + 50% ao Término'
+    let formaPagamentoDetalhe = '50% de entrada no aceite e 50% na conclusão da obra.'
+    const lowerCmd = command.toLowerCase()
+
+    if (
+      lowerCmd.includes('duas vezes') ||
+      lowerCmd.includes('em 2x') ||
+      lowerCmd.includes('em 2 vezes') ||
+      lowerCmd.includes('2 vezes') ||
+      lowerCmd.includes('2 parcelas') ||
+      lowerCmd.includes('duas parcelas')
+    ) {
+      formaPagamentoTipo = 'Parcelas _____'
+      formaPagamentoDetalhe = '2x'
+    } else if (
+      lowerCmd.includes('3x') ||
+      lowerCmd.includes('tres vezes') ||
+      lowerCmd.includes('três vezes')
+    ) {
+      formaPagamentoTipo = 'Parcelas _____'
+      formaPagamentoDetalhe = '3x'
+    } else if (
+      lowerCmd.includes('à vista') ||
+      lowerCmd.includes('a vista') ||
+      lowerCmd.includes('avista')
+    ) {
+      formaPagamentoTipo = 'À Vista'
+      formaPagamentoDetalhe = 'Pagamento à vista na conclusão e entrega técnica.'
+    }
+
+    // Prazo de execução
+    let prazoExecucao = '10 a 15 dias úteis'
+    const prazoMatch =
+      command.match(/prazo\s+de\s+execução\s+é\s+de\s+(\d+\s*(?:dias|dias\s+úteis|semanas)?)/i) ||
+      command.match(/prazo\s+(?:de\s+)?(\d+\s*(?:dias|dias\s+úteis)?)/i)
+    if (prazoMatch && prazoMatch[1]) {
+      prazoExecucao = prazoMatch[1].trim()
+      if (!prazoExecucao.toLowerCase().includes('dia')) prazoExecucao += ' dias'
+    }
+
+    // Meios de pagamento
+    const meiosPagamento: string[] = []
+    if (
+      lowerCmd.includes('transferência') ||
+      lowerCmd.includes('transferencia') ||
+      lowerCmd.includes('ted')
+    ) {
+      meiosPagamento.push('Transferência Bancária / TED')
+    }
+    if (lowerCmd.includes('boleto')) {
+      meiosPagamento.push('Boleto Bancário')
+    }
+    if (lowerCmd.includes('pix')) {
+      meiosPagamento.push('PIX')
+    }
+    if (meiosPagamento.length === 0) {
+      meiosPagamento.push('Boleto Bancário', 'PIX')
+    }
+
+    // Detecção de pedido de envio por WhatsApp
+    let whatsappToSend: { phone: string; withPdf: boolean; withLink: boolean } | null = null
+    const waPhoneMatch =
+      command.match(
+        /whatsapp\s+(?:para\s+o\s+número\s+|para\s+|no\s+número\s+|nº\s+)?([0-9\s()+-]{8,20})/i,
+      ) || command.match(/número\s+([0-9\s()+-]{8,20})/i)
+    if (lowerCmd.includes('whatsapp') && waPhoneMatch && waPhoneMatch[1]) {
+      const cleanDigits = waPhoneMatch[1].replace(/\D/g, '')
+      if (cleanDigits.length >= 8) {
+        whatsappToSend = {
+          phone: waPhoneMatch[1].trim(),
+          withPdf: lowerCmd.includes('pdf'),
+          withLink: lowerCmd.includes('link'),
+        }
+      }
+    }
+
+    // 3. Extração limpa e estruturada dos ITENS DE PRODUTOS e SERVIÇOS
     const items: Array<{
       query: string
       quantity: number
@@ -333,32 +420,119 @@ Digite sua solicitação ou dúvida abaixo:`,
       preco_unitario?: number
     }> = []
 
-    // Procura por quantidades e termos genéricos mencionados na mensagem
-    const regexItem = /(\d+)\s+([A-Za-z0-9À-ÿ\s]+?)(?:,|e|\.|$)/gi
-    let matchItem
-    while ((matchItem = regexItem.exec(command)) !== null) {
-      const q = parseInt(matchItem[1], 10)
-      const desc = matchItem[2].trim()
-      if (
-        desc &&
-        desc.length > 2 &&
-        !['dias', 'horas', 'meses', 'parcelas'].includes(desc.toLowerCase())
-      ) {
-        items.push({
-          query: desc,
-          quantity: q > 0 ? q : 1,
-          nome_customizado: desc,
-        })
+    // Converte números por extenso pontuais em dígitos para normalizar parsing (ex: "um DVR" -> "1 DVR")
+    let parsedCommand = command
+      .replace(/\bum\s+DVR\b/gi, '1 DVR')
+      .replace(/\buma\s+DVR\b/gi, '1 DVR')
+      .replace(/\bum\s+instalação\b/gi, '1 instalação')
+      .replace(/\buma\s+instalação\b/gi, '1 instalação')
+      .replace(/\bum\s+serviço\b/gi, '1 serviço')
+      .replace(/\buma\s+fonte\b/gi, '1 fonte')
+      .replace(/\bum\s+câmera\b/gi, '1 câmera')
+      .replace(/\buma\s+câmera\b/gi, '1 câmera')
+
+    // Separar seção de produtos e seção de serviços se explícitas
+    // Ex: "contendo os seguintes itens ... e com o seguinte serviços ..."
+    let produtosSection = ''
+    let servicosSection = ''
+    let metaSection = ''
+
+    const servicosSplit = parsedCommand.split(
+      /(?:com\s+o\s+seguinte\s+serviços|com\s+os\s+seguintes\s+serviços|serviços:|serviço:)/i,
+    )
+    if (servicosSplit.length > 1) {
+      produtosSection = servicosSplit[0]
+      // A parte de serviços vai até onde começam as condições comerciais/envio
+      const metaSplit = servicosSplit[1].split(
+        /(?:as\s+condições\s+de\s+pagamento|condições\s+de\s+pagamento|prazo\s+de\s+execução|enviar\s+por\s+whatsapp)/i,
+      )
+      servicosSection = metaSplit[0]
+      metaSection = metaSplit.slice(1).join(' ')
+    } else {
+      produtosSection = parsedCommand
+    }
+
+    // Função de limpeza de trechos de frase instrutivas que NUNCA devem virar item
+    const isStopClause = (text: string) => {
+      const t = text.toLowerCase().trim()
+      return (
+        t.startsWith('com o motivo') ||
+        t.startsWith('com motivo') ||
+        t.startsWith('com pdf') ||
+        t.startsWith('com link') ||
+        t.startsWith('enviar por whatsapp') ||
+        t.startsWith('whatsapp') ||
+        t.startsWith('as condições') ||
+        t.startsWith('as condicoes') ||
+        t.startsWith('o prazo') ||
+        t.startsWith('as formas') ||
+        t.startsWith('dias') ||
+        t.startsWith('horas') ||
+        t.startsWith('parcelas') ||
+        t.startsWith('vezes') ||
+        t.startsWith('telefone') ||
+        t.startsWith('número') ||
+        t.startsWith('numero') ||
+        /^\d{4,}/.test(t)
+      )
+    }
+
+    // Extrair itens de uma seção com quantidade
+    const extractItemsFromSection = (sectionText: string, defaultTipo: 'produto' | 'servico') => {
+      // Isola a parte após "contendo os seguintes itens" se houver
+      let cleanSection = sectionText
+      const itensPrefix = cleanSection.split(
+        /(?:contendo\s+os\s+seguintes\s+itens|contendo\s+itens|itens:)/i,
+      )
+      if (itensPrefix.length > 1) {
+        cleanSection = itensPrefix[1]
+      }
+
+      // Procura ocorrências de "\b(\d+)\s+([^0-9]+)"
+      // Cada item vai do número até o próximo número ou fim da seção
+      const itemBlocks = cleanSection.split(/(?=\b\d+\s+[A-Za-zÀ-ÿ])/g)
+      for (const block of itemBlocks) {
+        const match = block.match(/^\s*(\d+)\s+([A-Za-z0-9À-ÿ\s"'/+-]+)/)
+        if (match) {
+          const qty = parseInt(match[1], 10)
+          let desc = match[2].trim()
+
+          // Corta se encontrou início de frase de metadados
+          desc = desc
+            .split(/(?:as\s+condições|o\s+prazo|as\s+formas|enviar\s+por|com\s+pdf|com\s+link)/i)[0]
+            .trim()
+
+          // Remove conectivos de ponta
+          desc = desc
+            .replace(/^(?:e\s+|com\s+|de\s+)/i, '')
+            .replace(/(?:,?\s+e|,)$/i, '')
+            .trim()
+
+          if (desc && desc.length >= 2 && !isStopClause(desc)) {
+            items.push({
+              query: desc,
+              quantity: qty > 0 ? qty : 1,
+              tipo: defaultTipo,
+            })
+          }
+        }
       }
     }
 
-    // Se nenhum item foi extraído diretamente pelo regex, cria uma proposta inicial com item padrão de serviço técnico
+    // Se temos seções divididas, extrai produtos e serviços respectivamente
+    if (servicosSection) {
+      extractItemsFromSection(produtosSection, 'produto')
+      extractItemsFromSection(servicosSection, 'servico')
+    } else {
+      extractItemsFromSection(parsedCommand, 'produto')
+    }
+
+    // Se ainda assim nenhum item foi capturado, fallback para item de serviço padrão
     if (items.length === 0) {
       items.push({
-        query: 'instalação',
+        query: 'Instalação de Câmera Analógica',
         quantity: 1,
         tipo: 'servico',
-        nome_customizado: 'Serviço de Instalação e Adequação Técnica',
       })
     }
 
@@ -373,11 +547,30 @@ Digite sua solicitação ou dúvida abaixo:`,
       items,
       observacoes: `Proposta gerada via Assistente IA a partir da solicitação: "${command}".`,
       userId: user?.id,
+      formaPagamentoTipo,
+      formaPagamentoDetalhe,
+      prazoExecucao,
+      meiosPagamento,
     })
 
     if (result.ok && result.data) {
       const prop = result.data.proposal
       const valorFmt = 'R$ ' + result.data.totalGeral.toFixed(2).replace('.', ',')
+
+      // Monta texto e prepara envio WhatsApp se solicitado
+      let waMessageNotice = ''
+      if (whatsappToSend) {
+        const cleanDigits = whatsappToSend.phone.replace(/\D/g, '')
+        const fullWaPhone = cleanDigits.length <= 11 ? `55${cleanDigits}` : cleanDigits
+        const publicUrl = `${window.location.origin}/proposta/${prop.public_token || prop.id}`
+        const defaultWaText = encodeURIComponent(
+          `Olá! Segue a Proposta Comercial ${prop.numero} elaborada pela RD Engenharia:\n\n📄 Acesse a proposta completa e o PDF interativo pelo link:\n${publicUrl}\n\nFicamos à disposição para qualquer dúvida!`,
+        )
+        const waLink = `https://api.whatsapp.com/send?phone=${fullWaPhone}&text=${defaultWaText}`
+
+        waMessageNotice = `\n\n📲 **Envio Solicitado via WhatsApp:**\n- **Telefone:** ${whatsappToSend.phone}\n- **Conteúdo:** Link público interativo e PDF anexo.\n- 👉 [Clique aqui para abrir no WhatsApp e enviar com 1 clique](${waLink})`
+      }
+
       setMessages((prev) => [
         ...prev,
         {
@@ -389,9 +582,10 @@ Digite sua solicitação ou dúvida abaixo:`,
 - **Status Inicial:** Rascunho
 - **Itens Vinculados:** ${result.data.itemCount} item(ns)
 - **Valor Total:** **${valorFmt}**
-- **Link Público:** Gerado com segurança para aprovação digital.
+- **Condições:** ${formaPagamentoDetalhe || '2x'} (${formaPagamentoTipo === 'Parcelas _____' ? 'Parcelado' : formaPagamentoTipo})
+- **Link Público:** Gerado com segurança para aprovação digital.${waMessageNotice}
 
-Você pode abrir a proposta para complementar itens, enviar agora por e-mail ou avançar o status:`,
+Você pode abrir a proposta para complementar itens, enviar agora por WhatsApp ou e-mail, ou avançar o status:`,
           actionPreview: {
             type: 'proposal_created',
             data: prop,
@@ -399,6 +593,23 @@ Você pode abrir a proposta para complementar itens, enviar agora por e-mail ou 
           created: new Date().toISOString(),
         },
       ])
+      // Se tiver envio por WhatsApp detectado, abre diretamente para facilitar ao usuário
+      if (whatsappToSend) {
+        const cleanDigits = whatsappToSend.phone.replace(/\D/g, '')
+        const fullWaPhone = cleanDigits.length <= 11 ? `55${cleanDigits}` : cleanDigits
+        const publicUrl = `${window.location.origin}/proposta/${prop.public_token || prop.id}`
+        const defaultWaText = encodeURIComponent(
+          `Olá! Segue a Proposta Comercial ${prop.numero} elaborada pela RD Engenharia:\n\n📄 Acesse a proposta completa e o PDF interativo pelo link:\n${publicUrl}\n\nFicamos à disposição para qualquer dúvida!`,
+        )
+        try {
+          window.open(
+            `https://api.whatsapp.com/send?phone=${fullWaPhone}&text=${defaultWaText}`,
+            '_blank',
+          )
+        } catch {
+          // popup blocked, link remains clickable in message
+        }
+      }
       // Atualiza lista recente
       setLatestProposals((prev) => [prop, ...prev.slice(0, 4)])
     } else {
@@ -832,7 +1043,7 @@ Você pode abrir a proposta para complementar itens, enviar agora por e-mail ou 
             <span className="flex items-center gap-1">
               <Info className="h-3 w-3" /> O assistente respeita as permissões do usuário logado.
             </span>
-            <span>Skip Cloud AI Agent v0.0.114</span>
+            <span>Skip Cloud AI Agent v0.0.116</span>
           </div>
         </div>
       </Card>

@@ -92,7 +92,7 @@ export async function generateReceivablesForProposal(
 
   // Regra 1: "À Vista"
   // 1 parcela no valor total, vencimento na data da aceitação
-  if (formaTipo === 'À Vista') {
+  if (formaTipo === 'À Vista' || formaTipo === 'a_vista') {
     installments.push({
       dueDate: acceptanceDate.toISOString().slice(0, 10),
       value: totalValue,
@@ -113,7 +113,7 @@ export async function generateReceivablesForProposal(
 
   // Regra 3: "Parcelas _____" (2x, 3x, 4x, 5x - a cada 30 dias)
   // valor total dividido em N parcelas iguais, vencimentos a cada 30 dias
-  else if (formaTipo.startsWith('Parcelas')) {
+  else if (formaTipo.startsWith('Parcelas') || formaTipo === 'parcelado') {
     const n = parseInstallments(formaDetalhe, 3)
     const partValue = Math.round((totalValue / n) * 100) / 100
     let accumulated = 0
@@ -132,7 +132,7 @@ export async function generateReceivablesForProposal(
 
   // Regra 4: "50% Sinal + 50% ao Término"
   // 2 lançamentos: 50% na aceitação e 50% na data prevista de término/prazo
-  else if (formaTipo.includes('50% Sinal')) {
+  else if (formaTipo.includes('50% Sinal') || formaTipo === '50_50' || formaTipo === 'sinal_50') {
     const half1 = Math.round(totalValue * 0.5 * 100) / 100
     const half2 = Math.round((totalValue - half1) * 100) / 100
 

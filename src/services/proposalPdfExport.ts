@@ -1220,7 +1220,14 @@ export async function generateProposalPdfBlob(
     valorTotal: Number(proposal.valor) || 0,
     itens: items,
     meiosPagamento: Array.isArray(proposal.meios_pagamento) ? proposal.meios_pagamento : [],
-    formaPagamentoTipo: proposal.forma_pagamento_tipo || 'Conforme combinado',
+    formaPagamentoTipo: (() => {
+      const raw = proposal.forma_pagamento_tipo || 'Conforme combinado'
+      if (raw === 'a_vista' || raw.toLowerCase() === 'a_vista') return 'À Vista'
+      if (raw === 'faturado') return 'Faturado _____ dias'
+      if (raw === 'parcelas' || raw === 'parcelado') return 'Parcelas _____'
+      if (raw === '50_50' || raw === 'sinal_50') return '50% Sinal + 50% ao Término'
+      return raw
+    })(),
     formaPagamentoDetalhe: proposal.forma_pagamento_detalhe || '',
     prazoExecucao: proposal.prazo_execucao || '',
     observacoes: proposal.observacoes_padrao_texto || '',
