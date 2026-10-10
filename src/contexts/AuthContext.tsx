@@ -20,6 +20,7 @@ export interface ModulePermissionActions {
   editar: boolean
   alterar_status: boolean
   excluir: boolean
+  movimentar_estoque?: boolean
 }
 
 export type PermissionsMatrix = Record<string, ModulePermissionActions>
@@ -30,11 +31,13 @@ export type PermissionActionKey =
   | 'editar'
   | 'alterar_status'
   | 'excluir'
+  | 'movimentar_estoque'
   | 'view'
   | 'create'
   | 'update'
   | 'delete'
   | 'emit'
+  | 'move_stock'
 
 export const SYSTEM_MODULES = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -84,7 +87,14 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: true,
       excluir: true,
     },
-    estoque: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
+    estoque: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
+      movimentar_estoque: true,
+    },
     financeiro: {
       consultar: true,
       incluir: true,
@@ -152,7 +162,14 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: true,
       excluir: false,
     },
-    estoque: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
+    estoque: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+      movimentar_estoque: true,
+    },
     financeiro: {
       consultar: true,
       incluir: true,
@@ -173,6 +190,93 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       incluir: true,
       editar: true,
       alterar_status: true,
+      excluir: false,
+    },
+  },
+  Supervisor: {
+    dashboard: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    clientes: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: false,
+      excluir: false,
+    },
+    produtos: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    grupos: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ambientes_sistemas: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: false,
+      excluir: false,
+    },
+    propostas_contratos: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    ordens_servico: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    estoque: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+      movimentar_estoque: true,
+    },
+    financeiro: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    fiscal: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    funcionarios: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
+    configuracoes: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
       excluir: false,
     },
   },
@@ -232,6 +336,7 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       editar: false,
       alterar_status: false,
       excluir: false,
+      movimentar_estoque: false,
     },
     financeiro: {
       consultar: false,
@@ -262,86 +367,7 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: false,
     },
   },
-  Supervisor: {
-    dashboard: {
-      consultar: true,
-      incluir: false,
-      editar: false,
-      alterar_status: false,
-      excluir: false,
-    },
-    clientes: {
-      consultar: true,
-      incluir: true,
-      editar: true,
-      alterar_status: false,
-      excluir: false,
-    },
-    produtos: {
-      consultar: true,
-      incluir: false,
-      editar: false,
-      alterar_status: false,
-      excluir: false,
-    },
-    grupos: {
-      consultar: true,
-      incluir: false,
-      editar: false,
-      alterar_status: false,
-      excluir: false,
-    },
-    ambientes_sistemas: {
-      consultar: true,
-      incluir: true,
-      editar: true,
-      alterar_status: false,
-      excluir: false,
-    },
-    propostas_contratos: {
-      consultar: true,
-      incluir: false,
-      editar: false,
-      alterar_status: false,
-      excluir: false,
-    },
-    ordens_servico: {
-      consultar: true,
-      incluir: true,
-      editar: true,
-      alterar_status: true,
-      excluir: false,
-    },
-    estoque: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
-    financeiro: {
-      consultar: false,
-      incluir: false,
-      editar: false,
-      alterar_status: false,
-      excluir: false,
-    },
-    fiscal: {
-      consultar: false,
-      incluir: false,
-      editar: false,
-      alterar_status: false,
-      excluir: false,
-    },
-    funcionarios: {
-      consultar: true,
-      incluir: true,
-      editar: true,
-      alterar_status: true,
-      excluir: false,
-    },
-    configuracoes: {
-      consultar: false,
-      incluir: false,
-      editar: false,
-      alterar_status: false,
-      excluir: false,
-    },
-  },
+
   Técnico: {
     dashboard: {
       consultar: true,
@@ -398,6 +424,7 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       editar: false,
       alterar_status: false,
       excluir: false,
+      movimentar_estoque: false,
     },
     financeiro: {
       consultar: false,
@@ -484,6 +511,7 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       editar: true,
       alterar_status: false,
       excluir: false,
+      movimentar_estoque: false,
     },
     financeiro: {
       consultar: false,
@@ -558,7 +586,14 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: true,
       excluir: false,
     },
-    estoque: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
+    estoque: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+      movimentar_estoque: false,
+    },
     financeiro: {
       consultar: true,
       incluir: true,
@@ -638,6 +673,7 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       editar: false,
       alterar_status: false,
       excluir: false,
+      movimentar_estoque: false,
     },
     financeiro: {
       consultar: false,
@@ -686,6 +722,7 @@ export interface AuthContextType {
   isTecnico: boolean
   isConsultor: boolean
   isFuncionarioOnly: boolean
+  canMoveStock: boolean
   login: (email: string, pass: string) => Promise<void>
   logout: () => void
   refreshUser: () => Promise<void>
@@ -805,6 +842,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     !isSupervisor &&
     (nivelAcesso === 'Funcionário' || userRolesList.includes('Funcionário'))
 
+  // Regra de Estoque Multi-Localização:
+  // A transferência manual e atendimento de solicitações de materiais é permitida
+  // a gestores, administradores, coordenadores e supervisores, ou usuários com a permissão "Movimentar Estoque" ativa.
+  // Técnicos NÃO podem transferir (exceto se tiverem permissão específica ou acumularem cargo de gestão).
+  const canMoveStock =
+    isAdmin ||
+    isGestor ||
+    isSupervisor ||
+    isCoordenador ||
+    !!permissionsMatrix?.estoque?.movimentar_estoque
+
   const hasRole = (r: AccessLevel): boolean => {
     if (isAdmin) return true
     return userRolesList.includes(r) || nivelAcesso === r
@@ -870,6 +918,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (action === 'update') return 'editar'
     if (action === 'delete') return 'excluir'
     if (action === 'emit') return 'alterar_status'
+    if (action === 'move_stock') return 'movimentar_estoque'
     return action
   }
 
@@ -921,6 +970,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isTecnico,
         isConsultor,
         isFuncionarioOnly,
+        canMoveStock,
         login,
         logout,
         refreshUser,

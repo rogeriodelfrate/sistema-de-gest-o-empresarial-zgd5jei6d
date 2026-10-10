@@ -1402,6 +1402,17 @@ export default function SettingsPage() {
                               />
                               <span>Excluir</span>
                             </label>
+
+                            {/* Botão de permissão especial "Movimentar Estoque" quando o módulo for Estoque */}
+                            {activeMod.id === 'estoque' && (
+                              <label className="flex items-center gap-1.5 text-xs text-amber-900 bg-amber-50 px-2 py-1 rounded border border-amber-300 font-semibold cursor-pointer">
+                                <Checkbox
+                                  checked={!!curPerm.movimentar_estoque}
+                                  onCheckedChange={() => toggleAction('movimentar_estoque')}
+                                />
+                                <span>Movimentar Estoque (Transferir / Atender)</span>
+                              </label>
+                            )}
                           </div>
                         </div>
                       )
@@ -1433,6 +1444,7 @@ export default function SettingsPage() {
                           editar: false,
                           alterar_status: false,
                           excluir: false,
+                          movimentar_estoque: false,
                         }
 
                         const toggleAction = (actionKey: keyof ModulePermissionActions) => {
@@ -1479,12 +1491,29 @@ export default function SettingsPage() {
                             }`}
                           >
                             <td className="px-3 py-2 text-slate-800">
-                              <span className="flex items-center gap-1.5">
-                                {isHighlighted && (
-                                  <span className="h-1.5 w-1.5 rounded-full bg-teal-600 shrink-0" />
+                              <div className="flex flex-col">
+                                <span className="flex items-center gap-1.5 font-medium">
+                                  {isHighlighted && (
+                                    <span className="h-1.5 w-1.5 rounded-full bg-teal-600 shrink-0" />
+                                  )}
+                                  {mod.label}
+                                </span>
+                                {mod.id === 'estoque' && (
+                                  <div
+                                    className="mt-1 flex items-center gap-1 text-[10px]"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <label className="inline-flex items-center gap-1 bg-amber-50 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded cursor-pointer font-semibold">
+                                      <Checkbox
+                                        checked={!!currentModPerms.movimentar_estoque}
+                                        onCheckedChange={() => toggleAction('movimentar_estoque')}
+                                        className="h-3 w-3"
+                                      />
+                                      <span>Movimentar Estoque (Transferir)</span>
+                                    </label>
+                                  </div>
                                 )}
-                                {mod.label}
-                              </span>
+                              </div>
                             </td>
                             <td
                               className="px-2 py-2 text-center"

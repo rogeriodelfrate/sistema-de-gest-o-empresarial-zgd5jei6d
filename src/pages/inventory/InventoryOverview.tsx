@@ -1,9 +1,24 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { ProductModel, ProductGroupModel, StockMovementModel } from '@/types/erp'
+import {
+  ProductModel,
+  ProductGroupModel,
+  StockMovementModel,
+  StockLocationModel,
+  MaterialRequestModel,
+} from '@/types/erp'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
+import {
+  getStockLocations,
+  getCentralStockLocation,
+  getTechnicianLocation,
+  calculateLocationBalances,
+  executeStockTransfer,
+  updateLocationMinimum,
+  fulfillMaterialRequest,
+} from '@/services/stockLocationService'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -36,11 +51,16 @@ import {
   Loader2,
   Package,
   Layers,
-  FileText,
   Info,
   CheckCircle2,
   PlusCircle,
   Tag,
+  ArrowRightLeft,
+  Truck,
+  Building2,
+  FileCheck2,
+  Sliders,
+  Check,
 } from 'lucide-react'
 
 type ViewFilterType = 'with_entry' | 'in_stock' | 'zero_stock' | 'all'
@@ -55,6 +75,7 @@ interface ManualEntryFormState {
   observacoes: string
   numeroNota: string
   fornecedor: string
+  localizacaoDestinoId: string
 }
 
 interface QuickMovementFormState {
@@ -64,18 +85,31 @@ interface QuickMovementFormState {
   motivo: 'compra' | 'venda' | 'ajuste' | 'perda' | 'os' | 'producao'
   data: string
   observacoes: string
+  localizacaoId: string
+}
+
+interface TransferFormState {
+  produtoId: string
+  quantidade: number
+  origemId: string
+  destinoId: string
+  observacoes: string
 }
 
 export default function InventoryOverview() {
   const [products, setProducts] = useState<ProductModel[]>([])
   const [groups, setGroups] = useState<ProductGroupModel[]>([])
   const [movements, setMovements] = useState<StockMovementModel[]>([])
+  const [locations, setLocations] = useState<StockLocationModel[]>([])
+  const [materialRequests, setMaterialRequests] = useState<MaterialRequestModel[]>([])
+
+  const [selectedLocationId, setSelectedLocationId] = useState<string>('all')
   const [search, setSearch] = useState('')
   const [selectedGroup, setSelectedGroup] = useState('all')
   const [viewFilter, setViewFilter] = useState<ViewFilterType>('with_entry')
   const [loading, setLoading] = useState(true)
 
-  // Modal 1: Entrada Manual de Item (destaque pedido pelo usuário)
+  // Modais
   const [manualEntryOpen, setManualEntryOpen] = useState(false)
   const [manualEntrySubmitting, setManualEntrySubmitting] = useState(false)
   const [manualEntryForm, setManualEntryForm] = useState<ManualEntryFormState>({
@@ -88,9 +122,9 @@ export default function InventoryOverview() {
     observacoes: '',
     numeroNota: '',
     fornecedor: '',
+    localizacaoDestinoId: '',
   })
 
-  // Modal 2: Movimentação Geral (Entrada / Saída / Baixa)
   const [movementModalOpen, setMovementModalOpen] = useState(false)
   const [movementSubmitting, setMovementSubmitting] = useState(false)
   const [movData, setMovData] = useState<QuickMovementFormState>({
@@ -100,15 +134,44 @@ export default function InventoryOverview() {
     motivo: 'compra',
     data: new Date().toISOString().slice(0, 10),
     observacoes: '',
+    localizacaoId: '',
   })
 
-  const { user, hasPermission } = useAuth()
+  // Modal 3: Transferência entre localizações (Estoque Central <-> Carros)
+  const [transferModalOpen, setTransferModalOpen] = useState(false)
+  const [transferSubmitting, setTransferSubmitting] = useState(false)
+  const [transferForm, setTransferForm] = useState<TransferFormState>({
+    produtoId: '',
+    quantidade: 1,
+    origemId: '',
+    destinoId: '',
+    observacoes: '',
+  })
+
+  // Modal 4: Gerenciar Estoque Mínimo Local
+  const [minModalOpen, setMinModalOpen] = useState(false)
+  const [minSubmitting, setMinSubmitting] = useState(false)
+  const [minForm, setMinForm] = useState<{
+    produtoId: string
+    locationId: string
+    minimo: number
+  }>({
+    produtoId: '',
+    locationId: '',
+    minimo: 0,
+  })
+
+  // Modal 5: Solicitações de Materiais
+  const [requestsModalOpen, setRequestsModalOpen] = useState(false)
+  const [fulfillingRequestId, setFulfillingRequestId] = useState<string | null>(null)
+
+  const { user, hasPermission, canMoveStock, isTecnico, isFuncionarioOnly } = useAuth()
   const { toast } = useToast()
 
   const loadData = async () => {
     setLoading(true)
     try {
-      const [prodsRes, grpsRes, movsRes] = await Promise.all([
+      const [prodsRes, grpsRes, movsRes, locsRes, reqsRes] = await Promise.all([
         pb.collection('products').getFullList<ProductModel>({
           filter: 'tipo = "Produto"',
           sort: 'nome',
@@ -116,13 +179,34 @@ export default function InventoryOverview() {
         }),
         pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
         pb.collection('stock_movements').getFullList<StockMovementModel>({
-          sort: '-data',
-          expand: 'produto,usuario',
+          sort: '-data,-created',
+          expand: 'produto,usuario,localizacao_origem,localizacao_destino',
+        }),
+        pb.collection('stock_locations').getFullList<StockLocationModel>({
+          filter: 'ativo = true',
+          sort: 'tipo,nome',
+          expand: 'responsavel_tecnico',
+        }),
+        pb.collection('material_requests').getFullList<MaterialRequestModel>({
+          sort: '-created',
+          expand: 'ordem_servico,proposta,tecnico,localizacao_destino',
         }),
       ])
+
       setProducts(prodsRes)
       setGroups(grpsRes)
       setMovements(movsRes)
+      setLocations(locsRes)
+      setMaterialRequests(reqsRes)
+
+      // Regra de Permissão e Técnico:
+      // Se for técnico comum (não admin/gestor/coordenador), seleciona automaticamente a localização dele
+      if (isTecnico && !canMoveStock && user?.id) {
+        const userLoc = locsRes.find((l) => l.responsavel_tecnico === user.id)
+        if (userLoc) {
+          setSelectedLocationId(userLoc.id)
+        }
+      }
     } catch (err) {
       console.error(err)
       toast({ title: 'Erro ao carregar estoque', variant: 'destructive' })
@@ -135,52 +219,33 @@ export default function InventoryOverview() {
     loadData()
   }, [])
 
-  // Estatísticas calculadas por produto a partir dos movimentos
-  // Regra de Estoque Real: só contabiliza estoque itens que tiverem pelo menos 1 movimento de entrada
-  const stockStats = useMemo(() => {
-    const stats: Record<
-      string,
-      {
-        totalEntradas: number
-        totalSaidas: number
-        saldo: number
-        hasEntrada: boolean
-        primeiraEntradaData?: string
-        ultimaEntradaData?: string
-      }
-    > = {}
+  // Localização Central
+  const centralLocation = useMemo(() => {
+    return locations.find((l) => l.tipo === 'central') || null
+  }, [locations])
 
-    // Ordenar movimentos cronologicamente para determinar última entrada
-    const sortedMovs = [...movements].sort(
-      (a, b) => new Date(a.data || a.created).getTime() - new Date(b.data || b.created).getTime(),
-    )
+  // Localização atualmente selecionada no dropdown
+  const currentLocation = useMemo(() => {
+    if (selectedLocationId === 'all') return null
+    return locations.find((l) => l.id === selectedLocationId) || null
+  }, [locations, selectedLocationId])
 
-    sortedMovs.forEach((m) => {
-      if (!stats[m.produto]) {
-        stats[m.produto] = {
-          totalEntradas: 0,
-          totalSaidas: 0,
-          saldo: 0,
-          hasEntrada: false,
-        }
-      }
-      const st = stats[m.produto]
-      if (m.tipo === 'entrada') {
-        st.totalEntradas += m.quantidade
-        st.saldo += m.quantidade
-        st.hasEntrada = true
-        if (!st.primeiraEntradaData) st.primeiraEntradaData = m.data || m.created
-        st.ultimaEntradaData = m.data || m.created
-      } else {
-        st.totalSaidas += m.quantidade
-        st.saldo -= m.quantidade
-      }
-    })
+  // Localizações visíveis no seletor para o usuário:
+  // Se for técnico restrito, ele só deve ver e acessar a própria localização (carro)
+  const availableLocations = useMemo(() => {
+    if (!canMoveStock && isTecnico && user?.id) {
+      const myLoc = locations.filter((l) => l.responsavel_tecnico === user.id)
+      if (myLoc.length > 0) return myLoc
+    }
+    return locations
+  }, [locations, canMoveStock, isTecnico, user])
 
-    return stats
-  }, [movements])
+  // Saldos calculados conforme a localização selecionada
+  const stockSummaries = useMemo(() => {
+    return calculateLocationBalances(movements, products, currentLocation)
+  }, [movements, products, currentLocation])
 
-  // KPIs reais — apenas para produtos que de fato entraram no estoque
+  // KPIs calculados para a visualização atual
   const kpis = useMemo(() => {
     let itensComEntrada = 0
     let itensComSaldoPositivo = 0
@@ -188,28 +253,28 @@ export default function InventoryOverview() {
     let abaixoMinimo = 0
 
     products.forEach((p) => {
-      const st = stockStats[p.id]
-      const hasEntrada = Boolean(st?.hasEntrada)
-      const saldo = st?.saldo ?? 0
-
-      if (hasEntrada) {
+      const sum = stockSummaries[p.id]
+      if (sum && sum.hasEntrada) {
         itensComEntrada++
-        if (saldo > 0) {
+        if (sum.saldo > 0) {
           itensComSaldoPositivo++
-          valorTotalEstoque += (p.custo_unitario || 0) * saldo
+          valorTotalEstoque += (p.custo_unitario || 0) * sum.saldo
         }
-        // Alerta de reposição só se aplica se o item de fato é mantido em estoque
-        // e tem estoque mínimo configurado > 0 e saldo abaixo dele
-        if ((p.estoque_minimo || 0) > 0 && saldo < (p.estoque_minimo || 0)) {
+        if (sum.abaixoDoMinimo) {
           abaixoMinimo++
         }
       }
     })
 
     const currentMonth = new Date().toISOString().slice(0, 7)
-    const movMes = movements.filter(
-      (m) => m.data?.startsWith(currentMonth) || m.created?.startsWith(currentMonth),
-    ).length
+    const movMes = movements.filter((m) => {
+      const matchesMonth = m.data?.startsWith(currentMonth) || m.created?.startsWith(currentMonth)
+      if (!matchesMonth) return false
+      if (!currentLocation) return true
+      return (
+        m.localizacao_origem === currentLocation.id || m.localizacao_destino === currentLocation.id
+      )
+    }).length
 
     return {
       itensComEntrada,
@@ -219,20 +284,18 @@ export default function InventoryOverview() {
       abaixoMinimo,
       movMes,
     }
-  }, [products, stockStats, movements])
+  }, [products, stockSummaries, movements, currentLocation])
 
   // Filtro de listagem
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-      const st = stockStats[p.id]
-      const hasEntrada = Boolean(st?.hasEntrada)
-      const saldo = st?.saldo ?? 0
+      const sum = stockSummaries[p.id]
+      const hasEntrada = Boolean(sum?.hasEntrada)
+      const saldo = sum?.saldo ?? 0
 
-      // Filtro de status de estoque
       if (viewFilter === 'with_entry' && !hasEntrada) return false
       if (viewFilter === 'in_stock' && (!hasEntrada || saldo <= 0)) return false
       if (viewFilter === 'zero_stock' && (!hasEntrada || saldo !== 0)) return false
-      // 'all' mostra todos os produtos do catálogo
 
       const matchesSearch =
         p.nome.toLowerCase().includes(search.toLowerCase()) ||
@@ -244,7 +307,7 @@ export default function InventoryOverview() {
 
       return matchesSearch && matchesGroup
     })
-  }, [products, stockStats, viewFilter, search, selectedGroup])
+  }, [products, stockSummaries, viewFilter, search, selectedGroup])
 
   // Contadores para abas de visualização
   const filterCounts = useMemo(() => {
@@ -253,11 +316,11 @@ export default function InventoryOverview() {
     let zeroStockCount = 0
 
     products.forEach((p) => {
-      const st = stockStats[p.id]
-      if (st?.hasEntrada) {
+      const sum = stockSummaries[p.id]
+      if (sum?.hasEntrada) {
         withEntryCount++
-        if (st.saldo > 0) inStockCount++
-        if (st.saldo === 0) zeroStockCount++
+        if (sum.saldo > 0) inStockCount++
+        if (sum.saldo === 0) zeroStockCount++
       }
     })
 
@@ -267,11 +330,18 @@ export default function InventoryOverview() {
       zeroStockCount,
       allCount: products.length,
     }
-  }, [products, stockStats])
+  }, [products, stockSummaries])
 
-  // ==================== FLUXO: DAR ENTRADA MANUAL ====================
+  // Solicitações pendentes
+  const pendingRequestsCount = useMemo(() => {
+    return materialRequests.filter((r) => r.status === 'Pendente').length
+  }, [materialRequests])
+
+  // ==================== FLUXO: ENTRADA MANUAL ====================
+  // Regra 1: "Todos os materiais entram prioritariamente no estoque central e serão movimentados para os outros estoques conforme o caso."
   const handleOpenManualEntry = (prodId?: string) => {
     const targetProd = prodId ? products.find((p) => p.id === prodId) : products[0] || null
+    const central = centralLocation || locations[0]
 
     setManualEntryForm({
       produtoId: targetProd?.id || '',
@@ -283,21 +353,9 @@ export default function InventoryOverview() {
       observacoes: '',
       numeroNota: '',
       fornecedor: targetProd?.fornecedor_padrao || '',
+      localizacaoDestinoId: central ? central.id : '',
     })
     setManualEntryOpen(true)
-  }
-
-  const handleProductSelectInManualEntry = (prodId: string) => {
-    const selected = products.find((p) => p.id === prodId)
-    setManualEntryForm((prev) => ({
-      ...prev,
-      produtoId: prodId,
-      custoUnitario:
-        selected?.custo_unitario && prev.custoUnitario === ''
-          ? selected.custo_unitario
-          : prev.custoUnitario,
-      fornecedor: prev.fornecedor || selected?.fornecedor_padrao || '',
-    }))
   }
 
   const handleSaveManualEntry = async (e: React.FormEvent) => {
@@ -328,7 +386,9 @@ export default function InventoryOverview() {
           ? manualEntryForm.custoUnitario
           : parseFloat(String(manualEntryForm.custoUnitario)) || 0
 
-      // Montar observação estruturada
+      const destLoc =
+        locations.find((l) => l.id === manualEntryForm.localizacaoDestinoId) || centralLocation
+
       const obsParts: string[] = []
       if (manualEntryForm.numeroNota.trim()) {
         obsParts.push(`NF: ${manualEntryForm.numeroNota.trim()}`)
@@ -339,24 +399,28 @@ export default function InventoryOverview() {
       if (custoNum > 0) {
         obsParts.push(`Custo unit: ${formatCurrency(custoNum)}`)
       }
+      if (destLoc) {
+        obsParts.push(`Entrada em: ${destLoc.nome}`)
+      }
       if (manualEntryForm.observacoes.trim()) {
         obsParts.push(manualEntryForm.observacoes.trim())
       }
       const obsFinal =
-        `Entrada manual de estoque` + (obsParts.length > 0 ? ` (${obsParts.join(' | ')})` : '')
+        `Entrada manual no estoque` + (obsParts.length > 0 ? ` (${obsParts.join(' | ')})` : '')
 
-      // 1. Gravar registro em stock_movements
+      // 1. Gravar registro em stock_movements com destino prioritário no Central
       await pb.collection('stock_movements').create({
         produto: manualEntryForm.produtoId,
         tipo: 'entrada',
         quantidade: Number(manualEntryForm.quantidade),
         motivo: manualEntryForm.motivo,
         data: new Date(manualEntryForm.data + 'T12:00:00.000Z').toISOString(),
+        localizacao_destino: destLoc?.id || null,
         observacoes: obsFinal,
         usuario: user?.id || null,
       })
 
-      // 2. Se optou por atualizar custo/fornecedor no cadastro do produto
+      // 2. Atualizar custo se marcado
       if (manualEntryForm.atualizarCustoCadastro && targetProd) {
         const updatePayload: Partial<ProductModel> = {}
         if (custoNum > 0) {
@@ -373,7 +437,7 @@ export default function InventoryOverview() {
 
       toast({
         title: 'Entrada registrada com sucesso!',
-        description: `${manualEntryForm.quantidade} ${targetProd?.unidade_medida || 'UN'} de "${targetProd?.nome}" adicionados ao estoque real.`,
+        description: `${manualEntryForm.quantidade} ${targetProd?.unidade_medida || 'UN'} de "${targetProd?.nome}" adicionados ao ${destLoc?.nome || 'Estoque Central'}.`,
       })
 
       setManualEntryOpen(false)
@@ -391,7 +455,8 @@ export default function InventoryOverview() {
   }
 
   // ==================== FLUXO: MOVIMENTAÇÃO RÁPIDA (SAÍDA / ENTRADA) ====================
-  const handleOpenQuickMovement = (prodId?: string, tipo: 'entrada' | 'saida' = 'entrada') => {
+  const handleOpenQuickMovement = (prodId?: string, tipo: 'entrada' | 'saida' = 'saida') => {
+    const locId = currentLocation ? currentLocation.id : centralLocation?.id || ''
     setMovData({
       produtoId: prodId || (products[0] ? products[0].id : ''),
       tipo,
@@ -399,6 +464,7 @@ export default function InventoryOverview() {
       motivo: tipo === 'entrada' ? 'compra' : 'ajuste',
       data: new Date().toISOString().slice(0, 10),
       observacoes: '',
+      localizacaoId: locId,
     })
     setMovementModalOpen(true)
   }
@@ -416,15 +482,21 @@ export default function InventoryOverview() {
 
     setMovementSubmitting(true)
     try {
+      const targetLoc = locations.find((l) => l.id === movData.localizacaoId) || centralLocation
+      const isEntrada = movData.tipo === 'entrada'
+
       await pb.collection('stock_movements').create({
         produto: movData.produtoId,
         tipo: movData.tipo,
         quantidade: Number(movData.quantidade),
         motivo: movData.motivo,
         data: new Date(movData.data + 'T12:00:00.000Z').toISOString(),
-        observacoes: movData.observacoes,
+        localizacao_origem: !isEntrada ? targetLoc?.id || null : null,
+        localizacao_destino: isEntrada ? targetLoc?.id || null : null,
+        observacoes: `${movData.observacoes || ''}${targetLoc ? ` [${targetLoc.nome}]` : ''}`,
         usuario: user?.id || null,
       })
+
       toast({ title: 'Movimentação realizada com sucesso!' })
       setMovementModalOpen(false)
       loadData()
@@ -435,32 +507,213 @@ export default function InventoryOverview() {
     }
   }
 
+  // ==================== FLUXO: TRANSFERÊNCIA ENTRE LOCALIZAÇÕES ====================
+  // Regra 3: A transferência tem que ser manual, permitida atualmente a gestores, administradores, coordenadores e supervisores
+  const handleOpenTransferModal = (prodId?: string) => {
+    const defaultOrigem = centralLocation?.id || (locations[0]?.id ?? '')
+    const defaultDestino = locations.find((l) => l.id !== defaultOrigem)?.id || ''
+
+    setTransferForm({
+      produtoId: prodId || (products[0]?.id ?? ''),
+      quantidade: 1,
+      origemId: defaultOrigem,
+      destinoId: defaultDestino,
+      observacoes: '',
+    })
+    setTransferModalOpen(true)
+  }
+
+  const handleExecuteTransfer = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!canMoveStock) {
+      toast({
+        title: 'Permissão negada',
+        description:
+          'Apenas Administradores, Gestores, Supervisores e usuários com permissão "Movimentar Estoque" podem realizar transferências manuais.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    if (!transferForm.produtoId) {
+      toast({ title: 'Selecione o produto', variant: 'destructive' })
+      return
+    }
+    if (!transferForm.origemId || !transferForm.destinoId) {
+      toast({ title: 'Selecione a origem e o destino', variant: 'destructive' })
+      return
+    }
+    if (transferForm.origemId === transferForm.destinoId) {
+      toast({ title: 'A origem e o destino devem ser diferentes', variant: 'destructive' })
+      return
+    }
+    if (transferForm.quantidade <= 0) {
+      toast({ title: 'Quantidade deve ser maior que zero', variant: 'destructive' })
+      return
+    }
+
+    setTransferSubmitting(true)
+    try {
+      const res = await executeStockTransfer({
+        produtoId: transferForm.produtoId,
+        quantidade: Number(transferForm.quantidade),
+        origemId: transferForm.origemId,
+        destinoId: transferForm.destinoId,
+        observacoes: transferForm.observacoes,
+        usuarioId: user?.id,
+      })
+
+      toast({
+        title: 'Transferência Concluída!',
+        description: res.message,
+      })
+      setTransferModalOpen(false)
+      loadData()
+    } catch (err: any) {
+      console.error(err)
+      toast({
+        title: 'Erro na transferência',
+        description: err?.message || 'Falha ao registrar transferência de estoque.',
+        variant: 'destructive',
+      })
+    } finally {
+      setTransferSubmitting(false)
+    }
+  }
+
+  // ==================== FLUXO: CONFIGURAR ESTOQUE MÍNIMO LOCAL ====================
+  const handleOpenMinModal = (prodId: string) => {
+    const locId =
+      currentLocation?.id ||
+      locations.find((l) => l.tipo === 'veiculo')?.id ||
+      locations[0]?.id ||
+      ''
+    const locObj = locations.find((l) => l.id === locId)
+    const currentMin =
+      locObj?.minimos_config?.[prodId] ??
+      (products.find((p) => p.id === prodId)?.estoque_minimo || 0)
+
+    setMinForm({
+      produtoId: prodId,
+      locationId: locId,
+      minimo: currentMin,
+    })
+    setMinModalOpen(true)
+  }
+
+  const handleSaveMinModal = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!minForm.produtoId || !minForm.locationId) return
+
+    setMinSubmitting(true)
+    try {
+      await updateLocationMinimum(minForm.locationId, minForm.produtoId, minForm.minimo)
+      toast({
+        title: 'Estoque mínimo atualizado!',
+        description: 'Nível mínimo configurado para este local com sucesso.',
+      })
+      setMinModalOpen(false)
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao atualizar mínimo',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    } finally {
+      setMinSubmitting(false)
+    }
+  }
+
+  // ==================== FLUXO: ATENDER SOLICITAÇÃO DE MATERIAIS ====================
+  const handleFulfillRequest = async (solicitacaoId: string) => {
+    if (!canMoveStock) {
+      toast({
+        title: 'Permissão negada',
+        description: 'Você precisa da permissão "Movimentar Estoque" para atender solicitações.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setFulfillingRequestId(solicitacaoId)
+    try {
+      const res = await fulfillMaterialRequest({
+        solicitacaoId,
+        usuarioId: user?.id || '',
+      })
+      toast({
+        title: 'Solicitação Atendida!',
+        description: res.message,
+      })
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao atender solicitação',
+        description: err?.message || 'Não foi possível completar a transferência dos itens.',
+        variant: 'destructive',
+      })
+    } finally {
+      setFulfillingRequestId(null)
+    }
+  }
+
   const selectedProdForManual = products.find((p) => p.id === manualEntryForm.produtoId)
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Header com Localização e Botões */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-xl font-bold tracking-tight text-slate-900">
-              Controle de Estoque Físico
+              Controle de Estoque Multi-Localização
             </h2>
             <Badge className="bg-teal-50 text-teal-800 border-teal-200 text-[10px] font-mono">
-              Estoque Real
+              {currentLocation ? currentLocation.nome : 'Visão Consolidada'}
             </Badge>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Contabiliza <strong>apenas itens que entraram de fato</strong> via Nota Fiscal ou
-            Entrada Manual. Itens sem movimento de entrada não geram saldo indevido.
+            Estoque Central prioritário, veículos/técnicos com saldos independentes e alertas de
+            nível mínimo.
           </p>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
+          {/* Botão de Solicitações de Materiais */}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setRequestsModalOpen(true)}
+            className="text-xs border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100"
+          >
+            <FileCheck2 className="mr-1.5 h-3.5 w-3.5 text-amber-700" />
+            Solicitações de Materiais
+            {pendingRequestsCount > 0 && (
+              <span className="ml-1.5 px-1.5 py-0.2 bg-amber-600 text-white text-[10px] rounded-full font-bold">
+                {pendingRequestsCount}
+              </span>
+            )}
+          </Button>
+
           <Link to="/estoque/movimentacoes">
             <Button size="sm" variant="outline" className="text-xs border-slate-300">
               <History className="mr-1.5 h-3.5 w-3.5" /> Histórico
             </Button>
           </Link>
+
+          {/* Botão de Transferência (Controlado por canMoveStock) */}
+          {canMoveStock && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleOpenTransferModal()}
+              className="text-xs border-teal-600 text-teal-800 bg-teal-50 hover:bg-teal-100 font-medium"
+            >
+              <ArrowRightLeft className="mr-1.5 h-3.5 w-3.5 text-teal-700" /> Transferir
+            </Button>
+          )}
+
           {hasPermission('estoque', 'create') && (
             <>
               <Button
@@ -483,6 +736,55 @@ export default function InventoryOverview() {
         </div>
       </div>
 
+      {/* Seletor de Localização (Estoque Central + Carros dos Técnicos) */}
+      <Card className="border-teal-200 bg-linear-to-r from-teal-50/70 via-white to-slate-50/50 shadow-xs">
+        <CardContent className="p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <div className="h-8 w-8 rounded-lg bg-teal-700 text-white flex items-center justify-center shrink-0">
+              {currentLocation?.tipo === 'central' ? (
+                <Building2 className="h-4 w-4" />
+              ) : currentLocation?.tipo === 'veiculo' ? (
+                <Truck className="h-4 w-4" />
+              ) : (
+                <Boxes className="h-4 w-4" />
+              )}
+            </div>
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-900 block">
+                Localização Ativa
+              </span>
+              <span className="text-sm font-bold text-slate-900">
+                {currentLocation ? currentLocation.nome : 'Todos os Estoques (Geral da Empresa)'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 min-w-[280px]">
+            <Label className="text-xs font-medium text-slate-600 shrink-0">Filtrar Local:</Label>
+            <Select value={selectedLocationId} onValueChange={(val) => setSelectedLocationId(val)}>
+              <SelectTrigger className="h-9 text-xs bg-white border-teal-300">
+                <SelectValue placeholder="Selecione o local..." />
+              </SelectTrigger>
+              <SelectContent>
+                {/* Apenas usuários gestores/admins podem ver o consolidado geral */}
+                {canMoveStock && (
+                  <SelectItem value="all">🌐 Consolidado (Todos os Estoques)</SelectItem>
+                )}
+                {availableLocations.map((loc) => (
+                  <SelectItem key={loc.id} value={loc.id}>
+                    {loc.tipo === 'central' ? '🏢 ' : '🚗 '}
+                    {loc.nome}
+                    {loc.expand?.responsavel_tecnico
+                      ? ` (${loc.expand.responsavel_tecnico.name || loc.expand.responsavel_tecnico.email})`
+                      : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* KPI Cards — Números Reais do Estoque */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="border-slate-200 shadow-sm">
@@ -500,7 +802,7 @@ export default function InventoryOverview() {
               </span>
             </div>
             <span className="text-[11px] text-teal-700 font-medium block mt-0.5">
-              {kpis.itensComSaldoPositivo} produto(s) com saldo positivo
+              {kpis.itensComSaldoPositivo} produto(s) com saldo no local
             </span>
           </CardContent>
         </Card>
@@ -508,7 +810,7 @@ export default function InventoryOverview() {
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-semibold text-slate-500 uppercase flex items-center justify-between">
-              <span>Valor Total em Estoque</span>
+              <span>Valor do Estoque Local</span>
               <Tag className="h-4 w-4 text-teal-700" />
             </CardTitle>
           </CardHeader>
@@ -517,17 +819,19 @@ export default function InventoryOverview() {
               {formatCurrency(kpis.valorTotalEstoque)}
             </div>
             <span className="text-[11px] text-slate-500 block mt-0.5">
-              Soma do custo dos itens que entraram
+              Custo dos itens presentes nesta localização
             </span>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 shadow-sm">
+        <Card
+          className={`border-slate-200 shadow-sm ${kpis.abaixoMinimo > 0 ? 'bg-rose-50/40 border-rose-200' : ''}`}
+        >
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-semibold text-slate-500 uppercase flex items-center justify-between">
-              <span>Abaixo do Mínimo</span>
+              <span>Abaixo do Mínimo Local</span>
               <AlertTriangle
-                className={`h-4 w-4 ${kpis.abaixoMinimo > 0 ? 'text-rose-600' : 'text-slate-400'}`}
+                className={`h-4 w-4 ${kpis.abaixoMinimo > 0 ? 'text-rose-600 animate-pulse' : 'text-slate-400'}`}
               />
             </CardTitle>
           </CardHeader>
@@ -540,7 +844,9 @@ export default function InventoryOverview() {
               {kpis.abaixoMinimo}
             </div>
             <span className="text-[11px] text-rose-600 font-medium block mt-0.5">
-              Itens em estoque com alerta de reposição
+              {kpis.abaixoMinimo > 0
+                ? 'Atenção: itens exigem reposição imediata!'
+                : 'Todos os níveis dentro do esperado'}
             </span>
           </CardContent>
         </Card>
@@ -555,7 +861,7 @@ export default function InventoryOverview() {
           <CardContent>
             <div className="text-2xl font-bold text-slate-900 font-mono">{kpis.movMes}</div>
             <span className="text-[11px] text-slate-500 block mt-0.5">
-              NF-e de entrada + ajustes manuais
+              Entradas, saídas e transferências
             </span>
           </CardContent>
         </Card>
@@ -564,7 +870,6 @@ export default function InventoryOverview() {
       {/* Filter and Tab Bar */}
       <Card className="border-slate-200 shadow-sm">
         <CardContent className="p-4 space-y-3">
-          {/* Abas de filtro do escopo de estoque */}
           <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3">
             <span className="text-slate-500 text-xs font-semibold mr-2">Visualizar:</span>
             <Button
@@ -579,7 +884,7 @@ export default function InventoryOverview() {
               }`}
             >
               <Package className="mr-1.5 h-3.5 w-3.5" />
-              Itens que Entraram no Estoque ({filterCounts.withEntryCount})
+              Itens no Local ({filterCounts.withEntryCount})
             </Button>
             <Button
               type="button"
@@ -654,26 +959,27 @@ export default function InventoryOverview() {
         </CardContent>
       </Card>
 
-      {/* Info Banner explicativo da regra */}
-      {viewFilter === 'with_entry' && (
-        <div className="bg-teal-50/70 border border-teal-200 rounded-lg p-3 text-xs text-teal-900 flex items-center justify-between gap-3">
+      {/* Alerta de Estoque Mínimo no Topo se houver */}
+      {kpis.abaixoMinimo > 0 && (
+        <div className="bg-rose-50 border border-rose-200 rounded-lg p-3 text-xs text-rose-900 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Info className="h-4 w-4 text-teal-700 shrink-0" />
+            <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
             <span>
-              Exibindo somente produtos com <strong>movimentação de entrada confirmada</strong> (via
-              Nota Fiscal de Entrada ou Entrada Manual). Para ver itens cadastrados que ainda não
-              tiveram entrada ou para dar entrada inicial neles, clique em{' '}
-              <em>Dar Entrada no Item</em>.
+              Existem <strong>{kpis.abaixoMinimo} item(ns)</strong> com saldo inferior ao estoque
+              mínimo estipulado para {currentLocation?.nome || 'este estoque'}. Faça a transferência
+              a partir do Estoque Central.
             </span>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => handleOpenManualEntry()}
-            className="h-7 text-xs border-teal-300 text-teal-900 bg-white hover:bg-teal-100 shrink-0"
-          >
-            <Plus className="h-3 w-3 mr-1" /> Nova Entrada
-          </Button>
+          {canMoveStock && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => handleOpenTransferModal()}
+              className="h-7 text-xs border-rose-300 text-rose-900 bg-white hover:bg-rose-100 shrink-0 font-medium"
+            >
+              <ArrowRightLeft className="h-3 w-3 mr-1 text-rose-700" /> Repor Materiais
+            </Button>
+          )}
         </div>
       )}
 
@@ -688,11 +994,11 @@ export default function InventoryOverview() {
                   <th className="px-4 py-3">Produto / Especificação</th>
                   <th className="px-4 py-3">Grupo</th>
                   <th className="px-4 py-3 text-center bg-teal-50/40 border-x border-teal-100 font-bold text-teal-900">
-                    Em Estoque (Qtd. Real)
+                    Saldo no Local (Qtd. Real)
                   </th>
                   <th className="px-4 py-3 text-center">Entradas</th>
                   <th className="px-4 py-3 text-center">Saídas</th>
-                  <th className="px-4 py-3 text-center">Mínimo</th>
+                  <th className="px-4 py-3 text-center">Mínimo Local</th>
                   <th className="px-4 py-3 text-right">Custo Médio</th>
                   <th className="px-4 py-3 text-right">Valor em Estoque</th>
                   <th className="px-4 py-3 text-right">Ações</th>
@@ -700,28 +1006,33 @@ export default function InventoryOverview() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredProducts.map((p) => {
-                  const st = stockStats[p.id]
-                  const hasEntry = Boolean(st?.hasEntrada)
-                  const saldo = st?.saldo ?? 0
-                  const isLow =
-                    hasEntry && (p.estoque_minimo || 0) > 0 && saldo < (p.estoque_minimo || 0)
+                  const sum = stockSummaries[p.id]
+                  const hasEntry = Boolean(sum?.hasEntrada)
+                  const saldo = sum?.saldo ?? 0
+                  const isLow = Boolean(sum?.abaixoDoMinimo)
+                  const minLocal = sum?.estoqueMinimoLocal || 0
                   const totalVal = hasEntry && saldo > 0 ? saldo * (p.custo_unitario || 0) : 0
 
                   return (
                     <tr
                       key={p.id}
                       className={`hover:bg-slate-50/80 transition-colors ${
-                        !hasEntry ? 'bg-slate-50/30 text-slate-500' : ''
+                        !hasEntry ? 'bg-slate-50/30 text-slate-500' : isLow ? 'bg-rose-50/20' : ''
                       }`}
                     >
-                      {/* Código */}
                       <td className="px-4 py-3.5 font-mono font-semibold text-slate-900">
                         {p.codigo}
                       </td>
 
-                      {/* Nome e Fornecedor */}
                       <td className="px-4 py-3.5">
-                        <span className="font-medium text-slate-900 block">{p.nome}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-medium text-slate-900">{p.nome}</span>
+                          {isLow && (
+                            <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[9px] px-1.5 py-0">
+                              Abaixo do Mínimo
+                            </Badge>
+                          )}
+                        </div>
                         <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[10px] text-slate-400">
                           {p.fornecedor_padrao && (
                             <span>
@@ -730,15 +1041,9 @@ export default function InventoryOverview() {
                             </span>
                           )}
                           {p.ncm && <span>NCM: {p.ncm}</span>}
-                          {st?.ultimaEntradaData && (
-                            <span className="text-teal-700">
-                              Última entrada: {formatDate(st.ultimaEntradaData)}
-                            </span>
-                          )}
                         </div>
                       </td>
 
-                      {/* Grupo */}
                       <td className="px-4 py-3.5">
                         {p.expand?.grupo ? (
                           <span
@@ -752,7 +1057,7 @@ export default function InventoryOverview() {
                         )}
                       </td>
 
-                      {/* COLUNA PEDIDA: Em Estoque (Quantidade Real) */}
+                      {/* Saldo no Local (Qtd. Real) */}
                       <td className="px-4 py-3.5 text-center bg-teal-50/20 border-x border-teal-100">
                         {hasEntry ? (
                           <span
@@ -763,74 +1068,76 @@ export default function InventoryOverview() {
                                   ? 'bg-rose-100 text-rose-800 border border-rose-200'
                                   : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                             }`}
-                            title={`Saldo apurado: ${st?.totalEntradas || 0} entradas - ${st?.totalSaidas || 0} saídas`}
+                            title={`Saldo: ${sum?.totalEntradas || 0} recebidos - ${sum?.totalSaidas || 0} saídas`}
                           >
                             {saldo} {p.unidade_medida || 'UN'}
                           </span>
                         ) : (
-                          <div className="flex flex-col items-center">
-                            <span
-                              className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200"
-                              title="Este item foi apenas cadastrado no catálogo. Não possui registro de entrada por NF ou entrada manual."
-                            >
-                              —{' '}
-                              <span className="ml-1 text-[10px] text-slate-400">(sem entrada)</span>
-                            </span>
-                          </div>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+                            — <span className="ml-1 text-[10px] text-slate-400">(sem entrada)</span>
+                          </span>
                         )}
                       </td>
 
-                      {/* Total de Entradas */}
                       <td className="px-4 py-3.5 text-center font-mono text-slate-700">
                         {hasEntry ? (
                           <span className="text-emerald-700 font-semibold">
-                            +{st?.totalEntradas || 0}
+                            +{sum?.totalEntradas || 0}
                           </span>
                         ) : (
                           <span className="text-slate-300">0</span>
                         )}
                       </td>
 
-                      {/* Total de Saídas */}
                       <td className="px-4 py-3.5 text-center font-mono text-slate-700">
-                        {hasEntry && (st?.totalSaidas || 0) > 0 ? (
-                          <span className="text-rose-700 font-semibold">-{st.totalSaidas}</span>
+                        {hasEntry && (sum?.totalSaidas || 0) > 0 ? (
+                          <span className="text-rose-700 font-semibold">-{sum.totalSaidas}</span>
                         ) : (
                           <span className="text-slate-300">0</span>
                         )}
                       </td>
 
-                      {/* Mínimo */}
-                      <td className="px-4 py-3.5 text-center text-slate-500 font-mono">
-                        {p.estoque_minimo ? `${p.estoque_minimo} ${p.unidade_medida || 'UN'}` : '-'}
+                      {/* Mínimo Local */}
+                      <td className="px-4 py-3.5 text-center text-slate-700 font-mono">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenMinModal(p.id)}
+                          className="hover:underline flex items-center justify-center gap-1 mx-auto text-slate-600 hover:text-teal-800"
+                          title="Clique para configurar o estoque mínimo deste item para a localização"
+                        >
+                          <span>
+                            {minLocal > 0 ? `${minLocal} ${p.unidade_medida || 'UN'}` : 'Definir'}
+                          </span>
+                          <Sliders className="h-3 w-3 text-slate-400" />
+                        </button>
                       </td>
 
-                      {/* Custo Médio */}
                       <td className="px-4 py-3.5 text-right font-mono text-slate-600">
                         {formatCurrency(p.custo_unitario)}
                       </td>
 
-                      {/* Valor em Estoque */}
                       <td className="px-4 py-3.5 text-right font-mono font-bold text-slate-900">
                         {hasEntry && totalVal > 0 ? formatCurrency(totalVal) : 'R$ 0,00'}
                       </td>
 
                       {/* Ações */}
                       <td className="px-4 py-3.5 text-right space-x-1 whitespace-nowrap">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleOpenManualEntry(p.id)}
-                          title="Dar entrada manual neste produto (com NF, quantidade e custo)"
-                          className="h-7 text-xs border-teal-300 text-teal-800 bg-teal-50/50 hover:bg-teal-100"
-                        >
-                          <Plus className="h-3 w-3 mr-1 text-teal-700" /> Dar Entrada
-                        </Button>
+                        {canMoveStock && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleOpenTransferModal(p.id)}
+                            title="Transferir item entre Central e Carros"
+                            className="h-7 text-xs border-teal-300 text-teal-800 bg-teal-50/60 hover:bg-teal-100"
+                          >
+                            <ArrowRightLeft className="h-3 w-3 mr-1 text-teal-700" /> Transferir
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="ghost"
                           onClick={() => handleOpenQuickMovement(p.id, 'saida')}
-                          title="Registrar saída ou baixa de estoque"
+                          title="Registrar saída ou baixa"
                           className="h-7 text-xs text-slate-600 hover:text-rose-700 hover:bg-rose-50"
                         >
                           Saída
@@ -846,29 +1153,8 @@ export default function InventoryOverview() {
                       <div className="flex flex-col items-center justify-center gap-2">
                         <Package className="h-8 w-8 text-slate-300" />
                         <span className="font-medium text-slate-600">
-                          {viewFilter === 'with_entry'
-                            ? 'Nenhum item com entrada registrada encontrado para este filtro.'
-                            : 'Nenhum produto encontrado.'}
+                          Nenhum produto encontrado para os filtros selecionados.
                         </span>
-                        {viewFilter === 'with_entry' && (
-                          <div className="flex items-center gap-2 mt-1">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setViewFilter('all')}
-                              className="text-xs"
-                            >
-                              Ver Todo o Catálogo ({filterCounts.allCount} itens)
-                            </Button>
-                            <Button
-                              size="sm"
-                              onClick={() => handleOpenManualEntry()}
-                              className="bg-teal-700 hover:bg-teal-800 text-white text-xs"
-                            >
-                              <PlusCircle className="mr-1 h-3.5 w-3.5" /> Dar Primeira Entrada
-                            </Button>
-                          </div>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -880,7 +1166,7 @@ export default function InventoryOverview() {
       </Card>
 
       {/* ======================================================== */}
-      {/* MODAL 1: DAR ENTRADA MANUAL DE ITEM (REQUISITO PRINCIPAL) */}
+      {/* MODAL 1: ENTRADA MANUAL (PRIORIDADE ESTOQUE CENTRAL)     */}
       {/* ======================================================== */}
       <Dialog open={manualEntryOpen} onOpenChange={setManualEntryOpen}>
         <DialogContent className="max-w-lg">
@@ -891,12 +1177,36 @@ export default function InventoryOverview() {
                 Dar Entrada no Item de Estoque
               </DialogTitle>
               <CardDescription className="text-xs text-slate-500">
-                Registra manualmente a entrada de mercadorias no estoque físico, gerando
-                movimentação real para contabilizar no saldo.
+                Entrada prioritariamente no Estoque Central para posterior transferência aos carros.
               </CardDescription>
             </DialogHeader>
 
             <div className="space-y-4 py-3">
+              {/* Localização de Destino da Entrada */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Localização que receberá a mercadoria *
+                </Label>
+                <Select
+                  value={manualEntryForm.localizacaoDestinoId}
+                  onValueChange={(val) =>
+                    setManualEntryForm({ ...manualEntryForm, localizacaoDestinoId: val })
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Selecione o local..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {locations.map((loc) => (
+                      <SelectItem key={loc.id} value={loc.id}>
+                        {loc.tipo === 'central' ? '🏢 [Principal] ' : '🚗 '}
+                        {loc.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
               {/* Seleção do Produto */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">
@@ -904,45 +1214,33 @@ export default function InventoryOverview() {
                 </Label>
                 <Select
                   value={manualEntryForm.produtoId}
-                  onValueChange={handleProductSelectInManualEntry}
+                  onValueChange={(val) => {
+                    const sel = products.find((p) => p.id === val)
+                    setManualEntryForm((prev) => ({
+                      ...prev,
+                      produtoId: val,
+                      custoUnitario:
+                        sel?.custo_unitario && prev.custoUnitario === ''
+                          ? sel.custo_unitario
+                          : prev.custoUnitario,
+                      fornecedor: prev.fornecedor || sel?.fornecedor_padrao || '',
+                    }))
+                  }}
                 >
                   <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Selecione o item para dar entrada..." />
+                    <SelectValue placeholder="Selecione o item..." />
                   </SelectTrigger>
                   <SelectContent className="max-h-72">
-                    {products.map((p) => {
-                      const st = stockStats[p.id]
-                      const saldo = st?.saldo ?? 0
-                      const hasEntry = Boolean(st?.hasEntrada)
-                      return (
-                        <SelectItem key={p.id} value={p.id}>
-                          <span className="font-mono font-semibold mr-1.5 text-teal-800">
-                            {p.codigo}
-                          </span>
-                          {p.nome}
-                          <span className="text-slate-400 text-[10px] ml-2">
-                            (
-                            {hasEntry
-                              ? `Estoque atual: ${saldo} ${p.unidade_medida}`
-                              : 'Sem entrada anterior'}
-                            )
-                          </span>
-                        </SelectItem>
-                      )
-                    })}
+                    {products.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        <span className="font-mono font-semibold mr-1.5 text-teal-800">
+                          {p.codigo}
+                        </span>
+                        {p.nome}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
-                {selectedProdForManual && (
-                  <p className="text-[11px] text-slate-500">
-                    Unidade: <strong>{selectedProdForManual.unidade_medida || 'UN'}</strong> | Saldo
-                    atual:{' '}
-                    <strong>
-                      {stockStats[selectedProdForManual.id]?.hasEntrada
-                        ? `${stockStats[selectedProdForManual.id]?.saldo} ${selectedProdForManual.unidade_medida}`
-                        : 'Nenhuma entrada anterior (0 em estoque)'}
-                    </strong>
-                  </p>
-                )}
               </div>
 
               {/* Quantidade e Motivo */}
@@ -963,7 +1261,6 @@ export default function InventoryOverview() {
                       })
                     }
                     required
-                    placeholder="Qtd."
                     className="h-9 text-xs font-bold font-mono"
                   />
                 </div>
@@ -994,8 +1291,7 @@ export default function InventoryOverview() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-slate-700">
-                    Custo Unitário (R$){' '}
-                    <span className="text-slate-400 font-normal">(opcional)</span>
+                    Custo Unitário (R$)
                   </Label>
                   <Input
                     type="number"
@@ -1027,7 +1323,7 @@ export default function InventoryOverview() {
                 </div>
               </div>
 
-              {/* NF Fornecedor e Nome do Fornecedor */}
+              {/* NF e Fornecedor */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-slate-700">
@@ -1038,7 +1334,7 @@ export default function InventoryOverview() {
                     onChange={(e) =>
                       setManualEntryForm({ ...manualEntryForm, numeroNota: e.target.value })
                     }
-                    placeholder="Ex: 94551 ou R-102"
+                    placeholder="Ex: 94551"
                     className="h-9 text-xs"
                   />
                 </div>
@@ -1050,43 +1346,10 @@ export default function InventoryOverview() {
                     onChange={(e) =>
                       setManualEntryForm({ ...manualEntryForm, fornecedor: e.target.value })
                     }
-                    placeholder="Ex: DIPROSEG SP LTDA"
+                    placeholder="Ex: Distribuidora SP"
                     className="h-9 text-xs"
                   />
                 </div>
-              </div>
-
-              {/* Checkbox: atualizar cadastro com novo custo/fornecedor */}
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-md">
-                <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-700 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={manualEntryForm.atualizarCustoCadastro}
-                    onChange={(e) =>
-                      setManualEntryForm({
-                        ...manualEntryForm,
-                        atualizarCustoCadastro: e.target.checked,
-                      })
-                    }
-                    className="h-3.5 w-3.5 rounded text-teal-600 focus:ring-teal-500"
-                  />
-                  <span>Atualizar custo unitário e fornecedor no cadastro do produto</span>
-                </label>
-              </div>
-
-              {/* Observações */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Observações adicionais
-                </Label>
-                <Textarea
-                  value={manualEntryForm.observacoes}
-                  onChange={(e) =>
-                    setManualEntryForm({ ...manualEntryForm, observacoes: e.target.value })
-                  }
-                  placeholder="Justificativa, lote, local de armazenamento..."
-                  className="text-xs min-h-[55px]"
-                />
               </div>
             </div>
 
@@ -1120,124 +1383,116 @@ export default function InventoryOverview() {
       </Dialog>
 
       {/* ======================================================== */}
-      {/* MODAL 2: MOVIMENTAÇÃO GERAL (SAÍDA OU ENTRADA RÁPIDA)   */}
+      {/* MODAL 2: TRANSFERÊNCIA MANUAL (REGRA 3)                  */}
       {/* ======================================================== */}
-      <Dialog open={movementModalOpen} onOpenChange={setMovementModalOpen}>
+      <Dialog open={transferModalOpen} onOpenChange={setTransferModalOpen}>
         <DialogContent className="max-w-md">
-          <form onSubmit={handleSaveQuickMovement}>
+          <form onSubmit={handleExecuteTransfer}>
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Boxes className="h-5 w-5 text-teal-700" />
-                Registrar Movimentação de Estoque
+              <DialogTitle className="flex items-center gap-2 text-teal-900">
+                <ArrowRightLeft className="h-5 w-5 text-teal-700" />
+                Transferência entre Estoques
               </DialogTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Movimentação permitida para gestores, coordenadores e supervisores.
+              </CardDescription>
             </DialogHeader>
 
-            <div className="space-y-4 py-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Tipo de Movimento</Label>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    type="button"
-                    variant={movData.tipo === 'entrada' ? 'default' : 'outline'}
-                    onClick={() => setMovData({ ...movData, tipo: 'entrada', motivo: 'compra' })}
-                    className={`h-9 text-xs font-medium ${
-                      movData.tipo === 'entrada'
-                        ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                        : ''
-                    }`}
-                  >
-                    <ArrowDownLeft className="mr-1.5 h-3.5 w-3.5" /> Entrada de Estoque
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={movData.tipo === 'saida' ? 'default' : 'outline'}
-                    onClick={() => setMovData({ ...movData, tipo: 'saida', motivo: 'ajuste' })}
-                    className={`h-9 text-xs font-medium ${
-                      movData.tipo === 'saida' ? 'bg-rose-700 hover:bg-rose-800 text-white' : ''
-                    }`}
-                  >
-                    <ArrowUpRight className="mr-1.5 h-3.5 w-3.5" /> Saída de Estoque
-                  </Button>
-                </div>
-              </div>
-
+            <div className="space-y-4 py-3">
+              {/* Produto */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">Produto *</Label>
                 <Select
-                  value={movData.produtoId}
-                  onValueChange={(val) => setMovData({ ...movData, produtoId: val })}
+                  value={transferForm.produtoId}
+                  onValueChange={(val) => setTransferForm({ ...transferForm, produtoId: val })}
                 >
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue placeholder="Selecione o produto..." />
                   </SelectTrigger>
                   <SelectContent className="max-h-72">
-                    {products.map((p) => {
-                      const st = stockStats[p.id]
-                      return (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.codigo} - {p.nome} (Atual: {st?.saldo ?? 0} {p.unidade_medida})
-                        </SelectItem>
-                      )
-                    })}
+                    {products.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.codigo} - {p.nome}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
 
+              {/* Origem e Destino */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">Quantidade *</Label>
-                  <Input
-                    type="number"
-                    min="1"
-                    value={movData.quantidade}
-                    onChange={(e) =>
-                      setMovData({ ...movData, quantidade: parseInt(e.target.value) || 1 })
-                    }
-                    required
-                    className="h-9 text-xs font-bold font-mono"
-                  />
+                  <Label className="text-xs font-semibold text-slate-700">Origem *</Label>
+                  <Select
+                    value={transferForm.origemId}
+                    onValueChange={(val) => setTransferForm({ ...transferForm, origemId: val })}
+                  >
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue placeholder="De..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {locations.map((loc) => (
+                        <SelectItem key={loc.id} value={loc.id}>
+                          {loc.tipo === 'central' ? '🏢 ' : '🚗 '}
+                          {loc.nome}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">Motivo *</Label>
+                  <Label className="text-xs font-semibold text-slate-700">Destino *</Label>
                   <Select
-                    value={movData.motivo}
-                    onValueChange={(val: any) => setMovData({ ...movData, motivo: val })}
+                    value={transferForm.destinoId}
+                    onValueChange={(val) => setTransferForm({ ...transferForm, destinoId: val })}
                   >
                     <SelectTrigger className="h-9 text-xs">
-                      <SelectValue />
+                      <SelectValue placeholder="Para..." />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="compra">Compra / Fornecedor</SelectItem>
-                      <SelectItem value="venda">Venda / Faturamento</SelectItem>
-                      <SelectItem value="ajuste">Ajuste de Balanço</SelectItem>
-                      <SelectItem value="perda">Perda / Avaria</SelectItem>
-                      <SelectItem value="os">Ordem de Serviço</SelectItem>
-                      <SelectItem value="producao">Produção Interna</SelectItem>
+                      {locations.map((loc) => (
+                        <SelectItem key={loc.id} value={loc.id}>
+                          {loc.tipo === 'central' ? '🏢 ' : '🚗 '}
+                          {loc.nome}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
               </div>
 
+              {/* Quantidade */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Data do Movimento</Label>
+                <Label className="text-xs font-semibold text-slate-700">
+                  Quantidade a Transferir *
+                </Label>
                 <Input
-                  type="date"
-                  value={movData.data}
-                  onChange={(e) => setMovData({ ...movData, data: e.target.value })}
-                  className="h-9 text-xs"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={transferForm.quantidade}
+                  onChange={(e) =>
+                    setTransferForm({
+                      ...transferForm,
+                      quantidade: parseInt(e.target.value) || 1,
+                    })
+                  }
+                  required
+                  className="h-9 text-xs font-mono font-bold"
                 />
               </div>
 
+              {/* Observações */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Observações / NF Fornecedor
-                </Label>
+                <Label className="text-xs font-semibold text-slate-700">Observações</Label>
                 <Textarea
-                  value={movData.observacoes}
-                  onChange={(e) => setMovData({ ...movData, observacoes: e.target.value })}
-                  placeholder="Número da NF de entrada, justificativa do ajuste..."
-                  className="text-xs min-h-[60px]"
+                  value={transferForm.observacoes}
+                  onChange={(e) =>
+                    setTransferForm({ ...transferForm, observacoes: e.target.value })
+                  }
+                  placeholder="Motivo da transferência, OS de referência..."
+                  className="text-xs min-h-[55px]"
                 />
               </div>
             </div>
@@ -1246,24 +1501,238 @@ export default function InventoryOverview() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setMovementModalOpen(false)}
-                disabled={movementSubmitting}
+                onClick={() => setTransferModalOpen(false)}
+                disabled={transferSubmitting}
               >
                 Cancelar
               </Button>
               <Button
                 type="submit"
-                disabled={movementSubmitting}
+                disabled={transferSubmitting}
                 className="bg-teal-700 hover:bg-teal-800 text-white"
               >
-                {movementSubmitting ? (
+                {transferSubmitting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  'Confirmar Movimentação'
+                  <>
+                    <ArrowRightLeft className="mr-1.5 h-3.5 w-3.5" /> Transferir Agora
+                  </>
                 )}
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ======================================================== */}
+      {/* MODAL 3: DEFINIR ESTOQUE MÍNIMO LOCAL                    */}
+      {/* ======================================================== */}
+      <Dialog open={minModalOpen} onOpenChange={setMinModalOpen}>
+        <DialogContent className="max-w-sm">
+          <form onSubmit={handleSaveMinModal}>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-slate-900 text-sm">
+                <Sliders className="h-4 w-4 text-teal-700" />
+                Configurar Estoque Mínimo no Local
+              </DialogTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Alerta de reposição quando o saldo deste carro/local ficar abaixo deste valor.
+              </CardDescription>
+            </DialogHeader>
+
+            <div className="space-y-3 py-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Localização</Label>
+                <Select
+                  value={minForm.locationId}
+                  onValueChange={(val) => setMinForm({ ...minForm, locationId: val })}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {locations.map((loc) => (
+                      <SelectItem key={loc.id} value={loc.id}>
+                        {loc.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Quantidade Mínima Requerida
+                </Label>
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={minForm.minimo}
+                  onChange={(e) =>
+                    setMinForm({ ...minForm, minimo: parseInt(e.target.value) || 0 })
+                  }
+                  required
+                  className="h-9 text-xs font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setMinModalOpen(false)}
+                disabled={minSubmitting}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={minSubmitting}
+                className="bg-teal-700 hover:bg-teal-800 text-white"
+              >
+                {minSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Salvar Mínimo'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ======================================================== */}
+      {/* MODAL 4: SOLICITAÇÕES DE MATERIAIS (REGRA 4)              */}
+      {/* ======================================================== */}
+      <Dialog open={requestsModalOpen} onOpenChange={setRequestsModalOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <FileCheck2 className="h-5 w-5 text-amber-600" />
+              Solicitações de Materiais de Ordens de Serviço
+            </DialogTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Geradas automaticamente quando propostas entram "Em Andamento". Atenda via
+              transferência do Estoque Central para o carro do técnico.
+            </CardDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2">
+            {materialRequests.length === 0 ? (
+              <p className="text-xs text-slate-400 py-6 text-center">
+                Nenhuma solicitação de material registrada.
+              </p>
+            ) : (
+              materialRequests.map((req) => {
+                const isPending = req.status === 'Pendente'
+                const isFulfilling = fulfillingRequestId === req.id
+                const itemsList = req.itens_solicitados || []
+
+                return (
+                  <Card key={req.id} className="border-slate-200">
+                    <CardContent className="p-3.5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-xs text-slate-900">
+                            {req.numero || req.id}
+                          </span>
+                          <Badge
+                            className={`text-[10px] ${
+                              isPending
+                                ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            }`}
+                          >
+                            {req.status}
+                          </Badge>
+                        </div>
+                        <span className="text-[11px] text-slate-400 font-mono">
+                          {formatDate(req.created)}
+                        </span>
+                      </div>
+
+                      <div className="text-xs text-slate-600 grid grid-cols-2 gap-2">
+                        {req.expand?.ordem_servico && (
+                          <span>
+                            OS:{' '}
+                            <strong className="text-slate-800">
+                              {req.expand.ordem_servico.numero}
+                            </strong>
+                          </span>
+                        )}
+                        {req.expand?.proposta && (
+                          <span>
+                            Proposta:{' '}
+                            <strong className="text-slate-800">{req.expand.proposta.numero}</strong>
+                          </span>
+                        )}
+                        {req.expand?.tecnico && (
+                          <span>
+                            Técnico:{' '}
+                            <strong className="text-slate-800">
+                              {req.expand.tecnico.name || req.expand.tecnico.email}
+                            </strong>
+                          </span>
+                        )}
+                        {req.expand?.localizacao_destino && (
+                          <span>
+                            Destino:{' '}
+                            <strong className="text-teal-800">
+                              {req.expand.localizacao_destino.nome}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Itens solicitados */}
+                      <div className="bg-slate-50 p-2.5 rounded border border-slate-200 text-xs">
+                        <span className="font-semibold text-slate-700 block mb-1">
+                          Materiais Requeridos:
+                        </span>
+                        <ul className="divide-y divide-slate-200/60 text-[11px]">
+                          {itemsList.map((it, idx) => (
+                            <li key={idx} className="py-1 flex items-center justify-between">
+                              <span>
+                                {it.nome} ({it.unidade || 'UN'})
+                              </span>
+                              <span className="font-mono font-bold text-slate-800">
+                                {it.quantidade} un
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      {/* Botão de Atender */}
+                      {isPending && canMoveStock && (
+                        <div className="flex justify-end pt-1">
+                          <Button
+                            size="sm"
+                            onClick={() => handleFulfillRequest(req.id)}
+                            disabled={isFulfilling}
+                            className="h-7 text-xs bg-emerald-700 hover:bg-emerald-800 text-white"
+                          >
+                            {isFulfilling ? (
+                              <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                            ) : (
+                              <Check className="h-3 w-3 mr-1" />
+                            )}
+                            Atender com Transferência do Central
+                          </Button>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button size="sm" variant="outline" onClick={() => setRequestsModalOpen(false)}>
+              Fechar
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

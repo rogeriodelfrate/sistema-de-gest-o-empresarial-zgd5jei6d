@@ -22,8 +22,8 @@ export default function StockMovements() {
     try {
       const [movsRes, prodsRes] = await Promise.all([
         pb.collection('stock_movements').getFullList<StockMovementModel>({
-          sort: '-data',
-          expand: 'produto,usuario',
+          sort: '-data,-created',
+          expand: 'produto,usuario,localizacao_origem,localizacao_destino',
         }),
         pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
       ])
@@ -122,6 +122,7 @@ export default function StockMovements() {
                   <th className="px-4 py-3">Data</th>
                   <th className="px-4 py-3">Produto</th>
                   <th className="px-4 py-3 text-center">Tipo</th>
+                  <th className="px-4 py-3 text-center">Origem / Destino</th>
                   <th className="px-4 py-3 text-center">Qtd.</th>
                   <th className="px-4 py-3 text-center">Motivo</th>
                   <th className="px-4 py-3">Responsável</th>
@@ -151,12 +152,35 @@ export default function StockMovements() {
                         </Badge>
                       )}
                     </td>
+                    <td className="px-4 py-3.5 text-center">
+                      <div className="flex flex-col items-center gap-0.5 text-[11px]">
+                        {m.expand?.localizacao_origem && (
+                          <span className="text-slate-600">
+                            De:{' '}
+                            <strong className="text-slate-800">
+                              {m.expand.localizacao_origem.nome}
+                            </strong>
+                          </span>
+                        )}
+                        {m.expand?.localizacao_destino && (
+                          <span className="text-teal-700">
+                            Para:{' '}
+                            <strong className="text-teal-900">
+                              {m.expand.localizacao_destino.nome}
+                            </strong>
+                          </span>
+                        )}
+                        {!m.expand?.localizacao_origem && !m.expand?.localizacao_destino && (
+                          <span className="text-slate-400">Estoque Geral</span>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-4 py-3.5 text-center font-bold text-slate-800 font-mono">
                       {m.quantidade} {m.expand?.produto?.unidade_medida || 'UN'}
                     </td>
                     <td className="px-4 py-3.5 text-center">
                       <span className="capitalize text-slate-600 bg-slate-100 px-2 py-0.5 rounded text-[11px]">
-                        {m.motivo}
+                        {m.motivo === 'transferencia' ? 'Transferência' : m.motivo}
                       </span>
                     </td>
                     <td className="px-4 py-3.5 text-slate-500">

@@ -24,6 +24,7 @@ import { SaveVersionConfirmDialog } from '@/components/proposals/SaveVersionConf
 import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
 import { ProposalVersionHistoryDialog } from '@/components/proposals/ProposalVersionHistoryDialog'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
+import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'
 import {
   saveProposalVersionSnapshot,
   createProposalVariation,
@@ -1095,6 +1096,20 @@ export default function ProposalForm() {
             description: finErr?.message || 'Não foi possível gerar as parcelas automaticamente.',
             variant: 'destructive',
           })
+        }
+      } else if (formData.status === 'Em Andamento') {
+        // Regra do Usuário: gerar OS e solicitação de materiais quando proposta estiver Em Andamento
+        try {
+          const osResult = await handleProposalMovedToEmAndamento(
+            savedProposal,
+            user ? { id: user.id, name: user.name } : undefined,
+          )
+          toast({
+            title: 'Status em Andamento!',
+            description: osResult.message,
+          })
+        } catch (osErr: any) {
+          console.error('Erro ao gerar OS/Solicitação de Materiais:', osErr)
         }
       }
 

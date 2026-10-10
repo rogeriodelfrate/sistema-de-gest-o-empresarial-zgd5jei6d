@@ -408,17 +408,63 @@ export interface DocTemplateModel extends RecordModel {
   ativo_padrao?: boolean
 }
 
+export interface StockLocationModel extends RecordModel {
+  nome: string
+  tipo: 'central' | 'veiculo' | 'tecnico' | 'outro'
+  responsavel_tecnico?: string
+  veiculo_placa?: string
+  descricao?: string
+  ativo?: boolean
+  minimos_config?: Record<string, number> // map produtoId -> saldo_minimo
+  expand?: {
+    responsavel_tecnico?: { id: string; name?: string; email: string }
+  }
+}
+
+export interface MaterialRequestItem {
+  produtoId: string
+  nome: string
+  quantidade: number
+  unidade?: string
+  atendido?: boolean
+  quantidade_atendida?: number
+}
+
+export interface MaterialRequestModel extends RecordModel {
+  numero?: string
+  ordem_servico?: string
+  proposta?: string
+  tecnico?: string
+  localizacao_destino?: string
+  status: 'Pendente' | 'Atendida' | 'Cancelada' | 'Atendida Parcial'
+  itens_solicitados?: MaterialRequestItem[]
+  observacoes?: string
+  atendido_por?: string
+  data_atendimento?: string
+  expand?: {
+    ordem_servico?: ServiceOrderModel
+    proposta?: ProposalModel
+    tecnico?: { id: string; name?: string; email: string }
+    localizacao_destino?: StockLocationModel
+    atendido_por?: { id: string; name?: string; email: string }
+  }
+}
+
 export interface StockMovementModel extends RecordModel {
   produto: string
   tipo: 'entrada' | 'saida'
   quantidade: number
-  motivo: 'venda' | 'compra' | 'ajuste' | 'perda' | 'os' | 'producao'
+  motivo: 'venda' | 'compra' | 'ajuste' | 'perda' | 'os' | 'producao' | 'transferencia'
   data: string
   observacoes?: string
   usuario?: string
+  localizacao_origem?: string
+  localizacao_destino?: string
   expand?: {
     produto?: ProductModel
     usuario?: { name?: string; email?: string }
+    localizacao_origem?: StockLocationModel
+    localizacao_destino?: StockLocationModel
   }
 }
 
@@ -666,9 +712,11 @@ export interface ServiceOrderModel extends RecordModel {
   // 6. Conclusão da atividade e pendências
   status_conclusao?: OSStatusConclusao
   pendencias_descricao?: string
+  proposta_origem?: string
   expand?: {
     cliente?: CustomerModel
     responsavel?: { name?: string; email?: string }
+    proposta_origem?: ProposalModel
   }
 }
 

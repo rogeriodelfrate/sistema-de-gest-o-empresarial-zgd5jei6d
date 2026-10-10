@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-10T10:56:08.976Z",
+  "generatedAt": "2026-10-10T11:13:45.003Z",
   "collections": [
     {
       "name": "users",
@@ -624,6 +624,20 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "localizacao_origem",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "stock_locations"
+        },
+        {
+          "name": "localizacao_destino",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "stock_locations"
         }
       ],
       "indexes": [
@@ -1493,6 +1507,13 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "proposta_origem",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "proposals"
         }
       ],
       "indexes": [
@@ -3984,6 +4005,180 @@
         "CREATE INDEX idx_nfe_links_cnpj_code ON nfe_item_links (supplier_cnpj, supplier_product_code)",
         "CREATE INDEX idx_nfe_links_prod ON nfe_item_links (product)",
         "CREATE INDEX idx_nfe_links_desc ON nfe_item_links (supplier_description_normalized)"
+      ]
+    },
+    {
+      "name": "stock_locations",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["central", "veiculo", "tecnico", "outro"]
+        },
+        {
+          "name": "responsavel_tecnico",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "veiculo_placa",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "minimos_config",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_stock_loc_tipo ON stock_locations (tipo)",
+        "CREATE INDEX idx_stock_loc_resp ON stock_locations (responsavel_tecnico)"
+      ]
+    },
+    {
+      "name": "material_requests",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "numero",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ordem_servico",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "service_orders"
+        },
+        {
+          "name": "proposta",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "proposals"
+        },
+        {
+          "name": "tecnico",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "localizacao_destino",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "stock_locations"
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["Pendente", "Atendida", "Cancelada", "Atendida Parcial"]
+        },
+        {
+          "name": "itens_solicitados",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "atendido_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "data_atendimento",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_mat_req_os ON material_requests (ordem_servico)",
+        "CREATE INDEX idx_mat_req_prop ON material_requests (proposta)",
+        "CREATE INDEX idx_mat_req_tec ON material_requests (tecnico)",
+        "CREATE INDEX idx_mat_req_status ON material_requests (status)"
       ]
     }
   ]

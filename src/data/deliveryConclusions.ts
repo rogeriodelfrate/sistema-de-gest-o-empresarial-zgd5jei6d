@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-92',
+    version: 'v0.0.92',
+    title: 'Estoque Multi-Localização',
+    conclusion:
+      'Implementado o controle de Estoque Multi-Localização com Estoque Central e estoque móvel para cada carro de técnico. Todas as entradas ocorrem prioritariamente no Central; criada a permissão granular "Movimentar Estoque" para transferências manuais por gestores e supervisores; baixa de materiais pela OS deduz diretamente do carro do técnico com alerta de nível mínimo e fallback no Central caso não haja saldo. Propostas aceitas ao mudarem para "Em Andamento" geram automaticamente a OS de instalação com Solicitação de Materiais correspondente para abastecimento do técnico.',
+    date: '2025-05-19',
+    category: 'Estoque Multi-Localização',
+  },
+  {
     id: 'v0-0-91',
     version: 'v0.0.91',
     title: 'Estabilidade do player de voz',
@@ -181,5 +190,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '18 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.91'
+export const LAST_DELIVERY_UPDATE = '19 de maio de 2025'
+export const CURRENT_BUILD_VERSION = 'v0.0.92'

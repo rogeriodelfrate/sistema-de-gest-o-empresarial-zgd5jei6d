@@ -66,6 +66,7 @@ import {
 } from 'lucide-react'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
+import { getTechnicianLocation, getCentralStockLocation } from '@/services/stockLocationService'
 
 interface OSItem {
   id?: string
@@ -663,7 +664,27 @@ export default function ServiceOrderForm() {
         for (const o of old) await pb.collection('service_order_items').delete(o.id)
       }
 
-      // Gravar itens da OS e se for produto físico, dar baixa no estoque
+      // Regra 2 & Requisito Técnico:
+      // "Quando o técnico fizer a baixa do material ou de equipamentos isso contabiliza no estoque gerando um alerta de estoque mínimo,
+      // pois os técnicos deverão ter sempre alguns materiais em seu poder.
+      // Baixa de materiais pela OS do técnico deduz do estoque do carro do técnico (não do Central), salvo se o carro não tiver saldo — nesse caso avisar e permitir baixa do Central com registro."
+
+      // 1. Identificar localização do técnico responsável
+      let tecnicoLoc = responsavel ? await getTechnicianLocation(responsavel) : null
+      if (!tecnicoLoc && user?.id) {
+        tecnicoLoc = await getTechnicianLocation(user.id)
+      }
+      const centralLoc = await getCentralStockLocation()
+
+      // Buscar todos os movimentos existentes para apurar saldo real no carro do técnico
+      let tecMovements: any[] = []
+      if (tecnicoLoc) {
+        tecMovements = await pb.collection('stock_movements').getFullList({
+          filter: `localizacao_origem = "${tecnicoLoc.id}" || localizacao_destino = "${tecnicoLoc.id}"`,
+        })
+      }
+
+      // Gravar itens da OS e processar baixa com multi-localização
       for (const it of items) {
         await pb.collection('service_order_items').create({
           os: osId,
@@ -678,13 +699,44 @@ export default function ServiceOrderForm() {
         // Dar baixa no estoque se for item do tipo produto
         if (it.tipo === 'produto' && it.produtoId) {
           try {
+            // Calcular saldo desse produto no carro do técnico
+            let saldoNoCarro = 0
+            if (tecnicoLoc) {
+              tecMovements.forEach((m) => {
+                if (m.produto === it.produtoId) {
+                  if (m.localizacao_destino === tecnicoLoc!.id)
+                    saldoNoCarro += Number(m.quantidade) || 0
+                  if (m.localizacao_origem === tecnicoLoc!.id)
+                    saldoNoCarro -= Number(m.quantidade) || 0
+                }
+              })
+            }
+
+            let locOrigemBaixa = tecnicoLoc?.id || centralLoc?.id || null
+            let obsBaixa = `Baixa de material OS ${numero}`
+
+            if (tecnicoLoc && saldoNoCarro >= it.quantidade) {
+              // Deduz do carro do técnico
+              locOrigemBaixa = tecnicoLoc.id
+              obsBaixa = `Baixa de material OS ${numero} (Estoque Carro: ${tecnicoLoc.nome})`
+            } else if (tecnicoLoc && saldoNoCarro < it.quantidade) {
+              // Carro sem saldo suficiente: baixa de fallback no Estoque Central com registro explícito
+              locOrigemBaixa = centralLoc?.id || tecnicoLoc.id
+              obsBaixa = `Baixa OS ${numero} (Fallback Estoque Central — Saldo no ${tecnicoLoc.nome}: ${saldoNoCarro} un)`
+              toast({
+                title: 'Alerta de Baixa no Estoque Central',
+                description: `O ${tecnicoLoc.nome} possuía apenas ${saldoNoCarro} un de "${it.nome}". A baixa de ${it.quantidade} un foi direcionada ao Estoque Central.`,
+              })
+            }
+
             await pb.collection('stock_movements').create({
               produto: it.produtoId,
               tipo: 'saida',
               quantidade: it.quantidade,
               motivo: 'os',
               data: new Date().toISOString(),
-              observacoes: `Baixa automática gerada pela OS ${numero}`,
+              localizacao_origem: locOrigemBaixa,
+              observacoes: obsBaixa,
               usuario: user?.id || null,
             })
           } catch (stkErr) {

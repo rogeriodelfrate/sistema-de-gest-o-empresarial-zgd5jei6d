@@ -11,6 +11,7 @@ import {
 } from '@/types/erp'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
+import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -128,6 +129,24 @@ export default function ProposalsList() {
         } else {
           toast({
             title: 'Status atualizado para Aceita',
+          })
+        }
+      } else if (newStatus === 'Em Andamento') {
+        // Regra do Usuário: "Nesse caso a OS deve ser gerada quando o status da proposta mudar para 'em andamento', gerando assim uma solicitação de materiais"
+        try {
+          const osResult = await handleProposalMovedToEmAndamento(
+            updated,
+            user ? { id: user.id, name: user.name } : undefined,
+          )
+          toast({
+            title: 'Status em Andamento!',
+            description: osResult.message,
+          })
+        } catch (osErr: any) {
+          console.error('Erro ao gerar OS/Solicitação de Materiais:', osErr)
+          toast({
+            title: 'Status atualizado para "Em Andamento"',
+            description: osErr?.message ? `Aviso: ${osErr.message}` : undefined,
           })
         }
       } else {
