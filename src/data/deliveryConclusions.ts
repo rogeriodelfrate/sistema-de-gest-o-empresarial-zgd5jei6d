@@ -9,11 +9,20 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-111',
+    version: 'v0.0.111',
+    title: 'Assistente IA: Remoção de Atalhos Fixos de Exemplo e Interface de Chat Limpa',
+    conclusion:
+      'Atendendo ao feedback do usuário, foram removidas todas as abas e atalhos rápidos fixos que continham o exemplo da entrega anterior (referências específicas a FM Logística, Área Mars, 16 câmeras, DVR, fontes e cabeamento). A tela do Assistente IA (src/pages/assistant/AssistantPage.tsx) foi completamente liberada como um chat limpo e dinâmico, permitindo a criação de propostas e comandos operacionais livres para qualquer cliente do cadastro com itens reais do catálogo. A definição do agente erp-assistant no backend foi atualizada com prompt e FAQs 100% genéricos, e a versão 0.0.111 foi sincronizada em todos os pontos do build e PWA.',
+    date: '2025-05-25',
+    category: 'IA & Automação ERP',
+  },
+  {
     id: 'v0-0-110',
     version: 'v0.0.110',
     title: 'Assistente de IA Nativo do Sistema (Skip Cloud Agent) e Ciclo Operacional Completo',
     conclusion:
-      'Implantado o Assistente Inteligente de IA integrado nativamente ao Skip Cloud ($ai.agents.define com tier fast, tools nas coleções e memória própria com FAQ/regras de negócio do ERP). O assistente executa o ciclo operacional solicitado em linguagem natural: (1) criação de propostas com busca de clientes e itens do catálogo real, estruturação de ambientes, quantitativos e nascimento como Rascunho; (2) envio transacional por e-mail com o link público de aprovação interativa (/proposta/:token) e atualização de status; (3) avanço de status de propostas com respeito estrito à indicação de técnico responsável ao passar para "Em Andamento" (gerando Ordem de Serviço e Solicitação de Materiais sem pular conferências); e (4) emissão fiscal da NFS-e/NF-e via integração Focus NFe para a fatura gerada no aceite com auditoria e confirmação prévia com o usuário. A interface de chat foi posicionada no menu lateral e drawer mobile imediatamente antes de "Sobre o Sistema", com suporte completo a comandos rápidos e histórico de conversas.',
+      'Implantado o Assistente Inteligente de IA integrado nativamente ao Skip Cloud ($ai.agents.define com tier fast, tools nas coleções e memória própria com FAQ/regras de negócio do ERP). O assistente executa o ciclo operacional solicitado em linguagem natural: (1) criação de propostas com busca de clientes e itens do catálogo real, estruturação de ambientes, quantitativos e nascimento como Rascunho; (2) envio transacional por e-mail com o link público de aprovação interativa (/proposta/:token) e atualização de status; (3) avanço de status de propostas com respeito estrito à indicação de técnico responsável ao passar para "Em Andamento" (gerando Ordem de Serviço e Solicitação de Materiais sem pular conferências); e (4) emissão fiscal da NFS-e/NF-e via integração Focus NFe para a fatura gerada no aceite com auditoria e confirmação prévia com o usuário.',
     date: '2025-05-25',
     category: 'IA & Automação ERP',
   },
@@ -325,5 +334,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '25 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.110'
+export const LAST_DELIVERY_UPDATE = '09 de março de 2025'
+export const CURRENT_BUILD_VERSION = 'v0.0.111'

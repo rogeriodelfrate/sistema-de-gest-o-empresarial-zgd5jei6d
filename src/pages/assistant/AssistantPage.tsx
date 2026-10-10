@@ -3,17 +3,10 @@ import { Link } from 'react-router-dom'
 import {
   Bot,
   Send,
-  Sparkles,
-  FileText,
-  Mail,
-  Receipt,
-  UserCheck,
   CheckCircle2,
   AlertCircle,
   ExternalLink,
   Loader2,
-  RefreshCw,
-  PlusCircle,
   ChevronRight,
   Info,
 } from 'lucide-react'
@@ -62,12 +55,12 @@ export function AssistantPage() {
       content: `Olá, **${user?.name || 'Operador'}**! Sou o **Assistente Inteligente do Mini-ERP RD**.
 Posso executar ações operacionais completas no sistema para você em linguagem natural:
 
-1. **Criar Propostas Comerciais** (ex.: *"Criar uma proposta para o cliente FM Logística na área Mars com 16 câmeras, 16 fontes, um gravador DVR e cabeamento/infraestrutura"*).
+1. **Criar Propostas Comerciais** (ex.: *"Criar uma proposta comercial para o cliente..."*).
 2. **Enviar Proposta por E-mail** com o link público de aprovação interativa.
-3. **Avançar Status de Proposta** (com indicação do técnico de instalação para gerar a OS).
-4. **Emitir Nota Fiscal (NFS-e)** via integração Focus NFe após o aceite.
+3. **Avançar Status de Proposta** (com indicação do técnico de instalação para formalizar a OS e estoque).
+4. **Emitir Nota Fiscal (NFS-e/NF-e)** via integração Focus NFe após o aceite.
 
-Como posso ajudar hoje?`,
+Digite sua solicitação ou dúvida abaixo:`,
       created: new Date().toISOString(),
     },
   ])
@@ -148,7 +141,6 @@ Como posso ajudar hoje?`,
     const lower = msg.toLowerCase()
 
     // 1. Interceptação / Execução Direta: COMANDO DE CRIAR PROPOSTA
-    // Exemplo do usuário: "criar uma proposta para o cliente FM Logística na área Mars com 16 câmeras..."
     if (
       lower.includes('criar proposta') ||
       lower.includes('criar uma proposta') ||
@@ -280,7 +272,7 @@ Como posso ajudar hoje?`,
           {
             id: 'err_' + Date.now(),
             role: 'assistant',
-            content: `Desculpe, ocorreu uma instabilidade temporária ao consultar o agente de IA: ${fallbackErr?.message || String(fallbackErr)}. Você pode tentar novamente ou acionar os botões de atalho rápido abaixo.`,
+            content: `Desculpe, ocorreu uma instabilidade temporária ao consultar o agente de IA: ${fallbackErr?.message || String(fallbackErr)}. Você pode tentar novamente digitando sua solicitação.`,
             created: new Date().toISOString(),
           },
         ])
@@ -294,17 +286,23 @@ Como posso ajudar hoje?`,
 
   // Ação 1: Criar Proposta
   const handleActionCreateProposal = async (command: string) => {
-    // Extrai cliente (ex: FM Logística, FM Logistic)
-    let customerName = 'FM Logística'
-    if (command.toLowerCase().includes('fm log')) {
-      customerName = 'FM'
+    // Extrai cliente especificado pelo usuário na mensagem
+    let customerName = ''
+    const match = command.match(/cliente\s+([A-Za-z0-9À-ÿ\s]+?)(?=\s+(na|no|com|em|para|$))/i)
+    if (match && match[1]) {
+      customerName = match[1].trim()
     } else {
-      const match = command.match(/cliente\s+([A-Za-z0-9À-ÿ\s]+?)(?=\s+(na|no|com|em|para|$))/i)
-      if (match && match[1]) customerName = match[1].trim()
+      // Tenta capturar após "para "
+      const paraMatch = command.match(
+        /para\s+(?:o\s+|a\s+)?([A-Za-z0-9À-ÿ\s]+?)(?=\s+(?:na|no|com|em|área|area|ambiente|$))/i,
+      )
+      if (paraMatch && paraMatch[1]) {
+        customerName = paraMatch[1].trim()
+      }
     }
 
-    // Extrai ambiente (ex: Mars)
-    let environmentName = 'Área Mars'
+    // Extrai ambiente se mencionado
+    let environmentName = 'Geral'
     const envMatch = command.match(
       /(?:área|area|ambiente)\s+([A-Za-z0-9À-ÿ\s]+?)(?=\s+(com|para|e|$))/i,
     )
@@ -312,40 +310,58 @@ Como posso ajudar hoje?`,
       environmentName = envMatch[1].trim()
     }
 
-    // Itens padrão solicitados pelo usuário se for o caso real
-    const items = [
-      {
-        query: 'câmera',
-        quantity: 16,
-        tipo: 'produto' as const,
-        nome_customizado: 'Câmera Bullet Full HD Infravermelho 30m',
-      },
-      {
-        query: 'fonte',
-        quantity: 16,
-        tipo: 'produto' as const,
-        nome_customizado: 'Fonte de Alimentação Chaveada 12V 2A',
-      },
-      {
-        query: 'gravador',
-        quantity: 1,
-        tipo: 'produto' as const,
-        nome_customizado: 'Gravador Digital de Vídeo DVR / NVD Intelbras 16 Canais',
-      },
-      {
-        query: 'cabo',
-        quantity: 300,
-        tipo: 'produto' as const,
-        nome_customizado: 'Cabo de Rede UTP Cat5e Homologado Anatel (metros)',
-      },
-      {
+    // Se o usuário não informou o cliente, pede esclarecimento
+    if (!customerName) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: 'bot_' + Date.now(),
+          role: 'assistant',
+          content:
+            'Para qual cliente você deseja criar a proposta comercial? Por favor informe o nome ou razão social do cliente (ex: *"Criar proposta para o cliente [Nome]"*).',
+          created: new Date().toISOString(),
+        },
+      ])
+      return
+    }
+
+    // Itens dinâmicos: verifica se o usuário mencionou termos no comando
+    const items: Array<{
+      query: string
+      quantity: number
+      tipo?: 'produto' | 'servico'
+      nome_customizado?: string
+      preco_unitario?: number
+    }> = []
+
+    // Procura por quantidades e termos genéricos mencionados na mensagem
+    const regexItem = /(\d+)\s+([A-Za-z0-9À-ÿ\s]+?)(?:,|e|\.|$)/gi
+    let matchItem
+    while ((matchItem = regexItem.exec(command)) !== null) {
+      const q = parseInt(matchItem[1], 10)
+      const desc = matchItem[2].trim()
+      if (
+        desc &&
+        desc.length > 2 &&
+        !['dias', 'horas', 'meses', 'parcelas'].includes(desc.toLowerCase())
+      ) {
+        items.push({
+          query: desc,
+          quantity: q > 0 ? q : 1,
+          nome_customizado: desc,
+        })
+      }
+    }
+
+    // Se nenhum item foi extraído diretamente pelo regex, cria uma proposta inicial com item padrão de serviço técnico
+    if (items.length === 0) {
+      items.push({
         query: 'instalação',
         quantity: 1,
-        tipo: 'servico' as const,
-        preco_unitario: 2400,
-        nome_customizado: 'Serviço de Infraestrutura, Passagem de Cabos e Instalação',
-      },
-    ]
+        tipo: 'servico',
+        nome_customizado: 'Serviço de Instalação e Adequação Técnica',
+      })
+    }
 
     toast({
       title: 'Assistente processando...',
@@ -356,7 +372,7 @@ Como posso ajudar hoje?`,
       customerQuery: customerName,
       environmentName,
       items,
-      observacoes: `Proposta gerada automaticamente via Assistente IA a partir do comando: "${command}".`,
+      observacoes: `Proposta gerada via Assistente IA a partir da solicitação: "${command}".`,
       userId: user?.id,
     })
 
@@ -372,11 +388,11 @@ Como posso ajudar hoje?`,
 - **Cliente:** ${customerName}
 - **Ambiente:** ${environmentName}
 - **Status Inicial:** Rascunho
-- **Itens Vinculados:** ${result.data.itemCount} itens (16 Câmeras Full HD, 16 Fontes 12V, 1 Gravador DVR, 300m Cabos e Serviço de Infraestrutura)
+- **Itens Vinculados:** ${result.data.itemCount} item(ns)
 - **Valor Total:** **${valorFmt}**
 - **Link Público:** Gerado com segurança para aprovação digital.
 
-Você pode enviar agora por e-mail ou avançar o status:`,
+Você pode abrir a proposta para complementar itens, enviar agora por e-mail ou avançar o status:`,
           actionPreview: {
             type: 'proposal_created',
             data: prop,
@@ -653,60 +669,6 @@ Você pode enviar agora por e-mail ou avançar o status:`,
         </div>
       </div>
 
-      {/* Atalhos de Comandos Rápidos */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
-        <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0 flex items-center gap-1">
-          <Sparkles className="h-3 w-3 text-amber-500" /> Ações Rápidas:
-        </span>
-        <Button
-          variant="outline"
-          size="sm"
-          className="text-xs shrink-0 border-teal-200 bg-teal-50/50 hover:bg-teal-100 text-teal-900 font-medium h-7"
-          onClick={() =>
-            handleSendMessage(
-              'Criar uma proposta para o cliente FM Logística na área Mars com 16 câmeras, 16 fontes, um gravador DVR e o cabeamento e a infraestrutura',
-            )
-          }
-        >
-          <FileText className="mr-1 h-3 w-3 text-teal-600" />
-          Criar Proposta FM Logística (Mars)
-        </Button>
-
-        <Button
-          variant="outline"
-          size="sm"
-          className="text-xs shrink-0 border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium h-7"
-          onClick={() =>
-            handleSendMessage('Enviar a última proposta comercial por e-mail para o cliente')
-          }
-        >
-          <Mail className="mr-1 h-3 w-3 text-slate-500" />
-          Enviar Proposta por E-mail
-        </Button>
-
-        <Button
-          variant="outline"
-          size="sm"
-          className="text-xs shrink-0 border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium h-7"
-          onClick={() =>
-            handleSendMessage('Mudar status da proposta para Em Andamento indicando o técnico')
-          }
-        >
-          <UserCheck className="mr-1 h-3 w-3 text-slate-500" />
-          Avançar para Em Andamento (OS)
-        </Button>
-
-        <Button
-          variant="outline"
-          size="sm"
-          className="text-xs shrink-0 border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium h-7"
-          onClick={() => handleSendMessage('Emitir nota fiscal para a fatura pendente')}
-        >
-          <Receipt className="mr-1 h-3 w-3 text-slate-500" />
-          Emitir Nota Fiscal (Focus NFe)
-        </Button>
-      </div>
-
       {/* Caixa de Diálogo de Confirmação Prévia (Segurança de Ações Irreversíveis) */}
       {pendingConfirmAction && (
         <Card className="border-amber-300 bg-amber-50/90 shadow-sm animate-in fade-in duration-200">
@@ -849,7 +811,7 @@ Você pode enviar agora por e-mail ou avançar o status:`,
             <Input
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
-              placeholder="Digite o comando para o assistente (ex.: criar proposta para FM Logística...)"
+              placeholder="Digite sua solicitação para o assistente (ex.: criar proposta, enviar e-mail, emitir nota...)"
               className="text-xs h-10 border-slate-300 focus-visible:ring-teal-600"
               disabled={loading}
             />
@@ -871,7 +833,7 @@ Você pode enviar agora por e-mail ou avançar o status:`,
             <span className="flex items-center gap-1">
               <Info className="h-3 w-3" /> O assistente respeita as permissões do usuário logado.
             </span>
-            <span>Skip Cloud AI Agent v0.0.110</span>
+            <span>Skip Cloud AI Agent v0.0.111</span>
           </div>
         </div>
       </Card>

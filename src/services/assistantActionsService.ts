@@ -5,8 +5,8 @@ import { handleProposalMovedToEmAndamento } from '@/services/stockLocationServic
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
 
 export interface CreateProposalFromAssistantParams {
-  customerQuery: string // ex: "FM Logística"
-  environmentName?: string // ex: "Mars"
+  customerQuery: string
+  environmentName?: string
   items: Array<{
     query: string // ex: "câmera", "DVR", "fonte"
     quantity: number
