@@ -114,9 +114,9 @@ export async function createProposalFromAssistant(
     const selectedCustomer = customers[0]
     const customerDisplayName = selectedCustomer.nome_fantasia || selectedCustomer.nome_razao
 
-    // 2. Buscar itens no catálogo de produtos e serviços
+    // 2. Buscar itens no catálogo de produtos e serviços (coleção usa 'status = "Ativo"')
     const allProducts = await pb.collection('products').getFullList<ProductModel>({
-      filter: 'ativo = true',
+      filter: "status = 'Ativo'",
       sort: 'nome',
     })
 
@@ -180,14 +180,18 @@ export async function createProposalFromAssistant(
     // 3. Obter próximo número sequencial de proposta (ex: 264/26)
     const nextNumber = await getNextProposalNumber()
 
+    // Validade calculada como data ISO YYYY-MM-DD (o PocketBase armazena campo "validade" do tipo date)
+    const validadeDate = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    const dataHoje = new Date().toISOString().slice(0, 10)
+
     // 4. Criar o orçamento (quotes) e seus itens (quote_items)
     const quotePayload = {
       numero: nextNumber,
       versao: '1.0',
       cliente: selectedCustomer.id,
       ambiente: environmentName,
-      data_emissao: new Date().toISOString().slice(0, 10),
-      validade: 15,
+      data_emissao: dataHoje,
+      validade: validadeDate,
       status: 'Rascunho',
       observacoes: observacoes || 'Proposta elaborada com auxílio do Assistente de IA.',
       meios_pagamento: ['Boleto Bancário', 'PIX'],
@@ -196,23 +200,41 @@ export async function createProposalFromAssistant(
       prazo_execucao: '10 a 15 dias úteis',
     }
 
-    const createdQuote = await pb.collection('quotes').create(quotePayload)
+    let createdQuote: any
+    try {
+      createdQuote = await pb.collection('quotes').create(quotePayload)
+    } catch (quoteErr: any) {
+      console.error('Falha ao criar registro em quotes:', quoteErr)
+      const detail = quoteErr?.data?.data
+        ? Object.entries(quoteErr.data.data)
+            .map(([k, v]: [string, any]) => `${k}: ${v?.message || JSON.stringify(v)}`)
+            .join('; ')
+        : quoteErr?.message || String(quoteErr)
+      return {
+        ok: false,
+        message: `Falha ao salvar orçamento base (quotes): ${detail}`,
+      }
+    }
 
     // Criar os quote_items vinculados
     for (const item of builtItems) {
-      await pb.collection('quote_items').create({
-        orcamento: createdQuote.id,
-        ambiente: environmentName,
-        grupo_nome: environmentName,
-        sistema_nome: 'Segurança & Infraestrutura',
-        produto: item.produtoId,
-        nome_item: item.nome,
-        quantidade: item.quantidade,
-        preco_unitario: item.preco,
-        desconto_percentual: 0,
-        subtotal: item.subtotal,
-        tipo_item: item.tipo,
-      })
+      try {
+        await pb.collection('quote_items').create({
+          orcamento: createdQuote.id,
+          ambiente: environmentName,
+          grupo_nome: environmentName,
+          sistema_nome: 'Segurança & Infraestrutura',
+          produto: item.produtoId,
+          nome_item: item.nome,
+          quantidade: item.quantidade,
+          preco_unitario: item.preco,
+          desconto_percentual: 0,
+          subtotal: item.subtotal,
+          tipo_item: item.tipo,
+        })
+      } catch (itemErr: any) {
+        console.warn('Aviso ao criar quote_item individual:', itemErr)
+      }
     }
 
     // 5. Criar a Proposta Comercial em status "Rascunho" com public_token
@@ -227,8 +249,8 @@ export async function createProposalFromAssistant(
       cliente: selectedCustomer.id,
       descricao: `Projeto ${environmentName} - ${customerDisplayName}`,
       valor: totalGeral,
-      data: new Date().toISOString().slice(0, 10),
-      validade: 15,
+      data: dataHoje,
+      validade: validadeDate,
       status: 'Rascunho',
       orcamento_origem: createdQuote.id,
       vendedor: userId || null,
@@ -250,7 +272,21 @@ export async function createProposalFromAssistant(
       ],
     }
 
-    const createdProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload)
+    let createdProposal: ProposalModel
+    try {
+      createdProposal = await pb.collection('proposals').create<ProposalModel>(proposalPayload)
+    } catch (proposalErr: any) {
+      console.error('Falha ao criar registro em proposals:', proposalErr)
+      const detail = proposalErr?.data?.data
+        ? Object.entries(proposalErr.data.data)
+            .map(([k, v]: [string, any]) => `${k}: ${v?.message || JSON.stringify(v)}`)
+            .join('; ')
+        : proposalErr?.message || String(proposalErr)
+      return {
+        ok: false,
+        message: `Falha ao salvar proposta comercial (proposals): ${detail}`,
+      }
+    }
 
     return {
       ok: true,
@@ -267,9 +303,18 @@ export async function createProposalFromAssistant(
     }
   } catch (err: any) {
     console.error('Falha ao criar proposta via assistente:', err)
+    const detailedMessage =
+      err?.data?.data && typeof err.data.data === 'object'
+        ? Object.entries(err.data.data)
+            .map(
+              ([field, item]: [string, any]) =>
+                `${field}: ${item?.message || JSON.stringify(item)}`,
+            )
+            .join('; ')
+        : err?.data?.message || err?.message || String(err)
     return {
       ok: false,
-      message: 'Erro ao gerar proposta comercial: ' + (err?.message || String(err)),
+      message: 'Erro detalhado ao gerar proposta comercial: ' + detailedMessage,
     }
   }
 }

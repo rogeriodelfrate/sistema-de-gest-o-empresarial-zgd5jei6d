@@ -94,17 +94,16 @@ Digite sua solicitação ou dúvida abaixo:`,
     const loadSupportData = async () => {
       try {
         const usersList = await pb.collection('users').getFullList<UserModel>({
-          filter: 'ativo = true',
           sort: 'name',
         })
         const techs = usersList.filter(
           (u) =>
             u.role === 'tecnico' ||
-            u.cargo?.toLowerCase().includes('técnico') ||
-            u.cargo?.toLowerCase().includes('tecnico') ||
-            u.cargo?.toLowerCase().includes('instalador') ||
-            u.name.toLowerCase().includes('rogério') ||
-            u.name.toLowerCase().includes('eduardo'),
+            (u as any).cargo?.toLowerCase().includes('técnico') ||
+            (u as any).cargo?.toLowerCase().includes('tecnico') ||
+            (u as any).cargo?.toLowerCase().includes('instalador') ||
+            u.name?.toLowerCase().includes('rogério') ||
+            u.name?.toLowerCase().includes('eduardo'),
         )
         setTechnicians(techs.length > 0 ? techs : usersList)
         if (techs.length > 0) setSelectedTechId(techs[0].id)
@@ -408,7 +407,7 @@ Você pode abrir a proposta para complementar itens, enviar agora por e-mail ou 
         {
           id: 'res_' + Date.now(),
           role: 'assistant',
-          content: `⚠️ Não foi possível criar a proposta automaticamente: ${result.message}`,
+          content: `⚠️ Não foi possível criar a proposta comercial automaticamente:\n\n**Motivo:** ${result.message}\n\n*Dica: Verifique se o cliente está cadastrado em Clientes e se os campos obrigatórios estão preenchidos.*`,
           created: new Date().toISOString(),
         },
       ])
@@ -833,7 +832,7 @@ Você pode abrir a proposta para complementar itens, enviar agora por e-mail ou 
             <span className="flex items-center gap-1">
               <Info className="h-3 w-3" /> O assistente respeita as permissões do usuário logado.
             </span>
-            <span>Skip Cloud AI Agent v0.0.113</span>
+            <span>Skip Cloud AI Agent v0.0.114</span>
           </div>
         </div>
       </Card>

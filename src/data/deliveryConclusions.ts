@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-114',
+    version: 'v0.0.114',
+    title: 'Correção da Criação de Proposta no Assistente IA (Validade e Status de Produtos)',
+    conclusion:
+      'Solucionada a falha que impedia o Assistente IA de gerar propostas comerciais (como no comando "criar uma proposta para o cliente Condomínio Brás F2"). Em assistantActionsService.ts, corrigido o envio do campo "validade" nos registros de quotes e proposals, que recebia um número inteiro (15) em vez de data no formato ISO YYYY-MM-DD exigida pelo esquema do banco (DateField), o que causava erro HTTP 400. Corrigido o filtro de catálogo em products de "ativo = true" (campo inexistente) para "status = \'Ativo\'". Mensagens de erro no chat do assistente foram detalhadas com o retorno real da API para qualquer falha residual. A definição do agente erp-assistant foi reforçada via migration com os tipos estritos de dados e regras de gravação. Sincronização de versão v0.0.114 efetuada em todos os pontos do build e PWA.',
+    date: '2026-10-10',
+    category: 'IA & Automação ERP',
+  },
+  {
     id: 'v0-0-113',
     version: 'v0.0.113',
     title: 'Correção da Busca de Clientes no Assistente IA e Busca Tolerante',
@@ -353,4 +362,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '10 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.113'
+export const CURRENT_BUILD_VERSION = 'v0.0.114'
