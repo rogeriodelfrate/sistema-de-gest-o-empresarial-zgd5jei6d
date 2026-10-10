@@ -25,7 +25,12 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { BUILD_INFO, forceAppUpdate } from '@/lib/pwa-register'
+import {
+  BUILD_INFO,
+  forceAppUpdate,
+  fetchRemoteVersion,
+  type RemoteVersionInfo,
+} from '@/lib/pwa-register'
 import { detectDeviceAndBrowser } from '@/lib/pwa-device'
 import { formatDateTime } from '@/lib/formatters'
 import { rdLogoUrl } from '@/assets/logo'
@@ -48,6 +53,7 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
   const [swStatus, setSwStatus] = useState<'checking' | 'active' | 'installing' | 'unsupported'>(
     'checking',
   )
+  const [serverVersionInfo, setServerVersionInfo] = useState<RemoteVersionInfo | null>(null)
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   )
@@ -56,6 +62,16 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
 
   useEffect(() => {
     if (!open) return
+
+    // Buscar versão do servidor para log e conferência
+    fetchRemoteVersion()
+      .then((info) => {
+        if (info) {
+          setServerVersionInfo(info)
+          console.log('[AboutDialog] Versão do servidor /version.json:', info)
+        }
+      })
+      .catch(() => {})
 
     // Verificar status do Service Worker
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
@@ -94,13 +110,15 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
   const copyTechnicalDetails = () => {
     const textToCopy = [
       `Sistema: ${BUILD_INFO.appName}`,
-      `Versão: ${BUILD_INFO.buildLabel}`,
+      `Versão em execução: ${BUILD_INFO.buildLabel}`,
+      `Versão no servidor: ${serverVersionInfo?.version ? `v${serverVersionInfo.version}` : 'Consultando...'}`,
       `Build: ${BUILD_INFO.version}`,
       `Data do Build: ${formatDateTime(BUILD_INFO.buildDate)}`,
       `Backend: ${BUILD_INFO.backendUrl}`,
       `Dispositivo: ${deviceInfo.platformName} (${deviceInfo.browserName})`,
       `Service Worker: ${swStatus}`,
       `Online: ${isOnline ? 'Sim' : 'Não'}`,
+      `Timestamp do servidor: ${serverVersionInfo?.buildTime || 'n/a'}`,
       `URL: ${typeof window !== 'undefined' ? window.location.href : ''}`,
       `Data/Hora local: ${new Date().toLocaleString('pt-BR')}`,
     ].join('\n')
@@ -118,6 +136,18 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
     if (isUpdating) return
     setIsUpdating(true)
     try {
+      // 1. Busca version.json (no-store) antes da limpeza para log e exibição
+      try {
+        const remoteVer = await fetchRemoteVersion()
+        if (remoteVer) {
+          setServerVersionInfo(remoteVer)
+          console.log('[AboutDialog] Versão do servidor antes de recarregar:', remoteVer)
+        }
+      } catch (err) {
+        console.warn('[AboutDialog] Falha não impeditiva ao consultar version.json:', err)
+      }
+
+      // 2. Executa a rotina completa de limpeza e reload
       await forceAppUpdate()
     } catch (e) {
       console.warn('[AboutDialog] Erro durante forceAppUpdate:', e)
@@ -173,9 +203,22 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
             <span className="text-2xl sm:text-3xl font-extrabold tracking-tight font-mono text-white">
               {BUILD_INFO.buildLabel}
             </span>
+            {serverVersionInfo?.version && serverVersionInfo.version !== BUILD_INFO.version && (
+              <Badge className="bg-rose-500 text-white font-mono text-[10px] px-1.5 py-0 font-bold border-0 animate-pulse">
+                v{serverVersionInfo.version} disponível
+              </Badge>
+            )}
           </div>
           <p className="text-[11px] text-slate-300 mt-1 leading-snug">
-            Esta é a versão vigente do aplicativo em execução no seu dispositivo.
+            Esta é a versão do aplicativo em execução no seu dispositivo.
+            {serverVersionInfo?.version && (
+              <span className="block text-[10px] text-slate-400 mt-0.5">
+                Servidor: v{serverVersionInfo.version}
+                {serverVersionInfo.buildTime
+                  ? ` (${formatDateTime(serverVersionInfo.buildTime)})`
+                  : ''}
+              </span>
+            )}
           </p>
         </div>
 

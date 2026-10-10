@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-95',
+    version: 'v0.0.95',
+    title: 'Endpoint de Versão e Cura Automática de SW no Mobile',
+    conclusion:
+      'Implementado endpoint estático /version.json gerado no build com no-store, checagem silenciosa e cura automática no boot do app (desregistro de SW, deleção de caches e reload com proteção anti-loop) e integração na checagem do botão Recarregar/Atualizar.',
+    date: '2025-05-20',
+    category: 'Infraestrutura & PWA',
+  },
+  {
     id: 'v0-0-94',
     version: 'v0.0.94',
     title: 'Recarregamento Forçado e Atualização de Versão PWA no Mobile',
@@ -209,4 +218,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '20 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.94'
+export const CURRENT_BUILD_VERSION = 'v0.0.95'

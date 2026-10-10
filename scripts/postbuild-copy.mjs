@@ -25,6 +25,11 @@ function postBuildCopy() {
   const content = fs.readFileSync(activeSource, 'utf8')
 
   const targetDirs = ['dist', 'dev-dist']
+  const versionJsonSource = path.join(rootDir, 'public/version.json')
+  const versionJsonContent = fs.existsSync(versionJsonSource)
+    ? fs.readFileSync(versionJsonSource, 'utf8')
+    : JSON.stringify({ version, buildTime: new Date().toISOString() }, null, 2)
+
   for (const dirName of targetDirs) {
     const dirPath = path.join(rootDir, dirName)
     if (fs.existsSync(dirPath)) {
@@ -32,8 +37,10 @@ function postBuildCopy() {
       fs.writeFileSync(path.join(dirPath, 'sw.js'), content, 'utf8')
       // 2. Gravar sw-<version>.js
       fs.writeFileSync(path.join(dirPath, `sw-${version}.js`), content, 'utf8')
+      // 3. Garantir version.json em dist e dev-dist
+      fs.writeFileSync(path.join(dirPath, 'version.json'), versionJsonContent, 'utf8')
       console.log(
-        `[postbuild-copy] Service workers copiados para ${dirName}/ (sw.js e sw-${version}.js)`,
+        `[postbuild-copy] Service workers e version.json copiados para ${dirName}/ (sw.js, sw-${version}.js, version.json)`,
       )
     }
   }

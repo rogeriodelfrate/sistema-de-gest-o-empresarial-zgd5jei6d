@@ -6,14 +6,25 @@ import path from 'node:path'
  * 1. public/sw.js (APP_VERSION)
  * 2. src/lib/pwa-register.ts (APP_VERSION)
  * 3. index.html (placeholders __APP_VERSION__ e query params de cache-busting)
+ * 4. public/version.json (version e buildTime)
  */
 function syncAppVersion() {
   const rootDir = process.cwd()
   const pkgPath = path.join(rootDir, 'package.json')
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
   const version = pkg.version || '0.0.85'
+  const buildTime = new Date().toISOString()
 
   console.log(`[prebuild-sync] Sincronizando versão v${version} nos arquivos essenciais...`)
+
+  // 0. Gerar public/version.json
+  const versionJsonPath = path.join(rootDir, 'public/version.json')
+  const versionData = {
+    version: version,
+    buildTime: buildTime,
+  }
+  fs.writeFileSync(versionJsonPath, JSON.stringify(versionData, null, 2) + '\n', 'utf8')
+  console.log(`[prebuild-sync] public/version.json gerado com sucesso (v${version}, ${buildTime})`)
 
   // 1. Sincronizar public/sw.js e emitir cópia versionada public/sw-<versão>.js
   const swPath = path.join(rootDir, 'public/sw.js')
