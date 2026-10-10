@@ -193,7 +193,7 @@ export default function StockMovements() {
                 ))}
                 {!loading && filtered.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                    <td colSpan={8} className="py-8 text-center text-slate-400">
                       Nenhuma movimentação encontrada.
                     </td>
                   </tr>

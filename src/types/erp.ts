@@ -1,5 +1,12 @@
 import { RecordModel } from 'pocketbase'
 
+export interface UserModel extends RecordModel {
+  email: string
+  name?: string
+  avatar?: string
+  role?: string
+}
+
 export interface CustomerModel extends RecordModel {
   nome_razao: string
   nome_fantasia?: string
@@ -444,12 +451,54 @@ export interface MaterialRequestModel extends RecordModel {
   expand?: {
     ordem_servico?: ServiceOrderModel
     proposta?: ProposalModel
-    tecnico?: { id: string; name?: string; email: string }
+    tecnico?: UserModel
     localizacao_destino?: StockLocationModel
-    atendido_por?: { id: string; name?: string; email: string }
+    atendido_por?: UserModel
   }
 }
 
+export interface StockDeliveryItem {
+  id: string
+  produtoId: string
+  codigo?: string
+  nome: string
+  unidade: string
+  categoria?: 'Material' | 'Ferramenta' | 'Uniforme' | 'EPI' | 'Geral'
+  quantidade_enviada: number
+  quantidade_recebida: number
+  confirmado: boolean
+  divergencia: boolean
+  divergencia_motivo?: string
+  data_confirmacao?: string
+  movimento_saida_id?: string
+  movimento_entrada_id?: string
+}
+
+export interface StockDeliveryModel extends RecordModel {
+  numero?: string
+  tecnico: string
+  localizacao_origem: string
+  localizacao_destino: string
+  ordem_servico?: string
+  proposta?: string
+  tipo_origem?: 'proposta_os' | 'transferencia_manual' | 'avulso'
+  status: 'pendente' | 'confirmado_parcial' | 'confirmado_total' | 'cancelado'
+  itens: StockDeliveryItem[]
+  observacoes?: string
+  enviado_por?: string
+  data_envio?: string
+  data_conclusao_termo?: string
+  termo_assinado_por_nome?: string
+  termo_hash?: string
+  expand?: {
+    tecnico?: UserModel
+    localizacao_origem?: StockLocationModel
+    localizacao_destino?: StockLocationModel
+    ordem_servico?: ServiceOrderModel
+    proposta?: ProposalModel
+    enviado_por?: UserModel
+  }
+}
 export interface StockMovementModel extends RecordModel {
   produto: string
   tipo: 'entrada' | 'saida'

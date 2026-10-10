@@ -25,6 +25,7 @@ import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposa
 import { ProposalVersionHistoryDialog } from '@/components/proposals/ProposalVersionHistoryDialog'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
 import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'
+import { SelectTechnicianEmAndamentoDialog } from '@/components/proposals/SelectTechnicianEmAndamentoDialog'
 import {
   saveProposalVersionSnapshot,
   createProposalVariation,
@@ -173,6 +174,8 @@ export default function ProposalForm() {
   const [siblingVersions, setSiblingVersions] = useState<ProposalModel[]>([])
   const [duplicateOpen, setDuplicateOpen] = useState(false)
   const [numberConflict, setNumberConflict] = useState(false)
+  const [techEmAndamentoOpen, setTechEmAndamentoOpen] = useState(false)
+  const [pendingSavedProposal, setPendingSavedProposal] = useState<ProposalModel | null>(null)
   const [whatsappShareOpen, setWhatsappShareOpen] = useState(false)
 
   // Ambientes / Sistemas estruturados (funcionalidade completa de Orçamento)
@@ -1098,19 +1101,10 @@ export default function ProposalForm() {
           })
         }
       } else if (formData.status === 'Em Andamento') {
-        // Regra do Usuário: gerar OS e solicitação de materiais quando proposta estiver Em Andamento
-        try {
-          const osResult = await handleProposalMovedToEmAndamento(
-            savedProposal,
-            user ? { id: user.id, name: user.name } : undefined,
-          )
-          toast({
-            title: 'Status em Andamento!',
-            description: osResult.message,
-          })
-        } catch (osErr: any) {
-          console.error('Erro ao gerar OS/Solicitação de Materiais:', osErr)
-        }
+        // Regra do Usuário (v0.0.93): ao colocar em "Em Andamento", abrir diálogo para escolher o técnico responsável
+        setPendingSavedProposal(savedProposal)
+        setTechEmAndamentoOpen(true)
+        return
       }
 
       navigate('/propostas-contratos')
@@ -2266,6 +2260,21 @@ export default function ProposalForm() {
         contatoAosCuidados={formData.contato_aos_cuidados}
         prazoExecucao={formData.prazo_execucao}
         ocultarValoresServicos={formData.ocultar_valores_servicos}
+      />
+
+      {/* DIÁLOGO DE ESCOLHA DO TÉCNICO AO MUDAR PARA EM ANDAMENTO (v0.0.93) */}
+      <SelectTechnicianEmAndamentoDialog
+        open={techEmAndamentoOpen}
+        onOpenChange={(open) => {
+          setTechEmAndamentoOpen(open)
+          if (!open) {
+            navigate('/propostas-contratos')
+          }
+        }}
+        proposal={pendingSavedProposal || loadedProposal}
+        onSuccess={() => {
+          navigate('/propostas-contratos')
+        }}
       />
     </div>
   )

@@ -168,11 +168,15 @@ export interface TransferStockParams {
 
 /**
  * Realiza transferência entre localizações de estoque.
- * Registra a saída da origem e a entrada no destino de forma rastreável.
+ * Regra v0.0.93: Se o destino for o estoque de um técnico (tipo 'veiculo' ou 'tecnico' com responsavel_tecnico),
+ * cria automaticamente uma Entrega de Estoque pendente de confirmação item a item pelo técnico (com Termo de Recebimento).
+ * O movimento de saída da origem é lançado de imediato, e o crédito no veículo ocorre mediante confirmação do técnico.
+ * Para outras transferências (entre centrais/depósitos sem técnico), credita imediatamente.
  */
 export async function executeStockTransfer(params: TransferStockParams): Promise<{
   success: boolean
   message: string
+  deliveryId?: string
 }> {
   const { produtoId, quantidade, origemId, destinoId, observacoes, usuarioId } = params
 
@@ -183,12 +187,40 @@ export async function executeStockTransfer(params: TransferStockParams): Promise
     throw new Error('A quantidade para transferência deve ser maior que zero.')
   }
 
-  // 1. Obter nomes dos locais para o histórico legível
+  // 1. Obter dados dos locais e produto
   const [origem, destino, produto] = await Promise.all([
     pb.collection('stock_locations').getOne<StockLocationModel>(origemId),
     pb.collection('stock_locations').getOne<StockLocationModel>(destinoId),
-    pb.collection('products').getOne<ProductModel>(produtoId),
+    pb.collection('products').getOne<ProductModel>(produtoId, { expand: 'grupo' }),
   ])
+
+  // Se o destino é um estoque sob responsabilidade de um técnico, gera Entrega pendente de termo!
+  if (destino.responsavel_tecnico) {
+    const { createStockDelivery } = await import('./stockDeliveryService')
+    const delivery = await createStockDelivery({
+      tecnicoId: destino.responsavel_tecnico,
+      origemId,
+      destinoId,
+      tipoOrigem: 'transferencia_manual',
+      observacoes: observacoes || `Transferência manual de ${produto.nome}`,
+      enviadoPorId: usuarioId,
+      itens: [
+        {
+          produtoId: produto.id,
+          quantidade,
+          nome: produto.nome,
+          codigo: produto.codigo,
+          unidade: produto.unidade_medida || 'UN',
+        },
+      ],
+    })
+
+    return {
+      success: true,
+      message: `Transferência de ${quantidade} ${produto.unidade_medida || 'UN'} de "${produto.nome}" enviada para ${destino.nome}. Aguarda confirmação item a item pelo técnico para emissão do Termo de Recebimento (Entrega ${delivery.numero || delivery.id}).`,
+      deliveryId: delivery.id,
+    }
+  }
 
   const descOrigem = `Transferência para ${destino.nome}${observacoes ? ` — ${observacoes}` : ''}`
   const descDestino = `Transferência recebida de ${origem.nome}${observacoes ? ` — ${observacoes}` : ''}`
@@ -249,14 +281,41 @@ export async function updateLocationMinimum(
  * Cria automaticamente Ordem de Serviço de Instalação e Solicitação de Materiais
  * quando uma Proposta Comercial muda para o status "Em Andamento".
  */
+export interface MoveProposalToEmAndamentoParams {
+  proposal: ProposalModel
+  tecnicoId: string
+  currentUser?: { id: string; name?: string }
+}
+
+export interface MoveProposalToEmAndamentoResult {
+  osCreated?: ServiceOrderModel
+  requestCreated?: MaterialRequestModel
+  deliveryCreated?: any
+  saldoAvisos: string[]
+  message: string
+}
+
+/**
+ * Fluxo v0.0.93: Quando a proposta muda para "Em Andamento", o usuário indica o técnico responsável pela instalação.
+ * Ao confirmar:
+ * 1. A OS de instalação é gerada/atualizada atribuída a esse técnico;
+ * 2. Os produtos físicos da proposta são transferidos automaticamente do Estoque Central para o estoque (carro) do técnico indicado;
+ * 3. Cria-se a Entrega de Estoque (stock_deliveries) pendente de confirmação item a item pelo técnico (com Termo de Recebimento);
+ * 4. A solicitação de materiais também é marcada como atendida/vinculada;
+ * 5. Se o Central não tiver saldo de algum item, registra aviso claro sem travar o fluxo.
+ */
 export async function handleProposalMovedToEmAndamento(
   proposal: ProposalModel,
   currentUser?: { id: string; name?: string },
-): Promise<{
-  osCreated?: ServiceOrderModel
-  requestCreated?: MaterialRequestModel
-  message: string
-}> {
+  tecnicoIdParam?: string,
+): Promise<MoveProposalToEmAndamentoResult> {
+  const tecnicoId = tecnicoIdParam || proposal.vendedor || currentUser?.id || null
+  if (!tecnicoId) {
+    throw new Error(
+      'É necessário indicar o técnico responsável pela instalação para colocar a obra em andamento.',
+    )
+  }
+
   // 1. Verificar se já existe OS gerada para esta proposta
   const existingOs = await pb.collection('service_orders').getFullList<ServiceOrderModel>({
     filter: `proposta_origem = "${proposal.id}"`,
@@ -265,11 +324,14 @@ export async function handleProposalMovedToEmAndamento(
   let targetOs: ServiceOrderModel
   let isNewOs = false
 
-  // Técnico responsável: prioriza vendedor da proposta (se técnico) ou o próprio usuário logado
-  const tecnicoId = proposal.vendedor || currentUser?.id || null
-
   if (existingOs.length > 0) {
     targetOs = existingOs[0]
+    // Se o técnico for diferente, atualiza o responsável na OS
+    if (targetOs.responsavel !== tecnicoId) {
+      targetOs = await pb.collection('service_orders').update<ServiceOrderModel>(targetOs.id, {
+        responsavel: tecnicoId,
+      })
+    }
   } else {
     // Gerar novo número sequencial de OS (OS-0001)
     const osNumero = await getNextSequence('service_orders', 'OS')
@@ -297,7 +359,7 @@ export async function handleProposalMovedToEmAndamento(
   if (quoteId) {
     quoteItems = await pb.collection('quote_items').getFullList<QuoteItemModel>({
       filter: `orcamento = "${quoteId}"`,
-      expand: 'produto',
+      expand: 'produto,produto.grupo',
     })
   }
 
@@ -306,7 +368,7 @@ export async function handleProposalMovedToEmAndamento(
     (qi) => qi.tipo_item === 'produto' && qi.produto && (qi.quantidade || 0) > 0,
   )
 
-  // Se já for uma OS nova, replicar os itens para service_order_items (itens da OS)
+  // Se for uma OS nova, replicar os itens para service_order_items (itens da OS)
   if (isNewOs && productItems.length > 0) {
     for (const pi of quoteItems) {
       await pb.collection('service_order_items').create({
@@ -321,13 +383,95 @@ export async function handleProposalMovedToEmAndamento(
     }
   }
 
-  // 3. Localização de destino do técnico (carro do técnico)
-  let destinoLoc: StockLocationModel | null = null
-  if (tecnicoId) {
-    destinoLoc = await getTechnicianLocation(tecnicoId)
+  // 3. Obter Estoque Central e localização de destino do técnico (carro do técnico)
+  const centralLoc = await getCentralStockLocation()
+  if (!centralLoc) {
+    throw new Error('Estoque Central não encontrado no sistema.')
   }
 
-  // 4. Criar ou consultar Solicitação de Materiais (material_requests)
+  let destinoLoc = await getTechnicianLocation(tecnicoId)
+  if (!destinoLoc) {
+    // Se o técnico ainda não tem localização, buscar dados do usuário para criar automaticamente
+    const tecUser = await pb
+      .collection('users')
+      .getOne(tecnicoId)
+      .catch(() => null)
+    const tecName = tecUser?.name || tecUser?.email || 'Técnico'
+    destinoLoc = await pb.collection('stock_locations').create<StockLocationModel>({
+      nome: `Carro / Estoque — ${tecName}`,
+      tipo: 'veiculo',
+      responsavel_tecnico: tecnicoId,
+      ativo: true,
+      descricao: `Estoque veicular de ${tecName}`,
+      minimos_config: {},
+    })
+  }
+
+  // 4. Checar saldos no Estoque Central para alertar diferenças sem travar
+  const saldoAvisos: string[] = []
+  if (productItems.length > 0) {
+    // Buscar movimentos do Central para os produtos envolvidos
+    const productIds = productItems.map((pi) => pi.produto!)
+    const movements = await pb.collection('stock_movements').getFullList<StockMovementModel>({
+      filter: `localizacao_origem = "${centralLoc.id}" || localizacao_destino = "${centralLoc.id}"`,
+    })
+
+    const centralBalances: Record<string, number> = {}
+    movements.forEach((m) => {
+      const pId = m.produto
+      const qty = Number(m.quantidade) || 0
+      if (!centralBalances[pId]) centralBalances[pId] = 0
+      if (m.localizacao_destino === centralLoc.id) centralBalances[pId] += qty
+      if (m.localizacao_origem === centralLoc.id) centralBalances[pId] -= qty
+    })
+
+    productItems.forEach((pi) => {
+      const currentSaldo = centralBalances[pi.produto!] || 0
+      const needed = pi.quantidade || 0
+      const prodName = pi.nome_item || pi.expand?.produto?.nome || 'Item'
+      if (currentSaldo < needed) {
+        saldoAvisos.push(
+          `Item "${prodName}": Saldo no Central (${currentSaldo}) é inferior à quantidade necessária (${needed}).`,
+        )
+      }
+    })
+  }
+
+  // 5. Transferência automática para o estoque do técnico:
+  // Criar Entrega de Estoque pendente de confirmação item a item pelo técnico (com Termo de Recebimento)
+  let createdDelivery: any = null
+  if (productItems.length > 0) {
+    const { createStockDelivery } = await import('./stockDeliveryService')
+    createdDelivery = await createStockDelivery({
+      tecnicoId,
+      origemId: centralLoc.id,
+      destinoId: destinoLoc.id,
+      tipoOrigem: 'proposta_os',
+      ordemServicoId: targetOs.id,
+      propostaId: proposal.id,
+      observacoes: `Transferência automática da Proposta ${proposal.numero} (OS ${targetOs.numero})`,
+      enviadoPorId: currentUser?.id,
+      itens: productItems.map((pi) => {
+        const prod = pi.expand?.produto
+        const grupoNome = (prod?.expand as any)?.grupo?.nome?.toLowerCase() || ''
+        let cat: 'Material' | 'Ferramenta' | 'Uniforme' | 'EPI' | 'Geral' = 'Material'
+        if (grupoNome.includes('epi')) cat = 'EPI'
+        else if (grupoNome.includes('ferramenta')) cat = 'Ferramenta'
+        else if (grupoNome.includes('uniforme')) cat = 'Uniforme'
+
+        return {
+          produtoId: pi.produto!,
+          quantidade: pi.quantidade || 1,
+          nome: pi.nome_item || prod?.nome || 'Item',
+          codigo: prod?.codigo,
+          unidade: prod?.unidade_medida || 'UN',
+          categoria: cat,
+        }
+      }),
+    })
+  }
+
+  // 6. Criar / Atualizar Solicitação de Materiais (material_requests) com status Atendida/Vinculada
   const existingReqs = await pb.collection('material_requests').getFullList<MaterialRequestModel>({
     filter: `ordem_servico = "${targetOs.id}"`,
   })
@@ -336,6 +480,13 @@ export async function handleProposalMovedToEmAndamento(
 
   if (existingReqs.length > 0) {
     targetReq = existingReqs[0]
+    await pb.collection('material_requests').update(targetReq.id, {
+      tecnico: tecnicoId,
+      localizacao_destino: destinoLoc.id,
+      status: 'Atendida',
+      atendido_por: currentUser?.id || null,
+      data_atendimento: new Date().toISOString(),
+    })
   } else if (productItems.length > 0) {
     const reqNumero = await getNextSequence('material_requests', 'SOL')
     const itensSolicitados: MaterialRequestItem[] = productItems.map((pi) => ({
@@ -343,8 +494,8 @@ export async function handleProposalMovedToEmAndamento(
       nome: pi.nome_item || pi.expand?.produto?.nome || 'Produto',
       quantidade: pi.quantidade || 1,
       unidade: pi.expand?.produto?.unidade_medida || 'UN',
-      atendido: false,
-      quantidade_atendida: 0,
+      atendido: true,
+      quantidade_atendida: pi.quantidade || 1,
     }))
 
     targetReq = await pb.collection('material_requests').create<MaterialRequestModel>({
@@ -352,17 +503,21 @@ export async function handleProposalMovedToEmAndamento(
       ordem_servico: targetOs.id,
       proposta: proposal.id,
       tecnico: tecnicoId,
-      localizacao_destino: destinoLoc?.id || null,
-      status: 'Pendente',
+      localizacao_destino: destinoLoc.id,
+      status: 'Atendida',
       itens_solicitados: itensSolicitados,
-      observacoes: `Solicitação gerada automaticamente pela Proposta ${proposal.numero} (OS ${targetOs.numero}) para abastecer o técnico.`,
+      observacoes: `Solicitação gerada e atendida automaticamente para o técnico da OS ${targetOs.numero}.`,
+      atendido_por: currentUser?.id || null,
+      data_atendimento: new Date().toISOString(),
     })
   }
 
   return {
     osCreated: targetOs,
     requestCreated: targetReq,
-    message: `Ordem de Serviço ${targetOs.numero} ${isNewOs ? 'criada' : 'atualizada'} com sucesso! ${targetReq ? `Solicitação de Materiais ${targetReq.numero || ''} gerada com ${productItems.length} itens.` : ''}`,
+    deliveryCreated: createdDelivery,
+    saldoAvisos,
+    message: `Ordem de Serviço ${targetOs.numero} gerada para o técnico! Materiais enviados ao veículo dele. Aguarda confirmação item a item pelo técnico no Termo de Recebimento.${saldoAvisos.length > 0 ? ` Atenção: ${saldoAvisos.length} item(ns) com saldo insuficiente no Central.` : ''}`,
   }
 }
 

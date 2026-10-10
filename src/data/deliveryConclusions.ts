@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-93',
+    version: 'v0.0.93',
+    title: 'Indicação do Técnico e Termo de Recebimento',
+    conclusion:
+      'Agora ao colocar uma obra em andamento o sistema abre a seleção do técnico responsável pela instalação. Ao confirmar os materiais da proposta são transferidos automaticamente para o estoque do técnico sem travar se houver falta no central. Toda entrega de material ferramenta uniforme ou EPI fica pendente de conferência item a item pelo técnico no seu login. Ao confirmar gera o Termo de Recebimento oficial com assinatura eletrônica e impressão em PDF.',
+    date: '2025-05-19',
+    category: 'Estoque & Termo de Recebimento',
+  },
+  {
     id: 'v0-0-92',
     version: 'v0.0.92',
     title: 'Estoque Multi-Localização',
@@ -191,4 +200,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '19 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.92'
+export const CURRENT_BUILD_VERSION = 'v0.0.93'

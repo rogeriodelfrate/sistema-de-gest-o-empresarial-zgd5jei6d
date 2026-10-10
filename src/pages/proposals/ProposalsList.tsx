@@ -12,6 +12,7 @@ import {
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
 import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'
+import { SelectTechnicianEmAndamentoDialog } from '@/components/proposals/SelectTechnicianEmAndamentoDialog'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -69,6 +70,8 @@ export default function ProposalsList() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [generatingContractId, setGeneratingContractId] = useState<string | null>(null)
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
+  const [techEmAndamentoProposal, setTechEmAndamentoProposal] = useState<ProposalModel | null>(null)
+  const [techEmAndamentoOpen, setTechEmAndamentoOpen] = useState(false)
   const [duplicateTarget, setDuplicateTarget] = useState<ProposalModel | null>(null)
   const [discardTarget, setDiscardTarget] = useState<ProposalModel | null>(null)
   const [discarding, setDiscarding] = useState(false)
@@ -132,23 +135,11 @@ export default function ProposalsList() {
           })
         }
       } else if (newStatus === 'Em Andamento') {
-        // Regra do Usuário: "Nesse caso a OS deve ser gerada quando o status da proposta mudar para 'em andamento', gerando assim uma solicitação de materiais"
-        try {
-          const osResult = await handleProposalMovedToEmAndamento(
-            updated,
-            user ? { id: user.id, name: user.name } : undefined,
-          )
-          toast({
-            title: 'Status em Andamento!',
-            description: osResult.message,
-          })
-        } catch (osErr: any) {
-          console.error('Erro ao gerar OS/Solicitação de Materiais:', osErr)
-          toast({
-            title: 'Status atualizado para "Em Andamento"',
-            description: osErr?.message ? `Aviso: ${osErr.message}` : undefined,
-          })
-        }
+        // Regra do Usuário (v0.0.93): ao mudar para "Em Andamento", abrir diálogo solicitando a indicação do técnico responsável
+        setTechEmAndamentoProposal(updated)
+        setTechEmAndamentoOpen(true)
+        loadData()
+        return
       } else {
         toast({
           title: `Status atualizado para "${newStatus}"`,
@@ -1020,6 +1011,16 @@ export default function ProposalsList() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* DIÁLOGO DE ESCOLHA DO TÉCNICO AO MUDAR PARA EM ANDAMENTO (v0.0.93) */}
+      <SelectTechnicianEmAndamentoDialog
+        open={techEmAndamentoOpen}
+        onOpenChange={setTechEmAndamentoOpen}
+        proposal={techEmAndamentoProposal}
+        onSuccess={() => {
+          loadData()
+        }}
+      />
     </div>
   )
 }

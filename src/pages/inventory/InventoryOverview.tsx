@@ -7,8 +7,9 @@ import {
   StockMovementModel,
   StockLocationModel,
   MaterialRequestModel,
+  StockDeliveryModel,
 } from '@/types/erp'
-import { formatCurrency, formatDate } from '@/lib/formatters'
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
 import {
   getStockLocations,
@@ -19,6 +20,9 @@ import {
   updateLocationMinimum,
   fulfillMaterialRequest,
 } from '@/services/stockLocationService'
+import { listStockDeliveries } from '@/services/stockDeliveryService'
+import { TechnicianDeliveryConfirmationDialog } from '@/components/inventory/TechnicianDeliveryConfirmationDialog'
+import { StockDeliveryReceiptDialog } from '@/components/documents/StockDeliveryReceiptDialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -31,6 +35,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
 } from '@/components/ui/dialog'
 import {
   Select,
@@ -61,6 +66,8 @@ import {
   FileCheck2,
   Sliders,
   Check,
+  PackageCheck,
+  Printer,
 } from 'lucide-react'
 
 type ViewFilterType = 'with_entry' | 'in_stock' | 'zero_stock' | 'all'
@@ -102,6 +109,7 @@ export default function InventoryOverview() {
   const [movements, setMovements] = useState<StockMovementModel[]>([])
   const [locations, setLocations] = useState<StockLocationModel[]>([])
   const [materialRequests, setMaterialRequests] = useState<MaterialRequestModel[]>([])
+  const [deliveries, setDeliveries] = useState<StockDeliveryModel[]>([])
 
   const [selectedLocationId, setSelectedLocationId] = useState<string>('all')
   const [search, setSearch] = useState('')
@@ -165,13 +173,23 @@ export default function InventoryOverview() {
   const [requestsModalOpen, setRequestsModalOpen] = useState(false)
   const [fulfillingRequestId, setFulfillingRequestId] = useState<string | null>(null)
 
+  // Modais de Entregas e Termo de Recebimento (v0.0.93)
+  const [deliveriesModalOpen, setDeliveriesModalOpen] = useState(false)
+  const [selectedDeliveryToConfirm, setSelectedDeliveryToConfirm] =
+    useState<StockDeliveryModel | null>(null)
+  const [confirmDeliveryDialogOpen, setConfirmDeliveryDialogOpen] = useState(false)
+  const [selectedDeliveryReceipt, setSelectedDeliveryReceipt] = useState<StockDeliveryModel | null>(
+    null,
+  )
+  const [receiptDialogOpen, setReceiptDialogOpen] = useState(false)
+
   const { user, hasPermission, canMoveStock, isTecnico, isFuncionarioOnly } = useAuth()
   const { toast } = useToast()
 
   const loadData = async () => {
     setLoading(true)
     try {
-      const [prodsRes, grpsRes, movsRes, locsRes, reqsRes] = await Promise.all([
+      const [prodsRes, grpsRes, movsRes, locsRes, reqsRes, delivsRes] = await Promise.all([
         pb.collection('products').getFullList<ProductModel>({
           filter: 'tipo = "Produto"',
           sort: 'nome',
@@ -191,6 +209,7 @@ export default function InventoryOverview() {
           sort: '-created',
           expand: 'ordem_servico,proposta,tecnico,localizacao_destino',
         }),
+        listStockDeliveries({ status: 'all' }),
       ])
 
       setProducts(prodsRes)
@@ -198,6 +217,7 @@ export default function InventoryOverview() {
       setMovements(movsRes)
       setLocations(locsRes)
       setMaterialRequests(reqsRes)
+      setDeliveries(delivsRes)
 
       // Regra de Permissão e Técnico:
       // Se for técnico comum (não admin/gestor/coordenador), seleciona automaticamente a localização dele
@@ -336,6 +356,17 @@ export default function InventoryOverview() {
   const pendingRequestsCount = useMemo(() => {
     return materialRequests.filter((r) => r.status === 'Pendente').length
   }, [materialRequests])
+
+  // Entregas pendentes para o técnico atual (ou gerais)
+  const pendingDeliveriesCount = useMemo(() => {
+    return deliveries.filter((d) => {
+      if (d.status !== 'pendente') return false
+      if (isTecnico && !canMoveStock && user?.id) {
+        return d.tecnico === user.id
+      }
+      return true
+    }).length
+  }, [deliveries, isTecnico, canMoveStock, user])
 
   // ==================== FLUXO: ENTRADA MANUAL ====================
   // Regra 1: "Todos os materiais entram prioritariamente no estoque central e serão movimentados para os outros estoques conforme o caso."
@@ -680,6 +711,26 @@ export default function InventoryOverview() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Botão de Entregas e Termo de Recebimento (v0.0.93) */}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setDeliveriesModalOpen(true)}
+            className={`text-xs ${
+              pendingDeliveriesCount > 0
+                ? 'border-teal-500 bg-teal-50 text-teal-900 font-semibold ring-1 ring-teal-400'
+                : 'border-slate-300 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <PackageCheck className="mr-1.5 h-3.5 w-3.5 text-teal-700" />
+            Entregas e Termos
+            {pendingDeliveriesCount > 0 && (
+              <span className="ml-1.5 px-1.5 py-0.2 bg-teal-700 text-white text-[10px] rounded-full font-bold">
+                {pendingDeliveriesCount} pendente{pendingDeliveriesCount > 1 ? 's' : ''}
+              </span>
+            )}
+          </Button>
+
           {/* Botão de Solicitações de Materiais */}
           <Button
             size="sm"
@@ -688,7 +739,7 @@ export default function InventoryOverview() {
             className="text-xs border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100"
           >
             <FileCheck2 className="mr-1.5 h-3.5 w-3.5 text-amber-700" />
-            Solicitações de Materiais
+            Solicitações
             {pendingRequestsCount > 0 && (
               <span className="ml-1.5 px-1.5 py-0.2 bg-amber-600 text-white text-[10px] rounded-full font-bold">
                 {pendingRequestsCount}
@@ -1735,6 +1786,211 @@ export default function InventoryOverview() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* MODAL 6: Entregas ao Técnico e Termos de Recebimento (v0.0.93) */}
+      <Dialog open={deliveriesModalOpen} onOpenChange={setDeliveriesModalOpen}>
+        <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="flex items-center justify-between">
+              <DialogTitle className="flex items-center gap-2 text-slate-900">
+                <PackageCheck className="h-5 w-5 text-teal-700" />
+                Entregas de Materiais, Ferramentas e EPIs aos Técnicos
+              </DialogTitle>
+              <Badge variant="outline" className="text-xs bg-teal-50 border-teal-300 text-teal-900">
+                {deliveries.length} registros
+              </Badge>
+            </div>
+            <DialogDescription className="text-xs text-slate-500">
+              Qualquer entrega via sistema deve ser confirmada item a item pelo técnico responsável
+              para emissão do Termo de Recebimento oficial.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2">
+            {deliveries.length === 0 ? (
+              <div className="p-8 text-center text-slate-400 text-xs border border-dashed rounded-lg bg-slate-50">
+                Nenhuma entrega registrada até o momento.
+              </div>
+            ) : (
+              deliveries.map((deliv) => {
+                const totalItens = (deliv.itens || []).length
+                const confirmados = (deliv.itens || []).filter((i) => i.confirmado).length
+                const divergencias = (deliv.itens || []).filter((i) => i.divergencia).length
+                const isMyDelivery = user?.id === deliv.tecnico
+
+                return (
+                  <Card
+                    key={deliv.id}
+                    className={`border transition-all ${
+                      deliv.status === 'pendente'
+                        ? isMyDelivery
+                          ? 'border-teal-400 bg-teal-50/20 shadow-xs'
+                          : 'border-amber-200 bg-amber-50/10'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <CardContent className="p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-slate-900 text-xs">
+                            {deliv.numero || deliv.id}
+                          </span>
+                          <Badge
+                            className={`text-[10px] ${
+                              deliv.status === 'confirmado_total'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : deliv.status === 'confirmado_parcial'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-blue-100 text-blue-800'
+                            }`}
+                          >
+                            {deliv.status === 'confirmado_total'
+                              ? 'Confirmado Total'
+                              : deliv.status === 'confirmado_parcial'
+                                ? 'Confirmado c/ Divergência'
+                                : 'Pendente de Conferência'}
+                          </Badge>
+                          {deliv.tipo_origem === 'proposta_os' && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] text-teal-700 border-teal-300"
+                            >
+                              OS de Instalação
+                            </Badge>
+                          )}
+                        </div>
+
+                        <span className="text-[11px] text-slate-400 font-mono">
+                          {formatDate(deliv.data_envio || deliv.created)}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 text-xs text-slate-600">
+                        <div>
+                          <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                            Técnico Responsável:
+                          </span>
+                          <span className="font-semibold text-slate-800">
+                            {deliv.expand?.tecnico?.name || deliv.expand?.tecnico?.email}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                            Destino (Carro):
+                          </span>
+                          <span className="font-medium text-teal-800">
+                            {deliv.expand?.localizacao_destino?.nome || 'Carro do Técnico'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                            Vínculo:
+                          </span>
+                          <span>
+                            {deliv.expand?.ordem_servico
+                              ? `OS ${deliv.expand.ordem_servico.numero}`
+                              : 'Transferência Direta'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                            Conferência:
+                          </span>
+                          <span className="font-mono font-medium">
+                            {confirmados} de {totalItens} itens
+                            {divergencias > 0 ? ` (${divergencias} divergência)` : ''}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Mini resumo de itens */}
+                      <div className="bg-slate-50 p-2 rounded text-[11px] text-slate-700 flex flex-wrap gap-2 items-center">
+                        <span className="font-semibold text-slate-500">Itens:</span>
+                        {(deliv.itens || []).map((it, idx) => (
+                          <span
+                            key={idx}
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] ${
+                              it.confirmado
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {it.nome} ({it.quantidade_enviada} un)
+                            {it.confirmado ? '✓' : '…'}
+                          </span>
+                        ))}
+                      </div>
+
+                      {/* Ações da Entrega */}
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setSelectedDeliveryReceipt(deliv)
+                            setReceiptDialogOpen(true)
+                          }}
+                          className="h-7 text-xs border-slate-300 text-slate-700 hover:bg-slate-100"
+                        >
+                          <Printer className="mr-1.5 h-3 w-3 text-slate-500" />
+                          Termo de Recebimento
+                        </Button>
+
+                        {(isMyDelivery || canMoveStock) && (
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setSelectedDeliveryToConfirm(deliv)
+                              setConfirmDeliveryDialogOpen(true)
+                            }}
+                            className={`h-7 text-xs ${
+                              deliv.status === 'pendente'
+                                ? 'bg-teal-700 hover:bg-teal-800 text-white font-medium'
+                                : 'border border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+                            }`}
+                          >
+                            <PackageCheck className="mr-1.5 h-3.5 w-3.5" />
+                            {deliv.status === 'pendente'
+                              ? 'Conferir e Receber Itens'
+                              : 'Ver Conferência'}
+                          </Button>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button size="sm" variant="outline" onClick={() => setDeliveriesModalOpen(false)}>
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL DE CONFERÊNCIA ITEM A ITEM PELO TÉCNICO (v0.0.93) */}
+      <TechnicianDeliveryConfirmationDialog
+        open={confirmDeliveryDialogOpen}
+        onOpenChange={setConfirmDeliveryDialogOpen}
+        delivery={selectedDeliveryToConfirm}
+        onSuccess={() => {
+          loadData()
+        }}
+        onOpenReceipt={(deliv) => {
+          setSelectedDeliveryReceipt(deliv)
+          setReceiptDialogOpen(true)
+        }}
+      />
+
+      {/* DOCUMENTO IMPRIMÍVEL DO TERMO DE RECEBIMENTO (v0.0.93) */}
+      <StockDeliveryReceiptDialog
+        open={receiptDialogOpen}
+        onOpenChange={setReceiptDialogOpen}
+        delivery={selectedDeliveryReceipt}
+      />
     </div>
   )
 }

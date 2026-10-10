@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-10T11:13:45.003Z",
+  "generatedAt": "2026-10-10T11:25:05.341Z",
   "collections": [
     {
       "name": "users",
@@ -638,6 +638,13 @@
           "required": false,
           "system": false,
           "collectionRef": "stock_locations"
+        },
+        {
+          "name": "entrega",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "stock_deliveries"
         }
       ],
       "indexes": [
@@ -4179,6 +4186,137 @@
         "CREATE INDEX idx_mat_req_prop ON material_requests (proposta)",
         "CREATE INDEX idx_mat_req_tec ON material_requests (tecnico)",
         "CREATE INDEX idx_mat_req_status ON material_requests (status)"
+      ]
+    },
+    {
+      "name": "stock_deliveries",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "numero",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tecnico",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "localizacao_origem",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "stock_locations"
+        },
+        {
+          "name": "localizacao_destino",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "stock_locations"
+        },
+        {
+          "name": "ordem_servico",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "service_orders"
+        },
+        {
+          "name": "proposta",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "proposals"
+        },
+        {
+          "name": "tipo_origem",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["proposta_os", "transferencia_manual", "avulso"]
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["pendente", "confirmado_parcial", "confirmado_total", "cancelado"]
+        },
+        {
+          "name": "itens",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "enviado_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "data_envio",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_conclusao_termo",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "termo_assinado_por_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "termo_hash",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_stock_deliv_tec ON stock_deliveries (tecnico)",
+        "CREATE INDEX idx_stock_deliv_status ON stock_deliveries (status)",
+        "CREATE INDEX idx_stock_deliv_os ON stock_deliveries (ordem_servico)",
+        "CREATE INDEX idx_stock_deliv_prop ON stock_deliveries (proposta)"
       ]
     }
   ]
