@@ -199,7 +199,12 @@ Como posso ajudar hoje?`,
     // 5. Comunicação Geral com o Agente Nativo Skip Cloud ('erp-assistant') via Streaming SSE
     try {
       const authHeader = pb.authStore.isValid ? `Bearer ${pb.authStore.token}` : ''
-      const res = await fetch('/backend/v1/assistant/chat?stream=true', {
+      const backendUrl = (pb.baseUrl || import.meta.env.VITE_POCKETBASE_URL || '').replace(
+        /\/$/,
+        '',
+      )
+      const chatEndpoint = `${backendUrl}/backend/v1/assistant/chat?stream=true`
+      const res = await fetch(chatEndpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

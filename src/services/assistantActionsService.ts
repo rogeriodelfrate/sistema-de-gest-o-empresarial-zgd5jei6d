@@ -80,7 +80,10 @@ export async function createProposalFromAssistant(
 
       const qty = Math.max(1, spec.quantity || 1)
       const preco = spec.preco_unitario ?? (matched ? matched.preco_venda || 0 : 0)
-      const tipo = spec.tipo ?? (matched ? matched.tipo || 'produto' : 'produto')
+      const rawTipo = spec.tipo ?? (matched ? matched.tipo || 'produto' : 'produto')
+      const tipo: 'produto' | 'servico' = rawTipo.toLowerCase().startsWith('serv')
+        ? 'servico'
+        : 'produto'
       const nome = spec.nome_customizado || (matched ? matched.nome : spec.query)
       const subtotal = qty * preco
 

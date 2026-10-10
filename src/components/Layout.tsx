@@ -27,6 +27,7 @@ import {
   PieChart,
   Volume2,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react'
 import { rdLogoUrl } from '@/assets/logo'
 import { useAuth } from '@/contexts/AuthContext'
