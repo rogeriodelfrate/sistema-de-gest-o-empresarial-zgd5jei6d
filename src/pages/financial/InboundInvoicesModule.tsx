@@ -54,7 +54,11 @@ import {
   Edit2,
   CheckCircle2,
   Sparkles,
+  Calendar,
+  AlertTriangle,
+  Save,
 } from 'lucide-react'
+import { ExpenseModel, getNextSequence } from '@/types/erp'
 
 interface ParsedItemWithForm {
   codigo: string
@@ -105,6 +109,16 @@ export default function InboundInvoicesModule() {
   const [editNameItemIndex, setEditNameItemIndex] = useState<number | null>(null)
   const [tempEditedName, setTempEditedName] = useState<string>('')
   const [savePreferenceForFuture, setSavePreferenceForFuture] = useState<boolean>(true)
+
+  // Diálogo de Revisar Vencimentos (Parcelas / Contas a Pagar)
+  const [installmentsDialogOpen, setInstallmentsDialogOpen] = useState(false)
+  const [invoiceForInstallments, setInvoiceForInstallments] = useState<InboundInvoiceModel | null>(
+    null,
+  )
+  const [installmentsList, setInstallmentsList] = useState<ExpenseModel[]>([])
+  const [loadingInstallments, setLoadingInstallments] = useState(false)
+  const [savingInstallmentId, setSavingInstallmentId] = useState<string | null>(null)
+  const [deleteInstallmentConfirmId, setDeleteInstallmentConfirmId] = useState<string | null>(null)
 
   // Abrir diálogo de vínculo
   const handleOpenLinkDialog = (itemIdx: number) => {
@@ -393,6 +407,145 @@ export default function InboundInvoicesModule() {
       },
     },
   ])
+
+  // Abrir diálogo de Revisar Vencimentos (Parcelas vinculadas à NF-e)
+  const handleOpenInstallmentsDialog = async (invoice: InboundInvoiceModel) => {
+    setInvoiceForInstallments(invoice)
+    setInstallmentsDialogOpen(true)
+    setLoadingInstallments(true)
+    setDeleteInstallmentConfirmId(null)
+    try {
+      const records = await pb.collection('expenses').getFullList<ExpenseModel>({
+        filter: `link_nota_entrada = "${invoice.id}" || (numero_nota = "${invoice.numero_nota}" && fornecedor ~ "${invoice.emitente_nome.slice(0, 15)}")`,
+        sort: 'data,descricao',
+      })
+      setInstallmentsList(records)
+    } catch (err: any) {
+      console.error('Erro ao carregar parcelas da nota:', err)
+      toast({
+        title: 'Erro ao carregar parcelas',
+        description: err?.message || 'Falha ao buscar lançamentos em Contas a Pagar.',
+        variant: 'destructive',
+      })
+      setInstallmentsList([])
+    } finally {
+      setLoadingInstallments(false)
+    }
+  }
+
+  // Atualizar campo em memória de uma parcela
+  const handleUpdateInstallmentField = (id: string, field: keyof ExpenseModel, value: any) => {
+    setInstallmentsList((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, [field]: value } : item)),
+    )
+  }
+
+  // Salvar uma parcela editada diretamente no PocketBase
+  const handleSaveInstallment = async (installment: ExpenseModel) => {
+    try {
+      setSavingInstallmentId(installment.id)
+      const safeData = installment.data && installment.data.trim() ? installment.data.trim() : null
+      await pb.collection('expenses').update(installment.id, {
+        descricao: installment.descricao,
+        data: safeData,
+        valor: Number(installment.valor) || 0,
+        forma_pagamento: installment.forma_pagamento || 'Boleto',
+        status: installment.status || 'Pendente',
+      })
+      toast({
+        title: 'Parcela atualizada!',
+        description: `Vencimento e valor de "${installment.descricao}" salvos com sucesso.`,
+      })
+    } catch (err: any) {
+      console.error('Erro ao salvar parcela:', err)
+      toast({
+        title: 'Erro ao salvar',
+        description: err?.message || 'Não foi possível atualizar a parcela.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingInstallmentId(null)
+    }
+  }
+
+  // Adicionar uma nova parcela vinculada a esta nota
+  const handleAddInstallment = async () => {
+    if (!invoiceForInstallments) return
+    try {
+      setLoadingInstallments(true)
+      const nextNum = installmentsList.length + 1
+      const totalAtual = installmentsList.reduce((acc, p) => acc + (Number(p.valor) || 0), 0)
+      const diferenca = Math.max(
+        0,
+        Number((invoiceForInstallments.valor_total - totalAtual).toFixed(2)),
+      )
+      const novoValor = diferenca > 0 ? diferenca : 0
+
+      // Sugere vencimento 30 dias após a última ou hoje
+      let nextDate = new Date()
+      if (installmentsList.length > 0) {
+        const lastDateStr = installmentsList[installmentsList.length - 1].data
+        if (lastDateStr) {
+          const parsed = new Date(lastDateStr)
+          if (!isNaN(parsed.getTime())) {
+            nextDate = new Date(parsed.getTime() + 30 * 24 * 60 * 60 * 1000)
+          }
+        }
+      }
+      const dataStr = nextDate.toISOString().slice(0, 10)
+
+      const created = await pb.collection('expenses').create<ExpenseModel>({
+        descricao: `NF-e ${invoiceForInstallments.numero_nota} - ${invoiceForInstallments.emitente_nome} (Parcela ${nextNum})`,
+        fornecedor: invoiceForInstallments.emitente_nome,
+        numero_nota: invoiceForInstallments.numero_nota,
+        link_nota_entrada: invoiceForInstallments.id,
+        categoria: 'Compras',
+        forma_pagamento: 'Boleto',
+        status: 'Pendente',
+        valor: novoValor,
+        data: dataStr,
+        observacoes: `Contas a Pagar gerado pela entrada da NF-e ${invoiceForInstallments.numero_nota}. Emitente: ${invoiceForInstallments.emitente_nome}.`,
+      })
+
+      setInstallmentsList((prev) => [...prev, created])
+      toast({
+        title: 'Nova parcela adicionada!',
+        description: `Parcela ${nextNum} criada com vencimento em ${formatDate(dataStr)}.`,
+      })
+    } catch (err: any) {
+      console.error('Erro ao adicionar parcela:', err)
+      toast({
+        title: 'Erro ao criar parcela',
+        description: err?.message || 'Falha ao salvar no contas a pagar.',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoadingInstallments(false)
+    }
+  }
+
+  // Excluir parcela vinculada
+  const handleDeleteInstallment = async (installmentId: string) => {
+    try {
+      setLoadingInstallments(true)
+      await pb.collection('expenses').delete(installmentId)
+      setInstallmentsList((prev) => prev.filter((p) => p.id !== installmentId))
+      setDeleteInstallmentConfirmId(null)
+      toast({
+        title: 'Parcela excluída',
+        description: 'O lançamento foi removido do Contas a Pagar.',
+      })
+    } catch (err: any) {
+      console.error('Erro ao excluir parcela:', err)
+      toast({
+        title: 'Erro ao excluir',
+        description: err?.message || 'Não foi possível excluir a parcela.',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoadingInstallments(false)
+    }
+  }
 
   // Carregar notas, unidades, produtos do catálogo e vínculos de NF-e salvos
   const loadData = async () => {
@@ -761,7 +914,136 @@ export default function InboundInvoicesModule() {
         }
       })
 
-      const anyStockMoved = itensProntos.some((it) => it.movimentar_estoque)
+      // 1. Movimentar estoque para TODOS os itens marcados
+      // Se não houver produto no catálogo, criar automaticamente para garantir a movimentação
+      let itensMovimentadosCount = 0
+      let itensPuladosCount = 0
+
+      for (let i = 0; i < itensProntos.length; i++) {
+        const it = itensProntos[i]
+        if (!it.movimentar_estoque) {
+          itensPuladosCount++
+          continue
+        }
+
+        const quantidadeParaEstoque = it.desmembramento?.ativo
+          ? it.desmembramento.quantidade_final
+          : it.quantidade
+
+        const obsDesmembramento = it.desmembramento?.ativo
+          ? ` [Desmembrado: ${it.quantidade} ${it.unidade} x ${it.desmembramento.fator_conversao} = ${quantidadeParaEstoque} ${it.desmembramento.unidade_destino}]`
+          : ''
+
+        try {
+          let foundProd: ProductModel | null = null
+
+          // Prioridade 1: ID direto do produto vinculado
+          if (it.produto_id) {
+            try {
+              foundProd = await pb.collection('products').getOne<ProductModel>(it.produto_id)
+            } catch {
+              foundProd = null
+            }
+          }
+
+          // Prioridade 2: Busca por código ou nome original ou nome personalizado
+          if (!foundProd) {
+            const queries = []
+            if (it.codigo) queries.push(`codigo="${it.codigo}"`)
+            if (it.nome_personalizado) queries.push(`nome="${it.nome_personalizado}"`)
+            if (it.descricao) queries.push(`nome="${it.descricao}"`)
+
+            if (queries.length > 0) {
+              try {
+                foundProd = await pb
+                  .collection('products')
+                  .getFirstListItem<ProductModel>(queries.join(' || '))
+              } catch {
+                foundProd = null
+              }
+            }
+          }
+
+          // Prioridade 3: Se ainda não encontrou, CRIA automaticamente o produto no catálogo
+          if (!foundProd) {
+            const nextCode = await getNextSequence('products', 'PRO')
+            const prodNome = it.nome_personalizado?.trim() || it.descricao
+            const unitMedida = (it.unidade || 'UN').toUpperCase()
+
+            const newProdPayload = {
+              codigo: nextCode,
+              nome: prodNome,
+              tipo: 'Produto' as const,
+              status: 'Ativo' as const,
+              ncm: it.ncm || '',
+              cfop: it.cfop || '5.102',
+              unidade_medida: unitMedida,
+              unidade_comercial: it.unidade || 'UN',
+              custo_unitario: it.preco_unitario || 0,
+              preco_venda: Number(((it.preco_unitario || 0) * 1.5).toFixed(2)),
+              markup: 1.5,
+              estoque_minimo: 0,
+              fornecedor_padrao: parsedData.emitente_nome,
+              ultimo_preco_pago: it.preco_unitario || 0,
+              nao_faturavel: false,
+            }
+
+            foundProd = await pb.collection('products').create<ProductModel>(newProdPayload)
+
+            // Vincular de volta ao item para constar no histórico
+            it.produto_id = foundProd.id
+            it.produto_codigo = foundProd.codigo
+            it.produto_nome = foundProd.nome
+            it.vinculo_automatico = true
+
+            // Salvar vínculo persistente em nfe_item_links para memorizar fornecedor
+            try {
+              await saveNfeItemLink({
+                supplierCnpj: parsedData.emitente_cnpj,
+                supplierProductCode: it.codigo,
+                supplierDescription: it.descricao,
+                ncm: it.ncm,
+                productId: foundProd.id,
+                customName: prodNome,
+              })
+            } catch (linkErr) {
+              console.warn('Falha ao gravar nfe_item_link automático:', linkErr)
+            }
+          } else {
+            it.produto_id = foundProd.id
+            it.produto_codigo = foundProd.codigo
+            it.produto_nome = foundProd.nome
+          }
+
+          if (foundProd) {
+            const nomeEfetivo = it.nome_personalizado || it.descricao
+            await pb.collection('stock_movements').create({
+              produto: foundProd.id,
+              tipo: 'entrada',
+              quantidade: quantidadeParaEstoque,
+              motivo: 'compra',
+              data: new Date().toISOString(),
+              observacoes: `Entrada NF-e ${parsedData.numero_nota} (${parsedData.emitente_nome}) - Item: "${nomeEfetivo}"${obsDesmembramento}`,
+            })
+
+            // Atualizar último preço pago (calculado por unidade final se desmembrado)
+            const precoUnitarioCalculado = it.desmembramento?.ativo
+              ? Number((it.subtotal / quantidadeParaEstoque).toFixed(4))
+              : it.preco_unitario
+
+            await pb.collection('products').update(foundProd.id, {
+              ultimo_preco_pago: precoUnitarioCalculado,
+              fornecedor_padrao: parsedData.emitente_nome,
+            })
+            itensMovimentadosCount++
+          }
+        } catch (itemErr) {
+          console.error(`Erro ao movimentar item ${it.descricao}:`, itemErr)
+          itensPuladosCount++
+        }
+      }
+
+      const anyStockMoved = itensMovimentadosCount > 0
       const statusValue = anyStockMoved ? 'Processada com Estoque' : 'Processada sem Estoque'
 
       // Tratar datas vazias/ausentes: PocketBase rejeita "" em campos date, converter para null
@@ -773,6 +1055,17 @@ export default function InboundInvoicesModule() {
         parsedData.data_entrada && parsedData.data_entrada.trim()
           ? parsedData.data_entrada.trim()
           : null
+
+      // Observação exata e verídica
+      let obsTexto = ''
+      if (itensMovimentadosCount === 0) {
+        obsTexto =
+          'Nota de compra importada - Nenhum item movimentou estoque físico (despesa direta).'
+      } else if (itensPuladosCount === 0) {
+        obsTexto = `Nota de compra com entrada de estoque (${itensMovimentadosCount} de ${itensProntos.length} itens movimentados).`
+      } else {
+        obsTexto = `Nota de compra com entrada de estoque (${itensMovimentadosCount} movimentados, ${itensPuladosCount} desconsiderados de ${itensProntos.length} itens).`
+      }
 
       const payload = {
         chave_acesso: parsedData.chave_acesso,
@@ -790,9 +1083,7 @@ export default function InboundInvoicesModule() {
         xml_raw: xmlContent ? xmlContent.slice(0, 500000) : '',
         itens_json: itensProntos,
         nao_movimentar_estoque: !anyStockMoved,
-        observacoes: !anyStockMoved
-          ? 'Nota de compra importada - Nenhum item movimentou estoque físico (despesa direta).'
-          : `Nota de compra com entrada de estoque (${itensProntos.filter((i) => i.movimentar_estoque).length} de ${itensProntos.length} itens movimentados).`,
+        observacoes: obsTexto,
       }
 
       // Prevenir 400 validation_not_unique em chave_acesso duplicada
@@ -823,77 +1114,6 @@ export default function InboundInvoicesModule() {
         createdInvoice = await pb
           .collection('inbound_invoices')
           .create<InboundInvoiceModel>(payload)
-      }
-
-      // 1. Movimentar estoque para os itens marcados
-      let itensMovimentadosCount = 0
-      for (const it of itensProntos) {
-        if (!it.movimentar_estoque) continue
-
-        // Se houver desmembramento ativo, a quantidade no estoque é a quantidade final desmembrada
-        const quantidadeParaEstoque = it.desmembramento?.ativo
-          ? it.desmembramento.quantidade_final
-          : it.quantidade
-
-        const obsDesmembramento = it.desmembramento?.ativo
-          ? ` [Desmembrado: ${it.quantidade} ${it.unidade} x ${it.desmembramento.fator_conversao} = ${quantidadeParaEstoque} ${it.desmembramento.unidade_destino}]`
-          : ''
-
-        try {
-          let foundProd: ProductModel | null = null
-
-          // Prioridade 1: ID direto do produto vinculado pelo usuário ou por auto-vinculação
-          if (it.produto_id) {
-            try {
-              foundProd = await pb.collection('products').getOne<ProductModel>(it.produto_id)
-            } catch {
-              foundProd = null
-            }
-          }
-
-          // Prioridade 2: Busca por código ou nome original ou nome personalizado
-          if (!foundProd) {
-            const queries = []
-            if (it.codigo) queries.push(`codigo="${it.codigo}"`)
-            if (it.nome_personalizado) queries.push(`nome="${it.nome_personalizado}"`)
-            if (it.descricao) queries.push(`nome="${it.descricao}"`)
-
-            if (queries.length > 0) {
-              try {
-                foundProd = await pb
-                  .collection('products')
-                  .getFirstListItem<ProductModel>(queries.join(' || '))
-              } catch {
-                foundProd = null
-              }
-            }
-          }
-
-          if (foundProd) {
-            const nomeEfetivo = it.nome_personalizado || it.descricao
-            await pb.collection('stock_movements').create({
-              produto: foundProd.id,
-              tipo: 'entrada',
-              quantidade: quantidadeParaEstoque,
-              motivo: 'compra',
-              data: new Date().toISOString(),
-              observacoes: `Entrada NF-e ${parsedData.numero_nota} (${parsedData.emitente_nome}) - Item: "${nomeEfetivo}"${obsDesmembramento}`,
-            })
-
-            // Atualizar último preço pago (calculado por unidade final se desmembrado)
-            const precoUnitarioCalculado = it.desmembramento?.ativo
-              ? Number((it.subtotal / quantidadeParaEstoque).toFixed(4))
-              : it.preco_unitario
-
-            await pb.collection('products').update(foundProd.id, {
-              ultimo_preco_pago: precoUnitarioCalculado,
-              fornecedor_padrao: parsedData.emitente_nome,
-            })
-            itensMovimentadosCount++
-          }
-        } catch {
-          // Se o produto não existir no catálogo, o item fica registrado no histórico da nota
-        }
       }
 
       // 2. Gerar lançamentos no FINANCEIRO: CONTAS A PAGAR
@@ -1274,17 +1494,28 @@ export default function InboundInvoicesModule() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setSelectedInvoice(inv)
-                            setDetailsDialogOpen(true)
-                          }}
-                          className="text-xs text-blue-900 hover:text-blue-950 font-medium"
-                        >
-                          <Eye className="mr-1 h-3.5 w-3.5" /> Ver Detalhes
-                        </Button>
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleOpenInstallmentsDialog(inv)}
+                            className="text-xs border-blue-200 text-blue-900 hover:bg-blue-50 font-medium h-7"
+                          >
+                            <Calendar className="mr-1 h-3.5 w-3.5 text-blue-700" /> Revisar
+                            Vencimentos
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setSelectedInvoice(inv)
+                              setDetailsDialogOpen(true)
+                            }}
+                            className="text-xs text-slate-700 hover:text-slate-900 font-medium h-7"
+                          >
+                            <Eye className="mr-1 h-3.5 w-3.5" /> Ver Detalhes
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -2350,6 +2581,294 @@ export default function InboundInvoicesModule() {
         </DialogContent>
       </Dialog>
 
+      {/* ===================== MODAL REVISAR VENCIMENTOS (PARCELAS) ===================== */}
+      <Dialog open={installmentsDialogOpen} onOpenChange={setInstallmentsDialogOpen}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Calendar className="h-5 w-5 text-blue-900" /> Revisar Vencimentos — NF-e{' '}
+              {invoiceForInstallments?.numero_nota} ({invoiceForInstallments?.emitente_nome})
+            </DialogTitle>
+          </DialogHeader>
+
+          {invoiceForInstallments && (
+            <div className="space-y-4 pt-2 text-xs">
+              {/* Resumo e conferência de totais */}
+              {(() => {
+                const totalNota = Number(invoiceForInstallments.valor_total) || 0
+                const somaParcelas = installmentsList.reduce(
+                  (acc, p) => acc + (Number(p.valor) || 0),
+                  0,
+                )
+                const diferenca = Number((totalNota - somaParcelas).toFixed(2))
+                const temDivergencia = Math.abs(diferenca) > 0.01
+
+                return (
+                  <div className="p-3 bg-slate-50 border rounded-lg space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div>
+                        <div className="text-slate-500 font-medium">Nota Fiscal:</div>
+                        <div className="font-bold text-slate-900 text-sm">
+                          NF-e {invoiceForInstallments.numero_nota} &bull;{' '}
+                          {invoiceForInstallments.emitente_nome}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-4 text-right">
+                        <div>
+                          <div className="text-[10px] text-slate-400 uppercase font-bold">
+                            Total da Nota
+                          </div>
+                          <div className="font-mono font-bold text-slate-900 text-sm">
+                            {formatCurrency(totalNota)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-slate-400 uppercase font-bold">
+                            Soma das Parcelas
+                          </div>
+                          <div
+                            className={`font-mono font-bold text-sm ${
+                              temDivergencia ? 'text-amber-700' : 'text-emerald-700'
+                            }`}
+                          >
+                            {formatCurrency(somaParcelas)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {temDivergencia && (
+                      <div className="p-2.5 bg-amber-50 border border-amber-300 rounded text-amber-900 flex items-start gap-2">
+                        <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div>
+                          <div className="font-bold">
+                            Atenção: A soma das parcelas diverge do total da NF-e!
+                          </div>
+                          <div className="text-[11px] text-amber-800">
+                            Diferença de <strong>{formatCurrency(Math.abs(diferenca))}</strong> (
+                            {diferenca > 0
+                              ? 'falta distribuir nas parcelas'
+                              : 'parcelas excedem o valor da nota'}
+                            ). Você pode ajustar os valores das parcelas abaixo ou adicionar uma
+                            nova.
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
+
+              {/* Botão de adicionar parcela */}
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-800 text-xs">
+                  Parcelas vinculadas no Contas a Pagar ({installmentsList.length}):
+                </span>
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                  onClick={handleAddInstallment}
+                  disabled={loadingInstallments}
+                  className="text-xs border-emerald-600 text-emerald-800 hover:bg-emerald-50 h-7 gap-1 font-semibold"
+                >
+                  <Plus className="h-3.5 w-3.5 text-emerald-700" /> Adicionar Parcela
+                </Button>
+              </div>
+
+              {/* Tabela de parcelas */}
+              <div className="border rounded-lg overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-100 text-slate-700 font-semibold border-b">
+                    <tr>
+                      <th className="px-3 py-2">Descrição / Identificação</th>
+                      <th className="px-3 py-2 w-32">Vencimento</th>
+                      <th className="px-3 py-2 w-28">Valor (R$)</th>
+                      <th className="px-3 py-2 w-32">Forma</th>
+                      <th className="px-3 py-2 w-28">Status</th>
+                      <th className="px-3 py-2 text-right w-24">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {installmentsList.map((inst) => {
+                      const isSaving = savingInstallmentId === inst.id
+                      const dateValue = inst.data ? inst.data.slice(0, 10) : ''
+
+                      return (
+                        <tr key={inst.id} className="hover:bg-slate-50/70">
+                          {/* Descrição */}
+                          <td className="px-3 py-2">
+                            <Input
+                              type="text"
+                              value={inst.descricao}
+                              onChange={(e) =>
+                                handleUpdateInstallmentField(inst.id, 'descricao', e.target.value)
+                              }
+                              className="h-7 text-xs"
+                            />
+                          </td>
+
+                          {/* Data de Vencimento */}
+                          <td className="px-3 py-2">
+                            <Input
+                              type="date"
+                              value={dateValue}
+                              onChange={(e) =>
+                                handleUpdateInstallmentField(
+                                  inst.id,
+                                  'data',
+                                  e.target.value ? `${e.target.value} 00:00:00.000Z` : '',
+                                )
+                              }
+                              className="h-7 text-xs font-mono"
+                            />
+                          </td>
+
+                          {/* Valor */}
+                          <td className="px-3 py-2">
+                            <Input
+                              type="number"
+                              step="0.01"
+                              value={inst.valor}
+                              onChange={(e) =>
+                                handleUpdateInstallmentField(
+                                  inst.id,
+                                  'valor',
+                                  parseFloat(e.target.value) || 0,
+                                )
+                              }
+                              className="h-7 text-xs font-mono font-bold"
+                            />
+                          </td>
+
+                          {/* Forma de Pagamento */}
+                          <td className="px-3 py-2">
+                            <Select
+                              value={inst.forma_pagamento || 'Boleto'}
+                              onValueChange={(val) =>
+                                handleUpdateInstallmentField(inst.id, 'forma_pagamento', val)
+                              }
+                            >
+                              <SelectTrigger className="h-7 text-xs">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="Boleto">Boleto</SelectItem>
+                                <SelectItem value="Pix">Pix</SelectItem>
+                                <SelectItem value="Transferencia">Transferência</SelectItem>
+                                <SelectItem value="Cartao">Cartão</SelectItem>
+                                <SelectItem value="Dinheiro">Dinheiro</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </td>
+
+                          {/* Status */}
+                          <td className="px-3 py-2">
+                            <Select
+                              value={inst.status || 'Pendente'}
+                              onValueChange={(val) =>
+                                handleUpdateInstallmentField(inst.id, 'status', val)
+                              }
+                            >
+                              <SelectTrigger className="h-7 text-xs">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="Pendente">Pendente</SelectItem>
+                                <SelectItem value="Pago">Pago</SelectItem>
+                                <SelectItem value="Cancelado">Cancelado</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </td>
+
+                          {/* Ações: Salvar e Excluir */}
+                          <td className="px-3 py-2 text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant="outline"
+                                onClick={() => handleSaveInstallment(inst)}
+                                disabled={isSaving || loadingInstallments}
+                                title="Salvar alterações desta parcela"
+                                className="h-7 w-7 p-0 border-blue-300 text-blue-900 hover:bg-blue-50"
+                              >
+                                <Save className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                type="button"
+                                variant="ghost"
+                                onClick={() => setDeleteInstallmentConfirmId(inst.id)}
+                                disabled={isSaving || loadingInstallments}
+                                title="Excluir parcela"
+                                className="h-7 w-7 p-0 text-rose-600 hover:text-rose-800 hover:bg-rose-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                    {installmentsList.length === 0 && !loadingInstallments && (
+                      <tr>
+                        <td colSpan={6} className="py-6 text-center text-slate-400">
+                          Nenhuma parcela de Contas a Pagar vinculada a esta nota encontrada. Clique
+                          em &quot;Adicionar Parcela&quot; acima para registrar os vencimentos.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Confirmação de exclusão */}
+              {deleteInstallmentConfirmId && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-rose-900 text-xs font-semibold">
+                    <AlertTriangle className="h-4 w-4 text-rose-600" />
+                    <span>Deseja realmente excluir esta parcela do Contas a Pagar?</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setDeleteInstallmentConfirmId(null)}
+                      className="h-7 text-xs"
+                    >
+                      Cancelar
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => handleDeleteInstallment(deleteInstallmentConfirmId)}
+                      className="h-7 text-xs"
+                    >
+                      Sim, Excluir
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              <DialogFooter className="gap-2 pt-2 border-t">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setInstallmentsDialogOpen(false)
+                    setInvoiceForInstallments(null)
+                    setInstallmentsList([])
+                  }}
+                  className="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold"
+                >
+                  Concluir / Fechar
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {/* ===================== MODAL DETALHES DA NOTA ===================== */}
       <Dialog open={detailsDialogOpen} onOpenChange={setDetailsDialogOpen}>
         <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
@@ -2382,11 +2901,24 @@ export default function InboundInvoicesModule() {
                     {formatDate(selectedInvoice.data_entrada || selectedInvoice.created)})
                   </div>
                 </div>
-                <div>
-                  <span className="text-slate-500 font-medium">Valor Total da Nota:</span>
-                  <div className="font-bold font-mono text-blue-900 text-sm">
-                    {formatCurrency(selectedInvoice.valor_total)}
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-slate-500 font-medium">Valor Total da Nota:</span>
+                    <div className="font-bold font-mono text-blue-900 text-sm">
+                      {formatCurrency(selectedInvoice.valor_total)}
+                    </div>
                   </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setDetailsDialogOpen(false)
+                      handleOpenInstallmentsDialog(selectedInvoice)
+                    }}
+                    className="text-xs border-blue-300 text-blue-900 hover:bg-blue-50 font-medium gap-1 h-8"
+                  >
+                    <Calendar className="h-3.5 w-3.5 text-blue-700" /> Revisar Vencimentos
+                  </Button>
                 </div>
               </div>
 
