@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-10T13:01:19.610Z",
+  "generatedAt": "2026-10-10T13:37:50.717Z",
   "collections": [
     {
       "name": "users",
@@ -543,6 +543,12 @@
         },
         {
           "name": "nao_faturavel",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nao_movimentar_estoque",
           "type": "bool",
           "required": false,
           "system": false
@@ -2208,6 +2214,30 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "auto_manifestacao_nfe",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "auto_entrada_financeiro",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "auto_entrada_estoque",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ultimos_resultados_automacao_json",
+          "type": "json",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_fiscal_singleton ON fiscal_settings (singleton_key)"]
@@ -3369,6 +3399,54 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "manifestacao_tipo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "manifestacao_status",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "manifestacao_data",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "manifestacao_protocolo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "manifestacao_motivo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "regras_aplicadas_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_automacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "audit_log_json",
+          "type": "json",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

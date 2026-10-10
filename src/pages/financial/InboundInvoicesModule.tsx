@@ -693,7 +693,13 @@ export default function InboundInvoicesModule() {
             let isAutoLinked = Boolean(match)
             let matchedLinkId = match?.linkId
 
-            if (!autoProdId) {
+            let itemNaoMovimentarEstoque = false
+            if (autoProdId) {
+              const p = catalogProducts.find((cp) => cp.id === autoProdId)
+              if (p?.nao_movimentar_estoque) {
+                itemNaoMovimentarEstoque = true
+              }
+            } else {
               const exactProd = catalogProducts.find(
                 (p) =>
                   (p.codigo && p.codigo.trim().toLowerCase() === cProd.trim().toLowerCase()) ||
@@ -704,6 +710,9 @@ export default function InboundInvoicesModule() {
                 autoProdCodigo = exactProd.codigo
                 autoProdNome = exactProd.nome
                 isAutoLinked = true
+                if (exactProd.nao_movimentar_estoque) {
+                  itemNaoMovimentarEstoque = true
+                }
               }
             }
 
@@ -722,7 +731,7 @@ export default function InboundInvoicesModule() {
               quantidade: qCom,
               preco_unitario: vUnCom,
               subtotal: vProdItem,
-              movimentar_estoque: true, // padrão: contabiliza estoque individualmente
+              movimentar_estoque: !itemNaoMovimentarEstoque, // Pré-desmarcado se item estiver na memória como sem estoque
               desmembramento: {
                 ativo: false,
                 fator_conversao: 1,
@@ -1686,6 +1695,14 @@ export default function InboundInvoicesModule() {
                                   <span className="text-[10px] font-semibold text-slate-600">
                                     {isStockOn ? (
                                       <span className="text-emerald-700">Sim</span>
+                                    ) : catalogProducts.find((p) => p.id === it.produto_id)
+                                        ?.nao_movimentar_estoque ? (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[9px] bg-amber-50 text-amber-800 border-amber-300 py-0 px-1 font-semibold whitespace-nowrap"
+                                      >
+                                        Sem entrada em estoque
+                                      </Badge>
                                     ) : (
                                       <span className="text-rose-600">Não</span>
                                     )}

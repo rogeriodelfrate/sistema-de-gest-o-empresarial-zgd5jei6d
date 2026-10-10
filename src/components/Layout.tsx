@@ -79,6 +79,7 @@ const navItems: NavItem[] = [
     module: 'funcionarios',
   },
   { label: 'Centros de Custo', path: '/centros-custo', icon: PieChart, module: 'financeiro' },
+  { label: 'Notas Recebidas', path: '/notas-recebidas', icon: ShieldCheck, module: 'fiscal' },
   { label: 'Notas de Compra (XML)', path: '/notas-compra', icon: FileUp, module: 'fiscal' },
   { label: 'Financeiro', path: '/financeiro', icon: DollarSign, module: 'financeiro' },
   { label: 'Fiscal', path: '/fiscal', icon: Receipt, module: 'fiscal' },

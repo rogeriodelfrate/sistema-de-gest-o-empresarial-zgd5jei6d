@@ -90,6 +90,7 @@ export default function ProductForm() {
     cnae: '',
     codigo_municipal: '',
     nao_faturavel: false,
+    nao_movimentar_estoque: false,
     aliquota_icms: 0,
     aliquota_ipi: 0,
   })
@@ -198,6 +199,7 @@ export default function ProductForm() {
             cnae: rec.cnae || '',
             codigo_municipal: rec.codigo_municipal || '',
             nao_faturavel: Boolean(rec.nao_faturavel),
+            nao_movimentar_estoque: Boolean(rec.nao_movimentar_estoque),
             aliquota_icms: rec.aliquota_icms || 0,
             aliquota_ipi: rec.aliquota_ipi || 0,
           })
@@ -314,6 +316,7 @@ export default function ProductForm() {
         cnae: formData.cnae?.trim() || '',
         codigo_municipal: formData.codigo_municipal?.trim() || '',
         nao_faturavel: Boolean(formData.nao_faturavel),
+        nao_movimentar_estoque: Boolean(formData.nao_movimentar_estoque),
         aliquota_icms: Number(formData.aliquota_icms) || 0,
         aliquota_ipi: Number(formData.aliquota_ipi) || 0,
       }
@@ -951,24 +954,63 @@ export default function ProductForm() {
                 3. Parâmetros de Estoque
               </CardTitle>
             </CardHeader>
-            <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Estoque Mínimo de Segurança
-                </Label>
-                <Input
-                  type="number"
-                  min="0"
-                  value={formData.estoque_minimo || ''}
-                  onChange={(e) =>
-                    setFormData({ ...formData, estoque_minimo: parseInt(e.target.value) || 0 })
-                  }
-                  placeholder="0"
-                  className="h-9 text-xs"
-                />
-                <span className="text-[11px] text-slate-400">
-                  O painel emitirá alertas quando o saldo for inferior a este valor.
-                </span>
+            <CardContent className="pt-4 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Estoque Mínimo de Segurança
+                  </Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={formData.estoque_minimo || ''}
+                    onChange={(e) =>
+                      setFormData({ ...formData, estoque_minimo: parseInt(e.target.value) || 0 })
+                    }
+                    placeholder="0"
+                    className="h-9 text-xs"
+                  />
+                  <span className="text-[11px] text-slate-400">
+                    O painel emitirá alertas quando o saldo for inferior a este valor.
+                  </span>
+                </div>
+              </div>
+
+              {/* Memória de itens: Não dar entrada / não movimentar estoque */}
+              <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-lg flex items-center justify-between gap-3">
+                <div>
+                  <Label
+                    htmlFor="nao_movimentar_estoque_toggle"
+                    className="text-xs font-bold text-amber-900 cursor-pointer"
+                  >
+                    Não movimentar estoque / Não dar entrada no estoque
+                  </Label>
+                  <p className="text-[11px] text-amber-700">
+                    Itens com esta marcação são ignorados na contabilidade física de estoque nas
+                    entradas automáticas de NF-e (mantendo o financeiro) e virão pré-desmarcados na
+                    conferência manual. Útil para materiais de consumo imediato, taxas de frete ou
+                    insumos não estocáveis.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="nao_movimentar_estoque_toggle"
+                    checked={formData.nao_movimentar_estoque}
+                    onChange={(e) =>
+                      setFormData({ ...formData, nao_movimentar_estoque: e.target.checked })
+                    }
+                    className="h-4 w-4 rounded text-amber-600 focus:ring-amber-500 cursor-pointer"
+                  />
+                  <Label
+                    htmlFor="nao_movimentar_estoque_toggle"
+                    className="text-xs font-semibold text-amber-900 cursor-pointer whitespace-nowrap"
+                  >
+                    {formData.nao_movimentar_estoque
+                      ? 'Sem entrada em estoque'
+                      : 'Movimenta normalmente'}
+                  </Label>
+                </div>
               </div>
             </CardContent>
           </Card>

@@ -43,6 +43,7 @@ import ExpensesList from '@/pages/financial/ExpensesList'
 import ExpenseForm from '@/pages/financial/ExpenseForm'
 
 import FiscalModule from '@/pages/fiscal/FiscalModule'
+import { ReceivedInvoicesPage } from '@/pages/fiscal/ReceivedInvoicesPage'
 import SettingsPage from '@/pages/settings/SettingsPage'
 import PublicProposalApprovalPage from '@/pages/proposals/PublicProposalApprovalPage'
 import NotFound from '@/pages/NotFound'
@@ -380,12 +381,20 @@ export default function App() {
                 }
               />
 
-              {/* Fiscal */}
+              {/* Fiscal & Notas Recebidas */}
               <Route
                 path="/fiscal"
                 element={
                   <ProtectedRoute requiredModule="fiscal" requiredAction="consultar">
                     <FiscalModule />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/notas-recebidas"
+                element={
+                  <ProtectedRoute requiredModule="fiscal" requiredAction="consultar">
+                    <ReceivedInvoicesPage />
                   </ProtectedRoute>
                 }
               />

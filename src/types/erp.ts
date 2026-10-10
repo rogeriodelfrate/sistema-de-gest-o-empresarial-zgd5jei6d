@@ -123,6 +123,7 @@ export interface ProductModel extends RecordModel {
   desconto_maximo?: number // Item 23
   unidade_comercial?: string // ex: /Pç, /m, /br, /CX, /UN
   nao_faturavel?: boolean // Item interno / não faturável (excluído de classificação e emissão fiscal)
+  nao_movimentar_estoque?: boolean // Memória de itens: não movimentar / não dar entrada no estoque
   expand?: {
     grupo?: ProductGroupModel
   }
@@ -398,6 +399,49 @@ export interface InboundInvoiceModel extends RecordModel {
   itens_json?: InboundInvoiceItem[]
   nao_movimentar_estoque?: boolean
   observacoes?: string
+  manifestacao_tipo?: string
+  manifestacao_status?: string
+  manifestacao_data?: string
+  manifestacao_protocolo?: string
+  manifestacao_motivo?: string
+  regras_aplicadas_json?: {
+    manifestacao_automatica?: boolean
+    entrada_financeiro_automatica?: boolean
+    entrada_estoque_automatica?: boolean
+    todos_itens_cadastrados?: boolean
+    itens_sem_estoque_flag?: string[]
+    detalhes?: string
+  }
+  status_automacao?:
+    | 'Manifestada automaticamente'
+    | 'Entrada financeira gerada'
+    | 'Entrada no estoque gerada'
+    | 'Entrada completa gerada'
+    | 'Aguardando conferência manual'
+    | 'Processamento manual'
+    | 'Pendente'
+  audit_log_json?: {
+    data: string
+    usuario: string
+    acao: string
+    detalhe: string
+  }[]
+}
+
+export interface AutomationSettings {
+  auto_manifestacao_nfe: boolean
+  auto_entrada_financeiro: boolean
+  auto_entrada_estoque: boolean
+  ultimos_resultados_automacao_json?: {
+    ultima_execucao?: string
+    notas_processadas?: number
+    notas_manifestadas?: number
+    entradas_financeiras?: number
+    entradas_estoque?: number
+    aguardando_manual?: number
+    status?: string
+    mensagem?: string
+  }
 }
 
 export interface DocTemplateModel extends RecordModel {
@@ -869,6 +913,10 @@ export interface FiscalSettingsModel extends RecordModel {
   client_secret_focus?: string
   token_enotas?: string
   conectado?: boolean
+  auto_manifestacao_nfe?: boolean
+  auto_entrada_financeiro?: boolean
+  auto_entrada_estoque?: boolean
+  ultimos_resultados_automacao_json?: any
   motivo_conexao?: string
   simples_anexo?: string
   simples_aliquota_efetiva?: number
