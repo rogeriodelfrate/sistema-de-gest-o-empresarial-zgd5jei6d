@@ -11,7 +11,7 @@ function postBuildCopy() {
   const rootDir = process.cwd()
   const pkgPath = path.join(rootDir, 'package.json')
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
-  const version = pkg.version || '0.0.83'
+  const version = pkg.version || '0.0.85'
 
   const swSource = path.join(rootDir, `public/sw-${version}.js`)
   const swFallback = path.join(rootDir, 'public/sw.js')

@@ -474,7 +474,11 @@ export default function InboundInvoicesModule() {
 
         const emit = xmlDoc.getElementsByTagName('emit')[0]
         const emitNome = emit?.getElementsByTagName('xNome')[0]?.textContent || 'Fornecedor XML'
-        const emitCNPJ = emit?.getElementsByTagName('CNPJ')[0]?.textContent || '00.000.000/0000-00'
+        const rawEmitCpfCnpj =
+          emit?.getElementsByTagName('CNPJ')[0]?.textContent?.trim() ||
+          emit?.getElementsByTagName('CPF')[0]?.textContent?.trim() ||
+          ''
+        const emitCNPJ = rawEmitCpfCnpj ? formatCPFCNPJ(rawEmitCpfCnpj) : '00.000.000/0000-00'
 
         const dest = xmlDoc.getElementsByTagName('dest')[0]
         const destCNPJ =
@@ -760,6 +764,16 @@ export default function InboundInvoicesModule() {
       const anyStockMoved = itensProntos.some((it) => it.movimentar_estoque)
       const statusValue = anyStockMoved ? 'Processada com Estoque' : 'Processada sem Estoque'
 
+      // Tratar datas vazias/ausentes: PocketBase rejeita "" em campos date, converter para null
+      const safeDataEmissao =
+        parsedData.data_emissao && parsedData.data_emissao.trim()
+          ? parsedData.data_emissao.trim()
+          : null
+      const safeDataEntrada =
+        parsedData.data_entrada && parsedData.data_entrada.trim()
+          ? parsedData.data_entrada.trim()
+          : null
+
       const payload = {
         chave_acesso: parsedData.chave_acesso,
         numero_nota: parsedData.numero_nota,
@@ -767,13 +781,13 @@ export default function InboundInvoicesModule() {
         emitente_nome: parsedData.emitente_nome,
         emitente_cnpj: parsedData.emitente_cnpj,
         destinatario_cnpj: parsedData.destinatario_cnpj,
-        data_emissao: parsedData.data_emissao,
-        data_entrada: parsedData.data_entrada,
+        data_emissao: safeDataEmissao,
+        data_entrada: safeDataEntrada,
         valor_total: parsedData.valor_total,
         valor_produtos: parsedData.valor_produtos,
         status: statusValue,
         origem: parsedData.origem || 'Upload XML Manual',
-        xml_raw: xmlContent ? xmlContent.slice(0, 10000) : '',
+        xml_raw: xmlContent ? xmlContent.slice(0, 500000) : '',
         itens_json: itensProntos,
         nao_movimentar_estoque: !anyStockMoved,
         observacoes: !anyStockMoved
@@ -781,9 +795,35 @@ export default function InboundInvoicesModule() {
           : `Nota de compra com entrada de estoque (${itensProntos.filter((i) => i.movimentar_estoque).length} de ${itensProntos.length} itens movimentados).`,
       }
 
-      const createdInvoice = await pb
-        .collection('inbound_invoices')
-        .create<InboundInvoiceModel>(payload)
+      // Prevenir 400 validation_not_unique em chave_acesso duplicada
+      let createdInvoice: InboundInvoiceModel
+      let isUpdateMode = false
+
+      if (parsedData.chave_acesso && !parsedData.chave_acesso.startsWith('MANUAL-')) {
+        let existingInvoice: InboundInvoiceModel | null = null
+        try {
+          existingInvoice = await pb
+            .collection('inbound_invoices')
+            .getFirstListItem<InboundInvoiceModel>(`chave_acesso = "${parsedData.chave_acesso}"`)
+        } catch {
+          existingInvoice = null
+        }
+
+        if (existingInvoice) {
+          isUpdateMode = true
+          createdInvoice = await pb
+            .collection('inbound_invoices')
+            .update<InboundInvoiceModel>(existingInvoice.id, payload)
+        } else {
+          createdInvoice = await pb
+            .collection('inbound_invoices')
+            .create<InboundInvoiceModel>(payload)
+        }
+      } else {
+        createdInvoice = await pb
+          .collection('inbound_invoices')
+          .create<InboundInvoiceModel>(payload)
+      }
 
       // 1. Movimentar estoque para os itens marcados
       let itensMovimentadosCount = 0
@@ -899,10 +939,17 @@ export default function InboundInvoicesModule() {
         }
       }
 
-      toast({
-        title: 'Nota de compra registrada!',
-        description: `Itens movimentados no estoque: ${itensMovimentadosCount}. Parcelas no financeiro: ${parcelasGeradas}.`,
-      })
+      if (isUpdateMode) {
+        toast({
+          title: 'Nota atualizada!',
+          description: `A NF-e ${parsedData.numero_nota} já estava cadastrada e seus dados foram atualizados. (Itens no estoque: ${itensMovimentadosCount}, Parcelas: ${parcelasGeradas})`,
+        })
+      } else {
+        toast({
+          title: 'Nota de compra registrada!',
+          description: `Itens movimentados no estoque: ${itensMovimentadosCount}. Parcelas no financeiro: ${parcelasGeradas}.`,
+        })
+      }
 
       setUploadDialogOpen(false)
       setManualEntryDialogOpen(false)
