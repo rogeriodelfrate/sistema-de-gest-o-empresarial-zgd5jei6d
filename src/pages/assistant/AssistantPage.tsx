@@ -871,7 +871,7 @@ Você pode enviar agora por e-mail ou avançar o status:`,
             <span className="flex items-center gap-1">
               <Info className="h-3 w-3" /> O assistente respeita as permissões do usuário logado.
             </span>
-            <span>Skip Cloud AI Agent v0.0.109</span>
+            <span>Skip Cloud AI Agent v0.0.110</span>
           </div>
         </div>
       </Card>
