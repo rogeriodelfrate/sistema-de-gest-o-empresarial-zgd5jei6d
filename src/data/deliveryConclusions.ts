@@ -9,13 +9,22 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-94',
+    version: 'v0.0.94',
+    title: 'Recarregamento Forçado e Atualização de Versão PWA no Mobile',
+    conclusion:
+      'Corrigido o mecanismo de recarregamento e checagem de versão no celular: desregistro forçado de service workers legados, purga assíncrona de cacheStorage com proteção contra travamento, remoção de guards de sessão e recarregamento via replace com parâmetro de quebra de cache HTTP.',
+    date: '2025-05-20',
+    category: 'Infraestrutura & PWA',
+  },
+  {
     id: 'v0-0-93',
     version: 'v0.0.93',
-    title: 'Indicação do Técnico e Termo de Recebimento',
+    title: 'Entregas a Técnicos, Termos de Recebimento e Estoque Multi-Localização',
     conclusion:
-      'Agora ao colocar uma obra em andamento o sistema abre a seleção do técnico responsável pela instalação. Ao confirmar os materiais da proposta são transferidos automaticamente para o estoque do técnico sem travar se houver falta no central. Toda entrega de material ferramenta uniforme ou EPI fica pendente de conferência item a item pelo técnico no seu login. Ao confirmar gera o Termo de Recebimento oficial com assinatura eletrônica e impressão em PDF.',
+      'Criado o fluxo completo de entrega de materiais, ferramentas e uniformes aos técnicos com geração de Termo de Recebimento imprimível em formato formal com assinatura jurídica do responsável técnico, conferência item a item e baixa automática no estoque.',
     date: '2025-05-19',
-    category: 'Estoque & Termo de Recebimento',
+    category: 'Estoque & Operações',
   },
   {
     id: 'v0-0-92',
@@ -199,5 +208,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '19 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.93'
+export const LAST_DELIVERY_UPDATE = '20 de maio de 2025'
+export const CURRENT_BUILD_VERSION = 'v0.0.94'

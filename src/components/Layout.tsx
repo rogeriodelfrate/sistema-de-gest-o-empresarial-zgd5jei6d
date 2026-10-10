@@ -311,7 +311,10 @@ export default function Layout() {
           <div className="px-3 pb-3 pt-0 border-b border-slate-800/70">
             <button
               type="button"
-              onClick={() => setAboutOpen(true)}
+              onClick={(e) => {
+                e.preventDefault()
+                setAboutOpen(true)
+              }}
               className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-200 hover:text-white bg-slate-800/50 hover:bg-slate-800 transition-colors text-left group border border-slate-700/40"
               title="Informações técnicas e versão do build"
             >
@@ -324,7 +327,6 @@ export default function Layout() {
               </span>
             </button>
           </div>
-
           {/* User profile & Logout footer */}
           <div className="p-3.5">
             <div className="flex items-center justify-between">
@@ -477,11 +479,16 @@ export default function Layout() {
               <div className="px-3 pb-3 pt-0 border-b border-slate-800/70">
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
                     setMobileOpen(false)
-                    setAboutOpen(true)
+                    // Pequeno atraso para garantir fechamento suave do drawer mobile antes de abrir o modal
+                    setTimeout(() => {
+                      setAboutOpen(true)
+                    }, 50)
                   }}
-                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-200 hover:text-white bg-slate-800/50 hover:bg-slate-800 transition-colors text-left border border-slate-700/40 shadow-xs"
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-200 hover:text-white bg-slate-800/50 hover:bg-slate-800 transition-colors text-left border border-slate-700/40 shadow-xs active:bg-slate-750"
                   title="Informações técnicas e versão do build"
                 >
                   <span className="flex items-center gap-2.5 truncate">

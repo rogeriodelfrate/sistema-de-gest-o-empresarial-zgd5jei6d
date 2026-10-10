@@ -115,11 +115,20 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
   }
 
   const handleForceReload = async () => {
+    if (isUpdating) return
     setIsUpdating(true)
     try {
       await forceAppUpdate()
-    } catch {
-      window.location.reload()
+    } catch (e) {
+      console.warn('[AboutDialog] Erro durante forceAppUpdate:', e)
+      const sep = window.location.search ? '&' : '?'
+      window.location.href =
+        window.location.pathname +
+        window.location.search +
+        sep +
+        '_upd=' +
+        Date.now() +
+        window.location.hash
     }
   }
 
@@ -318,13 +327,13 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
             size="sm"
             disabled={isUpdating}
             onClick={handleForceReload}
-            className="flex-1 text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white font-medium shadow-xs"
+            className="flex-1 text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white font-medium shadow-xs active:scale-[0.98] transition-transform"
             title="Forçar busca da versão mais recente e limpar caches obsoletos"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 mr-1.5 ${isUpdating ? 'animate-spin' : 'text-teal-200'}`}
             />
-            <span>{isUpdating ? 'Atualizando...' : 'Recarregar / Atualizar'}</span>
+            <span>{isUpdating ? 'Atualizando e recarregando...' : 'Recarregar / Atualizar'}</span>
           </Button>
         </div>
       </DialogContent>

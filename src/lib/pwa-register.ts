@@ -2,7 +2,7 @@
  * Registro seguro e simplificado do Service Worker no navegador com detecção
  * e recarregamento automático de nova versão de build
  */
-export const APP_VERSION = '0.0.93'
+export const APP_VERSION = '0.0.94'
 
 /**
  * Metadados do build para exibição técnica, auditoria e conferência de versão
@@ -12,7 +12,7 @@ export const BUILD_INFO = {
   buildLabel: `Build v${APP_VERSION}`,
   appName: 'Sistema de Gestão Empresarial — RD',
   shortName: 'RD Gestão',
-  // Data e hora de referência do build atual (v0.0.93)
+  // Data e hora de referência do build atual (v0.0.94)
   buildDate: new Date().toISOString(),
   get backendUrl() {
     return (
@@ -105,13 +105,23 @@ async function handleOutdatedActiveSW(oldVersionDetected: string): Promise<void>
   // 3. Registrar o novo SW versionado
   await registerVersionedSW()
 
-  // 4. Recarregar a página uma única vez com guard de sessão
+  // 4. Recarregar a página uma única vez com guard de sessão e timestamp para vencer cache
   const reloadKey = `rd_pwa_sw_reloaded_${APP_VERSION}`
   if (typeof window !== 'undefined' && window.sessionStorage) {
     if (!window.sessionStorage.getItem(reloadKey)) {
       window.sessionStorage.setItem(reloadKey, '1')
       console.warn(`[PWA Client] Recarregando página para ativar build v${APP_VERSION}...`)
-      window.location.reload()
+      const sep = window.location.search ? '&' : '?'
+      const freshUrl =
+        window.location.pathname +
+        window.location.search +
+        sep +
+        '_v=' +
+        APP_VERSION +
+        '_' +
+        Date.now() +
+        window.location.hash
+      window.location.replace(freshUrl)
     }
   }
 }
@@ -229,7 +239,15 @@ export function registerServiceWorker() {
           const now = Date.now()
           if (now - lastReload > 10000) {
             sessionStorage.setItem(lastReloadKey, String(now))
-            window.location.reload()
+            const sep = window.location.search ? '&' : '?'
+            const freshUrl =
+              window.location.pathname +
+              window.location.search +
+              sep +
+              '_cc=' +
+              Date.now() +
+              window.location.hash
+            window.location.replace(freshUrl)
           }
         }
       })
@@ -251,31 +269,89 @@ export function registerServiceWorker() {
 export async function forceAppUpdate(): Promise<void> {
   if (typeof window === 'undefined') return
 
-  try {
-    // 1. Limpar caches do CacheStorage
-    if ('caches' in window) {
-      const keys = await window.caches.keys()
-      await Promise.all(keys.map((k) => window.caches.delete(k)))
-    }
+  console.log('[PWA] Iniciando forceAppUpdate (limpeza forçada e reload)...')
 
-    // 2. Notificar e atualizar o service worker
-    if ('serviceWorker' in navigator) {
-      const registrations = await navigator.serviceWorker.getRegistrations()
-      for (const reg of registrations) {
-        if (reg.waiting) {
-          reg.waiting.postMessage({ type: 'SKIP_WAITING' })
+  // Limpa qualquer trava de reload de sessão anterior para permitir que a nova versão se instale
+  try {
+    if (window.sessionStorage) {
+      const keysToRemove: string[] = []
+      for (let i = 0; i < window.sessionStorage.length; i++) {
+        const k = window.sessionStorage.key(i)
+        if (k && (k.startsWith('rd_pwa_') || k.startsWith('pwa_'))) {
+          keysToRemove.push(k)
         }
-        if (reg.active) {
-          reg.active.postMessage({ type: 'SKIP_WAITING' })
-          reg.active.postMessage({ type: 'PURGE_OLD_CACHES' })
-        }
-        await reg.update().catch(() => {})
       }
+      keysToRemove.forEach((k) => window.sessionStorage.removeItem(k))
+    }
+  } catch (e) {
+    console.warn('[PWA] Erro ao limpar sessionStorage guard:', e)
+  }
+
+  // 1. Limpar caches do CacheStorage de forma síncrona/promissificada com timeout de segurança
+  try {
+    if ('caches' in window) {
+      const keys = await Promise.race([
+        window.caches.keys(),
+        new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 1500)),
+      ])
+      await Promise.all(
+        keys.map((k) =>
+          window.caches.delete(k).catch((e) => console.warn('[PWA] Erro ao deletar cache:', k, e)),
+        ),
+      )
+      console.log('[PWA] Todos os caches do CacheStorage foram deletados.')
+    }
+  } catch (cacheErr) {
+    console.warn('[PWA] Erro ao purgar caches durante forceAppUpdate:', cacheErr)
+  }
+
+  // 2. Desregistrar e notificar todos os Service Workers registrados
+  try {
+    if ('serviceWorker' in navigator) {
+      const registrations = await Promise.race([
+        navigator.serviceWorker.getRegistrations(),
+        new Promise<readonly ServiceWorkerRegistration[]>((resolve) =>
+          setTimeout(() => resolve([]), 1500),
+        ),
+      ])
+
+      for (const reg of registrations) {
+        try {
+          if (reg.waiting) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' })
+          }
+          if (reg.active) {
+            reg.active.postMessage({ type: 'SKIP_WAITING' })
+            reg.active.postMessage({ type: 'PURGE_OLD_CACHES' })
+          }
+          // No mobile PWA, unregister garante que a nova requisição buscará a versão fresca
+          await reg.unregister().catch(() => false)
+        } catch (swErr) {
+          console.warn('[PWA] Erro ao desregistrar SW específico:', swErr)
+        }
+      }
+      console.log('[PWA] Service Workers desregistrados com sucesso.')
     }
   } catch (err) {
-    console.warn('[PWA] Erro durante forceAppUpdate:', err)
-  } finally {
-    // 3. Forçar reload sem cache
-    window.location.href = window.location.pathname + '?_t=' + Date.now()
+    console.warn('[PWA] Erro durante desregistro de SWs no forceAppUpdate:', err)
   }
+
+  // 3. Forçar reload à prova de cache no mobile/PWA
+  const targetUrl =
+    window.location.pathname +
+    (window.location.search
+      ? window.location.search + '&_upd=' + Date.now()
+      : '?_upd=' + Date.now()) +
+    window.location.hash
+
+  console.log('[PWA] Recarregando via replace para:', targetUrl)
+
+  // Pequeno timeout para garantir que logs e eventos assíncronos finalizem no webview mobile
+  setTimeout(() => {
+    try {
+      window.location.replace(targetUrl)
+    } catch {
+      window.location.href = targetUrl
+    }
+  }, 100)
 }
