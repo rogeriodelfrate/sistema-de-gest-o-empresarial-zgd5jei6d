@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-109',
+    version: 'v0.0.109',
+    title: 'Assistente de IA Nativo do Sistema (Skip Cloud Agent) e Ciclo Operacional Completo',
+    conclusion:
+      'Implantado o Assistente Inteligente de IA integrado nativamente ao Skip Cloud ($ai.agents.define com tier fast, tools nas coleções e memória própria com FAQ/regras de negócio do ERP). O assistente executa o ciclo operacional solicitado em linguagem natural: (1) criação de propostas com busca de clientes e itens do catálogo real, estruturação de ambientes, quantitativos e nascimento como Rascunho; (2) envio transacional por e-mail com o link público de aprovação interativa (/proposta/:token) e atualização de status; (3) avanço de status de propostas com respeito estrito à indicação de técnico responsável ao passar para "Em Andamento" (gerando Ordem de Serviço e Solicitação de Materiais sem pular conferências); e (4) emissão fiscal da NFS-e/NF-e via integração Focus NFe para a fatura gerada no aceite com auditoria e confirmação prévia com o usuário. A interface de chat foi posicionada no menu lateral e drawer mobile imediatamente antes de "Sobre o Sistema", com suporte completo a comandos rápidos e histórico de conversas.',
+    date: '2025-05-25',
+    category: 'IA & Automação ERP',
+  },
+  {
     id: 'v0-0-108',
     version: 'v0.0.108',
     title: 'Reconstrução do Gerador de PDF da Proposta Comercial e Identidade Visual RD',
@@ -316,5 +325,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '24 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.108'
+export const LAST_DELIVERY_UPDATE = '25 de maio de 2025'
+export const CURRENT_BUILD_VERSION = 'v0.0.109'

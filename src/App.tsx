@@ -50,6 +50,7 @@ import NotFound from '@/pages/NotFound'
 
 // Conclusões & Áudio
 import ConclusoesAudioPage from '@/pages/conclusoes/ConclusoesAudioPage'
+import { AssistantPage } from './pages/assistant/AssistantPage'
 
 // Novos Módulos RD
 import SuppliersList from '@/pages/suppliers/SuppliersList'
@@ -409,6 +410,9 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
+
+              {/* Assistente Inteligente IA Skip Cloud */}
+              <Route path="/assistente" element={<AssistantPage />} />
 
               {/* Conclusões & Áudio (rota protegida do app para todos os usuários autenticados) */}
               <Route path="/conclusoes-audio" element={<ConclusoesAudioPage />} />

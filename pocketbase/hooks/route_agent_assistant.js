@@ -1,0 +1,242 @@
+// pocketbase/hooks/route_agent_assistant.js
+// Rota de chat com o Agente Nativo Skip Cloud ('erp-assistant') e rotas auxiliares de histórico e ações do assistente
+
+routerAdd(
+  'POST',
+  '/backend/v1/assistant/chat',
+  (e) => {
+    const stream = e.requestInfo().query?.stream === 'true'
+    const body = e.requestInfo().body || {}
+    const userId = e.auth?.id
+    if (!userId) return e.json(401, { error: 'Autenticação necessária.' })
+    if (!body.message || !body.message.trim()) {
+      return e.json(400, { error: 'Mensagem é obrigatória.' })
+    }
+
+    if (stream) {
+      return $ai.agent('erp-assistant').chat(e, {
+        user_id: userId,
+        conversation_id: body.conversation_id || null,
+        message: body.message,
+        stream: true,
+      })
+    }
+
+    try {
+      const result = $ai.agent('erp-assistant').chat({
+        user_id: userId,
+        conversation_id: body.conversation_id || null,
+        message: body.message,
+      })
+
+      return e.json(200, {
+        ok: true,
+        conversation_id: result.conversation_id,
+        content: result.content,
+        citations: result.citations || [],
+        message_id: result.message_id,
+      })
+    } catch (err) {
+      if (err instanceof SkipAiConfigError) {
+        return e.json(503, {
+          error: 'Assistente de IA temporariamente indisponível no Skip Cloud.',
+        })
+      }
+      if (err instanceof SkipAiAgentsError) {
+        const status = err.status || 500
+        return e.json(status, {
+          error: status >= 500 ? 'Erro ao processar consulta do agente.' : err.message,
+        })
+      }
+      if (err instanceof SkipAiError) {
+        const status = err.status || 502
+        return e.json(status, {
+          error: status >= 500 ? 'Assistente de IA temporariamente indisponível.' : err.message,
+        })
+      }
+      return e.json(500, { error: 'Falha no assistente: ' + String(err) })
+    }
+  },
+  $apis.requireAuth(),
+)
+
+// Rota de histórico de conversas do usuário com o assistente
+routerAdd(
+  'GET',
+  '/backend/v1/assistant/conversations',
+  (e) => {
+    try {
+      const userId = e.auth?.id
+      if (!userId) return e.json(401, { error: 'Autenticação necessária.' })
+      const limit = parseInt(e.requestInfo().query?.limit || '20', 10) || 20
+      const list = $ai.agent('erp-assistant').listConversations({ user_id: userId, limit })
+      return e.json(200, { ok: true, conversations: list })
+    } catch (err) {
+      return e.json(500, { error: 'Erro ao listar conversas: ' + String(err) })
+    }
+  },
+  $apis.requireAuth(),
+)
+
+// Rota de mensagens de uma conversa
+routerAdd(
+  'GET',
+  '/backend/v1/assistant/conversations/{convId}/messages',
+  (e) => {
+    try {
+      const userId = e.auth?.id
+      if (!userId) return e.json(401, { error: 'Autenticação necessária.' })
+      const convId = e.request.pathValue('convId')
+      const messages = $ai.agent('erp-assistant').listMessages({
+        conversation_id: convId,
+        user_id: userId,
+      })
+      return e.json(200, { ok: true, messages })
+    } catch (err) {
+      return e.json(500, { error: 'Erro ao buscar mensagens: ' + String(err) })
+    }
+  },
+  $apis.requireAuth(),
+)
+
+// Rota de envio de Proposta por E-mail usando o cliente transacional do PocketBase
+routerAdd(
+  'POST',
+  '/backend/v1/assistant/send-proposal-email',
+  (e) => {
+    try {
+      const body = e.requestInfo().body || {}
+      const proposalId = body.proposal_id
+      const recipientEmail = (body.recipient_email || '').trim()
+
+      if (!proposalId) {
+        return e.json(400, { ok: false, error: 'ID da proposta é obrigatório.' })
+      }
+
+      let proposal = null
+      try {
+        proposal = $app.findRecordById('proposals', proposalId)
+      } catch (_) {
+        return e.json(404, { ok: false, error: 'Proposta não encontrada.' })
+      }
+
+      // Buscar cliente para email se não especificado
+      let customer = null
+      const customerId = proposal.getString('cliente')
+      if (customerId) {
+        try {
+          customer = $app.findRecordById('customers', customerId)
+        } catch (_) {}
+      }
+
+      const targetEmail = recipientEmail || (customer ? customer.getString('email') : '')
+      if (!targetEmail) {
+        return e.json(400, {
+          ok: false,
+          error:
+            'E-mail do destinatário não informado e o cliente cadastrado não possui e-mail registrado.',
+        })
+      }
+
+      // Buscar dados da empresa para remetente e assinatura
+      let company = null
+      try {
+        company = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
+      } catch (_) {}
+
+      const companyName = company
+        ? company.getString('nome') || 'RD ENGENHARIA E SEGURANÇA'
+        : 'RD ENGENHARIA E SEGURANÇA'
+      const token = proposal.getString('public_token') || proposal.id
+      const siteUrl =
+        $os.getenv('SITE_URL') || 'https://sistema-de-gestao-empresarial-54858.goskip.app'
+      const publicUrl = `${siteUrl}/proposta/${token}`
+
+      const proposalNum = proposal.getString('numero') || 'Proposta'
+      const valorTotal = proposal.getFloat('valor') || 0
+      const valorFmt = 'R$ ' + valorTotal.toFixed(2).replace('.', ',')
+
+      const subject = `Proposta Comercial ${proposalNum} - ${companyName}`
+      const htmlContent = `
+        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; padding: 20px; border: 1px solid #e2e8f0; rounded: 8px;">
+          <h2 style="color: #0f172a; margin-bottom: 8px;">${companyName}</h2>
+          <p style="font-size: 14px; color: #64748b; margin-top: 0;">Proposta Comercial Oficial: <strong>${proposalNum}</strong></p>
+          <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+          
+          <p>Olá <strong>${customer ? customer.getString('nome_razao') || customer.getString('nome_fantasia') || 'Cliente' : 'Prezado(a)'}</strong>,</p>
+          <p>Apresentamos nossa proposta técnica e comercial referente aos sistemas solicitados.</p>
+          
+          <div style="background-color: #f8fafc; border-left: 4px solid #0d9488; padding: 15px; margin: 20px 0; border-radius: 4px;">
+            <p style="margin: 0; font-size: 13px; color: #475569;">Valor Total:</p>
+            <p style="margin: 4px 0 0; font-size: 20px; font-weight: bold; color: #0f172a;">${valorFmt}</p>
+          </div>
+
+          <p>Você pode analisar todos os detalhes, itens discriminados, condições comerciais e <strong>Aprovar ou Recusar online</strong> através do link seguro abaixo:</p>
+          
+          <div style="text-align: center; margin: 30px 0;">
+            <a href="${publicUrl}" style="background-color: #0d9488; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">
+              Acessar e Responder Proposta Online
+            </a>
+          </div>
+
+          <p style="font-size: 12px; color: #64748b; line-height: 1.5;">
+            Se o botão acima não funcionar, copie e cole este link no seu navegador:<br/>
+            <a href="${publicUrl}" style="color: #0d9488;">${publicUrl}</a>
+          </p>
+
+          <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 25px 0;" />
+          <p style="font-size: 11px; color: #94a3b8; margin: 0;">
+            Esta mensagem é gerada automaticamente pelo sistema da ${companyName}.
+          </p>
+        </div>
+      `
+
+      let mailSent = false
+      let mailError = ''
+
+      try {
+        const mailClient = $app.newMailClient()
+        const meta = $app.settings().meta || {}
+        const senderAddress = meta.senderAddress || 'nao-responder@rd-engseg.com'
+        const senderName = meta.senderName || companyName
+
+        const message = new MailerMessage({
+          from: {
+            address: senderAddress,
+            name: senderName,
+          },
+          to: [{ address: targetEmail }],
+          subject: subject,
+          html: htmlContent,
+        })
+
+        mailClient.send(message)
+        mailSent = true
+      } catch (sendErr) {
+        mailError = String(sendErr)
+        console.warn('[assistant/send-proposal-email] Falha ao enviar via mailClient:', sendErr)
+      }
+
+      // Se solicitado, também atualiza o status da proposta para "Enviada"
+      if (body.update_status && proposal.getString('status') === 'Rascunho') {
+        proposal.set('status', 'Enviada')
+        $app.save(proposal)
+      }
+
+      return e.json(200, {
+        ok: mailSent,
+        sent: mailSent,
+        recipient: targetEmail,
+        public_url: publicUrl,
+        error: mailError || null,
+        proposal_status: proposal.getString('status'),
+        message: mailSent
+          ? `E-mail enviado com sucesso para ${targetEmail} com o link de aprovação da Proposta ${proposalNum}!`
+          : `O link público foi gerado (${publicUrl}), mas o envio de e-mail encontrou instabilidade: ${mailError}.`,
+      })
+    } catch (err) {
+      return e.json(500, { ok: false, error: 'Erro ao processar envio de e-mail: ' + String(err) })
+    }
+  },
+  $apis.requireAuth(),
+)
