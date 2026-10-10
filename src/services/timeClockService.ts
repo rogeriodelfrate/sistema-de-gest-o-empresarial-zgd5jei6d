@@ -11,7 +11,167 @@ import {
   TipoAcordoBancoHoras,
   EmployeeModel,
   UserModel,
+  EscalaSemanal,
+  DiaEscalaSemanal,
 } from '@/types/erp'
+
+export const DIAS_SEMANA_CHAVES: (keyof EscalaSemanal)[] = [
+  'domingo',
+  'segunda',
+  'terca',
+  'quarta',
+  'quinta',
+  'sexta',
+  'sabado',
+]
+
+export const DIAS_SEMANA_NOMES: Record<
+  keyof EscalaSemanal,
+  { nomeCurto: string; nomeCompleto: string }
+> = {
+  domingo: { nomeCurto: 'Dom', nomeCompleto: 'Domingo' },
+  segunda: { nomeCurto: 'Seg', nomeCompleto: 'Segunda-feira' },
+  terca: { nomeCurto: 'Ter', nomeCompleto: 'Terça-feira' },
+  quarta: { nomeCurto: 'Qua', nomeCompleto: 'Quarta-feira' },
+  quinta: { nomeCurto: 'Qui', nomeCompleto: 'Quinta-feira' },
+  sexta: { nomeCurto: 'Sex', nomeCompleto: 'Sexta-feira' },
+  sabado: { nomeCurto: 'Sáb', nomeCompleto: 'Sábado' },
+}
+
+export function parseHHMMToMinutes(str: string): number {
+  if (!str) return 0
+  const [h, m] = str.split(':').map(Number)
+  return (h || 0) * 60 + (m || 0)
+}
+
+export function calculateDiaTrabalhadoMinutos(dia: DiaEscalaSemanal): number {
+  if (!dia.trabalha) return 0
+  const ent = parseHHMMToMinutes(dia.entrada)
+  const sai = parseHHMMToMinutes(dia.saida)
+  const diff = Math.max(0, sai - ent)
+  return Math.max(0, diff - (dia.intervaloMinutos || 0))
+}
+
+export function calculateEscalaTotalHoras(escala?: EscalaSemanal | null): {
+  minutosSemanais: number
+  horasSemanaisFormatada: string
+  diasTrabalhados: number
+} {
+  if (!escala) {
+    return { minutosSemanais: 2640, horasSemanaisFormatada: '44:00', diasTrabalhados: 5 }
+  }
+  let totalMin = 0
+  let dias = 0
+  DIAS_SEMANA_CHAVES.forEach((chave) => {
+    const dia = escala[chave]
+    if (dia && dia.trabalha) {
+      dias++
+      totalMin += calculateDiaTrabalhadoMinutos(dia)
+    }
+  })
+  const h = Math.floor(totalMin / 60)
+  const m = totalMin % 60
+  return {
+    minutosSemanais: totalMin,
+    horasSemanaisFormatada: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+    diasTrabalhados: dias,
+  }
+}
+
+/**
+ * Presets pré-configurados de jornadas padrão CLT
+ */
+export interface EscalaPreset {
+  id: string
+  nome: string
+  descricao: string
+  cargaSemanal: string
+  escala: EscalaSemanal
+}
+
+export const PRESETS_ESCALA_SEMANAL: EscalaPreset[] = [
+  {
+    id: '44h_compensada',
+    nome: 'Seg a Qui 8h-18h + Sex 8h-17h (44h Compensada)',
+    descricao:
+      'Segunda a Quinta das 8h às 18h (9h/dia) e Sexta das 8h às 17h (8h) com 1h de intervalo. Sáb/Dom folga.',
+    cargaSemanal: '44h semanais',
+    escala: {
+      domingo: { trabalha: false, entrada: '08:00', saida: '18:00', intervaloMinutos: 60 },
+      segunda: { trabalha: true, entrada: '08:00', saida: '18:00', intervaloMinutos: 60 },
+      terca: { trabalha: true, entrada: '08:00', saida: '18:00', intervaloMinutos: 60 },
+      quarta: { trabalha: true, entrada: '08:00', saida: '18:00', intervaloMinutos: 60 },
+      quinta: { trabalha: true, entrada: '08:00', saida: '18:00', intervaloMinutos: 60 },
+      sexta: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      sabado: { trabalha: false, entrada: '08:00', saida: '12:00', intervaloMinutos: 0 },
+    },
+  },
+  {
+    id: '44h_uniforme',
+    nome: 'Seg a Sex 8h-17h48 (44h Uniforme)',
+    descricao: 'Segunda a Sexta das 8h às 17h48 (8h48/dia) com 1h de intervalo. Sáb/Dom folga.',
+    cargaSemanal: '44h semanais',
+    escala: {
+      domingo: { trabalha: false, entrada: '08:00', saida: '17:48', intervaloMinutos: 60 },
+      segunda: { trabalha: true, entrada: '08:00', saida: '17:48', intervaloMinutos: 60 },
+      terca: { trabalha: true, entrada: '08:00', saida: '17:48', intervaloMinutos: 60 },
+      quarta: { trabalha: true, entrada: '08:00', saida: '17:48', intervaloMinutos: 60 },
+      quinta: { trabalha: true, entrada: '08:00', saida: '17:48', intervaloMinutos: 60 },
+      sexta: { trabalha: true, entrada: '08:00', saida: '17:48', intervaloMinutos: 60 },
+      sabado: { trabalha: false, entrada: '08:00', saida: '12:00', intervaloMinutos: 0 },
+    },
+  },
+  {
+    id: '44h_comercial',
+    nome: 'Seg a Sex 8h-17h + Sáb 8h-12h (44h Comercial)',
+    descricao:
+      'Segunda a Sexta 8h às 17h (8h/dia) com 1h de intervalo + Sábado 8h às 12h (4h sem intervalo). Dom folga.',
+    cargaSemanal: '44h semanais',
+    escala: {
+      domingo: { trabalha: false, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      segunda: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      terca: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      quarta: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      quinta: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      sexta: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      sabado: { trabalha: true, entrada: '08:00', saida: '12:00', intervaloMinutos: 0 },
+    },
+  },
+  {
+    id: '40h_semanal',
+    nome: 'Seg a Sex 8h-17h (40h Semanal)',
+    descricao: 'Segunda a Sexta das 8h às 17h (8h/dia) com 1h de intervalo. Sáb/Dom folga.',
+    cargaSemanal: '40h semanais',
+    escala: {
+      domingo: { trabalha: false, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      segunda: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      terca: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      quarta: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      quinta: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      sexta: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
+      sabado: { trabalha: false, entrada: '08:00', saida: '12:00', intervaloMinutos: 0 },
+    },
+  },
+]
+
+/**
+ * Cria uma escala inicial a partir dos campos legados do funcionário (fallback seguro)
+ */
+export function buildDefaultEscalaFromLegacy(
+  entrada = '08:00',
+  saida = '17:48',
+  intervaloMinutos = 60,
+): EscalaSemanal {
+  return {
+    domingo: { trabalha: false, entrada, saida, intervaloMinutos },
+    segunda: { trabalha: true, entrada, saida, intervaloMinutos },
+    terca: { trabalha: true, entrada, saida, intervaloMinutos },
+    quarta: { trabalha: true, entrada, saida, intervaloMinutos },
+    quinta: { trabalha: true, entrada, saida, intervaloMinutos },
+    sexta: { trabalha: true, entrada, saida, intervaloMinutos },
+    sabado: { trabalha: false, entrada, saida, intervaloMinutos },
+  }
+}
 
 /**
  * Função de hash SHA-256 no browser (Web Crypto API) para encadeamento imutável de blocos/marcações
@@ -230,7 +390,12 @@ export interface DayMirrorRecord {
   dateYMD: string // YYYY-MM-DD
   dayOfWeek: string // Seg, Ter, Qua, etc.
   dayOfMonth: number
+  dayOfWeekIndex: number // 0 = Domingo, 1 = Segunda, ..., 6 = Sábado
   isWeekend: boolean
+  isFolga: boolean // se a escala prevê folga/repouso neste dia
+  previstoEntrada?: string // HH:mm previsto na escala do dia
+  previstoSaida?: string // HH:mm previsto na escala do dia
+  previstoIntervaloMinutos?: number
   entries: TimeClockEntryModel[]
   adjustments: TimeAdjustmentModel[]
   entrada?: string // HH:mm
@@ -267,8 +432,9 @@ export function calculateMonthMirror(params: {
   month: number // 1-12
   entries: TimeClockEntryModel[]
   adjustments: TimeAdjustmentModel[]
-  standardWorkMinutes?: number // ex: 8h48 = 528 min de seg a sex
+  standardWorkMinutes?: number // ex: 8h48 = 528 min (legado de seg a sex)
   dailyIntervalMinutes?: number // ex: 60 min
+  escalaSemanal?: EscalaSemanal | null
 }): {
   days: DayMirrorRecord[]
   totalWorkedMinutes: number
@@ -282,12 +448,22 @@ export function calculateMonthMirror(params: {
     month,
     entries,
     adjustments,
-    standardWorkMinutes = 528, // 8h48min padrão (44h semanais em 5 dias)
+    standardWorkMinutes = 528, // 8h48min padrão legado
+    escalaSemanal,
   } = params
 
   const daysInMonth = new Date(year, month, 0).getDate()
   const days: DayMirrorRecord[] = []
   const weekDaysShort = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
+  const weekDaysChaves: (keyof EscalaSemanal)[] = [
+    'domingo',
+    'segunda',
+    'terca',
+    'quarta',
+    'quinta',
+    'sexta',
+    'sabado',
+  ]
 
   let totalWorkedMinutes = 0
   let totalExpectedMinutes = 0
@@ -300,6 +476,42 @@ export function calculateMonthMirror(params: {
     const dayOfWeekIdx = curDate.getDay()
     const isWeekend = dayOfWeekIdx === 0 || dayOfWeekIdx === 6
     const dateYMD = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+
+    // Determina a regra da escala semanal para este dia da semana (0=Dom .. 6=Sab)
+    const diaChave = weekDaysChaves[dayOfWeekIdx]
+    const diaEscalaConfig = escalaSemanal ? escalaSemanal[diaChave] : null
+
+    // Folga e horários previstos
+    let isFolga = false
+    let previstoEntrada: string | undefined
+    let previstoSaida: string | undefined
+    let previstoIntervalo: number | undefined
+    let expectedForThisDay = 0
+
+    if (diaEscalaConfig) {
+      if (!diaEscalaConfig.trabalha) {
+        isFolga = true
+        expectedForThisDay = 0
+      } else {
+        isFolga = false
+        previstoEntrada = diaEscalaConfig.entrada
+        previstoSaida = diaEscalaConfig.saida
+        previstoIntervalo = diaEscalaConfig.intervaloMinutos
+        expectedForThisDay = calculateDiaTrabalhadoMinutos(diaEscalaConfig)
+      }
+    } else {
+      // Sem escala personalizada: fallback para o comportamento legado
+      if (isWeekend) {
+        isFolga = true
+        expectedForThisDay = 0
+      } else {
+        isFolga = false
+        expectedForThisDay = standardWorkMinutes
+        previstoEntrada = '08:00'
+        previstoSaida = '17:48'
+        previstoIntervalo = 60
+      }
+    }
 
     // Filtra marcações do dia (pela data local)
     const dayEntries = entries
@@ -376,22 +588,26 @@ export function calculateMonthMirror(params: {
       incompleteDaysCount++
     }
 
-    // Jornada esperada: de Seg a Sex considera padrão, fins de semana 0
+    // Jornada esperada conforme a escala do dia:
+    // Se o dia não é dia de trabalho (trabalha: false ou fim de semana no legado), expected = 0.
+    // Não gera falta/débito. Qualquer batida feita nesse dia vira crédito integral no banco (até 2h/120min de HE ou integral conforme Art. 59).
     let expected = 0
-    if (!isWeekend && isPastOrToday && curDate.toDateString() !== today.toDateString()) {
-      expected = standardWorkMinutes
-    } else if (!isWeekend && curDate.toDateString() === today.toDateString() && workedMinutes > 0) {
-      expected = standardWorkMinutes
+    if (!isFolga) {
+      if (isPastOrToday && curDate.toDateString() !== today.toDateString()) {
+        expected = expectedForThisDay
+      } else if (curDate.toDateString() === today.toDateString() && workedMinutes > 0) {
+        expected = expectedForThisDay
+      }
     }
 
     let extra = 0
     let missing = 0
     if (workedMinutes > expected) {
-      // Limite legal CLT Art. 59: máximo de 2 horas extras por dia creditadas no banco (120 minutos)
-      // e jornada total diária máxima de 10h (600 minutos)
+      // Se era dia de folga/DSR, todo o tempo trabalhado é hora extra / crédito integral no banco
       const diff = workedMinutes - expected
+      // Limite legal CLT Art. 59: máximo de 2 horas extras por dia creditadas no banco (120 minutos)
       extra = Math.min(diff, 120)
-    } else if (expected > workedMinutes && isPastOrToday) {
+    } else if (expected > workedMinutes && isPastOrToday && !isFolga) {
       missing = expected - workedMinutes
     }
 
@@ -404,12 +620,18 @@ export function calculateMonthMirror(params: {
     if (isIncomplete) obs.push('Marcação incompleta (sem saída)')
     if (dayAdjustments.length > 0) obs.push(`Ajustes: ${dayAdjustments.length}`)
     if (dayEntries.some((e) => e.sem_geolocalizacao)) obs.push('Sem GPS')
+    if (isFolga && workedMinutes > 0) obs.push('Trabalho em dia de folga/DSR')
 
     days.push({
       dateYMD,
       dayOfWeek: weekDaysShort[dayOfWeekIdx],
       dayOfMonth: d,
+      dayOfWeekIndex: dayOfWeekIdx,
       isWeekend,
+      isFolga,
+      previstoEntrada,
+      previstoSaida,
+      previstoIntervaloMinutos: previstoIntervalo,
       entries: dayEntries,
       adjustments: dayAdjustments,
       entrada: entradaStr,
@@ -551,12 +773,30 @@ export async function updateEmployeeBankAgreement(params: {
   dataAssinatura?: string
   toleranciaMinutos?: number
   limiteMesesCompensacao?: number
+  escalaSemanal?: EscalaSemanal
 }): Promise<EmployeeModel> {
-  const updated = await pb.collection('employees').update<EmployeeModel>(params.employeeId, {
+  const data: Record<string, any> = {
     tipo_acordo_banco_horas: params.tipoAcordo,
     data_assinatura_acordo: params.dataAssinatura || null,
     tolerancia_minutos: params.toleranciaMinutos != null ? params.toleranciaMinutos : 10,
     limite_banco_horas_meses: params.limiteMesesCompensacao || 6,
+  }
+  if (params.escalaSemanal) {
+    data.escala_semanal = params.escalaSemanal
+  }
+  const updated = await pb.collection('employees').update<EmployeeModel>(params.employeeId, data)
+  return updated
+}
+
+/**
+ * Atualiza especificamente a escala semanal de um colaborador
+ */
+export async function updateEmployeeEscalaSemanal(params: {
+  employeeId: string
+  escalaSemanal: EscalaSemanal
+}): Promise<EmployeeModel> {
+  const updated = await pb.collection('employees').update<EmployeeModel>(params.employeeId, {
+    escala_semanal: params.escalaSemanal,
   })
   return updated
 }

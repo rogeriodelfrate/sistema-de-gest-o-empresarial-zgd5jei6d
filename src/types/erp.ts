@@ -278,6 +278,23 @@ export interface EmployeeAtestadoModel extends RecordModel {
 
 export type TipoAcordoBancoHoras = 'nenhum' | 'tacito' | 'individual_escrito' | 'acordo_coletivo'
 
+export interface DiaEscalaSemanal {
+  trabalha: boolean
+  entrada: string // "08:00"
+  saida: string // "18:00"
+  intervaloMinutos: number // 60
+}
+
+export type EscalaSemanal = {
+  domingo: DiaEscalaSemanal
+  segunda: DiaEscalaSemanal
+  terca: DiaEscalaSemanal
+  quarta: DiaEscalaSemanal
+  quinta: DiaEscalaSemanal
+  sexta: DiaEscalaSemanal
+  sabado: DiaEscalaSemanal
+}
+
 export interface EmployeeModel extends RecordModel {
   nome: string
   cargo: string
@@ -307,6 +324,7 @@ export interface EmployeeModel extends RecordModel {
   data_assinatura_acordo?: string
   tolerancia_minutos?: number
   limite_banco_horas_meses?: number
+  escala_semanal?: EscalaSemanal
 }
 
 export interface EmployeeCourseModel extends RecordModel {

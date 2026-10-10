@@ -361,6 +361,15 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
     category: 'PWA & Segurança',
   },
   {
+    id: 'v0-0-119',
+    version: 'v0.0.119',
+    title: 'Escala Semanal de Trabalho por Funcionário (CLT 44h Compensada & MTE 671)',
+    conclusion:
+      'Configuração individual de escala semanal por colaborador: presets CLT com preenchimento em 1 clique (Seg a Qui 8h-18h + Sex 8h-17h 44h compensada, 44h uniforme, comercial e 40h), editor dos 7 dias com liga/desliga de folga e horários; motor de apuração calcula o espelho mensal exatamente com a jornada prevista de cada dia da semana (eliminando falsas faltas na sexta e extras indevidos seg-qui), marca folgas/DSR e credita batidas em dias de descanso integralmente no banco.',
+    date: '2026-10-14',
+    category: 'Recursos Humanos',
+  },
+  {
     id: 'v0-0-118',
     version: 'v0.0.118',
     title: 'Controle de Banco de Horas (CLT & Portaria MTE 671/2021)',
@@ -389,5 +398,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '12 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.118'
+export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.119'

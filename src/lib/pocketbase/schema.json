@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-10T22:32:03.651Z",
+  "generatedAt": "2026-10-10T23:25:42.930Z",
   "collections": [
     {
       "name": "users",
@@ -3111,6 +3111,12 @@
         {
           "name": "limite_banco_horas_meses",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "escala_semanal",
+          "type": "json",
           "required": false,
           "system": false
         }

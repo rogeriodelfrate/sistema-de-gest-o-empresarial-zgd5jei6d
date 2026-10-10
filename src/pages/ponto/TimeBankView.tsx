@@ -62,11 +62,15 @@ import {
   registerTimeBankAjusteGestor,
   registerTimeBankLiquidacao,
   updateEmployeeBankAgreement,
+  updateEmployeeEscalaSemanal,
+  buildDefaultEscalaFromLegacy,
+  calculateEscalaTotalHoras,
   formatMinutesToHHMM,
   BankSummaryResult,
   TimeBankConfig,
 } from '@/services/timeClockService'
 import { formatDate, formatDateTime } from '@/lib/formatters'
+import { EscalaSemanalEditor } from '@/components/ponto/EscalaSemanalEditor'
 
 export function TimeBankView() {
   const { user, canManagePonto } = useAuth()
@@ -138,12 +142,19 @@ export function TimeBankView() {
     dataAssinatura: string
     toleranciaMinutos: number
     limiteMeses: number
+    escalaSemanal: EscalaSemanal
   }>({
     tipoAcordo: 'individual_escrito',
-    dataAssinatura: new Date().toISOString().slice(0, 10),
+    dataAssinatura: '',
     toleranciaMinutos: 10,
     limiteMeses: 6,
+    escalaSemanal: buildDefaultEscalaFromLegacy(),
   })
+
+  // Modal exclusivo de edição da Escala Semanal
+  const [isEscalaModalOpen, setIsEscalaModalOpen] = useState(false)
+  const [isSavingEscala, setIsSavingEscala] = useState(false)
+  const [editingEscala, setEditingEscala] = useState<EscalaSemanal>(buildDefaultEscalaFromLegacy())
   const [isSubmittingAgreement, setIsSubmittingAgreement] = useState<boolean>(false)
 
   // 1. Carrega lista de funcionários
@@ -182,12 +193,21 @@ export function TimeBankView() {
       setMovements(movs)
 
       // Atualiza formulário do acordo se abrir modal
+      const escalaAtual =
+        emp?.escala_semanal ||
+        buildDefaultEscalaFromLegacy(
+          emp?.jornada_entrada_padrao || '08:00',
+          emp?.jornada_saida_padrao || '17:48',
+          emp?.jornada_intervalo_minutos || 60,
+        )
       setAgreementForm({
         tipoAcordo: cfg.tipoAcordo,
         dataAssinatura: cfg.dataAssinaturaAcordo || new Date().toISOString().slice(0, 10),
         toleranciaMinutos: cfg.toleranciaMinutos,
         limiteMeses: cfg.limiteMesesCompensacao,
+        escalaSemanal: escalaAtual,
       })
+      setEditingEscala(escalaAtual)
     } catch (err) {
       console.error('Erro ao buscar dados do banco de horas:', err)
       toast({
@@ -371,6 +391,40 @@ export function TimeBankView() {
     }
   }
 
+  // Salvar apenas a Escala Semanal
+  const handleSaveEscalaOnly = async () => {
+    if (!employeeRecord) {
+      toast({
+        title: 'Colaborador não vinculado',
+        description: 'Este usuário não possui ficha na tabela de funcionários (employees).',
+        variant: 'destructive',
+      })
+      return
+    }
+    setIsSavingEscala(true)
+    try {
+      await updateEmployeeEscalaSemanal({
+        employeeId: employeeRecord.id,
+        escalaSemanal: editingEscala,
+      })
+      toast({
+        title: 'Escala Semanal Salva',
+        description: `Escala semanal de ${employeeRecord.nome} atualizada com sucesso.`,
+      })
+      setIsEscalaModalOpen(false)
+      await loadEmployeeData()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao salvar escala'
+      toast({
+        title: 'Erro ao salvar escala semanal',
+        description: msg,
+        variant: 'destructive',
+      })
+    } finally {
+      setIsSavingEscala(false)
+    }
+  }
+
   // Submeter Acordo de Banco de Horas
   const handleSaveAgreement = async () => {
     if (!employeeRecord) {
@@ -390,11 +444,13 @@ export function TimeBankView() {
         dataAssinatura: agreementForm.dataAssinatura,
         toleranciaMinutos: agreementForm.toleranciaMinutos,
         limiteMesesCompensacao: agreementForm.limiteMeses,
+        escalaSemanal: agreementForm.escalaSemanal,
       })
 
       toast({
         title: 'Parâmetros Salvos',
-        description: 'Configuração do Acordo de Banco de Horas atualizada com sucesso.',
+        description:
+          'Configuração do Acordo de Banco de Horas e Escala Semanal atualizada com sucesso.',
       })
       setIsAgreementModalOpen(false)
       await loadEmployeeData()
@@ -462,10 +518,8 @@ export function TimeBankView() {
                 </SelectContent>
               </Select>
             </div>
-
-            {/* BADGE DE TIPO DE ACORDO ATIVO */}
-            <div className="w-full sm:w-auto pt-4 sm:pt-0">
-              <span className="text-[10px] text-slate-400 block sm:hidden">Regime de Acordo:</span>
+            {/* BADGE DE TIPO DE ACORDO ATIVO E ESCALA */}
+            <div className="w-full sm:w-auto pt-4 sm:pt-0 flex flex-wrap items-center gap-1.5">
               <Badge
                 variant="outline"
                 className="text-[11px] font-semibold border-teal-500/40 text-teal-700 dark:text-teal-300 bg-teal-500/10 px-2.5 py-1"
@@ -477,7 +531,16 @@ export function TimeBankView() {
                   `Acordo / CCT Coletiva (Até ${config.limiteMesesCompensacao} meses)`}
                 {config.tipoAcordo === 'nenhum' && 'Sem Acordo de Banco (Horas Extras normais)'}
               </Badge>
-            </div>
+              <Badge variant="secondary" className="text-[11px] font-mono font-medium px-2.5 py-1">
+                Escala:{' '}
+                {(() => {
+                  const esc = employeeRecord?.escala_semanal
+                  if (!esc) return '44h Uniforme (Padrão)'
+                  const sum = calculateEscalaTotalHoras(esc)
+                  return `${sum.horasSemanaisFormatada}h/sem (${sum.diasTrabalhados} dias)`
+                })()}
+              </Badge>
+            </div>{' '}
           </div>
 
           {/* BOTÕES DE AÇÕES DO GESTOR */}
@@ -496,6 +559,29 @@ export function TimeBankView() {
 
             {canManagePonto && (
               <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (employeeRecord) {
+                      setEditingEscala(
+                        employeeRecord.escala_semanal ||
+                          buildDefaultEscalaFromLegacy(
+                            employeeRecord.jornada_entrada_padrao || '08:00',
+                            employeeRecord.jornada_saida_padrao || '17:48',
+                            employeeRecord.jornada_intervalo_minutos || 60,
+                          ),
+                      )
+                    }
+                    setIsEscalaModalOpen(true)
+                  }}
+                  className="text-xs h-9 gap-1.5 border-teal-500/50 text-teal-800 dark:text-teal-200 bg-teal-500/10 hover:bg-teal-500/20 font-semibold"
+                >
+                  <CalendarDays className="w-3.5 h-3.5 text-teal-600" />
+                  Escala Semanal
+                </Button>
+
                 <Button
                   type="button"
                   variant="outline"
@@ -1144,13 +1230,58 @@ export function TimeBankView() {
         </DialogContent>
       </Dialog>
 
+      {/* MODAL: ESCALA SEMANAL POR FUNCIONÁRIO */}
+      <Dialog open={isEscalaModalOpen} onOpenChange={setIsEscalaModalOpen}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold flex items-center gap-2">
+              <CalendarDays className="w-5 h-5 text-teal-600" />
+              Escala Semanal de Trabalho — {employeeRecord?.nome || selectedEmployeeUser?.name}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Configure a jornada de segunda a domingo. As horas previstas em cada dia da semana
+              serão usadas para o espelho mensal MTE 671 e apuração do banco de horas.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-2">
+            <EscalaSemanalEditor
+              value={editingEscala}
+              onChange={setEditingEscala}
+              showCardWrapper={false}
+            />
+          </div>
+
+          <DialogFooter className="gap-2 border-t pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsEscalaModalOpen(false)}
+              className="text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleSaveEscalaOnly}
+              disabled={isSavingEscala}
+              className="bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs"
+            >
+              {isSavingEscala ? 'Salvando...' : 'Salvar Escala Semanal'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* MODAL 4: CONFIGURAÇÃO DE ACORDO DE BANCO DE HORAS */}
       <Dialog open={isAgreementModalOpen} onOpenChange={setIsAgreementModalOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-base font-bold flex items-center gap-2">
               <Briefcase className="w-5 h-5 text-teal-600" />
-              Parâmetros do Acordo de Banco de Horas
+              Parâmetros do Acordo de Banco de Horas &amp; Escala
             </DialogTitle>
             <DialogDescription className="text-xs">
               Conforme a CLT Art. 59 § 5º e § 6º e Portaria MTE 671/2021. Configuração por
@@ -1158,7 +1289,7 @@ export function TimeBankView() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-2 text-xs">
+          <div className="space-y-4 py-2 text-xs">
             <div>
               <Label className="text-xs text-slate-600">Tipo de Acordo</Label>
               <Select
@@ -1241,6 +1372,17 @@ export function TimeBankView() {
               <span className="text-[10px] text-slate-400 mt-0.5 block">
                 Padrão CLT: variações de até 10 min diários não geram crédito nem desconto.
               </span>
+            </div>
+
+            {/* SEÇÃO DA ESCALA SEMANAL NO MODAL DE ACORDO */}
+            <div className="pt-2 border-t border-slate-200">
+              <EscalaSemanalEditor
+                value={agreementForm.escalaSemanal}
+                onChange={(newEscala) =>
+                  setAgreementForm((prev) => ({ ...prev, escalaSemanal: newEscala }))
+                }
+                showCardWrapper={false}
+              />
             </div>
           </div>
 

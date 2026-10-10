@@ -12,7 +12,13 @@ import {
   BeneficioTipo,
   EmployeeItemModel,
   EmployeeAtestadoModel,
+  EscalaSemanal,
 } from '@/types/erp'
+import {
+  buildDefaultEscalaFromLegacy,
+  calculateEscalaTotalHoras,
+} from '@/services/timeClockService'
+import { EscalaSemanalEditor } from '@/components/ponto/EscalaSemanalEditor'
 import { EmployeeItemsDialog } from './EmployeeItemsDialog'
 import { EmployeeAtestadosDialog } from './EmployeeAtestadosDialog'
 import { formatCurrency, formatDate, formatCPFCNPJ } from '@/lib/formatters'
@@ -257,6 +263,7 @@ export default function EmployeesModule() {
     userId: string
     data_mudanca_cargo: string // Data real (retroativa) caso haja alteração de cargo
     beneficios: BeneficioItem[]
+    escala_semanal: EscalaSemanal
   }>({
     nome: '',
     cargo: '',
@@ -277,6 +284,7 @@ export default function EmployeesModule() {
     userId: '',
     data_mudanca_cargo: '',
     beneficios: [],
+    escala_semanal: buildDefaultEscalaFromLegacy(),
   })
 
   // Estado para alteração de status de férias no histórico (Requisito: Alterar estado de férias passadas)
@@ -563,6 +571,13 @@ export default function EmployeesModule() {
         userId: emp.user || '',
         data_mudanca_cargo: new Date().toISOString().split('T')[0],
         beneficios: benefs,
+        escala_semanal:
+          emp.escala_semanal ||
+          buildDefaultEscalaFromLegacy(
+            emp.jornada_entrada_padrao || '08:00',
+            emp.jornada_saida_padrao || '17:48',
+            emp.jornada_intervalo_minutos || 60,
+          ),
       })
     } else {
       setEditingEmp(null)
@@ -586,6 +601,7 @@ export default function EmployeesModule() {
         userId: '',
         data_mudanca_cargo: new Date().toISOString().split('T')[0],
         beneficios: [],
+        escala_semanal: buildDefaultEscalaFromLegacy(),
       })
     }
     setEmpDialogOpen(true)
@@ -663,6 +679,7 @@ export default function EmployeesModule() {
         observacoes: empForm.observacoes || '',
         user: empForm.userId || null,
         beneficios: empForm.beneficios,
+        escala_semanal: empForm.escala_semanal,
       }
 
       // Requisito 7: Mudança de cargo no formato "de > para" guardado no histórico
@@ -2180,6 +2197,24 @@ export default function EmployeesModule() {
                   className="h-9 text-xs"
                 />
               </div>
+            </div>
+
+            {/* SEÇÃO DE ESCALA SEMANAL POR FUNCIONÁRIO (Ponto & Jornada MTE 671) */}
+            <div className="p-3 bg-teal-50/40 rounded-lg border border-teal-200/70 space-y-3">
+              <EscalaSemanalEditor
+                value={empForm.escala_semanal}
+                onChange={(novaEscala) => {
+                  const summary = calculateEscalaTotalHoras(novaEscala)
+                  // Atualiza a escala e sincroniza a carga horária semanal e descrição
+                  const horasArred = Math.round(summary.minutosSemanais / 60)
+                  setEmpForm((prev) => ({
+                    ...prev,
+                    escala_semanal: novaEscala,
+                    jornada_semanal: horasArred || prev.jornada_semanal,
+                  }))
+                }}
+                showCardWrapper={false}
+              />
             </div>
 
             {/* SEÇÃO DE BENEFÍCIOS (Requisito 10) */}

@@ -54,6 +54,7 @@ import {
   UserModel,
   EmployeeModel,
   CompanySettingsModel,
+  EscalaSemanal,
 } from '@/types/erp'
 import {
   calculateMonthMirror,
@@ -67,9 +68,13 @@ import {
   getEmployeeTimeBankMovements,
   summarizeEmployeeTimeBank,
   syncMonthMirrorToTimeBank,
+  updateEmployeeEscalaSemanal,
+  buildDefaultEscalaFromLegacy,
+  calculateEscalaTotalHoras,
   BankSummaryResult,
   TimeBankConfig,
 } from '@/services/timeClockService'
+import { EscalaSemanalEditor } from '@/components/ponto/EscalaSemanalEditor'
 import { formatDate, formatDateTime } from '@/lib/formatters'
 import { rdLogoUrl } from '@/assets/logo'
 
@@ -214,12 +219,13 @@ export function ManagerTimeMirrorView() {
     fetchMonthData()
   }, [selectedEmployeeId, currentYear, currentMonth])
 
-  // Cálculo do espelho do mês
+  // Cálculo do espelho do mês respeitando a escala semanal do funcionário
   const mirrorData = calculateMonthMirror({
     year: currentYear,
     month: currentMonth,
     entries,
     adjustments,
+    escalaSemanal: employeeRecord?.escala_semanal || null,
   })
 
   const selectedEmployee = employees.find((e) => e.id === selectedEmployeeId)
@@ -345,6 +351,56 @@ export function ManagerTimeMirrorView() {
     }
   }
 
+  // Modal de edição da escala semanal a partir do Espelho
+  const [isEscalaModalOpen, setIsEscalaModalOpen] = useState(false)
+  const [isSavingEscala, setIsSavingEscala] = useState(false)
+  const [editingEscala, setEditingEscala] = useState<EscalaSemanal>(buildDefaultEscalaFromLegacy())
+
+  const handleOpenEscalaModal = () => {
+    const esc =
+      employeeRecord?.escala_semanal ||
+      buildDefaultEscalaFromLegacy(
+        employeeRecord?.jornada_entrada_padrao || '08:00',
+        employeeRecord?.jornada_saida_padrao || '17:48',
+        employeeRecord?.jornada_intervalo_minutos || 60,
+      )
+    setEditingEscala(esc)
+    setIsEscalaModalOpen(true)
+  }
+
+  const handleSaveEscalaFromMirror = async () => {
+    if (!employeeRecord) {
+      toast({
+        title: 'Funcionário não vinculado',
+        description: 'Vincule este usuário a um cadastro em Funcionários para salvar a escala.',
+        variant: 'destructive',
+      })
+      return
+    }
+    setIsSavingEscala(true)
+    try {
+      await updateEmployeeEscalaSemanal({
+        employeeId: employeeRecord.id,
+        escalaSemanal: editingEscala,
+      })
+      toast({
+        title: 'Escala Semanal Atualizada',
+        description: `Escala de ${employeeRecord.nome} atualizada! O espelho e apurações foram recalculados.`,
+      })
+      setIsEscalaModalOpen(false)
+      await fetchMonthData()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao salvar'
+      toast({
+        title: 'Erro ao salvar escala semanal',
+        description: msg,
+        variant: 'destructive',
+      })
+    } finally {
+      setIsSavingEscala(false)
+    }
+  }
+
   // Impressão / Exportação PDF usando layout oficial
   const handlePrintMirror = () => {
     window.print()
@@ -367,6 +423,52 @@ export function ManagerTimeMirrorView() {
 
   return (
     <div className="space-y-6">
+      {/* MODAL: EDIÇÃO DA ESCALA SEMANAL A PARTIR DO ESPELHO */}
+      <Dialog open={isEscalaModalOpen} onOpenChange={setIsEscalaModalOpen}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold flex items-center gap-2">
+              <CalendarCheck className="w-5 h-5 text-teal-600" />
+              Escala Semanal de Trabalho — {employeeRecord?.nome || selectedEmployee?.name}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Defina a jornada para cada dia da semana. Ex: 44h compensada (Seg a Qui 8h-18h + Sex
+              8h-17h, Sáb/Dom folga). A apuração do espelho mensal e os débitos de falta se
+              ajustarão automaticamente.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-2">
+            <EscalaSemanalEditor
+              value={editingEscala}
+              onChange={setEditingEscala}
+              showCardWrapper={false}
+            />
+          </div>
+
+          <DialogFooter className="gap-2 border-t pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsEscalaModalOpen(false)}
+              className="text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleSaveEscalaFromMirror}
+              disabled={isSavingEscala}
+              className="bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs"
+            >
+              {isSavingEscala ? 'Salvando...' : 'Salvar e Recalcular Espelho'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* SEÇÃO NÃO IMPRESSA: CABEÇALHO DE CONTROLE E FILTROS */}
       <div className="print:hidden space-y-4">
         {/* FILTROS SUPERIORES: FUNCIONÁRIO E PERÍODO */}
@@ -436,6 +538,17 @@ export function ManagerTimeMirrorView() {
             <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
               {canManagePonto && (
                 <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleOpenEscalaModal}
+                    className="text-xs gap-1.5 h-9 border-teal-500/50 text-teal-800 dark:text-teal-200 bg-teal-500/10 hover:bg-teal-500/20 font-semibold"
+                    title="Configurar escala de horários deste colaborador (ex: 44h compensada seg-qui 8h-18h sex 8h-17h)"
+                  >
+                    <CalendarCheck className="w-4 h-4 text-teal-600" />
+                    Escala Semanal
+                  </Button>
+
                   <Button
                     type="button"
                     variant="outline"
@@ -618,12 +731,25 @@ export function ManagerTimeMirrorView() {
           </div>
           <div>
             <span className="text-slate-500 font-medium block text-[10px] uppercase">
-              Jornada Padrão
+              Escala &amp; Jornada Prevista
             </span>
-            <span className="text-slate-700 block">
-              {employeeRecord?.jornada_entrada_padrao || '08:00'} às{' '}
-              {employeeRecord?.jornada_saida_padrao || '17:48'} (
-              {employeeRecord?.jornada_intervalo_minutos || 60}min intervalo)
+            <span className="text-slate-700 block font-medium">
+              {(() => {
+                const esc = employeeRecord?.escala_semanal
+                if (!esc) {
+                  return `${employeeRecord?.jornada_entrada_padrao || '08:00'} às ${employeeRecord?.jornada_saida_padrao || '17:48'} (44h Uniforme)`
+                }
+                const sum = calculateEscalaTotalHoras(esc)
+                // Se for a 44h compensada
+                if (
+                  esc.segunda?.entrada === '08:00' &&
+                  esc.segunda?.saida === '18:00' &&
+                  esc.sexta?.saida === '17:00'
+                ) {
+                  return 'Seg-Qui 8h-18h / Sex 8h-17h (44h Compensada CLT)'
+                }
+                return `${sum.horasSemanaisFormatada}h semanais (${sum.diasTrabalhados} dias ativos)`
+              })()}
             </span>
           </div>
           <div>
@@ -647,6 +773,7 @@ export function ManagerTimeMirrorView() {
             <thead>
               <tr className="bg-slate-900 text-white font-semibold text-[11px] uppercase tracking-wider">
                 <th className="p-2 border border-slate-800">Dia</th>
+                <th className="p-2 border border-slate-800 text-center">Previsto (Escala)</th>
                 <th className="p-2 border border-slate-800 text-center">Entrada</th>
                 <th className="p-2 border border-slate-800 text-center">Saída Int.</th>
                 <th className="p-2 border border-slate-800 text-center">Ret. Int.</th>
@@ -654,22 +781,40 @@ export function ManagerTimeMirrorView() {
                 <th className="p-2 border border-slate-800 text-center">Trabalhado</th>
                 <th className="p-2 border border-slate-800 text-center">Extra</th>
                 <th className="p-2 border border-slate-800 text-center">Falta</th>
-                <th className="p-2 border border-slate-800">Ocorrências / Ajustes</th>
+                <th className="p-2 border border-slate-800">Ocorrências / Escala</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {mirrorData.days.map((day) => {
-                const isHighlightWeekend = day.isWeekend
+                const isHighlightFolga = day.isFolga
                 const rowBg = day.isIncomplete
                   ? 'bg-amber-50/70 font-medium'
-                  : isHighlightWeekend
-                    ? 'bg-slate-50/70 text-slate-500'
+                  : isHighlightFolga
+                    ? 'bg-slate-50/80 text-slate-500'
                     : 'hover:bg-slate-50'
+
+                const previstoTexto = day.isFolga
+                  ? 'Folga / DSR'
+                  : `${day.previstoEntrada || '08:00'}–${day.previstoSaida || '17:48'}`
 
                 return (
                   <tr key={day.dateYMD} className={rowBg}>
                     <td className="p-1.5 border border-slate-200 font-mono text-[11px]">
                       <strong>{String(day.dayOfMonth).padStart(2, '0')}</strong> ({day.dayOfWeek})
+                    </td>
+                    <td className="p-1.5 border border-slate-200 text-center font-mono text-[10px] text-slate-600">
+                      {day.isFolga ? (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[9px] font-medium border border-slate-200">
+                          Folga
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-slate-700">
+                          {previstoTexto}
+                          <span className="text-[9px] text-slate-400 block">
+                            ({formatMinutesToHHMM(day.expectedMinutes)})
+                          </span>
+                        </span>
+                      )}
                     </td>
                     <td className="p-1.5 border border-slate-200 text-center font-mono font-medium">
                       {day.entrada || '—'}
@@ -703,17 +848,19 @@ export function ManagerTimeMirrorView() {
                               className={`px-1.5 py-0.2 rounded border text-[9px] ${
                                 obs.includes('incompleta')
                                   ? 'bg-amber-100 text-amber-800 border-amber-300 font-bold'
-                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                                  : obs.includes('folga')
+                                    ? 'bg-teal-100 text-teal-800 border-teal-300 font-semibold'
+                                    : 'bg-slate-100 text-slate-700 border-slate-200'
                               }`}
                             >
                               {obs}
                             </span>
                           ))}
                         </div>
-                      ) : isHighlightWeekend ? (
-                        'Repouso'
+                      ) : isHighlightFolga ? (
+                        <span className="text-slate-400">Folga prevista na escala</span>
                       ) : (
-                        'Normal'
+                        'Jornada cumprida'
                       )}
                     </td>
                   </tr>
@@ -722,7 +869,7 @@ export function ManagerTimeMirrorView() {
             </tbody>
             <tfoot>
               <tr className="bg-slate-100 font-bold text-slate-900 text-xs border-t-2 border-slate-900">
-                <td colSpan={5} className="p-2 border border-slate-300 text-right uppercase">
+                <td colSpan={6} className="p-2 border border-slate-300 text-right uppercase">
                   Totais Consolidados do Mês:
                 </td>
                 <td className="p-2 border border-slate-300 text-center font-mono text-teal-800 font-black">
@@ -735,7 +882,7 @@ export function ManagerTimeMirrorView() {
                   -{formatMinutesToHHMM(mirrorData.totalMissingMinutes)}
                 </td>
                 <td className="p-2 border border-slate-300 text-[10px] text-slate-500">
-                  Saldo apurado
+                  Previsto total: {formatMinutesToHHMM(mirrorData.totalExpectedMinutes)}
                 </td>
               </tr>
             </tfoot>
