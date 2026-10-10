@@ -2,11 +2,10 @@ import pb from '@/lib/pocketbase/client'
 import { formatCurrency, formatDate, formatPhone, formatCPFCNPJ } from '@/lib/formatters'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { CustomerModel, ProposalModel, QuoteItemModel, CompanySettingsModel } from '@/types/erp'
-import { rdLogoUrl } from '@/assets/logo'
-import { rdAssinaturaUrl } from '@/assets/assinatura'
 
 /**
- * Escapa strings para texto PDF seguro (ASCII / Latin1)
+ * Escapa strings para texto PDF seguro (ASCII / Latin-1 padrão WinAnsi / PDFDocEncoding).
+ * Converte acentos comuns em caracteres limpos e remove caracteres de controle.
  */
 function sanitizePdfText(str: string): string {
   if (!str) return ''
@@ -18,20 +17,182 @@ function sanitizePdfText(str: string): string {
 }
 
 /**
- * Construtor nativo de documento PDF vetorial/formatado sem dependências externas.
- * Produz um arquivo PDF padrão válido (versão 1.4) com cabeçalho, tabelas, caixas,
- * metadados timbrados e rodapé oficial da RD Engenharia & Segurança.
+ * Formata um componente de cor 0..255 para 0.000..1.000 em PDF.
  */
-class SimplePdfDoc {
+function colorRgb(r: number, g: number, b: number): { fill: string; stroke: string } {
+  const rf = (r / 255).toFixed(3)
+  const gf = (g / 255).toFixed(3)
+  const bf = (b / 255).toFixed(3)
+  return {
+    fill: `${rf} ${gf} ${bf} rg`,
+    stroke: `${rf} ${gf} ${bf} RG`,
+  }
+}
+
+// Paleta corporativa RD oficial (conforme página pública da proposta)
+const PALETTE = {
+  navyDark: { r: 15, g: 23, b: 42 }, // #0f172a (blue-950 / slate-900)
+  navyPrimary: { r: 30, g: 58, b: 138 }, // #1e3a8a (blue-900)
+  navyMid: { r: 29, g: 78, b: 216 }, // #1d4ed8 (blue-700)
+  amber: { r: 245, g: 158, b: 11 }, // #f59e0b (amber-500)
+  amberLight: { r: 251, g: 191, b: 36 }, // #fbbf24 (amber-400)
+  amberDark: { r: 217, g: 119, b: 6 }, // #d97706 (amber-600)
+  slateDark: { r: 15, g: 23, b: 42 }, // #0f172a texto escuro
+  slateMuted: { r: 100, g: 116, b: 139 }, // #64748b texto secundário
+  slateLight: { r: 241, g: 245, b: 249 }, // #f1f5f9 fundos de linha zebra
+  slateBorder: { r: 203, g: 213, b: 225 }, // #cbd5e1 bordas
+  slateHeaderBg: { r: 226, g: 232, b: 240 }, // #e2e8f0
+  white: { r: 255, g: 255, b: 255 },
+  emeraldDark: { r: 6, g: 95, b: 70 }, // #065f46
+  emeraldBg: { r: 209, g: 250, b: 229 }, // #d1fae5
+}
+
+/**
+ * Quebra um texto em linhas respeitando uma largura máxima estimada (em caracteres).
+ */
+function wrapText(text: string, maxCharsPerLine: number): string[] {
+  if (!text) return []
+  const clean = sanitizePdfText(text).trim()
+  if (!clean) return []
+
+  const paragraphs = clean.split(/\r?\n/)
+  const result: string[] = []
+
+  for (const para of paragraphs) {
+    if (!para.trim()) {
+      continue
+    }
+    const words = para.trim().split(/\s+/)
+    let current = ''
+
+    for (const w of words) {
+      if (!current) {
+        current = w
+      } else if (current.length + 1 + w.length <= maxCharsPerLine) {
+        current += ` ${w}`
+      } else {
+        result.push(current)
+        current = w
+      }
+    }
+    if (current) {
+      result.push(current)
+    }
+  }
+
+  return result
+}
+
+/**
+ * Representa uma página do PDF com suas operações vetoriais independentes.
+ */
+class PdfPageBuffer {
+  public operations: string[] = []
+  public width = 595.28 // A4 width pt
+  public height = 841.89 // A4 height pt
+
+  addOp(op: string) {
+    this.operations.push(op)
+  }
+
+  addText(
+    x: number,
+    y: number,
+    text: string,
+    size = 9,
+    font: '/F1' | '/F2' = '/F1',
+    color = PALETTE.slateDark,
+  ) {
+    const sanitized = sanitizePdfText(text)
+    const { fill } = colorRgb(color.r, color.g, color.b)
+    this.operations.push('BT')
+    this.operations.push(`${font} ${size} Tf`)
+    this.operations.push(fill)
+    this.operations.push(`1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm`)
+    this.operations.push(`(${sanitized}) Tj`)
+    this.operations.push('ET')
+  }
+
+  addTextRight(
+    xRight: number,
+    y: number,
+    text: string,
+    size = 9,
+    font: '/F1' | '/F2' = '/F1',
+    color = PALETTE.slateDark,
+    charWidthFactor = 0.52,
+  ) {
+    const sanitized = sanitizePdfText(text)
+    const estWidth = sanitized.length * size * charWidthFactor
+    const x = Math.max(0, xRight - estWidth)
+    this.addText(x, y, text, size, font, color)
+  }
+
+  addRect(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fillColor?: { r: number; g: number; b: number },
+    strokeColor?: { r: number; g: number; b: number },
+    lineWidth = 0.5,
+  ) {
+    this.operations.push(`${lineWidth.toFixed(2)} w`)
+    if (fillColor) {
+      this.operations.push(colorRgb(fillColor.r, fillColor.g, fillColor.b).fill)
+    }
+    if (strokeColor) {
+      this.operations.push(colorRgb(strokeColor.r, strokeColor.g, strokeColor.b).stroke)
+    }
+    const op = fillColor && strokeColor ? 'B' : fillColor ? 'f' : 'S'
+    this.operations.push(`${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re ${op}`)
+  }
+
+  addLine(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    strokeColor = PALETTE.slateBorder,
+    lineWidth = 0.5,
+  ) {
+    this.operations.push(`${lineWidth.toFixed(2)} w`)
+    this.operations.push(colorRgb(strokeColor.r, strokeColor.g, strokeColor.b).stroke)
+    this.operations.push(
+      `${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`,
+    )
+  }
+}
+
+/**
+ * Construtor completo do documento PDF da Proposta Comercial RD.
+ * Suporta múltiplas páginas contínuas com paginação automática, cores corporativas,
+ * sem corte de itens e dados da empresa consolidados no rodapé.
+ */
+class ProposalPdfDocumentBuilder {
+  private pages: PdfPageBuffer[] = []
   private objects: string[] = []
-  private pages: number[] = []
+
+  private margin = 36 // 0.5 in = 36 pt
+  private pageWidth = 595.28
+  private pageHeight = 841.89
+  private contentWidth = 595.28 - 36 * 2 // 523.28 pt
+
+  // Limite inferior para impressão do conteúdo (reserva de espaço para o rodapé)
+  private footerHeightNormal = 40 // rodapé simples de páginas intermediárias
+  private footerHeightLast = 75 // rodapé completo na última página (dados corporativos e CREA)
 
   private addObject(content: string): number {
     this.objects.push(content)
     return this.objects.length
   }
 
-  // Gera o PDF oficial da proposta comercial timbrado
+  private createNewPage(): PdfPageBuffer {
+    const page = new PdfPageBuffer()
+    this.pages.push(page)
+    return page
+  }
+
   public build(data: {
     numero: string
     versao: string
@@ -54,283 +215,904 @@ class SimplePdfDoc {
     observacoes: string
     garantia: string
     publicUrl: string
+    ocultarValoresServicos?: boolean
+    empresa?: {
+      nome?: string
+      cnpj?: string
+      ie?: string
+      endereco?: string
+      telefone?: string
+      email?: string
+      responsavel_tecnico?: string
+      crea_responsavel?: string
+    }
   }): Uint8Array {
-    const pageWidth = 595.28 // A4 points (pt)
-    const pageHeight = 841.89
-    const margin = 36 // 0.5 in
+    let currentPage = this.createNewPage()
+    let curY = this.pageHeight - this.margin
 
-    const streamLines: string[] = []
+    // =========================================================================
+    // PÁGINA 1: CABEÇALHO COMPLETO COM IDENTIDADE VISUAL AZUL MARINHO + ÂMBAR
+    // =========================================================================
+    const headerHeight = 58
+    const headerTop = curY
+    const headerBottom = headerTop - headerHeight
 
-    // Helper de texto
-    const addText = (
-      x: number,
-      y: number,
-      text: string,
-      size = 9,
-      font = '/F1',
-      grayLevel = 0.1,
-    ) => {
-      const sanitized = sanitizePdfText(text)
-      streamLines.push(`BT`)
-      streamLines.push(`${font} ${size} Tf`)
-      streamLines.push(`${grayLevel} g`)
-      streamLines.push(`1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm`)
-      streamLines.push(`(${sanitized}) Tj`)
-      streamLines.push(`ET`)
-    }
-
-    // Helper de retângulos coloridos
-    const addRect = (
-      x: number,
-      y: number,
-      w: number,
-      h: number,
-      fillGray?: number,
-      strokeGray?: number,
-      lineWidth = 0.5,
-    ) => {
-      streamLines.push(`${lineWidth} w`)
-      if (fillGray !== undefined) {
-        streamLines.push(`${fillGray} g`)
-      }
-      if (strokeGray !== undefined) {
-        streamLines.push(`${strokeGray} G`)
-      }
-      const op =
-        fillGray !== undefined && strokeGray !== undefined
-          ? 'B'
-          : fillGray !== undefined
-            ? 'f'
-            : 'S'
-      streamLines.push(`${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re ${op}`)
-    }
-
-    // Retângulo azul escuro cabeçalho (topo timbrado RD)
-    // Fundo azul petróleo escuro: 0.15 gray
-    addRect(margin, pageHeight - margin - 50, pageWidth - margin * 2, 50, 0.12, 0.08)
-
-    // Título no cabeçalho
-    addText(margin + 12, pageHeight - margin - 24, 'RD ENGENHARIA & SEGURANCA', 13, '/F2', 1)
-    addText(
-      margin + 12,
-      pageHeight - margin - 38,
-      'PROPOSTA COMERCIAL & PROJETO TECNICO',
-      8,
-      '/F1',
-      0.85,
+    // 1. Bloco de fundo cabeçalho (Azul Marinho #0f172a / #1e3a8a)
+    currentPage.addRect(
+      this.margin,
+      headerBottom,
+      this.contentWidth,
+      headerHeight,
+      PALETTE.navyDark,
+      PALETTE.navyDark,
     )
 
-    // Número e versão no canto direito do cabeçalho
-    addText(
-      pageWidth - margin - 150,
-      pageHeight - margin - 22,
-      `PROPOSTA: ${data.numero}`,
+    // 2. Friso superior âmbar/dourado (#f59e0b) em destaque oficial da identidade
+    currentPage.addRect(
+      this.margin,
+      headerTop - 3.5,
+      this.contentWidth,
+      3.5,
+      PALETTE.amber,
+      PALETTE.amber,
+    )
+
+    // 3. Logo vetorial da empresa no canto ESQUERDO (selo estilizado RD azul marinho / branco)
+    const logoX = this.margin + 10
+    const logoY = headerBottom + 10
+    const logoSize = 38
+    // Caixa branca com borda azul para a logo
+    currentPage.addRect(logoX, logoY, logoSize, logoSize, PALETTE.white, PALETTE.slateBorder, 0.8)
+    // Monograma corporativo oficial 'RD' em destaque na logo
+    currentPage.addRect(
+      logoX + 2,
+      logoY + 2,
+      logoSize - 4,
+      logoSize - 4,
+      PALETTE.navyPrimary,
+      PALETTE.navyPrimary,
+    )
+    currentPage.addText(logoX + 7, logoY + 11, 'RD', 16, '/F2', PALETTE.white)
+    // Detalhe âmbar no pé da logo
+    currentPage.addRect(logoX + 2, logoY + 2, logoSize - 4, 3, PALETTE.amber, PALETTE.amber)
+
+    // 4. Título PROPOSTA COMERCIAL e Subtítulo RD ENGENHARIA & SEGURANÇA
+    const textLeftX = logoX + logoSize + 12
+    currentPage.addText(
+      textLeftX,
+      headerBottom + 33,
+      'RD ENGENHARIA & SEGURANCA',
+      9.5,
+      '/F2',
+      PALETTE.amberLight,
+    )
+    currentPage.addText(
+      textLeftX,
+      headerBottom + 16,
+      'PROPOSTA COMERCIAL',
+      15,
+      '/F2',
+      PALETTE.white,
+    )
+
+    // 5. Badge com Número da Proposta no canto direito do cabeçalho
+    const badgeW = 148
+    const badgeH = 40
+    const badgeX = this.margin + this.contentWidth - badgeW - 8
+    const badgeY = headerBottom + 9
+    currentPage.addRect(badgeX, badgeY, badgeW, badgeH, PALETTE.navyPrimary, PALETTE.amber, 1)
+    currentPage.addText(badgeX + 8, badgeY + 24, 'PROPOSTA N.', 7.5, '/F2', PALETTE.amberLight)
+    const versaoSuffix = data.versao && data.versao !== '1.0' ? ` (v${data.versao})` : ''
+    currentPage.addText(
+      badgeX + 8,
+      badgeY + 9,
+      `${data.numero}${versaoSuffix}`,
       11,
       '/F2',
-      1,
+      PALETTE.white,
     )
-    addText(
-      pageWidth - margin - 150,
-      pageHeight - margin - 36,
-      `VERSAO: ${data.versao} | ${data.dataEmissao}`,
+
+    curY = headerBottom - 6
+
+    // =========================================================================
+    // BARRA DE INFORMAÇÕES DE EMISSÃO, VALIDADE E VENDEDOR
+    // =========================================================================
+    const metaH = 18
+    currentPage.addRect(
+      this.margin,
+      curY - metaH,
+      this.contentWidth,
+      metaH,
+      PALETTE.slateHeaderBg,
+      PALETTE.slateBorder,
+      0.5,
+    )
+    currentPage.addText(
+      this.margin + 8,
+      curY - 12.5,
+      `Emissao: ${data.dataEmissao}`,
       8,
       '/F1',
-      0.85,
+      PALETTE.slateDark,
     )
-
-    // Faixa de dados do cliente (cinza claro)
-    let curY = pageHeight - margin - 60
-    addRect(margin, curY - 55, pageWidth - margin * 2, 55, 0.96, 0.85)
-
-    addText(margin + 10, curY - 14, `CLIENTE: ${data.clienteNome}`, 9, '/F2', 0.1)
-    addText(
-      margin + 10,
-      curY - 26,
-      `DOCUMENTO: ${data.clienteDoc || 'Nao informado'} | CONTATO: ${data.clienteFone || '-'}`,
-      8,
-      '/F1',
-      0.3,
-    )
-    addText(
-      margin + 10,
-      curY - 38,
-      `ENDERECO: ${data.clienteEndereco || 'Conforme cadastro'}`,
-      8,
-      '/F1',
-      0.3,
-    )
-    addText(
-      margin + 10,
-      curY - 50,
-      `VENDEDOR / RESPONSAVEL: ${data.vendedorNome} | VALIDADE: ${data.validade}`,
-      8,
-      '/F1',
-      0.3,
-    )
-
-    curY = curY - 65
-
-    // Título da Tabela de Itens
-    addText(margin, curY - 10, 'ITENS E SERVICOS INCLUSOS NA PROPOSTA', 10, '/F2', 0.15)
-    curY = curY - 16
-
-    // Cabeçalho da Tabela
-    addRect(margin, curY - 16, pageWidth - margin * 2, 16, 0.2, 0.15)
-    addText(margin + 6, curY - 12, 'ITEM / DESCRICAO', 8, '/F2', 1)
-    addText(margin + 280, curY - 12, 'AMBIENTE', 8, '/F2', 1)
-    addText(margin + 360, curY - 12, 'QTD', 8, '/F2', 1)
-    addText(margin + 400, curY - 12, 'VL UNIT', 8, '/F2', 1)
-    addText(pageWidth - margin - 65, curY - 12, 'SUBTOTAL', 8, '/F2', 1)
-    curY = curY - 16
-
-    // Linhas da tabela
-    const maxItemsToShow = 14
-    const displayItems = data.itens.slice(0, maxItemsToShow)
-
-    displayItems.forEach((it, idx) => {
-      const bg = idx % 2 === 0 ? 0.98 : 0.93
-      addRect(margin, curY - 15, pageWidth - margin * 2, 15, bg, 0.85)
-
-      const name = it.nome_item || 'Item'
-      const amb = it.ambiente || 'Geral'
-      const qtd = `${it.quantidade || 1}`
-      const unit = formatCurrency(it.preco_unitario || 0)
-      const sub = formatCurrency(it.subtotal || 0)
-
-      addText(margin + 6, curY - 11, name.slice(0, 45), 7.5, '/F1', 0.15)
-      addText(margin + 280, curY - 11, amb.slice(0, 16), 7.5, '/F1', 0.25)
-      addText(margin + 365, curY - 11, qtd, 7.5, '/F1', 0.15)
-      addText(margin + 400, curY - 11, unit, 7.5, '/F1', 0.15)
-      addText(pageWidth - margin - 65, curY - 11, sub, 7.5, '/F2', 0.15)
-
-      curY = curY - 15
-    })
-
-    if (data.itens.length > maxItemsToShow) {
-      const rem = data.itens.length - maxItemsToShow
-      addRect(margin, curY - 14, pageWidth - margin * 2, 14, 0.95, 0.85)
-      addText(
-        margin + 6,
-        curY - 10,
-        `... e mais ${rem} itens detalhados no projeto online`,
-        7.5,
+    if (data.validade) {
+      currentPage.addText(
+        this.margin + 150,
+        curY - 12.5,
+        `Validade: ${data.validade}`,
+        8,
         '/F1',
-        0.4,
+        PALETTE.slateDark,
       )
-      curY = curY - 14
     }
+    currentPage.addText(
+      this.margin + 280,
+      curY - 12.5,
+      `Consultor: ${data.vendedorNome || 'Comercial RD'}`,
+      8,
+      '/F1',
+      PALETTE.slateDark,
+    )
 
-    // Bloco de Totais
-    curY = curY - 6
-    addRect(pageWidth - margin - 220, curY - 24, 220, 24, 0.12, 0.08)
-    addText(pageWidth - margin - 210, curY - 16, 'VALOR TOTAL:', 9, '/F2', 1)
-    addText(pageWidth - margin - 120, curY - 16, formatCurrency(data.valorTotal), 11, '/F2', 1)
-    curY = curY - 32
-
-    // Condições Comerciais e Pagamento
-    addText(margin, curY - 10, 'CONDICOES COMERCIAIS & FORMA DE PAGAMENTO', 10, '/F2', 0.15)
-    curY = curY - 16
-
-    addRect(margin, curY - 50, pageWidth - margin * 2, 50, 0.98, 0.85)
-    addText(
-      margin + 8,
-      curY - 14,
-      `Forma de Pagamento: ${data.formaPagamentoTipo || 'Conforme combinado'}`,
+    // Status no cantinho da barra de meta
+    const statusText = `Status: ${data.status || 'Rascunho'}`
+    currentPage.addTextRight(
+      this.margin + this.contentWidth - 8,
+      curY - 12.5,
+      statusText,
       8,
       '/F2',
-      0.2,
+      data.status === 'Aceita' ? PALETTE.emeraldDark : PALETTE.amberDark,
     )
-    if (data.formaPagamentoDetalhe) {
-      addText(
-        margin + 8,
-        curY - 25,
-        `Detalhes: ${data.formaPagamentoDetalhe.slice(0, 90)}`,
-        7.5,
+
+    curY = curY - metaH - 8
+
+    // =========================================================================
+    // DADOS DO CLIENTE
+    // =========================================================================
+    const clientBoxH = data.clienteEndereco ? 50 : 38
+    currentPage.addRect(
+      this.margin,
+      curY - clientBoxH,
+      this.contentWidth,
+      clientBoxH,
+      PALETTE.slateLight,
+      PALETTE.slateBorder,
+      0.5,
+    )
+    // Tarja lateral azul marinho identificadora
+    currentPage.addRect(
+      this.margin,
+      curY - clientBoxH,
+      3,
+      clientBoxH,
+      PALETTE.navyPrimary,
+      PALETTE.navyPrimary,
+    )
+
+    currentPage.addText(
+      this.margin + 8,
+      curY - 12,
+      'DADOS DO CLIENTE',
+      8,
+      '/F2',
+      PALETTE.navyPrimary,
+    )
+
+    // Linha 1: Nome e Documento
+    currentPage.addText(
+      this.margin + 8,
+      curY - 24,
+      `Cliente: ${data.clienteNome}`,
+      8.5,
+      '/F2',
+      PALETTE.slateDark,
+    )
+    if (data.clienteDoc) {
+      currentPage.addText(
+        this.margin + 330,
+        curY - 24,
+        `CNPJ/CPF: ${data.clienteDoc}`,
+        8,
         '/F1',
-        0.3,
+        PALETTE.slateDark,
       )
     }
+
+    // Linha 2: Contato e Telefone
+    let nextClientLineY = curY - 35
+    const foneStr = data.clienteFone ? `Telefone: ${data.clienteFone}` : ''
+    const emailStr = data.clienteEmail ? `Email: ${data.clienteEmail}` : ''
+    const contatoInfo = [foneStr, emailStr].filter(Boolean).join('  |  ')
+    if (contatoInfo) {
+      currentPage.addText(
+        this.margin + 8,
+        nextClientLineY,
+        contatoInfo,
+        8,
+        '/F1',
+        PALETTE.slateMuted,
+      )
+      nextClientLineY -= 11
+    }
+
+    // Linha 3: Endereço (se houver)
+    if (data.clienteEndereco) {
+      currentPage.addText(
+        this.margin + 8,
+        nextClientLineY,
+        `Endereco: ${data.clienteEndereco.slice(0, 95)}`,
+        7.5,
+        '/F1',
+        PALETTE.slateMuted,
+      )
+    }
+
+    curY = curY - clientBoxH - 8
+
+    // =========================================================================
+    // ESCOPO TÉCNICO / OBJETO DA PROPOSTA (se informado)
+    // =========================================================================
+    if (data.descricao && data.descricao.trim()) {
+      const descLines = wrapText(data.descricao, 110).slice(0, 5) // no máx 5 linhas para caber bem
+      const descH = 16 + descLines.length * 10.5 + 4
+      currentPage.addRect(
+        this.margin,
+        curY - descH,
+        this.contentWidth,
+        descH,
+        PALETTE.white,
+        PALETTE.slateBorder,
+        0.5,
+      )
+      // Título da seção com friso azul
+      currentPage.addRect(
+        this.margin,
+        curY - 14,
+        this.contentWidth,
+        14,
+        PALETTE.slateHeaderBg,
+        PALETTE.slateBorder,
+        0.5,
+      )
+      currentPage.addText(
+        this.margin + 8,
+        curY - 10.5,
+        'OBJETO DA PROPOSTA / ESCOPO TECNICO',
+        8,
+        '/F2',
+        PALETTE.navyPrimary,
+      )
+
+      let lineY = curY - 25
+      for (const dLine of descLines) {
+        currentPage.addText(this.margin + 8, lineY, dLine, 7.8, '/F1', PALETTE.slateDark)
+        lineY -= 10.5
+      }
+      curY = curY - descH - 8
+    }
+
+    // =========================================================================
+    // TABELA DE ITENS E SERVIÇOS (PAGINAÇÃO CONTÍNUA — TODOS OS ITENS)
+    // =========================================================================
+    // Colunas da tabela
+    const colItemW = 240
+    const colAmbW = 85
+    const colQtdW = 40
+    const colUnitW = 75
+    const colTotalW = 83.28
+
+    const colItemX = this.margin + 6
+    const colAmbX = this.margin + colItemW + 4
+    const colQtdX = this.margin + colItemW + colAmbW + 20
+    const colUnitX = this.margin + colItemW + colAmbW + colQtdW + colUnitW - 6
+    const colTotalX = this.margin + this.contentWidth - 6
+
+    const tableHeaderHeight = 16
+    const itemRowHeight = 15
+
+    // Helper para desenhar o cabeçalho da tabela de itens
+    const drawTableHeader = (page: PdfPageBuffer, y: number, isContinuation = false) => {
+      page.addRect(
+        this.margin,
+        y - tableHeaderHeight,
+        this.contentWidth,
+        tableHeaderHeight,
+        PALETTE.navyPrimary,
+        PALETTE.navyPrimary,
+      )
+      const title = isContinuation
+        ? 'ITENS E SERVICOS INCLUSOS (CONTINUACAO)'
+        : 'ITENS E SERVICOS INCLUSOS NA PROPOSTA'
+      page.addText(colItemX, y - 11.5, title, 7.8, '/F2', PALETTE.white)
+      page.addText(colAmbX, y - 11.5, 'AMBIENTE', 7.5, '/F2', PALETTE.amberLight)
+      page.addText(this.margin + colItemW + colAmbW + 6, y - 11.5, 'QTD', 7.5, '/F2', PALETTE.white)
+      page.addTextRight(colUnitX, y - 11.5, 'VL UNIT', 7.5, '/F2', PALETTE.white)
+      page.addTextRight(colTotalX, y - 11.5, 'SUBTOTAL', 7.5, '/F2', PALETTE.amberLight)
+    }
+
+    // Helper para criar nova página de continuação com cabeçalho compacto
+    const startNextPage = (): PdfPageBuffer => {
+      const newPage = this.createNewPage()
+      let nextY = this.pageHeight - this.margin
+
+      // Mini-cabeçalho de continuação
+      const miniH = 26
+      newPage.addRect(
+        this.margin,
+        nextY - miniH,
+        this.contentWidth,
+        miniH,
+        PALETTE.navyDark,
+        PALETTE.navyDark,
+      )
+      newPage.addRect(
+        this.margin,
+        nextY - 2.5,
+        this.contentWidth,
+        2.5,
+        PALETTE.amber,
+        PALETTE.amber,
+      )
+      newPage.addText(
+        this.margin + 8,
+        nextY - 17,
+        'RD ENGENHARIA & SEGURANCA — PROPOSTA COMERCIAL',
+        8.5,
+        '/F2',
+        PALETTE.white,
+      )
+      newPage.addTextRight(
+        this.margin + this.contentWidth - 8,
+        nextY - 17,
+        `Proposta ${data.numero} · Cliente: ${data.clienteNome.slice(0, 30)}`,
+        8,
+        '/F1',
+        PALETTE.amberLight,
+      )
+
+      nextY = nextY - miniH - 8
+      drawTableHeader(newPage, nextY, true)
+      curY = nextY - tableHeaderHeight
+      return newPage
+    }
+
+    // Desenha cabeçalho inicial da tabela
+    drawTableHeader(currentPage, curY, false)
+    curY = curY - tableHeaderHeight
+
+    // Se a proposta não tiver itens cadastrados, imprime linha indicando
+    const itemsToPrint = data.itens && data.itens.length > 0 ? data.itens : []
+
+    if (itemsToPrint.length === 0) {
+      currentPage.addRect(
+        this.margin,
+        curY - itemRowHeight,
+        this.contentWidth,
+        itemRowHeight,
+        PALETTE.white,
+        PALETTE.slateBorder,
+        0.4,
+      )
+      currentPage.addText(
+        colItemX,
+        curY - 11,
+        'Escopo global conforme descricao acima e condicoes comerciais acordadas.',
+        7.5,
+        '/F1',
+        PALETTE.slateMuted,
+      )
+      curY -= itemRowHeight
+    } else {
+      // Loop por TODOS os itens sem limite de corte
+      for (let idx = 0; idx < itemsToPrint.length; idx++) {
+        // Verifica se há espaço nesta página para a linha do item
+        // Espaço necessário: a linha do item + reserva mínima para rodapé
+        const spaceRemaining = curY - this.margin - this.footerHeightNormal
+        if (spaceRemaining < itemRowHeight + 5) {
+          // Quebra de página
+          currentPage = startNextPage()
+        }
+
+        const it = itemsToPrint[idx]
+        const bg = idx % 2 === 0 ? PALETTE.white : PALETTE.slateLight
+        currentPage.addRect(
+          this.margin,
+          curY - itemRowHeight,
+          this.contentWidth,
+          itemRowHeight,
+          bg,
+          PALETTE.slateBorder,
+          0.3,
+        )
+
+        const itemName = it.nome_item || 'Item'
+        const itemAmb = it.ambiente || 'Geral'
+        const itemQtd = `${it.quantidade || 1}`
+
+        const isServico = it.tipo_item === 'servico'
+        const hideServicePrice = Boolean(data.ocultarValoresServicos && isServico)
+
+        const unitText = hideServicePrice ? '—' : formatCurrency(it.preco_unitario || 0)
+        const subtotalText = hideServicePrice ? 'Incluso' : formatCurrency(it.subtotal || 0)
+
+        // Nome do item (truncado com cuidado se for muito longo)
+        currentPage.addText(
+          colItemX,
+          curY - 10.5,
+          itemName.slice(0, 48),
+          7.5,
+          '/F1',
+          PALETTE.slateDark,
+        )
+        // Ambiente
+        currentPage.addText(
+          colAmbX,
+          curY - 10.5,
+          itemAmb.slice(0, 15),
+          7,
+          '/F1',
+          PALETTE.slateMuted,
+        )
+        // Quantidade centralizada
+        currentPage.addText(colQtdX, curY - 10.5, itemQtd, 7.5, '/F1', PALETTE.slateDark)
+        // Unitário
+        currentPage.addTextRight(colUnitX, curY - 10.5, unitText, 7.2, '/F1', PALETTE.slateMuted)
+        // Subtotal em negrito
+        currentPage.addTextRight(
+          colTotalX,
+          curY - 10.5,
+          subtotalText,
+          7.5,
+          '/F2',
+          PALETTE.slateDark,
+        )
+
+        curY -= itemRowHeight
+      }
+    }
+
+    curY -= 6
+
+    // =========================================================================
+    // BLOCOS FINAIS: TOTAIS, CONDIÇÕES DE PAGAMENTO, PRAZO, OBSERVAÇÕES E ASSINATURA
+    // Devem ficar consolidados. Se não couberem na página atual com folga,
+    // transiciona para uma última página limpa e elegante.
+    // =========================================================================
+    const estimatedFinalBlocksHeight = 220
+    const spaceNeededForFinalBlocks = estimatedFinalBlocksHeight + this.footerHeightLast
+    if (curY - this.margin < spaceNeededForFinalBlocks) {
+      currentPage = this.createNewPage()
+      curY = this.pageHeight - this.margin
+
+      // Mini-cabeçalho de encerramento da proposta
+      const miniH = 26
+      currentPage.addRect(
+        this.margin,
+        curY - miniH,
+        this.contentWidth,
+        miniH,
+        PALETTE.navyDark,
+        PALETTE.navyDark,
+      )
+      currentPage.addRect(
+        this.margin,
+        curY - 2.5,
+        this.contentWidth,
+        2.5,
+        PALETTE.amber,
+        PALETTE.amber,
+      )
+      currentPage.addText(
+        this.margin + 8,
+        curY - 17,
+        'RD ENGENHARIA & SEGURANCA — CONDICOES COMERCIAIS E FECHAMENTO',
+        8.5,
+        '/F2',
+        PALETTE.white,
+      )
+      currentPage.addTextRight(
+        this.margin + this.contentWidth - 8,
+        curY - 17,
+        `Proposta ${data.numero}`,
+        8,
+        '/F1',
+        PALETTE.amberLight,
+      )
+      curY = curY - miniH - 12
+    }
+
+    // 1. Bloco de Total da Proposta em destaque (Azul Marinho com Âmbar)
+    const totalBoxH = 34
+    currentPage.addRect(
+      this.margin + this.contentWidth - 250,
+      curY - totalBoxH,
+      250,
+      totalBoxH,
+      PALETTE.navyDark,
+      PALETTE.amber,
+      1,
+    )
+    // Friso âmbar no totalizador
+    currentPage.addRect(
+      this.margin + this.contentWidth - 250,
+      curY - 2.5,
+      250,
+      2.5,
+      PALETTE.amber,
+      PALETTE.amber,
+    )
+    currentPage.addText(
+      this.margin + this.contentWidth - 240,
+      curY - 15,
+      'INVESTIMENTO TOTAL:',
+      8.5,
+      '/F2',
+      PALETTE.amberLight,
+    )
+    currentPage.addText(
+      this.margin + this.contentWidth - 240,
+      curY - 27,
+      'Materiais, equipamentos e servicos inclusos',
+      6.8,
+      '/F1',
+      PALETTE.slateHeaderBg,
+    )
+    currentPage.addTextRight(
+      this.margin + this.contentWidth - 10,
+      curY - 22,
+      formatCurrency(data.valorTotal),
+      13,
+      '/F2',
+      PALETTE.white,
+    )
+
+    curY = curY - totalBoxH - 10
+
+    // 2. Condições de Pagamento e Prazo de Execução (em duas colunas elegantes)
+    const conditionsH = 46
+    const halfWidth = (this.contentWidth - 8) / 2
+
+    // Coluna 1: Condições de Pagamento
+    const col1X = this.margin
+    currentPage.addRect(
+      col1X,
+      curY - conditionsH,
+      halfWidth,
+      conditionsH,
+      PALETTE.slateLight,
+      PALETTE.slateBorder,
+      0.5,
+    )
+    currentPage.addRect(
+      col1X,
+      curY - 12,
+      halfWidth,
+      12,
+      PALETTE.slateHeaderBg,
+      PALETTE.slateBorder,
+      0.5,
+    )
+    currentPage.addText(
+      col1X + 6,
+      curY - 9,
+      'CONDICOES DE PAGAMENTO',
+      7.5,
+      '/F2',
+      PALETTE.navyPrimary,
+    )
+    currentPage.addText(
+      col1X + 6,
+      curY - 22,
+      `Forma: ${data.formaPagamentoTipo || 'A combinar'}`,
+      8,
+      '/F2',
+      PALETTE.slateDark,
+    )
     const meiosStr =
       data.meiosPagamento && data.meiosPagamento.length > 0
         ? data.meiosPagamento.join(', ')
-        : 'Boleto, Transferencia, Pix'
-    addText(margin + 8, curY - 36, `Meios Aceitos: ${meiosStr}`, 7.5, '/F1', 0.3)
-    addText(
-      margin + 8,
-      curY - 47,
-      `Prazo de Execucao: ${data.prazoExecucao || 'A combinar'} | Garantia: ${data.garantia || '12 meses'}`,
-      7.5,
+        : 'Boleto, Pix, Transferencia'
+    currentPage.addText(
+      col1X + 6,
+      curY - 33,
+      `Meios: ${meiosStr}`.slice(0, 48),
+      7.2,
       '/F1',
-      0.3,
+      PALETTE.slateMuted,
     )
-
-    curY = curY - 60
-
-    // Observações Gerais
-    if (data.observacoes) {
-      addText(margin, curY - 10, 'OBSERVACOES & CONDICOES GERAIS', 9, '/F2', 0.2)
-      curY = curY - 14
-      addRect(margin, curY - 30, pageWidth - margin * 2, 30, 0.99, 0.88)
-      addText(margin + 8, curY - 12, data.observacoes.slice(0, 110), 7.5, '/F1', 0.3)
-      if (data.observacoes.length > 110) {
-        addText(margin + 8, curY - 22, data.observacoes.slice(110, 220), 7.5, '/F1', 0.3)
-      }
-      curY = curY - 36
+    if (data.formaPagamentoDetalhe) {
+      currentPage.addText(
+        col1X + 6,
+        curY - 42,
+        data.formaPagamentoDetalhe.slice(0, 52),
+        6.8,
+        '/F1',
+        PALETTE.slateMuted,
+      )
     }
 
-    // Link para aprovação digital
-    addRect(margin, margin + 40, pageWidth - margin * 2, 30, 0.94, 0.7)
-    addText(margin + 10, margin + 58, 'APROVACAO ONLINE DISPONIVEL (SEM LOGIN):', 8, '/F2', 0.1)
-    addText(margin + 10, margin + 46, data.publicUrl.slice(0, 90), 8, '/F1', 0.2)
-
-    // Rodapé Institucional Fixo
-    addRect(margin, margin, pageWidth - margin * 2, 32, 0.12, 0.08)
-    addText(
-      margin + 12,
-      margin + 20,
-      'RD ENGENHARIA E SEGURANCA - Solucoes Integradas em Tecnologia',
+    // Coluna 2: Prazo & Garantia
+    const col2X = this.margin + halfWidth + 8
+    currentPage.addRect(
+      col2X,
+      curY - conditionsH,
+      halfWidth,
+      conditionsH,
+      PALETTE.slateLight,
+      PALETTE.slateBorder,
+      0.5,
+    )
+    currentPage.addRect(
+      col2X,
+      curY - 12,
+      halfWidth,
+      12,
+      PALETTE.slateHeaderBg,
+      PALETTE.slateBorder,
+      0.5,
+    )
+    currentPage.addText(
+      col2X + 6,
+      curY - 9,
+      'PRAZO DE EXECUCAO & GARANTIA',
+      7.5,
+      '/F2',
+      PALETTE.navyPrimary,
+    )
+    currentPage.addText(
+      col2X + 6,
+      curY - 22,
+      `Prazo: ${data.prazoExecucao ? `${data.prazoExecucao} dias uteis` : 'A combinar'}`,
       8,
       '/F2',
-      1,
+      PALETTE.slateDark,
     )
-    addText(
-      margin + 12,
-      margin + 8,
-      'Documento gerado automaticamente pelo sistema RD Gestao. Valido como proposta comercial formal.',
-      7,
+    const garantiaText = data.garantia
+      ? data.garantia.slice(0, 54)
+      : 'Garantia legal de 12 meses para equipamentos e 90 dias para mao de obra.'
+    currentPage.addText(col2X + 6, curY - 33, garantiaText, 7, '/F1', PALETTE.slateMuted)
+    currentPage.addText(
+      col2X + 6,
+      curY - 42,
+      'Suporte tecnico especializado direto com engenheiros RD.',
+      6.8,
       '/F1',
+      PALETTE.slateMuted,
+    )
+
+    curY = curY - conditionsH - 8
+
+    // 3. Observações Gerais (se houver)
+    if (data.observacoes && data.observacoes.trim()) {
+      const obsLines = wrapText(data.observacoes, 115).slice(0, 4)
+      const obsH = 14 + obsLines.length * 9.5 + 4
+      currentPage.addRect(
+        this.margin,
+        curY - obsH,
+        this.contentWidth,
+        obsH,
+        PALETTE.white,
+        PALETTE.slateBorder,
+        0.4,
+      )
+      currentPage.addText(
+        this.margin + 6,
+        curY - 10,
+        'OBSERVACOES & CONDICOES GERAIS DE FORNECIMENTO',
+        7.2,
+        '/F2',
+        PALETTE.navyPrimary,
+      )
+      let oY = curY - 20
+      for (const line of obsLines) {
+        currentPage.addText(this.margin + 6, oY, line, 6.8, '/F1', PALETTE.slateMuted)
+        oY -= 9.5
+      }
+      curY = curY - obsH - 8
+    }
+
+    // 4. Bloco de Aprovação Digital (Link público interativo)
+    const linkH = 26
+    currentPage.addRect(
+      this.margin,
+      curY - linkH,
+      this.contentWidth,
+      linkH,
+      PALETTE.emeraldBg,
+      PALETTE.emeraldDark,
+      0.6,
+    )
+    currentPage.addText(
+      this.margin + 8,
+      curY - 10.5,
+      'APROVACAO ONLINE DISPONIVEL (SEM NECESSIDADE DE LOGIN):',
+      7.5,
+      '/F2',
+      PALETTE.emeraldDark,
+    )
+    currentPage.addText(
+      this.margin + 8,
+      curY - 20.5,
+      data.publicUrl.slice(0, 95),
+      7.2,
+      '/F1',
+      PALETTE.slateDark,
+    )
+
+    curY = curY - linkH - 8
+
+    // 5. Bloco de Assinaturas (Responsável Técnico e De Acordo do Cliente)
+    const signBoxH = 46
+    const signBoxY = curY - signBoxH
+
+    // Assinatura Responsável Técnico (Esquerda)
+    const signW = (this.contentWidth - 20) / 2
+    currentPage.addLine(
+      this.margin + 10,
+      signBoxY + 18,
+      this.margin + signW,
+      signBoxY + 18,
+      PALETTE.slateBorder,
       0.8,
     )
+    const respTecnico =
+      data.empresa?.responsavel_tecnico || 'Rogerio Delfrate — Responsavel Tecnico'
+    const creaResp = data.empresa?.crea_responsavel || 'CREA-SP 5069874521'
+    currentPage.addText(
+      this.margin + 10,
+      signBoxY + 8,
+      respTecnico.slice(0, 40),
+      7.5,
+      '/F2',
+      PALETTE.slateDark,
+    )
+    currentPage.addText(this.margin + 10, signBoxY - 1, creaResp, 6.8, '/F1', PALETTE.slateMuted)
 
-    // Montar estrutura do PDF físico (ISO 32000-1)
-    const contentStream = streamLines.join('\n')
-    const streamLen = contentStream.length
-
-    // Objeto 1: Font regular Helvetica
-    const f1Obj = this.addObject(`<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>`)
-    // Objeto 2: Font bold Helvetica-Bold
-    const f2Obj = this.addObject(`<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>`)
-
-    // Objeto 3: Contents Stream
-    const contentsObj = this.addObject(
-      `<< /Length ${streamLen} >>\nstream\n${contentStream}\nendstream`,
+    // De Acordo do Cliente (Direita)
+    const clientSignX = this.margin + signW + 20
+    currentPage.addLine(
+      clientSignX,
+      signBoxY + 18,
+      clientSignX + signW - 10,
+      signBoxY + 18,
+      PALETTE.slateBorder,
+      0.8,
+    )
+    currentPage.addText(
+      clientSignX,
+      signBoxY + 8,
+      'DE ACORDO DO CLIENTE / AUTORIZACAO DE EXECUCAO',
+      7.2,
+      '/F2',
+      PALETTE.slateDark,
+    )
+    currentPage.addText(
+      clientSignX,
+      signBoxY - 1,
+      `Data: ____/____/________  |  ${data.clienteNome.slice(0, 32)}`,
+      6.8,
+      '/F1',
+      PALETTE.slateMuted,
     )
 
-    // Objeto 4: Resources
+    // =========================================================================
+    // RODAPÉ CORPORATIVO OFICIAL EM TODAS AS PÁGINAS
+    // Regra rígida: Dados da empresa (razão social, CNPJ, endereço, CREA) SOMENTE no rodapé.
+    // =========================================================================
+    const totalPages = this.pages.length
+
+    this.pages.forEach((p, pageIdx) => {
+      const pageNum = pageIdx + 1
+      const isLastPage = pageNum === totalPages
+
+      if (isLastPage) {
+        // Rodapé completo com dados corporativos oficiais
+        const fY = this.margin
+        p.addRect(this.margin, fY, this.contentWidth, 32, PALETTE.navyDark, PALETTE.navyDark)
+        // Friso âmbar
+        p.addRect(this.margin, fY + 30, this.contentWidth, 2, PALETTE.amber, PALETTE.amber)
+
+        const empNome = data.empresa?.nome || 'RD ENGENHARIA E SEGURANCA LTDA'
+        const empCnpj = data.empresa?.cnpj || '34.324.237/0001-40'
+        const empEnd =
+          data.empresa?.endereco ||
+          'Rua Antonio de Souza Campos, 22 - Sala 03 - Vila Matilde - Sao Paulo/SP'
+        const empTel = data.empresa?.telefone || '11 2638-3215'
+        const empCrea = data.empresa?.crea_responsavel || 'CREA-SP 5069874521'
+
+        p.addText(
+          this.margin + 8,
+          fY + 19,
+          `${empNome}  |  CNPJ: ${empCnpj}  |  ${empCrea}`,
+          7,
+          '/F2',
+          PALETTE.white,
+        )
+        p.addText(
+          this.margin + 8,
+          fY + 8,
+          `${empEnd}  |  Fone: ${empTel}  |  contato@rd-engseg.com`,
+          6.5,
+          '/F1',
+          PALETTE.slateHeaderBg,
+        )
+
+        p.addTextRight(
+          this.margin + this.contentWidth - 8,
+          fY + 14,
+          `Pagina ${pageNum} de ${totalPages}`,
+          7.5,
+          '/F2',
+          PALETTE.amberLight,
+        )
+      } else {
+        // Rodapé compacto nas páginas intermediárias
+        const fY = this.margin
+        p.addRect(this.margin, fY, this.contentWidth, 18, PALETTE.navyDark, PALETTE.navyDark)
+        p.addRect(this.margin, fY + 16.5, this.contentWidth, 1.5, PALETTE.amber, PALETTE.amber)
+
+        const empNome = data.empresa?.nome || 'RD ENGENHARIA E SEGURANCA LTDA'
+        p.addText(
+          this.margin + 8,
+          fY + 6,
+          `${empNome} — Proposta Comercial ${data.numero}`,
+          7,
+          '/F2',
+          PALETTE.white,
+        )
+        p.addTextRight(
+          this.margin + this.contentWidth - 8,
+          fY + 6,
+          `Pagina ${pageNum} de ${totalPages}`,
+          7.5,
+          '/F2',
+          PALETTE.amberLight,
+        )
+      }
+    })
+
+    // =========================================================================
+    // SERIALIZAÇÃO FÍSICA DO ARQUIVO PDF (ISO 32000-1 / PDF 1.4)
+    // =========================================================================
+    // Objeto 1: Fonte Helvetica Regular
+    const f1Obj = this.addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+    // Objeto 2: Fonte Helvetica-Bold
+    const f2Obj = this.addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>')
+    // Objeto 3: Shared Resources Dictionary
     const resourcesObj = this.addObject(`<< /Font << /F1 ${f1Obj} 0 R /F2 ${f2Obj} 0 R >> >>`)
 
-    // Objeto 5: Page
-    const pageObj = this.addObject(
-      `<< /Type /Page /Parent 7 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Contents ${contentsObj} 0 R /Resources ${resourcesObj} 0 R >>`,
+    // Criar objetos de conteúdo e de página para cada folha gerada
+    const pageObjNums: number[] = []
+
+    // Referência futura do Pages Catalog
+    // O pages catalog terá ID = total objetos até aqui + (totalPages * 2) + 1
+    const pagesCatalogExpectedId = this.objects.length + totalPages * 2 + 1
+
+    for (const p of this.pages) {
+      const contentStream = p.operations.join('\n')
+      const streamLen = contentStream.length
+
+      const contentsObj = this.addObject(
+        `<< /Length ${streamLen} >>\nstream\n${contentStream}\nendstream`,
+      )
+
+      const pageObj = this.addObject(
+        `<< /Type /Page /Parent ${pagesCatalogExpectedId} 0 R /MediaBox [0 0 ${p.width} ${p.height}] /Contents ${contentsObj} 0 R /Resources ${resourcesObj} 0 R >>`,
+      )
+      pageObjNums.push(pageObj)
+    }
+
+    // Objeto Pages Catalog
+    const kidsStr = pageObjNums.map((num) => `${num} 0 R`).join(' ')
+    const pagesCatalogObj = this.addObject(
+      `<< /Type /Pages /Kids [${kidsStr}] /Count ${totalPages} >>`,
     )
 
-    // Objeto 6: Pages
-    const pagesObj = this.addObject(`<< /Type /Pages /Kids [${pageObj} 0 R] /Count 1 >>`)
+    // Objeto Root Catalog
+    const rootCatalogObj = this.addObject(`<< /Type /Catalog /Pages ${pagesCatalogObj} 0 R >>`)
 
-    // Objeto 7: Catalog
-    const catalogObj = this.addObject(`<< /Type /Catalog /Pages ${pagesObj} 0 R >>`)
-
-    // Construir arquivo final com xref
+    // Montar o corpo com tabela xref e trailer
     let pdfText = `%PDF-1.4\n%\xE2\xE3\xCF\xD3\n`
     const offsets: number[] = [0]
 
@@ -346,7 +1128,7 @@ class SimplePdfDoc {
       pdfText += `${off} 00000 n \n`
     }
 
-    pdfText += `trailer\n<< /Size ${this.objects.length + 1} /Root ${catalogObj} 0 R >>\nstartxref\n${startXref}\n%%EOF`
+    pdfText += `trailer\n<< /Size ${this.objects.length + 1} /Root ${rootCatalogObj} 0 R >>\nstartxref\n${startXref}\n%%EOF`
 
     const encoder = new TextEncoder()
     return encoder.encode(pdfText)
@@ -354,16 +1136,19 @@ class SimplePdfDoc {
 }
 
 /**
- * Função pública para gerar o Blob do PDF da proposta comercial timbrada
+ * Função pública para gerar o Blob do PDF da proposta comercial timbrada.
+ * Compatível com chamadas existentes no sistema (WhatsAppShareDialog, botões de download, etc).
  */
 export async function generateProposalPdfBlob(
   proposalId: string,
   clientOverride?: CustomerModel | null,
 ): Promise<Blob> {
+  // Buscar proposta com relacionamentos
   const proposal = await pb.collection('proposals').getOne<ProposalModel>(proposalId, {
     expand: 'cliente,orcamento_origem,vendedor',
   })
 
+  // Buscar cliente se não passado
   let client: CustomerModel | null = clientOverride || proposal.expand?.cliente || null
   if (!client && proposal.cliente) {
     try {
@@ -373,6 +1158,7 @@ export async function generateProposalPdfBlob(
     }
   }
 
+  // Buscar itens da proposta a partir do orçamento de origem
   const quoteId = proposal.orcamento_origem || ''
   let items: QuoteItemModel[] = []
   if (quoteId) {
@@ -386,15 +1172,29 @@ export async function generateProposalPdfBlob(
     }
   }
 
+  // Buscar configurações oficiais da empresa (company_settings)
+  let company: CompanySettingsModel | null = null
+  try {
+    const compRes = await pb.collection('company_settings').getFullList<CompanySettingsModel>({
+      filter: 'singleton_key = "only"',
+      $autoCancel: false,
+    })
+    if (compRes.length > 0) {
+      company = compRes[0]
+    }
+  } catch {
+    /* ignore */
+  }
+
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
   const publicUrl = `${origin}/proposta/${proposal.public_token || proposal.id}`
 
   const clientName = client?.nome_razao || client?.nome_fantasia || 'Cliente'
-  const clientDoc = client?.cpf_cnpj || client?.documento || ''
+  const clientDoc = client?.documento || client?.cpf_cnpj || ''
   const clientPhone = client?.telefone || client?.telefone_secundario || ''
   const clientEmail = client?.email || ''
   const clientAddress = [
-    client?.endereco,
+    client?.logradouro || client?.endereco,
     client?.numero,
     client?.bairro,
     client?.cidade,
@@ -403,7 +1203,7 @@ export async function generateProposalPdfBlob(
     .filter(Boolean)
     .join(', ')
 
-  const pdfDoc = new SimplePdfDoc()
+  const pdfDoc = new ProposalPdfDocumentBuilder()
   const bytes = pdfDoc.build({
     numero: formatProposalNumberDisplay(proposal.numero),
     versao: proposal.versao || '1.0',
@@ -416,7 +1216,7 @@ export async function generateProposalPdfBlob(
     validade: proposal.validade ? formatDate(proposal.validade) : '',
     vendedorNome: proposal.expand?.vendedor?.name || 'Comercial RD',
     status: proposal.status || 'Rascunho',
-    descricao: proposal.descricao || 'Proposta Comercial',
+    descricao: proposal.descricao || 'Proposta Comercial Técnica',
     valorTotal: Number(proposal.valor) || 0,
     itens: items,
     meiosPagamento: Array.isArray(proposal.meios_pagamento) ? proposal.meios_pagamento : [],
@@ -426,13 +1226,26 @@ export async function generateProposalPdfBlob(
     observacoes: proposal.observacoes_padrao_texto || '',
     garantia: proposal.condicoes_garantia_texto || '12 meses para equipamentos e serviços',
     publicUrl,
+    ocultarValoresServicos: proposal.ocultar_valores_servicos || false,
+    empresa: {
+      nome: company?.nome || 'RD ENGENHARIA E SEGURANCA LTDA',
+      cnpj: company?.cnpj || '34.324.237/0001-40',
+      ie: company?.ie || '126.453.909.116',
+      endereco:
+        company?.endereco ||
+        'Rua Antonio de Souza Campos, 22 - Sala 03, Vila Matilde - Sao Paulo/SP',
+      telefone: company?.telefone || '11 2638-3215',
+      email: company?.email_contato || 'contato@rd-engseg.com',
+      responsavel_tecnico: company?.responsavel_tecnico || 'Rogerio Delfrate',
+      crea_responsavel: company?.crea_responsavel || 'CREA-SP 5069874521',
+    },
   })
 
-  // Criar Blob tipado application/pdf
-  // Uint8Array buffer slice para isolamento perfeito
+  // Criar Blob tipado application/pdf com ArrayBuffer desacoplado
   const arrayBuffer = bytes.buffer.slice(
     bytes.byteOffset,
     bytes.byteOffset + bytes.byteLength,
   ) as ArrayBuffer
+
   return new Blob([arrayBuffer], { type: 'application/pdf' })
 }

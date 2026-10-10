@@ -9,6 +9,24 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-108',
+    version: 'v0.0.108',
+    title: 'Reconstrução do Gerador de PDF da Proposta Comercial e Identidade Visual RD',
+    conclusion:
+      'Reconstrução completa do gerador de PDF oficial da proposta comercial (proposalPdfExport): eliminada a limitação de 14 itens e o corte de textos com paginação contínua em formato A4, permitindo qualquer quantidade de itens com cabeçalho de continuação nas páginas seguintes e fechamento consolidado na última página (totais, condições de pagamento, prazos de execução, link público de aprovação digital e assinaturas formais). Aplicada a identidade visual oficial da proposta pública com as cores corporativas (azul marinho #0f172a / #1e3a8a e friso âmbar/dourado #f59e0b). Cabeçalho com logo pequena no canto esquerdo e título "PROPOSTA COMERCIAL" em destaque; dados fiscais da empresa (razão social, CNPJ, endereço e CREA do responsável técnico) posicionados com rigor exclusivamente no rodapé de todas as páginas. Mantida a compatibilidade total de chamada com download direto e compartilhamento via WhatsApp.',
+    date: '2025-05-24',
+    category: 'Comercial & PDF',
+  },
+  {
+    id: 'v0-0-107',
+    version: 'v0.0.107',
+    title: 'Ajuste de Status da Fatura Gerada no Aceite da Proposta',
+    conclusion:
+      'Ajustado o status inicial da fatura automática gerada a partir do aceite da proposta comercial no Financeiro para "Emitida", mantendo conformidade contábil e operacional com os títulos a receber.',
+    date: '2025-05-24',
+    category: 'Financeiro & Propostas',
+  },
+  {
     id: 'v0-0-105',
     version: 'v0.0.105',
     title: 'Envio de Proposta pelo WhatsApp e Aprovação Pública Sem Login',
@@ -299,4 +317,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '24 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.105'
+export const CURRENT_BUILD_VERSION = 'v0.0.108'
