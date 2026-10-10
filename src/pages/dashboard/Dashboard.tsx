@@ -118,18 +118,30 @@ export default function Dashboard() {
   }, [serviceOrders])
 
   // 4. Cálculo de estoque atual por produto (soma entradas - saídas) e alertas
+  // Regra de estoque: considerar apenas itens que possuem histórico real de entrada (via NF ou manual)
   const lowStockProducts = useMemo(() => {
     return products
       .map((p) => {
         const prodMovements = stockMovements.filter((m) => m.produto === p.id)
-        const currentQty = prodMovements.reduce((acc, m) => {
-          if (m.tipo === 'entrada') return acc + m.quantidade
-          return acc - m.quantidade
-        }, 0)
+        const totalEntradas = prodMovements
+          .filter((m) => m.tipo === 'entrada')
+          .reduce((acc, m) => acc + m.quantidade, 0)
+        const totalSaidas = prodMovements
+          .filter((m) => m.tipo === 'saida')
+          .reduce((acc, m) => acc + m.quantidade, 0)
+        const hasEntrada = totalEntradas > 0
+        const currentQty = totalEntradas - totalSaidas
+
+        // Só consideramos em alerta de estoque itens que de fato entraram no estoque
+        // e cujo saldo atual ficou abaixo do estoque mínimo definido (> 0)
+        const belowMin =
+          hasEntrada && (p.estoque_minimo || 0) > 0 && currentQty < (p.estoque_minimo || 0)
+
         return {
           ...p,
           currentQty,
-          belowMin: currentQty < (p.estoque_minimo || 0),
+          hasEntrada,
+          belowMin,
           diff: (p.estoque_minimo || 0) - currentQty,
         }
       })
@@ -460,7 +472,7 @@ export default function Dashboard() {
                     <td className="px-4 py-3 font-semibold text-slate-900">{p.codigo}</td>
                     <td className="px-4 py-3 font-medium text-slate-800">{p.nome}</td>
                     <td className="px-4 py-3 text-center">
-                      <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">
+                      <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 font-mono">
                         {p.currentQty} {p.unidade_medida || 'UN'}
                       </span>
                     </td>

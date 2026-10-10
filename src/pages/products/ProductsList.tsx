@@ -47,6 +47,7 @@ export default function ProductsList() {
   const [products, setProducts] = useState<ProductModel[]>([])
   const [groups, setGroups] = useState<ProductGroupModel[]>([])
   const [stockMap, setStockMap] = useState<Record<string, number>>({})
+  const [productsWithEntry, setProductsWithEntry] = useState<Record<string, boolean>>({})
   const [search, setSearch] = useState('')
   const [selectedGroup, setSelectedGroup] = useState<string>('all')
   const [selectedType, setSelectedType] = useState<string>('all')
@@ -89,9 +90,14 @@ export default function ProductsList() {
         pb.collection('stock_movements').getFullList<StockMovementModel>(),
       ])
 
-      // Calcular saldo de estoque por produto
+      // Calcular saldo de estoque e controle de entrada por produto
+      // Regra de estoque: só contabilizar como em estoque itens que de fato tiveram entrada
       const map: Record<string, number> = {}
+      const hasEntryMap: Record<string, boolean> = {}
       movsRes.forEach((m) => {
+        if (m.tipo === 'entrada') {
+          hasEntryMap[m.produto] = true
+        }
         if (!map[m.produto]) map[m.produto] = 0
         if (m.tipo === 'entrada') map[m.produto] += m.quantidade
         else map[m.produto] -= m.quantidade
@@ -100,6 +106,7 @@ export default function ProductsList() {
       setProducts(prodsRes)
       setGroups(groupsRes)
       setStockMap(map)
+      setProductsWithEntry(hasEntryMap)
     } catch (err) {
       console.error(err)
       toast({
@@ -433,8 +440,13 @@ export default function ProductsList() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredProducts.map((p) => {
+                  const hasEntry = Boolean(productsWithEntry[p.id])
                   const currentStock = stockMap[p.id] ?? 0
-                  const isLow = p.tipo === 'Produto' && currentStock < (p.estoque_minimo || 0)
+                  const isLow =
+                    p.tipo === 'Produto' &&
+                    hasEntry &&
+                    (p.estoque_minimo || 0) > 0 &&
+                    currentStock < (p.estoque_minimo || 0)
 
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
@@ -655,17 +667,28 @@ export default function ProductsList() {
                       )}
                       <td className="px-4 py-3.5 text-center">
                         {p.tipo === 'Produto' ? (
-                          <span
-                            className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                              isLow
-                                ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                                : 'bg-emerald-100 text-emerald-800'
-                            }`}
-                          >
-                            {currentStock} {p.unidade_medida || 'UN'}
-                          </span>
+                          hasEntry ? (
+                            <span
+                              className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold font-mono ${
+                                isLow
+                                  ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                              title={`Saldo real apurado via movimentações: ${currentStock}`}
+                            >
+                              {currentStock} {p.unidade_medida || 'UN'}
+                            </span>
+                          ) : (
+                            <span
+                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200"
+                              title="Produto sem movimento de entrada registrado no estoque"
+                            >
+                              —{' '}
+                              <span className="ml-1 text-[9px] text-slate-400">(sem entrada)</span>
+                            </span>
+                          )
                         ) : (
-                          <span className="text-slate-400">
+                          <span className="text-slate-400 text-[11px]">
                             Serviço ({p.unidade_medida || 'H'})
                           </span>
                         )}
