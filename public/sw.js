@@ -8,7 +8,7 @@
  * 4. Navegação offline: serve index.html (App Shell SPA) para navegação caso a rede caia
  */
 
-const APP_VERSION = '0.0.88'
+const APP_VERSION = '0.0.89'
 const CACHE_VERSION = `rd-gestao-v${APP_VERSION}`
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`

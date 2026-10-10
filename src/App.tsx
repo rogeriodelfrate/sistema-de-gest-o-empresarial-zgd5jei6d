@@ -47,6 +47,9 @@ import SettingsPage from '@/pages/settings/SettingsPage'
 import PublicProposalApprovalPage from '@/pages/proposals/PublicProposalApprovalPage'
 import NotFound from '@/pages/NotFound'
 
+// Conclusões & Áudio
+import ConclusoesAudioPage from '@/pages/conclusoes/ConclusoesAudioPage'
+
 // Novos Módulos RD
 import SuppliersList from '@/pages/suppliers/SuppliersList'
 import EnvironmentsSystems from '@/pages/products/EnvironmentsSystems'
@@ -396,6 +399,9 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
+
+              {/* Conclusões & Áudio (rota protegida do app para todos os usuários autenticados) */}
+              <Route path="/conclusoes-audio" element={<ConclusoesAudioPage />} />
             </Route>
           </Route>
 

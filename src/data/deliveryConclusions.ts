@@ -1,0 +1,167 @@
+export interface DeliveryConclusionItem {
+  id: string
+  version: string
+  title: string
+  conclusion: string
+  date?: string
+  category?: string
+}
+
+export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
+  {
+    id: 'v0-0-89',
+    version: 'v0.0.89',
+    title: 'Conclusões & Áudio',
+    conclusion:
+      'Criada a tela exclusiva de Conclusões & Áudio para ouvir os resumos finais de cada entrega em voz alta diretamente no aplicativo, com controles de velocidade, pausa e destaque visual.',
+    date: '2025-05-18',
+    category: 'Áudio & Entregas',
+  },
+  {
+    id: 'v0-0-88',
+    version: 'v0.0.88',
+    title: 'Desmembramento',
+    conclusion:
+      'Corrigida a regra do desmembramento de itens: o valor total do pacote agora é dividido pela quantidade de peças. Conectores RJ45 e emendas gel foram reprecificados de R$ 46,70 e R$ 110,77 por peça para R$ 0,47 e R$ 1,11 por unidade.',
+    date: '2025-05-18',
+    category: 'NF-e & Estoque',
+  },
+  {
+    id: 'v0-0-87',
+    version: 'v0.0.87',
+    title: 'Estoque real',
+    conclusion:
+      'O estoque agora contabiliza apenas itens que entraram de fato, via nota fiscal ou entrada manual. Nova coluna de quantidade real e botão para dar entrada manual no item.',
+    date: '2025-05-17',
+    category: 'Estoque',
+  },
+  {
+    id: 'v0-0-86',
+    version: 'v0.0.86',
+    title: 'Notas de entrada',
+    conclusion:
+      'O vencimento apagado da NF-e 94551 foi restaurado, os itens faltantes no estoque foram reprocessados e criado o botão Revisar Vencimentos para corrigir parcelas de cada nota.',
+    date: '2025-05-17',
+    category: 'Financeiro & NF-e',
+  },
+  {
+    id: 'v0-0-85',
+    version: 'v0.0.85',
+    title: 'XML',
+    conclusion:
+      'Ampliado o limite do XML de nota fiscal para 500 mil caracteres e corrigidos os erros de gravação: nota duplicada agora atualiza em vez de falhar, datas vazias não derrubam a gravação.',
+    date: '2025-05-16',
+    category: 'Importação XML',
+  },
+  {
+    id: 'v0-0-82-81',
+    version: 'v0.0.82/81',
+    title: 'Vínculo de itens',
+    conclusion:
+      'O vínculo do item da nota com o catálogo foi reconstruído: agora basta clicar no produto na busca para vincular, sem fechar a janela.',
+    date: '2025-05-15',
+    category: 'Catálogo & NF-e',
+  },
+  {
+    id: 'v0-0-80',
+    version: 'v0.0.80',
+    title: 'Atualizações',
+    conclusion:
+      'Corrigido o problema de o app não atualizar: o arquivo de atualização agora tem a versão no nome, e o app se autorrepara ao abrir.',
+    date: '2025-05-14',
+    category: 'PWA & Atualizações',
+  },
+  {
+    id: 'v0-0-77',
+    version: 'v0.0.77',
+    title: 'Vínculo inteligente',
+    conclusion:
+      'Criados os botões Vincular ao Catálogo e Alterar Nome na entrada de notas, com aprendizado: a mesma nota do mesmo fornecedor se auto-vincula nas próximas vezes.',
+    date: '2025-05-13',
+    category: 'Automação Fiscal',
+  },
+  {
+    id: 'v0-0-76',
+    version: 'v0.0.76',
+    title: 'Classificação fiscal',
+    conclusion:
+      'Criados os botões de exportar e importar a planilha de classificação fiscal dos serviços, aceitando planilhas ajustadas pelo usuário.',
+    date: '2025-05-12',
+    category: 'Fiscal',
+  },
+  {
+    id: 'v0-0-75',
+    version: 'v0.0.75',
+    title: 'Focus NFe',
+    conclusion:
+      'Corrigido o teste de conexão com a Focus NFe. O provedor está conectado em homologação com o token validado.',
+    date: '2025-05-11',
+    category: 'Integrações',
+  },
+  {
+    id: 'v0-0-74',
+    version: 'v0.0.74',
+    title: 'Formulário Focus',
+    conclusion:
+      'O cadastro da integração Focus NFe agora pede os tokens reais (homologação e produção) em vez de Client ID/Secret, e o teste de conexão valida o token de verdade.',
+    date: '2025-05-10',
+    category: 'Integrações',
+  },
+  {
+    id: 'v0-0-73',
+    version: 'v0.0.73',
+    title: 'Código IBGE',
+    conclusion:
+      'A busca por CNPJ e por CEP agora preenche automaticamente o código do município (IBGE) no cadastro de clientes e fornecedores.',
+    date: '2025-05-09',
+    category: 'Cadastros',
+  },
+  {
+    id: 'v0-0-72',
+    version: 'v0.0.72',
+    title: 'Busca CNPJ',
+    conclusion:
+      'A busca de clientes por CNPJ passou a funcionar: consulta pelo servidor com preenchimento automático de razão social, endereço e contatos.',
+    date: '2025-05-08',
+    category: 'Cadastros',
+  },
+  {
+    id: 'v0-0-71',
+    version: 'v0.0.71',
+    title: 'Ordens de Serviço',
+    conclusion:
+      'As OS ganharam datas previstas, botões de início e fim com hora automática, pausa com motivo (incluindo atendimento emergencial e interrupção), relatório da atividade, itens com número de série e conclusão com ou sem pendências. Valores de materiais ficam ocultos para o técnico.',
+    date: '2025-05-07',
+    category: 'Ordens de Serviço',
+  },
+  {
+    id: 'v0-0-70',
+    version: 'v0.0.70',
+    title: 'Cache',
+    conclusion:
+      'Resolvido o problema de o sistema não atualizar no navegador e no celular, e removida a exposição de senha na tela de login.',
+    date: '2025-05-06',
+    category: 'PWA & Segurança',
+  },
+  {
+    id: 'v0-0-69',
+    version: 'v0.0.69',
+    title: 'Usuários',
+    conclusion:
+      'A lista de usuários voltou a aparecer em Configurações, com edição liberada e vínculo entre login e funcionário dos dois lados.',
+    date: '2025-05-05',
+    category: 'Segurança & Equipe',
+  },
+  {
+    id: 'v0-0-67',
+    version: 'v0.0.67',
+    title: 'EPIs e Ferramentas',
+    conclusion:
+      'Criados os controles de EPIs (com CA e validade), ferramentas e uniformes nas fichas de funcionários, com alerta de reposição 30 dias antes do vencimento, atestados médicos, e acesso do funcionário somente ao próprio cadastro em modo leitura.',
+    date: '2025-05-04',
+    category: 'Recursos Humanos',
+  },
+]
+
+export const LAST_DELIVERY_UPDATE = '18 de maio de 2025'
+export const CURRENT_BUILD_VERSION = 'v0.0.89'

@@ -25,6 +25,7 @@ import {
   FileUp,
   Tags,
   PieChart,
+  Volume2,
 } from 'lucide-react'
 import { rdLogoUrl } from '@/assets/logo'
 import { useAuth } from '@/contexts/AuthContext'
@@ -283,10 +284,31 @@ export default function Layout() {
           )}
         </div>
 
-        {/* Rodapé FIXO da Sidebar Desktop: Sobre o Sistema (com badge) + Perfil & Sair */}
+        {/* Rodapé FIXO da Sidebar Desktop: Conclusões & Áudio + Sobre o Sistema (com badge) + Perfil & Sair */}
         <div className="border-t border-slate-800 bg-[#0c1322] shrink-0">
-          {/* Item FIXO "Sobre o Sistema" acima do card de usuário */}
-          <div className="p-3 border-b border-slate-800/70">
+          {/* Item ANTES de "Sobre o Sistema": Conclusões & Áudio */}
+          <div className="p-3 pb-1.5">
+            <Link
+              to="/conclusoes-audio"
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors border ${
+                location.pathname === '/conclusoes-audio'
+                  ? 'bg-teal-900/60 text-teal-200 border-teal-500/50 shadow-xs'
+                  : 'text-slate-300 hover:text-white bg-slate-800/40 hover:bg-slate-800/80 border-slate-700/40'
+              }`}
+              title="Ouvir resumos e conclusões finais das tarefas em áudio"
+            >
+              <span className="flex items-center gap-2.5 truncate">
+                <Volume2 className="h-4 w-4 shrink-0 text-amber-400" />
+                <span className="truncate font-semibold">Conclusões &amp; Áudio</span>
+              </span>
+              <span className="text-[10px] bg-amber-400/20 text-amber-300 px-1.5 py-0.5 rounded font-mono border border-amber-500/30">
+                Áudio
+              </span>
+            </Link>
+          </div>
+
+          {/* Item FIXO "Sobre o Sistema" (continua sendo o último antes do card de perfil) */}
+          <div className="px-3 pb-3 pt-0 border-b border-slate-800/70">
             <button
               type="button"
               onClick={() => setAboutOpen(true)}
@@ -427,9 +449,32 @@ export default function Layout() {
               )}
             </div>
 
-            {/* Rodapé FIXO do Drawer Mobile: Sobre o Sistema (com badge e fecha drawer) + Perfil & Sair */}
+            {/* Rodapé FIXO do Drawer Mobile: Conclusões & Áudio + Sobre o Sistema (com badge e fecha drawer) + Perfil & Sair */}
             <div className="border-t border-slate-800 bg-[#0c1322] shrink-0">
-              <div className="p-3 border-b border-slate-800/70">
+              {/* Item ANTES de "Sobre o Sistema": Conclusões & Áudio */}
+              <div className="p-3 pb-1.5">
+                <Link
+                  to="/conclusoes-audio"
+                  onClick={() => setMobileOpen(false)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors border shadow-xs ${
+                    location.pathname === '/conclusoes-audio'
+                      ? 'bg-teal-900/60 text-teal-200 border-teal-500/50'
+                      : 'text-slate-300 hover:text-white bg-slate-800/40 hover:bg-slate-800/80 border-slate-700/40'
+                  }`}
+                  title="Ouvir resumos e conclusões finais das tarefas em áudio"
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Volume2 className="h-4 w-4 shrink-0 text-amber-400" />
+                    <span className="truncate font-semibold">Conclusões &amp; Áudio</span>
+                  </span>
+                  <span className="text-[10px] bg-amber-400/20 text-amber-300 px-1.5 py-0.5 rounded font-mono border border-amber-500/30">
+                    Áudio
+                  </span>
+                </Link>
+              </div>
+
+              {/* Item FIXO "Sobre o Sistema" (continua sendo o último antes do card de perfil) */}
+              <div className="px-3 pb-3 pt-0 border-b border-slate-800/70">
                 <button
                   type="button"
                   onClick={() => {
