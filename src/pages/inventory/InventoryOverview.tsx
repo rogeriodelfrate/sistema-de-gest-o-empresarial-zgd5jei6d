@@ -218,12 +218,17 @@ export default function InventoryOverview() {
     descricao: '',
   })
 
-  // Modal de confirmação de exclusão ou alerta de movimentos
+  // Modal de confirmação de exclusão ou alerta de movimentos de localização
   const [locationToDelete, setLocationToDelete] = useState<StockLocationModel | null>(null)
   const [deleteLocationHasMovements, setDeleteLocationHasMovements] = useState(false)
   const [deleteLocationMovementsCount, setDeleteLocationMovementsCount] = useState(0)
   const [deletingLocation, setDeletingLocation] = useState(false)
   const [transferringBeforeDelete, setTransferringBeforeDelete] = useState(false)
+
+  // Modal de Exclusão de Item do Estoque (Zeramento de saldo com justificativa obrigatória)
+  const [itemToDeleteStock, setItemToDeleteStock] = useState<ProductModel | null>(null)
+  const [deleteStockJustification, setDeleteStockJustification] = useState('')
+  const [deleteStockSubmitting, setDeleteStockSubmitting] = useState(false)
 
   const { user, hasPermission, canMoveStock, isTecnico, isFuncionarioOnly, isAdmin, isGestor } =
     useAuth()
@@ -921,6 +926,137 @@ export default function InventoryOverview() {
     }
   }
 
+  // ==================== FLUXO: EXCLUIR ITEM DO ESTOQUE (ZERAMENTO DE SALDO COM AUDITORIA) ====================
+  const handleOpenDeleteItemStockModal = (product: ProductModel) => {
+    if (!canMoveStock) {
+      toast({
+        title: 'Permissão negada',
+        description:
+          'Você precisa da permissão "Movimentar Estoque" para zerar/excluir item do estoque.',
+        variant: 'destructive',
+      })
+      return
+    }
+    setItemToDeleteStock(product)
+    setDeleteStockJustification('')
+  }
+
+  const handleConfirmDeleteItemStock = async (e: React.FormEvent) => {
+    e.preventDefault()
+
+    if (!canMoveStock) {
+      toast({
+        title: 'Permissão negada',
+        description: 'Apenas usuários autorizados podem zerar/excluir itens do estoque.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    if (!itemToDeleteStock) return
+
+    const trimmedJustification = deleteStockJustification.trim()
+    if (!trimmedJustification) {
+      toast({
+        title: 'Justificativa obrigatória',
+        description:
+          'Por favor, informe uma justificativa válida para a exclusão/zeramento do item.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setDeleteStockSubmitting(true)
+    try {
+      const now = new Date()
+      const nowIso = now.toISOString()
+      const formattedTimestamp = formatDateTime(nowIso)
+      const actorName = user?.name || user?.email || 'Usuário do Sistema'
+
+      const obsFinal = `[EXCLUSÃO DE ITEM / ZERAMENTO DE ESTOQUE] Justificativa: "${trimmedJustification}" | Realizado por: ${actorName} em ${formattedTimestamp}`
+
+      if (currentLocation) {
+        // Visão de uma localização específica: zerar saldo nesta localização
+        const sum = stockSummaries[itemToDeleteStock.id]
+        const saldoLocal = sum?.saldo ?? 0
+
+        if (saldoLocal > 0) {
+          await pb.collection('stock_movements').create({
+            produto: itemToDeleteStock.id,
+            tipo: 'saida',
+            quantidade: saldoLocal,
+            motivo: 'ajuste',
+            data: nowIso,
+            localizacao_origem: currentLocation.id,
+            observacoes: obsFinal,
+            usuario: user?.id || null,
+          })
+        }
+      } else {
+        // Visão consolidada (todos os estoques): calcular e zerar o saldo positivo em cada localização
+        // Assim o saldo real zera em todas as localizações e o consolidado zera com histórico individualizado por estoque
+        const locationsToZero: Array<{ locId: string; saldo: number }> = []
+
+        locations.forEach((loc) => {
+          const locSummary = calculateLocationBalances(movements, [itemToDeleteStock], loc)
+          const locSaldo = locSummary[itemToDeleteStock.id]?.saldo ?? 0
+          if (locSaldo > 0) {
+            locationsToZero.push({ locId: loc.id, saldo: locSaldo })
+          }
+        })
+
+        if (locationsToZero.length > 0) {
+          for (const item of locationsToZero) {
+            await pb.collection('stock_movements').create({
+              produto: itemToDeleteStock.id,
+              tipo: 'saida',
+              quantidade: item.saldo,
+              motivo: 'ajuste',
+              data: nowIso,
+              localizacao_origem: item.locId,
+              observacoes: obsFinal,
+              usuario: user?.id || null,
+            })
+          }
+        } else {
+          // Se não há saldos positivos em locais específicos mas há saldo global
+          const globalSum = stockSummaries[itemToDeleteStock.id]
+          const globalSaldo = globalSum?.saldo ?? 0
+          if (globalSaldo > 0) {
+            await pb.collection('stock_movements').create({
+              produto: itemToDeleteStock.id,
+              tipo: 'saida',
+              quantidade: globalSaldo,
+              motivo: 'ajuste',
+              data: nowIso,
+              localizacao_origem: centralLocation?.id || null,
+              observacoes: obsFinal,
+              usuario: user?.id || null,
+            })
+          }
+        }
+      }
+
+      toast({
+        title: 'Item excluído do estoque com sucesso!',
+        description: `O saldo de "${itemToDeleteStock.nome}" foi zerado com registro compensatório e auditoria de justificativa.`,
+      })
+
+      setItemToDeleteStock(null)
+      setDeleteStockJustification('')
+      await loadData()
+    } catch (err: any) {
+      console.error(err)
+      toast({
+        title: 'Erro ao zerar estoque do item',
+        description: err?.message || 'Falha ao salvar movimento compensatório de saída.',
+        variant: 'destructive',
+      })
+    } finally {
+      setDeleteStockSubmitting(false)
+    }
+  }
+
   // ==================== FLUXO: ATENDER SOLICITAÇÃO DE MATERIAIS ====================
   const handleFulfillRequest = async (solicitacaoId: string) => {
     if (!canMoveStock) {
@@ -1537,6 +1673,18 @@ export default function InventoryOverview() {
                         >
                           Saída
                         </Button>
+                        {canMoveStock && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleOpenDeleteItemStockModal(p)}
+                            title="Excluir Item do Estoque (zerar saldo com justificativa obrigatória)"
+                            className="h-7 text-xs text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-2"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-600" />
+                            Excluir
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   )
@@ -2898,6 +3046,131 @@ export default function InventoryOverview() {
               </Button>
             )}
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ======================================================== */}
+      {/* MODAL: EXCLUIR ITEM DO ESTOQUE (ZERAR SALDO C/ AUDITORIA) */}
+      {/* ======================================================== */}
+      <Dialog
+        open={Boolean(itemToDeleteStock)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setItemToDeleteStock(null)
+            setDeleteStockJustification('')
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <form onSubmit={handleConfirmDeleteItemStock}>
+            <DialogHeader>
+              <DialogTitle className="text-rose-900 flex items-center gap-2">
+                <Trash2 className="h-5 w-5 text-rose-600" />
+                Excluir Item do Estoque
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-500">
+                Esta ação zera imediatamente o saldo real do item através de um movimento de saída
+                compensatório com auditoria obrigatória.
+              </DialogDescription>
+            </DialogHeader>
+
+            {itemToDeleteStock && (
+              <div className="space-y-4 py-3 text-xs">
+                {/* Resumo do Item e Localização */}
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="text-[11px] font-mono font-bold text-teal-800 mr-1.5">
+                        {itemToDeleteStock.codigo}
+                      </span>
+                      <strong className="text-slate-900 text-sm block">
+                        {itemToDeleteStock.nome}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-200/80 grid grid-cols-2 gap-2 text-[11px]">
+                    <div>
+                      <span className="text-slate-500 block">Localização do Zeramento:</span>
+                      <strong className="text-slate-800">
+                        {currentLocation
+                          ? currentLocation.nome
+                          : 'Todas as Localizações (Consolidado)'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Saldo Atual a Zerar:</span>
+                      <strong className="text-rose-700 font-mono text-sm">
+                        {stockSummaries[itemToDeleteStock.id]?.saldo ?? 0}{' '}
+                        {itemToDeleteStock.unidade_medida || 'UN'}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Justificativa Obrigatória */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label
+                      htmlFor="justificativa-exclusao"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      Justificativa Obrigatória *
+                    </Label>
+                    <span className="text-[10px] text-slate-400">Não pode ficar em branco</span>
+                  </div>
+                  <Textarea
+                    id="justificativa-exclusao"
+                    value={deleteStockJustification}
+                    onChange={(e) => setDeleteStockJustification(e.target.value)}
+                    placeholder="Ex: Item danificado sem conserto, obsolescência técnica, correção de inventário físico..."
+                    rows={3}
+                    required
+                    className="text-xs"
+                    autoFocus
+                  />
+                  <p className="text-[11px] text-slate-500">
+                    A justificativa será gravada permanentemente no histórico de movimentações com
+                    seu nome ({user?.name || user?.email || 'usuário'}) e data/hora.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setItemToDeleteStock(null)
+                  setDeleteStockJustification('')
+                }}
+                disabled={deleteStockSubmitting}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={deleteStockSubmitting || !deleteStockJustification.trim()}
+                className="text-xs bg-rose-600 hover:bg-rose-700 text-white font-medium"
+              >
+                {deleteStockSubmitting ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    Zerando Saldo...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                    Confirmar Exclusão do Estoque
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

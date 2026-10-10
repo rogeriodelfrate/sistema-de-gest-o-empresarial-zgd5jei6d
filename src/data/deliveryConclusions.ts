@@ -9,6 +9,24 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-99',
+    version: 'v0.0.99',
+    title: 'Exclusão de Item do Estoque com Justificativa Obrigatória',
+    conclusion:
+      'Implementado o botão "Excluir Item do Estoque" com ícone de lixeira na listagem de estoque (visível para quem tem privilégio de movimentar estoque). Ao acionar, abre modal de confirmação exibindo código, nome, saldo atual e localização de zeramento, com campo de justificativa obrigatório. Ao confirmar, gera movimentação de saída compensatória do tipo "saida" e motivo "ajuste", zerando o saldo real imediatamente e mantendo o histórico de auditoria íntegro com usuário, data e justificativa.',
+    date: '2025-05-23',
+    category: 'Estoque & Auditoria',
+  },
+  {
+    id: 'v0-0-98',
+    version: 'v0.0.98',
+    title: 'Expurgo de Movimentos Residuais de Itens Excluídos do Catálogo',
+    conclusion:
+      'Aplicada migration para expurgar movimentos residuais e registros órfãos de produtos excluídos do catálogo (PRO-0001 e PRO-0002), eliminando em definitivo falsos alertas de estoque abaixo do mínimo.',
+    date: '2025-05-23',
+    category: 'Estoque & Catálogo',
+  },
+  {
     id: 'v0-0-97',
     version: 'v0.0.97',
     title: 'Negação de Recebimento, Exclusão de Transferência Pendente e Crédito Automático',
@@ -235,5 +253,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '22 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.97'
+export const LAST_DELIVERY_UPDATE = '23 de maio de 2025'
+export const CURRENT_BUILD_VERSION = 'v0.0.99'
