@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-10T21:38:07.647Z",
+  "generatedAt": "2026-10-10T22:32:03.651Z",
   "collections": [
     {
       "name": "users",
@@ -3088,6 +3088,31 @@
           "type": "number",
           "required": false,
           "system": false
+        },
+        {
+          "name": "tipo_acordo_banco_horas",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["nenhum", "tacito", "individual_escrito", "acordo_coletivo"]
+        },
+        {
+          "name": "data_assinatura_acordo",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tolerancia_minutos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "limite_banco_horas_meses",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -4655,6 +4680,110 @@
         "CREATE INDEX idx_tadj_func ON time_adjustments (funcionario)",
         "CREATE INDEX idx_tadj_status ON time_adjustments (status)",
         "CREATE INDEX idx_tadj_data ON time_adjustments (data_referencia)"
+      ]
+    },
+    {
+      "name": "time_bank_movements",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "credito",
+            "debito",
+            "compensacao_folga",
+            "ajuste_gestor",
+            "pagamento_rescisao",
+            "pagamento_expirado"
+          ]
+        },
+        {
+          "name": "minutos",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_referencia",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_limite_compensacao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "saldo_apos_minutos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_liquidacao",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pendente", "compensado", "a_pagar", "pago"]
+        },
+        {
+          "name": "origem_lancamento",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["apuracao_automatica", "manual_gestor", "rescisao"]
+        },
+        {
+          "name": "observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "registrado_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_tbm_func ON time_bank_movements (funcionario)",
+        "CREATE INDEX idx_tbm_data ON time_bank_movements (data_referencia)",
+        "CREATE INDEX idx_tbm_tipo ON time_bank_movements (tipo)"
       ]
     }
   ]

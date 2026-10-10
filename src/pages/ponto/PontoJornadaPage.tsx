@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/AuthContext'
 import { MobilePunchView } from './MobilePunchView'
 import { ManagerTimeMirrorView } from './ManagerTimeMirrorView'
+import { TimeBankView } from './TimeBankView'
 
 export default function PontoJornadaPage() {
   const { user, canManagePonto, isFuncionarioOnly } = useAuth()
@@ -52,32 +53,43 @@ export default function PontoJornadaPage() {
         </div>
       </div>
 
-      {/* NAVEGAÇÃO POR ABAS: MARCAÇÃO PELO CELULAR vs. ESPELHO DE PONTO (GESTOR) */}
+      {/* NAVEGAÇÃO POR ABAS: MARCAÇÃO PELO CELULAR vs. ESPELHO DE PONTO vs. BANCO DE HORAS */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <div className="flex items-center justify-between">
-          <TabsList className="grid grid-cols-2 w-full max-w-md h-10 p-1 bg-slate-100 dark:bg-slate-800">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <TabsList className="grid grid-cols-3 w-full max-w-lg h-10 p-1 bg-slate-100 dark:bg-slate-800">
             <TabsTrigger
               value="marcacao"
               className="text-xs font-bold gap-1.5 data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900 data-[state=active]:text-teal-600 data-[state=active]:shadow-xs"
             >
               <Smartphone className="w-4 h-4" />
-              Bater Ponto (Celular)
+              <span className="truncate">Bater Ponto</span>
             </TabsTrigger>
             <TabsTrigger
               value="espelho"
               className="text-xs font-bold gap-1.5 data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900 data-[state=active]:text-teal-600 data-[state=active]:shadow-xs"
             >
               <FileSpreadsheet className="w-4 h-4" />
-              Espelho de Ponto
+              <span className="truncate">Espelho MTE</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="banco"
+              className="text-xs font-bold gap-1.5 data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900 data-[state=active]:text-teal-600 data-[state=active]:shadow-xs"
+            >
+              <Clock className="w-4 h-4" />
+              <span className="truncate">Banco de Horas</span>
             </TabsTrigger>
           </TabsList>
 
-          {canManagePonto && activeTab === 'espelho' && (
+          {canManagePonto && (
             <Badge
               variant="outline"
               className="hidden sm:inline-flex text-[11px] text-slate-500 border-slate-300"
             >
-              Modo Gestor / RH Ativo
+              {activeTab === 'banco'
+                ? 'Gestão de Banco de Horas'
+                : activeTab === 'espelho'
+                  ? 'Modo Gestor / RH Ativo'
+                  : 'Ponto Eletrônico Ativo'}
             </Badge>
           )}
         </div>
@@ -90,6 +102,11 @@ export default function PontoJornadaPage() {
         {/* ABA 2: ESPELHO DE PONTO (GESTOR / VISUALIZAÇÃO MENSAL) */}
         <TabsContent value="espelho" className="mt-0 focus-visible:outline-hidden">
           <ManagerTimeMirrorView />
+        </TabsContent>
+
+        {/* ABA 3: BANCO DE HORAS (SALDOS, COMPENSAÇÕES, AUDITORIA E PRAZOS) */}
+        <TabsContent value="banco" className="mt-0 focus-visible:outline-hidden">
+          <TimeBankView />
         </TabsContent>
       </Tabs>
     </div>

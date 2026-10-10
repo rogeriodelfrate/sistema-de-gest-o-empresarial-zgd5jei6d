@@ -361,6 +361,15 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
     category: 'PWA & Segurança',
   },
   {
+    id: 'v0-0-118',
+    version: 'v0.0.118',
+    title: 'Controle de Banco de Horas (CLT & Portaria MTE 671/2021)',
+    conclusion:
+      'Módulo de Banco de Horas integrado ao Ponto & Jornada: apuração automática de créditos (limite legal 2h extras/dia) e débitos, tolerância CLT (Art. 58 § 1º), prazos de acordo (tácito 1 mês, individual 6 meses, coletivo 12 meses), alertas de vencimento com marcação para quitação como HE, registro de folgas compensatórias pelo gestor, liquidação rescisória e extrato de banco no espelho de ponto impresso.',
+    date: '2026-10-12',
+    category: 'Recursos Humanos',
+  },
+  {
     id: 'v0-0-69',
     version: 'v0.0.69',
     title: 'Usuários',
@@ -380,5 +389,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '11 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.117'
+export const LAST_DELIVERY_UPDATE = '12 de outubro de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.118'

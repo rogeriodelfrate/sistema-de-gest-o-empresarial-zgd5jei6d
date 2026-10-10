@@ -50,7 +50,9 @@ import {
   TimeClockType,
   TimeAdjustmentModel,
   TimeAdjustmentType,
+  TimeBankMovementModel,
   UserModel,
+  EmployeeModel,
   CompanySettingsModel,
 } from '@/types/erp'
 import {
@@ -60,6 +62,13 @@ import {
   createDirectManagerAdjustment,
   reviewTimeAdjustment,
   getEligibleEmployeesList,
+  getEmployeeRecordByUserId,
+  getEmployeeTimeBankConfig,
+  getEmployeeTimeBankMovements,
+  summarizeEmployeeTimeBank,
+  syncMonthMirrorToTimeBank,
+  BankSummaryResult,
+  TimeBankConfig,
 } from '@/services/timeClockService'
 import { formatDate, formatDateTime } from '@/lib/formatters'
 import { rdLogoUrl } from '@/assets/logo'
@@ -79,6 +88,11 @@ export function ManagerTimeMirrorView() {
   const [entries, setEntries] = useState<TimeClockEntryModel[]>([])
   const [adjustments, setAdjustments] = useState<TimeAdjustmentModel[]>([])
   const [pendingAdjustments, setPendingAdjustments] = useState<TimeAdjustmentModel[]>([])
+  const [bankMovements, setBankMovements] = useState<TimeBankMovementModel[]>([])
+  const [bankSummary, setBankSummary] = useState<BankSummaryResult | null>(null)
+  const [employeeRecord, setEmployeeRecord] = useState<EmployeeModel | null>(null)
+  const [bankConfig, setBankConfig] = useState<TimeBankConfig>(getEmployeeTimeBankConfig())
+  const [isSyncingBank, setIsSyncingBank] = useState<boolean>(false)
 
   // Modal de Ajuste Manual pelo Gestor
   const [isAdjustmentModalOpen, setIsAdjustmentModalOpen] = useState<boolean>(false)
@@ -173,6 +187,17 @@ export function ManagerTimeMirrorView() {
           })
         setPendingAdjustments(pendingRes)
       }
+
+      // 4. Carrega ficha de funcionário e movimentos de banco de horas (Portaria MTE 671/2021)
+      const [empRec, bMovs] = await Promise.all([
+        getEmployeeRecordByUserId(selectedEmployeeId),
+        getEmployeeTimeBankMovements(selectedEmployeeId),
+      ])
+      setEmployeeRecord(empRec)
+      const cfg = getEmployeeTimeBankConfig(empRec || undefined)
+      setBankConfig(cfg)
+      setBankMovements(bMovs)
+      setBankSummary(summarizeEmployeeTimeBank(bMovs, cfg))
     } catch (err) {
       console.error('Erro ao buscar dados do espelho:', err)
       toast({
@@ -198,6 +223,44 @@ export function ManagerTimeMirrorView() {
   })
 
   const selectedEmployee = employees.find((e) => e.id === selectedEmployeeId)
+
+  // Sincroniza horas extras/faltas do espelho do mês para o banco de horas
+  const handleSyncMirrorToBank = async () => {
+    if (!selectedEmployeeId || !user) return
+    setIsSyncingBank(true)
+    try {
+      const res = await syncMonthMirrorToTimeBank({
+        userId: selectedEmployeeId,
+        year: currentYear,
+        month: currentMonth,
+        mirrorDays: mirrorData.days,
+        employeeConfig: bankConfig,
+        gestorId: user.id,
+      })
+
+      toast({
+        title: 'Banco de Horas Sincronizado',
+        description: `Apuração concluída: ${res.addedCount} novo(s) movimento(s) gerado(s) e ${res.updatedCount} atualizado(s).`,
+      })
+      await fetchMonthData()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha na sincronização'
+      toast({
+        title: 'Erro ao apurar banco de horas',
+        description: msg,
+        variant: 'destructive',
+      })
+    } finally {
+      setIsSyncingBank(false)
+    }
+  }
+
+  // Movimentos de banco de horas do mês atual
+  const monthBankMovements = bankMovements.filter((m) => {
+    const ymd = m.data_referencia ? m.data_referencia.slice(0, 7) : ''
+    const currentPrefix = `${currentYear}-${String(currentMonth).padStart(2, '0')}`
+    return ymd === currentPrefix
+  })
 
   // Submeter Ajuste Manual Direto do Gestor
   const handleSaveDirectAdjustment = async () => {
@@ -370,16 +433,31 @@ export function ManagerTimeMirrorView() {
             </div>
 
             {/* BOTÕES DE AÇÃO: AJUSTE MANUAL E IMPRESSÃO/PDF */}
-            <div className="flex items-center gap-2 w-full md:w-auto justify-end">
+            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
               {canManagePonto && (
-                <Button
-                  type="button"
-                  onClick={() => setIsAdjustmentModalOpen(true)}
-                  className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs gap-1.5 h-9"
-                >
-                  <PlusCircle className="w-4 h-4" />
-                  Novo Ajuste Manual
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleSyncMirrorToBank}
+                    disabled={isSyncingBank}
+                    className="text-xs gap-1.5 h-9 border-teal-500/50 text-teal-700 dark:text-teal-300 hover:bg-teal-500/10 font-medium"
+                  >
+                    <Clock
+                      className={`w-4 h-4 text-teal-600 ${isSyncingBank ? 'animate-spin' : ''}`}
+                    />
+                    Apurar Banco no Mês
+                  </Button>
+
+                  <Button
+                    type="button"
+                    onClick={() => setIsAdjustmentModalOpen(true)}
+                    className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs gap-1.5 h-9"
+                  >
+                    <PlusCircle className="w-4 h-4" />
+                    Novo Ajuste Manual
+                  </Button>
+                </>
               )}
 
               <Button
@@ -542,11 +620,24 @@ export function ManagerTimeMirrorView() {
             <span className="text-slate-500 font-medium block text-[10px] uppercase">
               Jornada Padrão
             </span>
-            <span className="text-slate-700 block">08:00 às 17:48 (1h intervalo)</span>
+            <span className="text-slate-700 block">
+              {employeeRecord?.jornada_entrada_padrao || '08:00'} às{' '}
+              {employeeRecord?.jornada_saida_padrao || '17:48'} (
+              {employeeRecord?.jornada_intervalo_minutos || 60}min intervalo)
+            </span>
           </div>
           <div>
-            <span className="text-slate-500 font-medium block text-[10px] uppercase">Regime</span>
-            <span className="text-slate-700 block">44h semanais (Seg a Sex)</span>
+            <span className="text-slate-500 font-medium block text-[10px] uppercase">
+              Acordo de Banco de Horas
+            </span>
+            <span className="text-slate-700 block font-semibold">
+              {bankConfig.tipoAcordo === 'tacito' && 'Tácito (Mês atual)'}
+              {bankConfig.tipoAcordo === 'individual_escrito' &&
+                `Individual Escrito (${bankConfig.limiteMesesCompensacao} meses)`}
+              {bankConfig.tipoAcordo === 'acordo_coletivo' &&
+                `Acordo Coletivo (${bankConfig.limiteMesesCompensacao} meses)`}
+              {bankConfig.tipoAcordo === 'nenhum' && 'Sem Banco'}
+            </span>
           </div>
         </div>
 
@@ -649,6 +740,133 @@ export function ManagerTimeMirrorView() {
               </tr>
             </tfoot>
           </table>
+        </div>
+
+        {/* EXTRATO DO BANCO DE HORAS NO ESPELHO CONFORME PORTARIA MTE 671/2021 */}
+        <div className="mt-8 pt-6 border-t-2 border-slate-900 page-break-inside-avoid">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                Demonstrativo de Banco de Horas (Portaria MTE 671/2021)
+              </h3>
+              <p className="text-[10px] text-slate-500">
+                Movimentações de créditos, débitos, folgas compensatórias e saldo acumulado no
+                período.
+              </p>
+            </div>
+            <div className="text-right">
+              <span className="text-[10px] uppercase text-slate-500 block">Saldo Consolidado</span>
+              <strong
+                className={`text-sm font-mono ${
+                  (bankSummary?.saldoAtualMinutos || 0) >= 0 ? 'text-teal-700' : 'text-rose-700'
+                }`}
+              >
+                {(bankSummary?.saldoAtualMinutos || 0) >= 0 ? '+' : ''}
+                {formatMinutesToHHMM(bankSummary?.saldoAtualMinutos || 0)}
+              </strong>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse border border-slate-200">
+              <thead>
+                <tr className="bg-slate-100 text-slate-800 font-semibold text-[10px] uppercase tracking-wider">
+                  <th className="p-1.5 border border-slate-200">Data</th>
+                  <th className="p-1.5 border border-slate-200">Tipo de Movimento</th>
+                  <th className="p-1.5 border border-slate-200 text-center">Horas</th>
+                  <th className="p-1.5 border border-slate-200 text-center">Data Limite</th>
+                  <th className="p-1.5 border border-slate-200">Histórico / Descrição</th>
+                  <th className="p-1.5 border border-slate-200 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {monthBankMovements.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="p-3 text-center text-[10px] text-slate-400 italic bg-slate-50"
+                    >
+                      Sem movimentações adicionais de banco de horas registradas neste mês de{' '}
+                      {monthsNames[currentMonth - 1]}/{currentYear}.
+                    </td>
+                  </tr>
+                ) : (
+                  monthBankMovements.map((mov) => {
+                    const isCredit =
+                      mov.tipo === 'credito' || (mov.tipo === 'ajuste_gestor' && mov.minutos > 0)
+                    const isDebit =
+                      mov.tipo === 'debito' || (mov.tipo === 'ajuste_gestor' && mov.minutos < 0)
+
+                    return (
+                      <tr key={mov.id} className="text-[10px]">
+                        <td className="p-1.5 border border-slate-200 font-mono">
+                          {formatDate(mov.data_referencia)}
+                        </td>
+                        <td className="p-1.5 border border-slate-200 font-medium">
+                          {mov.tipo === 'credito' && 'Crédito de Horas Extras'}
+                          {mov.tipo === 'debito' && 'Débito / Falta / Atraso'}
+                          {mov.tipo === 'compensacao_folga' && 'Compensação (Folga)'}
+                          {mov.tipo === 'ajuste_gestor' && 'Ajuste Manual da Gestão'}
+                          {mov.tipo === 'pagamento_rescisao' && 'Quitação na Rescisão'}
+                          {mov.tipo === 'pagamento_expirado' && 'Quitação Horas Extras'}
+                        </td>
+                        <td className="p-1.5 border border-slate-200 text-center font-mono font-bold">
+                          <span
+                            className={
+                              isCredit
+                                ? 'text-emerald-700'
+                                : isDebit
+                                  ? 'text-rose-700'
+                                  : 'text-slate-800'
+                            }
+                          >
+                            {isCredit ? '+' : ''}
+                            {isDebit ? '-' : ''}
+                            {formatMinutesToHHMM(Math.abs(mov.minutos))}
+                          </span>
+                        </td>
+                        <td className="p-1.5 border border-slate-200 text-center font-mono text-slate-600">
+                          {mov.data_limite_compensacao
+                            ? formatDate(mov.data_limite_compensacao)
+                            : '—'}
+                        </td>
+                        <td className="p-1.5 border border-slate-200 text-slate-600">
+                          {mov.observacao || '—'}
+                        </td>
+                        <td className="p-1.5 border border-slate-200 text-center font-semibold text-[9px]">
+                          {mov.status_liquidacao === 'pago' ? (
+                            <span className="text-emerald-700">Pago em Folha</span>
+                          ) : mov.status_liquidacao === 'compensado' ? (
+                            <span className="text-indigo-700">Compensado</span>
+                          ) : (
+                            <span className="text-slate-500">Pendente</span>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-50 font-semibold text-[10px] text-slate-800">
+                  <td colSpan={2} className="p-1.5 border border-slate-200 text-right uppercase">
+                    Posição Acumulada do Banco:
+                  </td>
+                  <td className="p-1.5 border border-slate-200 text-center font-mono font-black text-slate-950">
+                    {(bankSummary?.saldoAtualMinutos || 0) >= 0 ? '+' : ''}
+                    {formatMinutesToHHMM(bankSummary?.saldoAtualMinutos || 0)}
+                  </td>
+                  <td
+                    colSpan={3}
+                    className="p-1.5 border border-slate-200 text-[9px] text-slate-500"
+                  >
+                    Limite: {bankConfig.limiteMesesCompensacao} meses ({bankConfig.tipoAcordo}) •
+                    Tolerância legal: ±{bankConfig.toleranciaMinutos} min
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         </div>
 
         {/* REQUISITO CENTRAL DA PORTARIA 671: CAMPO FORMAL DE CIÊNCIA E ASSINATURA DO EMPREGADO */}

@@ -276,6 +276,8 @@ export interface EmployeeAtestadoModel extends RecordModel {
   }
 }
 
+export type TipoAcordoBancoHoras = 'nenhum' | 'tacito' | 'individual_escrito' | 'acordo_coletivo'
+
 export interface EmployeeModel extends RecordModel {
   nome: string
   cargo: string
@@ -298,6 +300,13 @@ export interface EmployeeModel extends RecordModel {
   historico_ferias?: FeriasItem[]
   beneficios?: BeneficioItem[]
   user?: string // vínculo opcional com users
+  jornada_entrada_padrao?: string
+  jornada_saida_padrao?: string
+  jornada_intervalo_minutos?: number
+  tipo_acordo_banco_horas?: TipoAcordoBancoHoras
+  data_assinatura_acordo?: string
+  tolerancia_minutos?: number
+  limite_banco_horas_meses?: number
 }
 
 export interface EmployeeCourseModel extends RecordModel {
@@ -1015,6 +1024,33 @@ export interface TimeAdjustmentModel extends RecordModel {
     registro_original?: TimeClockEntryModel
     solicitado_por?: UserModel
     aprovado_por?: UserModel
+  }
+}
+
+export type TimeBankMovementType =
+  | 'credito'
+  | 'debito'
+  | 'compensacao_folga'
+  | 'ajuste_gestor'
+  | 'pagamento_rescisao'
+  | 'pagamento_expirado'
+
+export type TimeBankStatusLiquidacao = 'pendente' | 'compensado' | 'a_pagar' | 'pago'
+
+export interface TimeBankMovementModel extends RecordModel {
+  funcionario: string
+  tipo: TimeBankMovementType
+  minutos: number // positivo para crédito/estorno, negativo ou magnitude conforme contexto
+  data_referencia: string
+  data_limite_compensacao?: string
+  saldo_apos_minutos?: number
+  status_liquidacao?: TimeBankStatusLiquidacao
+  origem_lancamento?: 'apuracao_automatica' | 'manual_gestor' | 'rescisao'
+  observacao?: string
+  registrado_por?: string
+  expand?: {
+    funcionario?: UserModel
+    registrado_por?: UserModel
   }
 }
 

@@ -5,6 +5,11 @@ import {
   TimeAdjustmentModel,
   TimeAdjustmentType,
   TimeAdjustmentStatus,
+  TimeBankMovementModel,
+  TimeBankMovementType,
+  TimeBankStatusLiquidacao,
+  TipoAcordoBancoHoras,
+  EmployeeModel,
   UserModel,
 } from '@/types/erp'
 
@@ -382,7 +387,10 @@ export function calculateMonthMirror(params: {
     let extra = 0
     let missing = 0
     if (workedMinutes > expected) {
-      extra = workedMinutes - expected
+      // Limite legal CLT Art. 59: máximo de 2 horas extras por dia creditadas no banco (120 minutos)
+      // e jornada total diária máxima de 10h (600 minutos)
+      const diff = workedMinutes - expected
+      extra = Math.min(diff, 120)
     } else if (expected > workedMinutes && isPastOrToday) {
       missing = expected - workedMinutes
     }
@@ -517,5 +525,521 @@ export async function getEligibleEmployeesList(): Promise<UserModel[]> {
   } catch (err) {
     console.error('Erro ao listar usuários para espelho de ponto:', err)
     return []
+  }
+}
+
+/**
+ * Retorna dados complementares de colaborador (employees) pelo ID do usuário
+ */
+export async function getEmployeeRecordByUserId(userId: string): Promise<EmployeeModel | null> {
+  try {
+    const res = await pb.collection('employees').getList<EmployeeModel>(1, 1, {
+      filter: `user = "${userId}"`,
+    })
+    return res.items[0] || null
+  } catch (_) {
+    return null
+  }
+}
+
+/**
+ * Salva as configurações de acordo de banco de horas de um colaborador
+ */
+export async function updateEmployeeBankAgreement(params: {
+  employeeId: string
+  tipoAcordo: TipoAcordoBancoHoras
+  dataAssinatura?: string
+  toleranciaMinutos?: number
+  limiteMesesCompensacao?: number
+}): Promise<EmployeeModel> {
+  const updated = await pb.collection('employees').update<EmployeeModel>(params.employeeId, {
+    tipo_acordo_banco_horas: params.tipoAcordo,
+    data_assinatura_acordo: params.dataAssinatura || null,
+    tolerancia_minutos: params.toleranciaMinutos != null ? params.toleranciaMinutos : 10,
+    limite_banco_horas_meses: params.limiteMesesCompensacao || 6,
+  })
+  return updated
+}
+
+/**
+ * Sincroniza a apuração do mês: lê as horas extras e faltas do espelho mensal
+ * e grava/atualiza os movimentos consolidados de crédito/débito no banco de horas
+ */
+export async function syncMonthMirrorToTimeBank(params: {
+  userId: string
+  year: number
+  month: number
+  mirrorDays: DayMirrorRecord[]
+  employeeConfig?: TimeBankConfig
+  gestorId?: string
+}): Promise<{ addedCount: number; updatedCount: number }> {
+  const { userId, year, month, mirrorDays, employeeConfig, gestorId } = params
+  const config = employeeConfig || getEmployeeTimeBankConfig()
+  const startYMD = `${year}-${String(month).padStart(2, '0')}-01`
+  const endYMD = `${year}-${String(month).padStart(2, '0')}-31`
+
+  // 1. Busca movimentos automáticos já gravados deste mês para este usuário
+  const existingMovs = await pb
+    .collection('time_bank_movements')
+    .getFullList<TimeBankMovementModel>({
+      filter: `funcionario = "${userId}" && origem_lancamento = "apuracao_automatica" && data_referencia >= "${startYMD}" && data_referencia <= "${endYMD}"`,
+    })
+
+  const existingByDateAndType = new Map<string, TimeBankMovementModel>()
+  existingMovs.forEach((m) => {
+    existingByDateAndType.set(`${m.data_referencia}_${m.tipo}`, m)
+  })
+
+  let addedCount = 0
+  let updatedCount = 0
+
+  for (const day of mirrorDays) {
+    if (day.totalWorkedMinutes === 0 && day.expectedMinutes === 0) continue
+
+    const delta = calculateDayBankDelta({
+      workedMinutes: day.totalWorkedMinutes,
+      expectedMinutes: day.expectedMinutes,
+      toleranciaMinutos: config.toleranciaMinutos,
+      dateYMD: day.dateYMD,
+    })
+
+    const deadlineYMD = calculateCompensacaoDeadline(day.dateYMD, config.limiteMesesCompensacao)
+
+    // Se houve crédito (> 0)
+    if (delta.creditMinutes > 0) {
+      const key = `${day.dateYMD}_credito`
+      const existing = existingByDateAndType.get(key)
+      if (existing) {
+        if (existing.minutos !== delta.creditMinutes) {
+          await pb.collection('time_bank_movements').update(existing.id, {
+            minutos: delta.creditMinutes,
+            data_limite_compensacao: deadlineYMD,
+            observacao: `Crédito apurado via espelho diário (${delta.creditMinutes} min extras)`,
+          })
+          updatedCount++
+        }
+      } else {
+        await pb.collection('time_bank_movements').create({
+          funcionario: userId,
+          tipo: 'credito',
+          minutos: delta.creditMinutes,
+          data_referencia: day.dateYMD,
+          data_limite_compensacao: deadlineYMD,
+          status_liquidacao: 'pendente',
+          origem_lancamento: 'apuracao_automatica',
+          observacao: `Crédito apurado via espelho diário (${delta.creditMinutes} min extras)`,
+          registrado_por: gestorId || null,
+        })
+        addedCount++
+      }
+    }
+
+    // Se houve débito (> 0)
+    if (delta.debitMinutes > 0) {
+      const key = `${day.dateYMD}_debito`
+      const existing = existingByDateAndType.get(key)
+      if (existing) {
+        if (existing.minutos !== delta.debitMinutes) {
+          await pb.collection('time_bank_movements').update(existing.id, {
+            minutos: delta.debitMinutes,
+            observacao: `Débito apurado via espelho diário (${delta.debitMinutes} min a compensar)`,
+          })
+          updatedCount++
+        }
+      } else {
+        await pb.collection('time_bank_movements').create({
+          funcionario: userId,
+          tipo: 'debito',
+          minutos: delta.debitMinutes,
+          data_referencia: day.dateYMD,
+          status_liquidacao: 'pendente',
+          origem_lancamento: 'apuracao_automatica',
+          observacao: `Débito apurado via espelho diário (${delta.debitMinutes} min a compensar)`,
+          registrado_por: gestorId || null,
+        })
+        addedCount++
+      }
+    }
+  }
+
+  // Recalcula e sincroniza saldo no cadastro do funcionário
+  const allMovs = await getEmployeeTimeBankMovements(userId)
+  const summary = summarizeEmployeeTimeBank(allMovs, config)
+  await syncEmployeeBankBalance(userId, summary.saldoAtualMinutos)
+
+  return { addedCount, updatedCount }
+}
+
+/**
+ * =========================================================================
+ * BANCO DE HORAS — CLT (Art. 59, § 5º e 6º) e Portaria MTE 671/2021
+ * =========================================================================
+ */
+
+export interface TimeBankConfig {
+  tipoAcordo: TipoAcordoBancoHoras
+  dataAssinaturaAcordo?: string
+  toleranciaMinutos: number // Art. 58 § 1º CLT: 5 a 10 min
+  limiteMesesCompensacao: number // 1 mês (tácito), 6 meses (individual escrito), 12 meses (coletivo)
+  maxHorasExtrasDiaMinutos: number // 120 min (2h)
+}
+
+/**
+ * Determina a configuração do banco de horas para um funcionário
+ */
+export function getEmployeeTimeBankConfig(employee?: Partial<EmployeeModel>): TimeBankConfig {
+  const tipoAcordo = employee?.tipo_acordo_banco_horas || 'individual_escrito'
+  const toleranciaMinutos =
+    employee?.tolerancia_minutos != null ? Number(employee.tolerancia_minutos) : 10
+
+  let limiteMeses = 6
+  if (employee?.limite_banco_horas_meses) {
+    limiteMeses = Number(employee.limite_banco_horas_meses)
+  } else if (tipoAcordo === 'tacito') {
+    limiteMeses = 1
+  } else if (tipoAcordo === 'individual_escrito') {
+    limiteMeses = 6
+  } else if (tipoAcordo === 'acordo_coletivo') {
+    limiteMeses = 12
+  }
+
+  return {
+    tipoAcordo,
+    dataAssinaturaAcordo: employee?.data_assinatura_acordo,
+    toleranciaMinutos,
+    limiteMesesCompensacao: limiteMeses,
+    maxHorasExtrasDiaMinutos: 120, // 2h CLT Art. 59
+  }
+}
+
+/**
+ * Calcula a data limite de compensação do saldo com base na data do movimento e meses de acordo
+ */
+export function calculateCompensacaoDeadline(
+  dataReferenciaYMD: string,
+  mesesLimite: number,
+): string {
+  try {
+    const parts = dataReferenciaYMD.split('-').map(Number)
+    const dt = new Date(parts[0], parts[1] - 1 + mesesLimite, parts[2] || 1)
+    return dt.toISOString().slice(0, 10)
+  } catch (_) {
+    const fallback = new Date()
+    fallback.setMonth(fallback.getMonth() + mesesLimite)
+    return fallback.toISOString().slice(0, 10)
+  }
+}
+
+export interface DayBankDelta {
+  dateYMD: string
+  workedMinutes: number
+  expectedMinutes: number
+  rawDiffMinutes: number
+  creditMinutes: number
+  debitMinutes: number
+  withinTolerance: boolean
+  motivoTolerancia?: string
+}
+
+/**
+ * Calcula a apuração diária de crédito/débito aplicando tolerância CLT e limite legal de 2h/dia
+ */
+export function calculateDayBankDelta(params: {
+  workedMinutes: number
+  expectedMinutes: number
+  toleranciaMinutos?: number
+  dateYMD: string
+}): DayBankDelta {
+  const { workedMinutes, expectedMinutes, toleranciaMinutos = 10, dateYMD } = params
+  const rawDiff = workedMinutes - expectedMinutes
+
+  // Art. 58 § 1º CLT: Não serão descontadas nem computadas como jornada extraordinária
+  // as variações de horário no registro de ponto não excedentes de 5 minutos,
+  // observado o limite máximo de 10 minutos diários.
+  if (Math.abs(rawDiff) <= toleranciaMinutos || (expectedMinutes === 0 && workedMinutes === 0)) {
+    return {
+      dateYMD,
+      workedMinutes,
+      expectedMinutes,
+      rawDiffMinutes: rawDiff,
+      creditMinutes: 0,
+      debitMinutes: 0,
+      withinTolerance: Math.abs(rawDiff) > 0,
+      motivoTolerancia:
+        Math.abs(rawDiff) > 0
+          ? `Variação de ${rawDiff} min dentro da tolerância legal (±${toleranciaMinutos} min)`
+          : undefined,
+    }
+  }
+
+  if (rawDiff > 0) {
+    // Limite legal de 2h extras por dia creditadas no banco (120 minutos)
+    const credit = Math.min(rawDiff, 120)
+    return {
+      dateYMD,
+      workedMinutes,
+      expectedMinutes,
+      rawDiffMinutes: rawDiff,
+      creditMinutes: credit,
+      debitMinutes: 0,
+      withinTolerance: false,
+    }
+  } else {
+    return {
+      dateYMD,
+      workedMinutes,
+      expectedMinutes,
+      rawDiffMinutes: rawDiff,
+      creditMinutes: 0,
+      debitMinutes: Math.abs(rawDiff),
+      withinTolerance: false,
+    }
+  }
+}
+
+export interface BankSummaryResult {
+  totalCreditoMinutos: number
+  totalDebitoMinutos: number
+  totalCompensadoMinutos: number
+  totalPagoMinutos: number
+  saldoAtualMinutos: number // positivo = crédito, negativo = débito
+  saldoPositivoVencidoMinutos: number // saldo além do prazo que deve ser pago como HE
+  saldoPositivoAVencerMinutos: number
+  dataLimiteCompensacaoMaisAntiga?: string
+  diasParaVencerMaisAntigo?: number
+  statusVencimento: 'em_dia' | 'alerta_30_dias' | 'vencido' | 'sem_saldo'
+  movements: TimeBankMovementModel[]
+}
+
+/**
+ * Consolida o resumo completo do banco de horas do funcionário
+ */
+export function summarizeEmployeeTimeBank(
+  movements: TimeBankMovementModel[],
+  _config?: TimeBankConfig,
+): BankSummaryResult {
+  let totalCredito = 0
+  let totalDebito = 0
+  let totalCompensado = 0
+  let totalPago = 0
+  let saldoPositivoVencido = 0
+  let saldoPositivoAVencer = 0
+
+  const todayStr = new Date().toISOString().slice(0, 10)
+  let oldestDeadline: string | undefined
+  let minDaysDiff: number | undefined
+
+  // Ordena por data
+  const sorted = [...movements].sort(
+    (a, b) => new Date(a.data_referencia).getTime() - new Date(b.data_referencia).getTime(),
+  )
+
+  sorted.forEach((m) => {
+    const mins = Math.abs(m.minutos)
+    if (m.tipo === 'credito') {
+      totalCredito += mins
+      const isExpired = m.data_limite_compensacao && m.data_limite_compensacao < todayStr
+      if (m.status_liquidacao === 'pago') {
+        totalPago += mins
+      } else if (m.status_liquidacao === 'compensado') {
+        totalCompensado += mins
+      } else if (isExpired || m.status_liquidacao === 'a_pagar') {
+        saldoPositivoVencido += mins
+      } else {
+        saldoPositivoAVencer += mins
+        if (m.data_limite_compensacao) {
+          if (!oldestDeadline || m.data_limite_compensacao < oldestDeadline) {
+            oldestDeadline = m.data_limite_compensacao
+          }
+        }
+      }
+    } else if (m.tipo === 'debito') {
+      totalDebito += mins
+    } else if (m.tipo === 'compensacao_folga') {
+      totalCompensado += mins
+    } else if (m.tipo === 'pagamento_rescisao' || m.tipo === 'pagamento_expirado') {
+      totalPago += mins
+    } else if (m.tipo === 'ajuste_gestor') {
+      if (m.minutos >= 0) totalCredito += m.minutos
+      else totalDebito += Math.abs(m.minutos)
+    }
+  })
+
+  // Saldo geral atual = (Créditos + Ajustes positivos) - (Débitos + Compensações de folga + Pagamentos)
+  const saldoAtual = totalCredito - totalDebito - totalCompensado - totalPago
+
+  if (oldestDeadline) {
+    const msDiff = new Date(oldestDeadline).getTime() - new Date(todayStr).getTime()
+    minDaysDiff = Math.ceil(msDiff / (1000 * 60 * 60 * 24))
+  }
+
+  let statusVencimento: 'em_dia' | 'alerta_30_dias' | 'vencido' | 'sem_saldo' = 'em_dia'
+  if (saldoPositivoVencido > 0) {
+    statusVencimento = 'vencido'
+  } else if (minDaysDiff != null && minDaysDiff <= 30 && minDaysDiff >= 0 && saldoAtual > 0) {
+    statusVencimento = 'alerta_30_dias'
+  } else if (saldoAtual <= 0) {
+    statusVencimento = 'sem_saldo'
+  }
+
+  return {
+    totalCreditoMinutos: totalCredito,
+    totalDebitoMinutos: totalDebito,
+    totalCompensadoMinutos: totalCompensado,
+    totalPagoMinutos: totalPago,
+    saldoAtualMinutos: saldoAtual,
+    saldoPositivoVencidoMinutos: saldoPositivoVencido,
+    saldoPositivoAVencerMinutos: saldoPositivoAVencer,
+    dataLimiteCompensacaoMaisAntiga: oldestDeadline,
+    diasParaVencerMaisAntigo: minDaysDiff,
+    statusVencimento,
+    movements: sorted,
+  }
+}
+
+/**
+ * Busca movimentações de banco de horas de um funcionário
+ */
+export async function getEmployeeTimeBankMovements(
+  userId: string,
+): Promise<TimeBankMovementModel[]> {
+  try {
+    const records = await pb.collection('time_bank_movements').getFullList<TimeBankMovementModel>({
+      filter: `funcionario = "${userId}"`,
+      sort: '-data_referencia,-created',
+      expand: 'funcionario,registrado_por',
+    })
+    return records
+  } catch (err) {
+    console.error('Erro ao buscar movimentos do banco de horas:', err)
+    return []
+  }
+}
+
+/**
+ * Registra uma compensação de horas (folga usada contra o saldo do banco de horas)
+ */
+export async function registerTimeBankCompensacao(params: {
+  funcionarioId: string
+  dataReferencia: string
+  minutos: number
+  observacao: string
+  gestorId: string
+}): Promise<TimeBankMovementModel> {
+  const { funcionarioId, dataReferencia, minutos, observacao, gestorId } = params
+
+  // 1. Busca saldo atual do funcionário para calcular saldo_apos_minutos
+  const currentMovements = await getEmployeeTimeBankMovements(funcionarioId)
+  const summary = summarizeEmployeeTimeBank(currentMovements)
+  const novoSaldo = summary.saldoAtualMinutos - Math.abs(minutos)
+
+  const created = await pb.collection('time_bank_movements').create<TimeBankMovementModel>({
+    funcionario: funcionarioId,
+    tipo: 'compensacao_folga',
+    minutos: -Math.abs(minutos),
+    data_referencia: dataReferencia,
+    saldo_apos_minutos: novoSaldo,
+    status_liquidacao: 'compensado',
+    origem_lancamento: 'manual_gestor',
+    observacao: observacao.trim() || 'Compensação de jornada com folga / saída antecipada',
+    registrado_por: gestorId,
+  })
+
+  // Sincroniza saldo em employees se existir registro
+  await syncEmployeeBankBalance(funcionarioId, novoSaldo)
+
+  return created
+}
+
+/**
+ * Registra um ajuste manual pelo gestor no banco de horas
+ */
+export async function registerTimeBankAjusteGestor(params: {
+  funcionarioId: string
+  dataReferencia: string
+  minutos: number // positivo para adicionar crédito, negativo para debitar
+  observacao: string
+  gestorId: string
+  dataLimiteCompensacao?: string
+}): Promise<TimeBankMovementModel> {
+  const { funcionarioId, dataReferencia, minutos, observacao, gestorId, dataLimiteCompensacao } =
+    params
+
+  const currentMovements = await getEmployeeTimeBankMovements(funcionarioId)
+  const summary = summarizeEmployeeTimeBank(currentMovements)
+  const novoSaldo = summary.saldoAtualMinutos + minutos
+
+  const created = await pb.collection('time_bank_movements').create<TimeBankMovementModel>({
+    funcionario: funcionarioId,
+    tipo: 'ajuste_gestor',
+    minutos: minutos,
+    data_referencia: dataReferencia,
+    data_limite_compensacao: dataLimiteCompensacao || null,
+    saldo_apos_minutos: novoSaldo,
+    status_liquidacao: minutos > 0 ? 'pendente' : 'compensado',
+    origem_lancamento: 'manual_gestor',
+    observacao: observacao.trim(),
+    registrado_por: gestorId,
+  })
+
+  await syncEmployeeBankBalance(funcionarioId, novoSaldo)
+
+  return created
+}
+
+/**
+ * Registra a liquidação/pagamento do saldo na rescisão ou saldo vencido (apenas registro no sistema)
+ */
+export async function registerTimeBankLiquidacao(params: {
+  funcionarioId: string
+  dataReferencia: string
+  minutos: number
+  tipo: 'pagamento_rescisao' | 'pagamento_expirado'
+  observacao: string
+  gestorId: string
+}): Promise<TimeBankMovementModel> {
+  const { funcionarioId, dataReferencia, minutos, tipo, observacao, gestorId } = params
+
+  const currentMovements = await getEmployeeTimeBankMovements(funcionarioId)
+  const summary = summarizeEmployeeTimeBank(currentMovements)
+  const minsToLiquidate = Math.abs(minutos)
+  const novoSaldo = summary.saldoAtualMinutos - minsToLiquidate
+
+  const created = await pb.collection('time_bank_movements').create<TimeBankMovementModel>({
+    funcionario: funcionarioId,
+    tipo: tipo,
+    minutos: -minsToLiquidate,
+    data_referencia: dataReferencia,
+    saldo_apos_minutos: novoSaldo,
+    status_liquidacao: 'pago',
+    origem_lancamento: tipo === 'pagamento_rescisao' ? 'rescisao' : 'manual_gestor',
+    observacao:
+      observacao.trim() ||
+      (tipo === 'pagamento_rescisao'
+        ? 'Liquidação de saldo positivo em rescisão contratual (Art. 59 § 3º CLT)'
+        : 'Liquidação de saldo positivo vencido a pagar como horas extras'),
+    registrado_por: gestorId,
+  })
+
+  await syncEmployeeBankBalance(funcionarioId, novoSaldo)
+
+  return created
+}
+
+/**
+ * Atualiza o campo banco_horas_saldo na tabela employees para manter consulta rápida
+ */
+async function syncEmployeeBankBalance(userId: string, novoSaldoMinutos: number) {
+  try {
+    const emps = await pb
+      .collection('employees')
+      .getList<EmployeeModel>(1, 1, { filter: `user = "${userId}"` })
+    if (emps.items.length > 0) {
+      await pb.collection('employees').update(emps.items[0].id, {
+        banco_horas_saldo: Math.round((novoSaldoMinutos / 60) * 100) / 100, // em horas decimais
+      })
+    }
+  } catch (err) {
+    console.warn('Não foi possível sincronizar saldo na tabela employees:', err)
   }
 }
