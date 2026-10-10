@@ -272,7 +272,7 @@ export async function generateReceivablesForProposal(
       tipo: 'servico',
       data_emissao: acceptanceDate.toISOString().slice(0, 10),
       data_vencimento: item.dueDate,
-      status: 'Rascunho', // Status financeiro "a receber" (Rascunho / Aberto para recebimento)
+      status: 'Emitida', // Status ativo de conta a receber ("Emitida (Aguardando Pagamento)")
       valor: item.value,
       custo_total: 0,
       margem: 100,
@@ -280,6 +280,14 @@ export async function generateReceivablesForProposal(
       link_proposta: proposal.id,
       link_orcamento: proposal.orcamento_origem || null,
       observacoes: obs,
+      historico_status: [
+        {
+          data: new Date().toISOString(),
+          status_anterior: '',
+          novo_status: 'Emitida',
+          motivo: `Gerada automaticamente na aceitação da Proposta ${proposal.numero} (${item.label})`,
+        },
+      ],
     })
     createdCount++
   }

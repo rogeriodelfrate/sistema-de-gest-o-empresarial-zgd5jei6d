@@ -463,7 +463,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         inv.set('tipo', 'servico')
         inv.set('data_emissao', todayDate)
         inv.set('data_vencimento', item.dueDate)
-        inv.set('status', 'Rascunho')
+        inv.set('status', 'Emitida')
         inv.set('valor', item.value)
         inv.set('custo_total', 0)
         inv.set('margem', 100)
@@ -475,7 +475,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
           {
             data: nowIso,
             status_anterior: '',
-            novo_status: 'Rascunho',
+            novo_status: 'Emitida',
             motivo:
               'Gerada automaticamente via aceite público da Proposta ' +
               proposal.getString('numero'),
