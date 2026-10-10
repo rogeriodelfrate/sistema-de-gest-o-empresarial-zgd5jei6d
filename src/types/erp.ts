@@ -417,9 +417,10 @@ export interface DocTemplateModel extends RecordModel {
 
 export interface StockLocationModel extends RecordModel {
   nome: string
-  tipo: 'central' | 'veiculo' | 'tecnico' | 'outro'
+  tipo: 'central' | 'veiculo' | 'tecnico' | 'deposito' | 'outro'
   responsavel_tecnico?: string
   veiculo_placa?: string
+  veiculo_modelo?: string
   descricao?: string
   ativo?: boolean
   minimos_config?: Record<string, number> // map produtoId -> saldo_minimo

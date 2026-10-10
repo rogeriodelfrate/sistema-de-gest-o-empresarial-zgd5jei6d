@@ -68,6 +68,11 @@ import {
   Check,
   PackageCheck,
   Printer,
+  Settings2,
+  Trash2,
+  Edit2,
+  User,
+  MapPin,
 } from 'lucide-react'
 
 type ViewFilterType = 'with_entry' | 'in_stock' | 'zero_stock' | 'all'
@@ -183,34 +188,71 @@ export default function InventoryOverview() {
   )
   const [receiptDialogOpen, setReceiptDialogOpen] = useState(false)
 
-  const { user, hasPermission, canMoveStock, isTecnico, isFuncionarioOnly } = useAuth()
+  // Modal 6: Gestão Manual de Localizações (Criar / Editar / Excluir)
+  const [manageLocationsOpen, setManageLocationsOpen] = useState(false)
+  const [locationFormOpen, setLocationFormOpen] = useState(false)
+  const [editingLocation, setEditingLocation] = useState<StockLocationModel | null>(null)
+  const [locationSubmitting, setLocationSubmitting] = useState(false)
+  const [allUsersList, setAllUsersList] = useState<{ id: string; name: string; email: string }[]>(
+    [],
+  )
+  const [locationFormData, setLocationFormData] = useState<{
+    nome: string
+    tipo: 'veiculo' | 'tecnico' | 'deposito'
+    responsavel_tecnico: string
+    veiculo_placa: string
+    veiculo_modelo: string
+    descricao: string
+  }>({
+    nome: '',
+    tipo: 'veiculo',
+    responsavel_tecnico: '',
+    veiculo_placa: '',
+    veiculo_modelo: '',
+    descricao: '',
+  })
+
+  // Modal de confirmação de exclusão ou alerta de movimentos
+  const [locationToDelete, setLocationToDelete] = useState<StockLocationModel | null>(null)
+  const [deleteLocationHasMovements, setDeleteLocationHasMovements] = useState(false)
+  const [deleteLocationMovementsCount, setDeleteLocationMovementsCount] = useState(0)
+  const [deletingLocation, setDeletingLocation] = useState(false)
+  const [transferringBeforeDelete, setTransferringBeforeDelete] = useState(false)
+
+  const { user, hasPermission, canMoveStock, isTecnico, isFuncionarioOnly, isAdmin, isGestor } =
+    useAuth()
   const { toast } = useToast()
 
   const loadData = async () => {
     setLoading(true)
     try {
-      const [prodsRes, grpsRes, movsRes, locsRes, reqsRes, delivsRes] = await Promise.all([
-        pb.collection('products').getFullList<ProductModel>({
-          filter: 'tipo = "Produto"',
-          sort: 'nome',
-          expand: 'grupo',
-        }),
-        pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
-        pb.collection('stock_movements').getFullList<StockMovementModel>({
-          sort: '-data,-created',
-          expand: 'produto,usuario,localizacao_origem,localizacao_destino',
-        }),
-        pb.collection('stock_locations').getFullList<StockLocationModel>({
-          filter: 'ativo = true',
-          sort: 'tipo,nome',
-          expand: 'responsavel_tecnico',
-        }),
-        pb.collection('material_requests').getFullList<MaterialRequestModel>({
-          sort: '-created',
-          expand: 'ordem_servico,proposta,tecnico,localizacao_destino',
-        }),
-        listStockDeliveries({ status: 'all' }),
-      ])
+      const [prodsRes, grpsRes, movsRes, locsRes, reqsRes, delivsRes, usersRes] = await Promise.all(
+        [
+          pb.collection('products').getFullList<ProductModel>({
+            filter: 'tipo = "Produto"',
+            sort: 'nome',
+            expand: 'grupo',
+          }),
+          pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
+          pb.collection('stock_movements').getFullList<StockMovementModel>({
+            sort: '-data,-created',
+            expand: 'produto,usuario,localizacao_origem,localizacao_destino',
+          }),
+          pb.collection('stock_locations').getFullList<StockLocationModel>({
+            sort: 'tipo,nome',
+            expand: 'responsavel_tecnico',
+          }),
+          pb.collection('material_requests').getFullList<MaterialRequestModel>({
+            sort: '-created',
+            expand: 'ordem_servico,proposta,tecnico,localizacao_destino',
+          }),
+          listStockDeliveries({ status: 'all' }),
+          pb
+            .collection('users')
+            .getFullList({ sort: 'name' })
+            .catch(() => []),
+        ],
+      )
 
       setProducts(prodsRes)
       setGroups(grpsRes)
@@ -218,6 +260,13 @@ export default function InventoryOverview() {
       setLocations(locsRes)
       setMaterialRequests(reqsRes)
       setDeliveries(delivsRes)
+      setAllUsersList(
+        usersRes.map((u: any) => ({
+          id: u.id,
+          name: u.name || u.email,
+          email: u.email,
+        })),
+      )
 
       // Regra de Permissão e Técnico:
       // Se for técnico comum (não admin/gestor/coordenador), seleciona automaticamente a localização dele
@@ -656,6 +705,191 @@ export default function InventoryOverview() {
     }
   }
 
+  // ==================== FLUXO: GESTÃO MANUAL DE LOCALIZAÇÕES ====================
+  const canManageLocations = isAdmin || isGestor
+
+  const handleOpenCreateLocation = () => {
+    setEditingLocation(null)
+    setLocationFormData({
+      nome: '',
+      tipo: 'veiculo',
+      responsavel_tecnico: '',
+      veiculo_placa: '',
+      veiculo_modelo: '',
+      descricao: '',
+    })
+    setLocationFormOpen(true)
+  }
+
+  const handleOpenEditLocation = (loc: StockLocationModel) => {
+    if (loc.tipo === 'central') {
+      toast({
+        title: 'Estoque Central é fixo',
+        description: 'O Estoque Central é a matriz padrão e não pode ser editado nem excluído.',
+      })
+      return
+    }
+    setEditingLocation(loc)
+    setLocationFormData({
+      nome: loc.nome,
+      tipo: (loc.tipo as any) === 'central' ? 'deposito' : (loc.tipo as any),
+      responsavel_tecnico: loc.responsavel_tecnico || '',
+      veiculo_placa: loc.veiculo_placa || '',
+      veiculo_modelo: loc.veiculo_modelo || '',
+      descricao: loc.descricao || '',
+    })
+    setLocationFormOpen(true)
+  }
+
+  const handleSaveLocation = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!locationFormData.nome.trim()) {
+      toast({
+        title: 'Nome obrigatório',
+        description: 'Informe o nome da localização de estoque.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setLocationSubmitting(true)
+    try {
+      const payload: any = {
+        nome: locationFormData.nome.trim(),
+        tipo: locationFormData.tipo,
+        responsavel_tecnico: locationFormData.responsavel_tecnico || null,
+        veiculo_placa:
+          locationFormData.tipo === 'veiculo'
+            ? locationFormData.veiculo_placa.trim().toUpperCase()
+            : '',
+        veiculo_modelo:
+          locationFormData.tipo === 'veiculo' ? locationFormData.veiculo_modelo.trim() : '',
+        descricao: locationFormData.descricao.trim(),
+        ativo: true,
+      }
+
+      if (editingLocation) {
+        await pb.collection('stock_locations').update(editingLocation.id, payload)
+        toast({
+          title: 'Localização atualizada',
+          description: `A localização "${payload.nome}" foi atualizada com sucesso.`,
+        })
+      } else {
+        await pb.collection('stock_locations').create(payload)
+        toast({
+          title: 'Localização criada',
+          description: `A localização "${payload.nome}" foi cadastrada com sucesso.`,
+        })
+      }
+
+      setLocationFormOpen(false)
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao salvar localização',
+        description: err?.message || 'Falha ao salvar dados no banco.',
+        variant: 'destructive',
+      })
+    } finally {
+      setLocationSubmitting(false)
+    }
+  }
+
+  const handleCheckDeleteLocation = (loc: StockLocationModel) => {
+    if (loc.tipo === 'central') {
+      toast({
+        title: 'Não é permitido excluir o Estoque Central',
+        description: 'O Estoque Central é a matriz permanente do sistema.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    // Contar movimentos associados a esta localização
+    const relatedMovements = movements.filter(
+      (m) => m.localizacao_origem === loc.id || m.localizacao_destino === loc.id,
+    )
+    const count = relatedMovements.length
+
+    setLocationToDelete(loc)
+    setDeleteLocationHasMovements(count > 0)
+    setDeleteLocationMovementsCount(count)
+  }
+
+  const handleDeleteLocationDirectly = async () => {
+    if (!locationToDelete) return
+    setDeletingLocation(true)
+    try {
+      await pb.collection('stock_locations').delete(locationToDelete.id)
+      toast({
+        title: 'Localização excluída',
+        description: `A localização "${locationToDelete.nome}" foi excluída com sucesso.`,
+      })
+      if (selectedLocationId === locationToDelete.id) {
+        setSelectedLocationId('all')
+      }
+      setLocationToDelete(null)
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao excluir localização',
+        description: err?.message || 'Falha ao remover a localização.',
+        variant: 'destructive',
+      })
+    } finally {
+      setDeletingLocation(false)
+    }
+  }
+
+  const handleTransferAndDeactivateLocation = async () => {
+    if (!locationToDelete || !centralLocation) return
+    setTransferringBeforeDelete(true)
+    try {
+      // 1. Re-apontar movimentos dessa localização para o Estoque Central
+      const relatedMovements = movements.filter(
+        (m) =>
+          m.localizacao_origem === locationToDelete.id ||
+          m.localizacao_destino === locationToDelete.id,
+      )
+
+      for (const m of relatedMovements) {
+        const updatePayload: any = {}
+        if (m.localizacao_origem === locationToDelete.id) {
+          updatePayload.localizacao_origem = centralLocation.id
+          updatePayload.observacoes =
+            `${m.observacoes || ''} [Migrado de ${locationToDelete.nome} para Central]`.trim()
+        }
+        if (m.localizacao_destino === locationToDelete.id) {
+          updatePayload.localizacao_destino = centralLocation.id
+          updatePayload.observacoes =
+            `${m.observacoes || ''} [Migrado de ${locationToDelete.nome} para Central]`.trim()
+        }
+        await pb.collection('stock_movements').update(m.id, updatePayload)
+      }
+
+      // 2. Agora excluir a localização
+      await pb.collection('stock_locations').delete(locationToDelete.id)
+
+      toast({
+        title: 'Movimentos transferidos e localização removida',
+        description: `${relatedMovements.length} movimentação(ões) foram transferidas para o Estoque Central e "${locationToDelete.nome}" foi removida.`,
+      })
+      if (selectedLocationId === locationToDelete.id) {
+        setSelectedLocationId('all')
+      }
+      setLocationToDelete(null)
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro na transferência',
+        description: err?.message || 'Falha ao re-apontar movimentações.',
+        variant: 'destructive',
+      })
+    } finally {
+      setTransferringBeforeDelete(false)
+    }
+  }
+
   // ==================== FLUXO: ATENDER SOLICITAÇÃO DE MATERIAIS ====================
   const handleFulfillRequest = async (solicitacaoId: string) => {
     if (!canMoveStock) {
@@ -765,6 +999,20 @@ export default function InventoryOverview() {
             </Button>
           )}
 
+          {/* Botão NOVO: Acrescentar Estoque / Gerenciar Localizações (Restrito a Admin/Gestor) */}
+          {canManageLocations && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setManageLocationsOpen(true)}
+              className="text-xs border-blue-900/40 text-blue-950 bg-blue-50/70 hover:bg-blue-100 font-medium"
+              title="Criar, renomear, editar e excluir localizações de estoque (Veículos, Técnicos, Depósitos)"
+            >
+              <Boxes className="mr-1.5 h-3.5 w-3.5 text-blue-900" />
+              Localizações de Estoque
+            </Button>
+          )}
+
           {hasPermission('estoque', 'create') && (
             <>
               <Button
@@ -787,51 +1035,116 @@ export default function InventoryOverview() {
         </div>
       </div>
 
-      {/* Seletor de Localização (Estoque Central + Carros dos Técnicos) */}
+      {/* Seletor de Localização (Estoque Central + Carros dos Técnicos + Depósitos) */}
       <Card className="border-teal-200 bg-linear-to-r from-teal-50/70 via-white to-slate-50/50 shadow-xs">
         <CardContent className="p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <div className="h-8 w-8 rounded-lg bg-teal-700 text-white flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-lg bg-teal-700 text-white flex items-center justify-center shrink-0 shadow-xs">
               {currentLocation?.tipo === 'central' ? (
-                <Building2 className="h-4 w-4" />
+                <Building2 className="h-5 w-5" />
               ) : currentLocation?.tipo === 'veiculo' ? (
-                <Truck className="h-4 w-4" />
+                <Truck className="h-5 w-5" />
+              ) : currentLocation?.tipo === 'tecnico' ? (
+                <User className="h-5 w-5" />
               ) : (
-                <Boxes className="h-4 w-4" />
+                <Boxes className="h-5 w-5" />
               )}
             </div>
             <div>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-900 block">
-                Localização Ativa
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-900 block">
+                  Localização Ativa
+                </span>
+                {currentLocation && (
+                  <Badge
+                    variant="outline"
+                    className={`text-[10px] px-1.5 py-0 font-medium ${
+                      currentLocation.tipo === 'central'
+                        ? 'bg-blue-50 text-blue-800 border-blue-200'
+                        : currentLocation.tipo === 'veiculo'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : currentLocation.tipo === 'tecnico'
+                            ? 'bg-purple-50 text-purple-800 border-purple-200'
+                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {currentLocation.tipo === 'central'
+                      ? 'Matriz Central'
+                      : currentLocation.tipo === 'veiculo'
+                        ? 'Veículo / Carro'
+                        : currentLocation.tipo === 'tecnico'
+                          ? 'Técnico Responsável'
+                          : 'Depósito'}
+                  </Badge>
+                )}
+              </div>
               <span className="text-sm font-bold text-slate-900">
                 {currentLocation ? currentLocation.nome : 'Todos os Estoques (Geral da Empresa)'}
               </span>
+              {currentLocation?.veiculo_placa && (
+                <span className="text-[11px] text-slate-500 font-mono ml-2">
+                  [Placa: {currentLocation.veiculo_placa}]
+                </span>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 min-w-[280px]">
-            <Label className="text-xs font-medium text-slate-600 shrink-0">Filtrar Local:</Label>
-            <Select value={selectedLocationId} onValueChange={(val) => setSelectedLocationId(val)}>
-              <SelectTrigger className="h-9 text-xs bg-white border-teal-300">
-                <SelectValue placeholder="Selecione o local..." />
-              </SelectTrigger>
-              <SelectContent>
-                {/* Apenas usuários gestores/admins podem ver o consolidado geral */}
-                {canMoveStock && (
-                  <SelectItem value="all">🌐 Consolidado (Todos os Estoques)</SelectItem>
-                )}
-                {availableLocations.map((loc) => (
-                  <SelectItem key={loc.id} value={loc.id}>
-                    {loc.tipo === 'central' ? '🏢 ' : '🚗 '}
-                    {loc.nome}
-                    {loc.expand?.responsavel_tecnico
-                      ? ` (${loc.expand.responsavel_tecnico.name || loc.expand.responsavel_tecnico.email})`
-                      : ''}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 min-w-[260px]">
+              <Label className="text-xs font-medium text-slate-600 shrink-0">Filtrar Local:</Label>
+              <Select
+                value={selectedLocationId}
+                onValueChange={(val) => setSelectedLocationId(val)}
+              >
+                <SelectTrigger className="h-9 text-xs bg-white border-teal-300">
+                  <SelectValue placeholder="Selecione o local..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {/* Apenas usuários gestores/admins podem ver o consolidado geral */}
+                  {canMoveStock && (
+                    <SelectItem value="all">🌐 Consolidado (Todos os Estoques)</SelectItem>
+                  )}
+                  {availableLocations.map((loc) => (
+                    <SelectItem key={loc.id} value={loc.id}>
+                      <div className="flex items-center gap-1.5">
+                        {loc.tipo === 'central' ? (
+                          <Building2 className="h-3.5 w-3.5 text-blue-900" />
+                        ) : loc.tipo === 'veiculo' ? (
+                          <Truck className="h-3.5 w-3.5 text-teal-700" />
+                        ) : loc.tipo === 'tecnico' ? (
+                          <User className="h-3.5 w-3.5 text-purple-700" />
+                        ) : (
+                          <Boxes className="h-3.5 w-3.5 text-slate-500" />
+                        )}
+                        <span>{loc.nome}</span>
+                        {loc.expand?.responsavel_tecnico && (
+                          <span className="text-[11px] text-slate-400">
+                            (
+                            {loc.expand.responsavel_tecnico.name ||
+                              loc.expand.responsavel_tecnico.email}
+                            )
+                          </span>
+                        )}
+                      </div>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Acesso rápido para Criar Estoque Manualmente */}
+            {canManageLocations && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleOpenCreateLocation}
+                className="h-9 text-xs bg-white hover:bg-slate-50 text-teal-800 border border-teal-300 font-medium"
+                title="Acrescentar novo estoque manualmente (veículo, técnico ou depósito)"
+              >
+                <Plus className="h-3.5 w-3.5 mr-1 text-teal-700" />
+                Acrescentar Estoque
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -1991,6 +2304,465 @@ export default function InventoryOverview() {
         onOpenChange={setReceiptDialogOpen}
         delivery={selectedDeliveryReceipt}
       />
+
+      {/* ======================================================== */}
+      {/* MODAL: GERENCIAMENTO DE LOCALIZAÇÕES DE ESTOQUE (v0.0.96) */}
+      {/* Requisito: Gestão 100% manual (criar, renomear, excluir) */}
+      {/* ======================================================== */}
+      <Dialog open={manageLocationsOpen} onOpenChange={setManageLocationsOpen}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Boxes className="h-5 w-5 text-teal-700" />
+                <DialogTitle className="text-base text-slate-900">
+                  Gestão Manual de Localizações de Estoque
+                </DialogTitle>
+              </div>
+              <Button
+                size="sm"
+                onClick={handleOpenCreateLocation}
+                className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold"
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> Acrescentar Estoque
+              </Button>
+            </div>
+            <DialogDescription className="text-xs text-slate-500">
+              Controle total sobre o estoque da sua empresa: crie estoques fixos para veículos,
+              estoques sob responsabilidade de técnicos ou depósitos. A atribuição é 100% manual.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="rounded-md border border-slate-200 overflow-hidden">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="px-3.5 py-2.5">Tipo</th>
+                    <th className="px-3.5 py-2.5">Nome da Localização</th>
+                    <th className="px-3.5 py-2.5">Responsável / Atribuição</th>
+                    <th className="px-3.5 py-2.5">Identificação / Placa</th>
+                    <th className="px-3.5 py-2.5 text-center">Movimentações</th>
+                    <th className="px-3.5 py-2.5 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {locations.map((loc) => {
+                    const movCount = movements.filter(
+                      (m) => m.localizacao_origem === loc.id || m.localizacao_destino === loc.id,
+                    ).length
+                    const isCentral = loc.tipo === 'central'
+
+                    return (
+                      <tr key={loc.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                          {loc.tipo === 'central' && (
+                            <Badge className="bg-blue-100 text-blue-900 border-blue-200 flex items-center gap-1 w-fit">
+                              <Building2 className="h-3 w-3" /> Central
+                            </Badge>
+                          )}
+                          {loc.tipo === 'veiculo' && (
+                            <Badge className="bg-emerald-100 text-emerald-900 border-emerald-200 flex items-center gap-1 w-fit">
+                              <Truck className="h-3 w-3" /> Veículo
+                            </Badge>
+                          )}
+                          {loc.tipo === 'tecnico' && (
+                            <Badge className="bg-purple-100 text-purple-900 border-purple-200 flex items-center gap-1 w-fit">
+                              <User className="h-3 w-3" /> Técnico
+                            </Badge>
+                          )}
+                          {(loc.tipo === 'deposito' || loc.tipo === 'outro') && (
+                            <Badge className="bg-slate-100 text-slate-700 border-slate-200 flex items-center gap-1 w-fit">
+                              <Boxes className="h-3 w-3" /> Depósito
+                            </Badge>
+                          )}
+                        </td>
+
+                        <td className="px-3.5 py-2.5 font-semibold text-slate-900">
+                          <div>
+                            {loc.nome}
+                            {loc.descricao && (
+                              <p className="text-[10px] text-slate-400 font-normal">
+                                {loc.descricao}
+                              </p>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="px-3.5 py-2.5 text-slate-700">
+                          {loc.expand?.responsavel_tecnico ? (
+                            <div className="flex items-center gap-1.5 font-medium">
+                              <User className="h-3 w-3 text-slate-400" />
+                              <span>
+                                {loc.expand.responsavel_tecnico.name ||
+                                  loc.expand.responsavel_tecnico.email}
+                              </span>
+                            </div>
+                          ) : isCentral ? (
+                            <span className="text-slate-400 italic">Matriz Principal</span>
+                          ) : (
+                            <span className="text-slate-400 italic">Não atribuído</span>
+                          )}
+                        </td>
+
+                        <td className="px-3.5 py-2.5 text-slate-700 font-mono">
+                          {loc.veiculo_placa ? (
+                            <span>
+                              {loc.veiculo_placa}
+                              {loc.veiculo_modelo ? ` (${loc.veiculo_modelo})` : ''}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </td>
+
+                        <td className="px-3.5 py-2.5 text-center font-mono text-slate-600">
+                          {movCount > 0 ? (
+                            <Badge variant="outline" className="text-[10px] bg-slate-50 font-mono">
+                              {movCount} reg.
+                            </Badge>
+                          ) : (
+                            <span className="text-slate-400">Nenhum</span>
+                          )}
+                        </td>
+
+                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                          {isCentral ? (
+                            <span className="text-[10px] text-slate-400 italic">Fixo</span>
+                          ) : (
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleOpenEditLocation(loc)}
+                                className="h-7 w-7 p-0 text-slate-600 hover:text-teal-800 hover:bg-slate-100"
+                                title="Editar nome, tipo e atribuição"
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleCheckDeleteLocation(loc)}
+                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                title="Excluir localização"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button size="sm" variant="outline" onClick={() => setManageLocationsOpen(false)}>
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ======================================================== */}
+      {/* FORMULÁRIO: CRIAR OU EDITAR LOCALIZAÇÃO (100% MANUAL)   */}
+      {/* ======================================================== */}
+      <Dialog open={locationFormOpen} onOpenChange={setLocationFormOpen}>
+        <DialogContent className="max-w-md">
+          <form onSubmit={handleSaveLocation}>
+            <DialogHeader>
+              <DialogTitle className="text-slate-900 flex items-center gap-2">
+                <Boxes className="h-5 w-5 text-teal-700" />
+                {editingLocation ? 'Editar Localização de Estoque' : 'Acrescentar Novo Estoque'}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-500">
+                Defina o nome da localização, o tipo (veículo, técnico ou depósito) e a atribuição
+                manual.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4 py-3">
+              {/* Nome */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Nome da Localização *
+                </Label>
+                <Input
+                  value={locationFormData.nome}
+                  onChange={(e) =>
+                    setLocationFormData({ ...locationFormData, nome: e.target.value })
+                  }
+                  placeholder="Ex: Veículo Sandero Placa ABC1234, Estoque Mala do Rafael..."
+                  required
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              {/* Tipo */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Tipo de Estoque *</Label>
+                <Select
+                  value={locationFormData.tipo}
+                  onValueChange={(val: any) =>
+                    setLocationFormData({ ...locationFormData, tipo: val })
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="veiculo">
+                      🚗 Veículo (Equipamentos fixos no carro)
+                    </SelectItem>
+                    <SelectItem value="tecnico">
+                      👤 Técnico (Materiais sob responsabilidade pessoal)
+                    </SelectItem>
+                    <SelectItem value="deposito">🏢 Depósito Secundário / Galpão</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-slate-400">
+                  {locationFormData.tipo === 'veiculo'
+                    ? 'Estoque fixado no carro para ferramentas, equipamentos e peças permanentes.'
+                    : locationFormData.tipo === 'tecnico'
+                      ? 'Materiais e insumos sob responsabilidade direta de um técnico.'
+                      : 'Estoque físico em depósito ou almoxarifado separado.'}
+                </p>
+              </div>
+
+              {/* Atribuição: Usuário Responsável */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    {locationFormData.tipo === 'tecnico'
+                      ? 'Técnico Responsável *'
+                      : 'Responsável (Opcional)'}
+                  </Label>
+                  {locationFormData.responsavel_tecnico && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLocationFormData({ ...locationFormData, responsavel_tecnico: '' })
+                      }
+                      className="text-[10px] text-slate-400 hover:text-rose-600 underline"
+                    >
+                      Limpar atribuição
+                    </button>
+                  )}
+                </div>
+                <Select
+                  value={locationFormData.responsavel_tecnico || 'none'}
+                  onValueChange={(val) =>
+                    setLocationFormData({
+                      ...locationFormData,
+                      responsavel_tecnico: val === 'none' ? '' : val,
+                    })
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Selecione o usuário responsável..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Nenhum responsável atribuído</SelectItem>
+                    {allUsersList.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.name} ({u.email})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Se Veículo: Placa e Modelo */}
+              {locationFormData.tipo === 'veiculo' && (
+                <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Placa do Veículo
+                    </Label>
+                    <Input
+                      value={locationFormData.veiculo_placa}
+                      onChange={(e) =>
+                        setLocationFormData({
+                          ...locationFormData,
+                          veiculo_placa: e.target.value.toUpperCase(),
+                        })
+                      }
+                      placeholder="Ex: ABC1234"
+                      className="h-8 text-xs font-mono uppercase"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Modelo / Identificação
+                    </Label>
+                    <Input
+                      value={locationFormData.veiculo_modelo}
+                      onChange={(e) =>
+                        setLocationFormData({
+                          ...locationFormData,
+                          veiculo_modelo: e.target.value,
+                        })
+                      }
+                      placeholder="Ex: Sandero Vermelho"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Descrição */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Observações / Descrição
+                </Label>
+                <Textarea
+                  value={locationFormData.descricao}
+                  onChange={(e) =>
+                    setLocationFormData({ ...locationFormData, descricao: e.target.value })
+                  }
+                  placeholder="Informações adicionais sobre este estoque..."
+                  rows={2}
+                  className="text-xs"
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setLocationFormOpen(false)}
+                disabled={locationSubmitting}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={locationSubmitting}
+                className="text-xs bg-teal-700 hover:bg-teal-800 text-white font-medium"
+              >
+                {locationSubmitting ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    Salvando...
+                  </>
+                ) : (
+                  <>
+                    <Check className="mr-1.5 h-3.5 w-3.5" />
+                    {editingLocation ? 'Salvar Alterações' : 'Criar Estoque'}
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ======================================================== */}
+      {/* DIÁLOGO: CONFIRMAÇÃO DE EXCLUSÃO DE LOCALIZAÇÃO          */}
+      {/* ======================================================== */}
+      <Dialog
+        open={Boolean(locationToDelete)}
+        onOpenChange={(open) => !open && setLocationToDelete(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900 flex items-center gap-2">
+              <Trash2 className="h-5 w-5 text-rose-600" />
+              Excluir Localização de Estoque
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              {locationToDelete?.nome}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-2 text-xs text-slate-700 space-y-3">
+            {deleteLocationHasMovements ? (
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2 text-amber-900">
+                <div className="flex items-center gap-2 font-bold text-amber-950">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                  Esta localização possui {deleteLocationMovementsCount} movimentação(ões)
+                  registrada(s)!
+                </div>
+                <p className="text-[11px] leading-relaxed text-amber-800">
+                  Para manter a integridade contábil do histórico, você pode transferir
+                  automaticamente o vínculo dessas movimentações para o{' '}
+                  <strong>Estoque Central</strong> antes de excluir.
+                </p>
+              </div>
+            ) : (
+              <p>
+                Esta localização não possui movimentações vinculadas e pode ser removida com
+                segurança. Deseja confirmar a exclusão de{' '}
+                <strong>"{locationToDelete?.nome}"</strong>?
+              </p>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setLocationToDelete(null)}
+              disabled={deletingLocation || transferringBeforeDelete}
+              className="text-xs"
+            >
+              Cancelar
+            </Button>
+
+            {deleteLocationHasMovements ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleTransferAndDeactivateLocation}
+                disabled={transferringBeforeDelete}
+                className="text-xs bg-amber-600 hover:bg-amber-700 text-white font-medium"
+              >
+                {transferringBeforeDelete ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    Transferindo e Excluindo...
+                  </>
+                ) : (
+                  <>
+                    <ArrowRightLeft className="mr-1.5 h-3.5 w-3.5" />
+                    Transferir Movimentos para Central e Excluir
+                  </>
+                )}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleDeleteLocationDirectly}
+                disabled={deletingLocation}
+                className="text-xs bg-rose-600 hover:bg-rose-700 text-white font-medium"
+              >
+                {deletingLocation ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    Excluindo...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                    Confirmar Exclusão
+                  </>
+                )}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

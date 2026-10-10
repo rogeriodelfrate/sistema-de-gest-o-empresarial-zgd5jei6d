@@ -716,17 +716,21 @@ export default function ServiceOrderForm() {
             let obsBaixa = `Baixa de material OS ${numero}`
 
             if (tecnicoLoc && saldoNoCarro >= it.quantidade) {
-              // Deduz do carro do técnico
+              // Deduz do estoque atribuído ao técnico
               locOrigemBaixa = tecnicoLoc.id
-              obsBaixa = `Baixa de material OS ${numero} (Estoque Carro: ${tecnicoLoc.nome})`
+              obsBaixa = `Baixa de material OS ${numero} (Estoque: ${tecnicoLoc.nome})`
             } else if (tecnicoLoc && saldoNoCarro < it.quantidade) {
-              // Carro sem saldo suficiente: baixa de fallback no Estoque Central com registro explícito
+              // Estoque do técnico sem saldo suficiente: baixa de fallback no Estoque Central com registro explícito
               locOrigemBaixa = centralLoc?.id || tecnicoLoc.id
-              obsBaixa = `Baixa OS ${numero} (Fallback Estoque Central — Saldo no ${tecnicoLoc.nome}: ${saldoNoCarro} un)`
+              obsBaixa = `Baixa OS ${numero} (Fallback Estoque Central — Saldo em ${tecnicoLoc.nome}: ${saldoNoCarro} un)`
               toast({
                 title: 'Alerta de Baixa no Estoque Central',
-                description: `O ${tecnicoLoc.nome} possuía apenas ${saldoNoCarro} un de "${it.nome}". A baixa de ${it.quantidade} un foi direcionada ao Estoque Central.`,
+                description: `O estoque atribuído (${tecnicoLoc.nome}) possuía apenas ${saldoNoCarro} un de "${it.nome}". A baixa de ${it.quantidade} un foi direcionada ao Estoque Central.`,
               })
+            } else if (!tecnicoLoc && centralLoc) {
+              // Técnico sem estoque atribuído manualmente: deduz do Estoque Central com registro
+              locOrigemBaixa = centralLoc.id
+              obsBaixa = `Baixa de material OS ${numero} (Estoque Central — Técnico sem estoque atribuído)`
             }
 
             await pb.collection('stock_movements').create({

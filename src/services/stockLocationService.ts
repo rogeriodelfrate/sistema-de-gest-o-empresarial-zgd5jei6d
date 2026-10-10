@@ -293,6 +293,7 @@ export interface MoveProposalToEmAndamentoResult {
   deliveryCreated?: any
   saldoAvisos: string[]
   message: string
+  destinoLocation?: StockLocationModel
 }
 
 /**
@@ -389,26 +390,22 @@ export async function handleProposalMovedToEmAndamento(
     throw new Error('Estoque Central não encontrado no sistema.')
   }
 
-  let destinoLoc = await getTechnicianLocation(tecnicoId)
-  if (!destinoLoc) {
-    // Se o técnico ainda não tem localização, buscar dados do usuário para criar automaticamente
-    const tecUser = await pb
-      .collection('users')
-      .getOne(tecnicoId)
-      .catch(() => null)
-    const tecName = tecUser?.name || tecUser?.email || 'Técnico'
-    destinoLoc = await pb.collection('stock_locations').create<StockLocationModel>({
-      nome: `Carro / Estoque — ${tecName}`,
-      tipo: 'veiculo',
-      responsavel_tecnico: tecnicoId,
-      ativo: true,
-      descricao: `Estoque veicular de ${tecName}`,
-      minimos_config: {},
-    })
-  }
-
   // 4. Checar saldos no Estoque Central para alertar diferenças sem travar
   const saldoAvisos: string[] = []
+
+  // Busca a localização atribuída manualmente ao técnico (responsavel_tecnico = tecnicoId)
+  let destinoLoc = await getTechnicianLocation(tecnicoId)
+  let usouCentralComoDestino = false
+
+  if (!destinoLoc) {
+    // REGRA DE GESTÃO MANUAL: NÃO criar localização automaticamente.
+    // Se nenhum estoque/veículo foi atribuído manualmente a este técnico, utiliza o Estoque Central com aviso explícito.
+    destinoLoc = centralLoc
+    usouCentralComoDestino = true
+    saldoAvisos.push(
+      'O técnico selecionado não possui estoque ou veículo atribuído manualmente. Os materiais permanecem registrados no Estoque Central.',
+    )
+  }
   if (productItems.length > 0) {
     // Buscar movimentos do Central para os produtos envolvidos
     const productIds = productItems.map((pi) => pi.produto!)
@@ -437,38 +434,40 @@ export async function handleProposalMovedToEmAndamento(
     })
   }
 
-  // 5. Transferência automática para o estoque do técnico:
+  // 5. Transferência para o estoque do técnico (se houver estoque atribuído):
   // Criar Entrega de Estoque pendente de confirmação item a item pelo técnico (com Termo de Recebimento)
   let createdDelivery: any = null
   if (productItems.length > 0) {
-    const { createStockDelivery } = await import('./stockDeliveryService')
-    createdDelivery = await createStockDelivery({
-      tecnicoId,
-      origemId: centralLoc.id,
-      destinoId: destinoLoc.id,
-      tipoOrigem: 'proposta_os',
-      ordemServicoId: targetOs.id,
-      propostaId: proposal.id,
-      observacoes: `Transferência automática da Proposta ${proposal.numero} (OS ${targetOs.numero})`,
-      enviadoPorId: currentUser?.id,
-      itens: productItems.map((pi) => {
-        const prod = pi.expand?.produto
-        const grupoNome = (prod?.expand as any)?.grupo?.nome?.toLowerCase() || ''
-        let cat: 'Material' | 'Ferramenta' | 'Uniforme' | 'EPI' | 'Geral' = 'Material'
-        if (grupoNome.includes('epi')) cat = 'EPI'
-        else if (grupoNome.includes('ferramenta')) cat = 'Ferramenta'
-        else if (grupoNome.includes('uniforme')) cat = 'Uniforme'
+    if (!usouCentralComoDestino && destinoLoc.id !== centralLoc.id) {
+      const { createStockDelivery } = await import('./stockDeliveryService')
+      createdDelivery = await createStockDelivery({
+        tecnicoId,
+        origemId: centralLoc.id,
+        destinoId: destinoLoc.id,
+        tipoOrigem: 'proposta_os',
+        ordemServicoId: targetOs.id,
+        propostaId: proposal.id,
+        observacoes: `Transferência automática da Proposta ${proposal.numero} (OS ${targetOs.numero})`,
+        enviadoPorId: currentUser?.id,
+        itens: productItems.map((pi) => {
+          const prod = pi.expand?.produto
+          const grupoNome = (prod?.expand as any)?.grupo?.nome?.toLowerCase() || ''
+          let cat: 'Material' | 'Ferramenta' | 'Uniforme' | 'EPI' | 'Geral' = 'Material'
+          if (grupoNome.includes('epi')) cat = 'EPI'
+          else if (grupoNome.includes('ferramenta')) cat = 'Ferramenta'
+          else if (grupoNome.includes('uniforme')) cat = 'Uniforme'
 
-        return {
-          produtoId: pi.produto!,
-          quantidade: pi.quantidade || 1,
-          nome: pi.nome_item || prod?.nome || 'Item',
-          codigo: prod?.codigo,
-          unidade: prod?.unidade_medida || 'UN',
-          categoria: cat,
-        }
-      }),
-    })
+          return {
+            produtoId: pi.produto!,
+            quantidade: pi.quantidade || 1,
+            nome: pi.nome_item || prod?.nome || 'Item',
+            codigo: prod?.codigo,
+            unidade: prod?.unidade_medida || 'UN',
+            categoria: cat,
+          }
+        }),
+      })
+    }
   }
 
   // 6. Criar / Atualizar Solicitação de Materiais (material_requests) com status Atendida/Vinculada
@@ -512,12 +511,17 @@ export async function handleProposalMovedToEmAndamento(
     })
   }
 
+  const msgFinal = usouCentralComoDestino
+    ? `Ordem de Serviço ${targetOs.numero} gerada para o técnico! Como o técnico não possui estoque/veículo atribuído manualmente, os materiais foram mantidos no Estoque Central.`
+    : `Ordem de Serviço ${targetOs.numero} gerada para o técnico! Materiais enviados ao estoque dele (${destinoLoc.nome}). Aguarda confirmação item a item pelo técnico no Termo de Recebimento.${saldoAvisos.length > 0 ? ` Atenção: ${saldoAvisos.length} aviso(s) de estoque.` : ''}`
+
   return {
     osCreated: targetOs,
     requestCreated: targetReq,
     deliveryCreated: createdDelivery,
     saldoAvisos,
-    message: `Ordem de Serviço ${targetOs.numero} gerada para o técnico! Materiais enviados ao veículo dele. Aguarda confirmação item a item pelo técnico no Termo de Recebimento.${saldoAvisos.length > 0 ? ` Atenção: ${saldoAvisos.length} item(ns) com saldo insuficiente no Central.` : ''}`,
+    message: msgFinal,
+    destinoLocation: destinoLoc,
   }
 }
 

@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-96',
+    version: 'v0.0.96',
+    title: 'Gestão Manual de Localizações de Estoque (Veículos e Técnicos)',
+    conclusion:
+      'Removida a criação automática de estoques por técnico. Implementada gestão 100% manual com botão "Acrescentar Estoque", permitindo criar, editar, renomear e excluir localizações categorizadas como Veículo (equipamentos fixos no carro com placa/modelo), Técnico (materiais sob responsabilidade pessoal) ou Depósito. Adicionada proteção contábil com transferência assistida de movimentações para a Matriz Central antes de excluir.',
+    date: '2025-05-21',
+    category: 'Estoque Multi-Localização',
+  },
+  {
     id: 'v0-0-95',
     version: 'v0.0.95',
     title: 'Endpoint de Versão e Cura Automática de SW no Mobile',
@@ -217,5 +226,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '20 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.95'
+export const LAST_DELIVERY_UPDATE = '21 de maio de 2025'
+export const CURRENT_BUILD_VERSION = 'v0.0.96'

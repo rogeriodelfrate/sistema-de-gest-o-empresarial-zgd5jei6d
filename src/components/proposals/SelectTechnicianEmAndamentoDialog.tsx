@@ -23,15 +23,17 @@ import { ProposalModel, StockLocationModel } from '@/types/erp'
 import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/hooks/use-toast'
-import { Wrench, Truck, AlertTriangle, Loader2, CheckCircle2 } from 'lucide-react'
+import { Wrench, Truck, AlertTriangle, Loader2, CheckCircle2, User, Building2 } from 'lucide-react'
 
 interface TechnicianOption {
   userId: string
   userName: string
   userEmail: string
-  locationId: string
-  locationName: string
+  locationId?: string
+  locationName?: string
+  locationTipo?: 'veiculo' | 'tecnico' | 'central' | 'deposito' | 'outro'
   placa?: string
+  hasAssignedLocation: boolean
 }
 
 interface SelectTechnicianEmAndamentoDialogProps {
@@ -63,57 +65,54 @@ export const SelectTechnicianEmAndamentoDialog: React.FC<
     const loadTechnicians = async () => {
       setLoadingTechnicians(true)
       try {
-        // 1. Buscar localizações de estoque veiculares ou com técnico ativo
+        // 1. Buscar localizações ativas atribuídas a responsáveis técnicos
         const locations = await pb.collection('stock_locations').getFullList<StockLocationModel>({
-          filter: 'ativo = true',
+          filter: 'ativo = true && responsavel_tecnico != ""',
           expand: 'responsavel_tecnico',
-          sort: 'nome',
+          sort: 'tipo,nome',
         })
 
-        // 2. Buscar também usuários que sejam técnicos ou com perfis operacionais
+        // Mapear localizações por responsável técnico
+        const userLocationMap = new Map<string, StockLocationModel>()
+        locations.forEach((loc) => {
+          if (loc.responsavel_tecnico && !userLocationMap.has(loc.responsavel_tecnico)) {
+            userLocationMap.set(loc.responsavel_tecnico, loc)
+          }
+        })
+
+        // 2. Buscar usuários cadastrados
         const allUsers = await pb.collection('users').getFullList({
           sort: 'name',
         })
 
-        const optionsMap = new Map<string, TechnicianOption>()
-
-        // Adiciona a partir das localizações veiculares existentes
-        locations.forEach((loc) => {
-          if (loc.responsavel_tecnico && loc.expand?.responsavel_tecnico) {
-            const tec = loc.expand.responsavel_tecnico
-            optionsMap.set(loc.responsavel_tecnico, {
-              userId: loc.responsavel_tecnico,
-              userName: tec.name || tec.email,
-              userEmail: tec.email,
-              locationId: loc.id,
-              locationName: loc.nome,
-              placa: loc.veiculo_placa,
-            })
+        const options: TechnicianOption[] = allUsers.map((u) => {
+          const loc = userLocationMap.get(u.id)
+          return {
+            userId: u.id,
+            userName: u.name || u.email,
+            userEmail: u.email,
+            locationId: loc?.id,
+            locationName: loc?.nome,
+            locationTipo: loc?.tipo,
+            placa: loc?.veiculo_placa,
+            hasAssignedLocation: Boolean(loc),
           }
         })
 
-        // Adiciona os demais usuários que possam ser selecionados (caso não tenham localização ainda)
-        allUsers.forEach((u) => {
-          if (!optionsMap.has(u.id)) {
-            optionsMap.set(u.id, {
-              userId: u.id,
-              userName: u.name || u.email,
-              userEmail: u.email,
-              locationId: '',
-              locationName: `Estoque veicular a criar (${u.name || u.email})`,
-            })
-          }
+        // Ordenar: primeiro os técnicos com localização manualmente atribuída
+        options.sort((a, b) => {
+          if (a.hasAssignedLocation && !b.hasAssignedLocation) return -1
+          if (!a.hasAssignedLocation && b.hasAssignedLocation) return 1
+          return a.userName.localeCompare(b.userName)
         })
 
-        const options = Array.from(optionsMap.values())
         setTechnicians(options)
 
-        // Pré-selecionar: vendedor da proposta (se for técnico), ou o primeiro técnico com carro cadastrado
-        if (proposal?.vendedor && optionsMap.has(proposal.vendedor)) {
+        // Pré-selecionar: vendedor da proposta (se cadastrado), ou o primeiro que possua estoque atribuído
+        if (proposal?.vendedor && options.some((o) => o.userId === proposal.vendedor)) {
           setSelectedTechnicianId(proposal.vendedor)
         } else if (options.length > 0) {
-          // Prefere um que já tenha locationId configurado
-          const withLoc = options.find((o) => o.locationId !== '')
+          const withLoc = options.find((o) => o.hasAssignedLocation)
           setSelectedTechnicianId(withLoc ? withLoc.userId : options[0].userId)
         }
       } catch (err: any) {
@@ -237,8 +236,21 @@ export const SelectTechnicianEmAndamentoDialog: React.FC<
                   {technicians.map((t) => (
                     <SelectItem key={t.userId} value={t.userId}>
                       <div className="flex items-center gap-2 text-xs">
+                        {t.hasAssignedLocation ? (
+                          t.locationTipo === 'veiculo' ? (
+                            <Truck className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+                          ) : (
+                            <User className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+                          )
+                        ) : (
+                          <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                        )}
                         <span className="font-semibold">{t.userName}</span>
-                        <span className="text-[11px] text-slate-400">({t.locationName})</span>
+                        <span className="text-[11px] text-slate-500">
+                          {t.hasAssignedLocation
+                            ? `(${t.locationName}${t.placa ? ` • ${t.placa}` : ''})`
+                            : '(Sem estoque atribuído → Central)'}
+                        </span>
                       </div>
                     </SelectItem>
                   ))}
@@ -247,22 +259,45 @@ export const SelectTechnicianEmAndamentoDialog: React.FC<
             )}
           </div>
 
-          {/* Detalhes do Local de Destino */}
+          {/* Detalhes do Local de Destino ou Aviso de Ausência de Atribuição */}
           {selectedTec && (
-            <div className="bg-slate-50 border border-slate-200 rounded-md p-2.5 text-xs text-slate-700 space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">Estoque de Destino (Carro):</span>
-                <Badge
-                  variant="outline"
-                  className="font-mono text-[10px] bg-white border-teal-300 text-teal-900"
-                >
-                  {selectedTec.locationName}
-                </Badge>
-              </div>
-              {selectedTec.placa && (
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Placa do Veículo:</span>
-                  <span className="font-mono font-semibold">{selectedTec.placa}</span>
+            <div className="bg-slate-50 border border-slate-200 rounded-md p-2.5 text-xs text-slate-700 space-y-1.5">
+              {selectedTec.hasAssignedLocation ? (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 flex items-center gap-1.5">
+                      {selectedTec.locationTipo === 'veiculo' ? (
+                        <Truck className="h-3.5 w-3.5 text-teal-700" />
+                      ) : (
+                        <User className="h-3.5 w-3.5 text-teal-700" />
+                      )}
+                      Estoque Atribuído:
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className="font-mono text-[10px] bg-white border-teal-300 text-teal-900 font-semibold"
+                    >
+                      {selectedTec.locationName}
+                    </Badge>
+                  </div>
+                  {selectedTec.placa && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Identificação / Placa:</span>
+                      <span className="font-mono font-semibold">{selectedTec.placa}</span>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="flex items-start gap-2 text-amber-800 bg-amber-50/80 p-2 rounded border border-amber-200">
+                  <Building2 className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div className="text-[11px] leading-tight">
+                    <strong>Nenhum estoque/veículo atribuído manualmente a este técnico.</strong>
+                    <p className="mt-0.5 text-slate-600">
+                      Os materiais permanecerão registrados no <strong>Estoque Central</strong>.
+                      Você pode criar ou atribuir um estoque para ele a qualquer momento na tela de
+                      Estoque.
+                    </p>
+                  </div>
                 </div>
               )}
             </div>

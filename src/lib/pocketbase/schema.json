@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-10T11:46:51.428Z",
+  "generatedAt": "2026-10-10T12:13:59.205Z",
   "collections": [
     {
       "name": "users",
@@ -4036,7 +4036,7 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["central", "veiculo", "tecnico", "outro"]
+          "selectValues": ["central", "veiculo", "tecnico", "deposito", "outro"]
         },
         {
           "name": "responsavel_tecnico",
@@ -4082,6 +4082,12 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "veiculo_modelo",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
