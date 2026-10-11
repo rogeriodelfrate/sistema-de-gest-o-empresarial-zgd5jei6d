@@ -82,6 +82,7 @@ import {
   Wrench,
   Shirt,
   FileCheck,
+  Car,
 } from 'lucide-react'
 
 // Tipos exatos de Sanção conforme Requisito 8:

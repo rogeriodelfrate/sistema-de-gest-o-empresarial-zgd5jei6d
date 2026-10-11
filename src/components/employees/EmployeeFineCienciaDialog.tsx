@@ -46,30 +46,51 @@ export function EmployeeFineCienciaDialog({
   currentUserName,
   onCienciaSuccess,
 }: EmployeeFineCienciaDialogProps) {
-  if (!fine) return null
-
-  const isVeiculoEmpresa = fine.veiculo_empresa !== false
-  const valorOriginal = fine.valor_original || 130.16
+  const isVeiculoEmpresa = fine ? fine.veiculo_empresa !== false : true
+  const valorOriginal = fine ? fine.valor_original || 130.16 : 130.16
   const valorDobrado = valorOriginal * 2
 
-  const [decisao, setDecisao] = useState<CnhFineDecision>(
-    fine.decisao_tipo && fine.decisao_tipo !== 'nenhuma'
+  const [decisao, setDecisao] = useState<CnhFineDecision>(() =>
+    fine && fine.decisao_tipo && fine.decisao_tipo !== 'nenhuma'
       ? fine.decisao_tipo
       : isVeiculoEmpresa
         ? 'indicar_condutor'
         : 'assumir_sem_indicacao',
   )
 
-  const [condutorForm, setCondutorForm] = useState({
-    nome: fine.condutor_indicado_nome || '',
-    cpf: fine.condutor_indicado_cpf || '',
-    cnh: fine.condutor_indicado_cnh || '',
-    categoria: fine.condutor_indicado_cnh_categoria || '',
-    validade: fine.condutor_indicado_cnh_validade || '',
-  })
+  const [condutorForm, setCondutorForm] = useState(() => ({
+    nome: fine?.condutor_indicado_nome || '',
+    cpf: fine?.condutor_indicado_cpf || '',
+    cnh: fine?.condutor_indicado_cnh || '',
+    categoria: fine?.condutor_indicado_cnh_categoria || '',
+    validade: fine?.condutor_indicado_cnh_validade || '',
+  }))
 
   const [concordoDesconto, setConcordoDesconto] = useState(false)
   const [salvando, setSalvando] = useState(false)
+
+  React.useEffect(() => {
+    if (fine) {
+      const isEmpresa = fine.veiculo_empresa !== false
+      setDecisao(
+        fine.decisao_tipo && fine.decisao_tipo !== 'nenhuma'
+          ? fine.decisao_tipo
+          : isEmpresa
+            ? 'indicar_condutor'
+            : 'assumir_sem_indicacao',
+      )
+      setCondutorForm({
+        nome: fine.condutor_indicado_nome || '',
+        cpf: fine.condutor_indicado_cpf || '',
+        cnh: fine.condutor_indicado_cnh || '',
+        categoria: fine.condutor_indicado_cnh_categoria || '',
+        validade: fine.condutor_indicado_cnh_validade || '',
+      })
+      setConcordoDesconto(false)
+    }
+  }, [fine])
+
+  if (!fine) return null
 
   const handleSalvar = async () => {
     if (!concordoDesconto) {

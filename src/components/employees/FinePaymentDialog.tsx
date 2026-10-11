@@ -26,15 +26,27 @@ interface FinePaymentDialogProps {
 }
 
 export function FinePaymentDialog({ open, onOpenChange, fine, onSuccess }: FinePaymentDialogProps) {
-  if (!fine) return null
-
-  const valorSugerido = fine.valor_final || fine.valor_original || 130.16
-  const [dataPagamento, setDataPagamento] = useState(new Date().toISOString().slice(0, 10))
+  const valorSugerido = fine ? fine.valor_final || fine.valor_original || 130.16 : 130.16
+  const [dataPagamento, setDataPagamento] = useState(() => new Date().toISOString().slice(0, 10))
   const [valorPago, setValorPago] = useState<number>(valorSugerido)
   const [comprovante, setComprovante] = useState<File | null>(null)
   const [observacoes, setObservacoes] = useState('')
   const [lancarDespesaFinanceiro, setLancarDespesaFinanceiro] = useState(true)
   const [salvando, setSalvando] = useState(false)
+
+  // Atualizar os campos quando uma nova multa for selecionada
+  React.useEffect(() => {
+    if (fine) {
+      const sugerido = fine.valor_final || fine.valor_original || 130.16
+      setValorPago(sugerido)
+      setDataPagamento(new Date().toISOString().slice(0, 10))
+      setObservacoes('')
+      setComprovante(null)
+      setLancarDespesaFinanceiro(true)
+    }
+  }, [fine])
+
+  if (!fine) return null
 
   const handleSalvar = async () => {
     if (!dataPagamento) {
