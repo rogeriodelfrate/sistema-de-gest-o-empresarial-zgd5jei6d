@@ -2,11 +2,12 @@ import React, { useRef, useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Eraser, Check, X, PenTool } from 'lucide-react'
 
-interface SignatureCanvasModalProps {
+export interface SignatureCanvasModalProps {
   open: boolean
-  title: string
+  title?: string
   signerRole: 'tecnico' | 'cliente'
   defaultSignerName?: string
+  initialSignerName?: string
   initialDataUrl?: string
   onSave: (dataUrl: string, signerName?: string) => void
   onClose: () => void
@@ -17,24 +18,32 @@ export default function SignatureCanvasModal({
   title,
   signerRole,
   defaultSignerName = '',
+  initialSignerName = '',
   initialDataUrl,
   onSave,
   onClose,
 }: SignatureCanvasModalProps) {
+  const effectiveInitialName = initialSignerName || defaultSignerName || ''
+  const effectiveTitle =
+    title ||
+    (signerRole === 'tecnico'
+      ? 'Assinatura do Técnico Responsável'
+      : 'Assinatura do Cliente / Solicitante')
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [isDrawing, setIsDrawing] = useState(false)
   const [hasDrawn, setHasDrawn] = useState(false)
-  const [signerName, setSignerName] = useState(defaultSignerName)
+  const [signerName, setSignerName] = useState(effectiveInitialName)
 
   useEffect(() => {
     if (open) {
-      setSignerName(defaultSignerName)
+      setSignerName(effectiveInitialName)
       setHasDrawn(Boolean(initialDataUrl))
       setTimeout(() => {
         initCanvas()
       }, 100)
     }
-  }, [open, defaultSignerName, initialDataUrl])
+  }, [open, effectiveInitialName, initialDataUrl])
 
   const initCanvas = () => {
     const canvas = canvasRef.current
@@ -183,7 +192,7 @@ export default function SignatureCanvasModal({
               <PenTool className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold tracking-tight text-white">{title}</h3>
+              <h3 className="text-sm font-bold tracking-tight text-white">{effectiveTitle}</h3>
               <p className="text-[11px] text-blue-200">
                 {signerRole === 'tecnico'
                   ? 'Assinatura do Técnico Responsável na tela do celular'

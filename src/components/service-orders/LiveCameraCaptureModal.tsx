@@ -5,16 +5,18 @@ import { Camera, RefreshCw, Check, X, MapPin, AlertTriangle } from 'lucide-react
 import { captureCurrentCoordinates, GeoLocationResult } from '@/services/timeClockService'
 import { useToast } from '@/hooks/use-toast'
 
-interface LiveCameraCaptureModalProps {
+export interface LiveCameraCaptureModalProps {
   open: boolean
-  onCapture: (photoDataUrl: string, geo?: GeoLocationResult, timestamp?: string) => void
   onClose: () => void
+  onCapture: (photoDataUrl: string, geo?: GeoLocationResult, timestamp?: string) => void
+  title?: string
 }
 
 export default function LiveCameraCaptureModal({
   open,
   onCapture,
   onClose,
+  title = 'Foto ao Vivo da OS (Câmera do Celular)',
 }: LiveCameraCaptureModalProps) {
   const { toast } = useToast()
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -286,9 +288,7 @@ export default function LiveCameraCaptureModal({
               <Camera className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold tracking-tight text-white">
-                Foto ao Vivo da OS (Câmera do Celular)
-              </h3>
+              <h3 className="text-sm font-bold tracking-tight text-white">{title}</h3>
               <p className="text-[11px] text-blue-200">
                 Captura obrigatória em campo com registro de GPS
               </p>

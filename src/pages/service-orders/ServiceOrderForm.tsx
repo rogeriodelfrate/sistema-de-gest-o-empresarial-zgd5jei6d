@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
+import { useToast } from '@/hooks/use-toast'
 import {
   CustomerModel,
   ProductModel,
@@ -32,6 +33,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
 import {
   ArrowLeft,
   Save,
@@ -576,12 +584,12 @@ export default function ServiceOrderForm() {
   // Manipulação de fotos (Câmera ao vivo OU Galeria de fotos)
   const handleCaptureLivePhoto = (
     dataUrl: string,
-    gps?: { latitude?: number; longitude?: number; addressText?: string },
+    gps?: { latitude?: number; longitude?: number; addressText?: string; withoutGeo?: boolean },
     capturedTime?: string,
   ) => {
     setFotoUrl(dataUrl)
     setFotoTimestamp(capturedTime || new Date().toLocaleString('pt-BR'))
-    if (gps && !gps.withoutGeo) {
+    if (gps && !gps.withoutGeo && (gps.latitude || gps.addressText)) {
       setFotoGpsTexto(
         gps.addressText || `${gps.latitude?.toFixed(5)}, ${gps.longitude?.toFixed(5)}`,
       )
@@ -2259,6 +2267,135 @@ export default function ServiceOrderForm() {
           </Card>
         )}
 
+        {/* ======================================================== */}
+        {/* SEÇÃO DE ASSINATURA NA TELA (TÉCNICO E CLIENTE)         */}
+        {/* ======================================================== */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50">
+            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <PenTool className="h-4 w-4 text-blue-900" />
+              Assinaturas Digitais na Tela (Técnico e Cliente)
+            </CardTitle>
+            <span className="text-[11px] text-slate-500">
+              Coleta de assinaturas na tela do dispositivo touch/celular para o encerramento da OS e
+              documento impresso.
+            </span>
+          </CardHeader>
+          <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* LADO TÉCNICO */}
+            <div className="p-3 border rounded-lg bg-slate-50/60 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-800">
+                    Assinatura do Técnico Responsável
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    {assinaturaTecnicoData
+                      ? `Assinado em ${assinaturaTecnicoData}`
+                      : 'Pendente de assinatura'}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleOpenSignatureModal('tecnico')}
+                  className="h-8 text-xs bg-white text-blue-900 border-blue-200 hover:bg-blue-50"
+                >
+                  <PenTool className="h-3.5 w-3.5 mr-1" />
+                  {assinaturaTecnico ? 'Reassinar na Tela' : 'Assinar na Tela'}
+                </Button>
+              </div>
+
+              {assinaturaTecnico ? (
+                <div className="bg-white border rounded-md p-2 flex flex-col items-center justify-center relative">
+                  <img
+                    src={assinaturaTecnico}
+                    alt="Assinatura do Técnico"
+                    className="max-h-24 object-contain"
+                  />
+                  <div className="w-full flex justify-end mt-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setAssinaturaTecnico('')
+                        setAssinaturaTecnicoData('')
+                      }}
+                      className="text-[11px] text-rose-600 hover:text-rose-700 h-6 px-2"
+                    >
+                      <Trash2 className="h-3 w-3 mr-1" /> Limpar
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="h-24 bg-white border border-dashed rounded-md flex items-center justify-center text-xs text-slate-400">
+                  Nenhuma assinatura registrada
+                </div>
+              )}
+            </div>
+
+            {/* LADO CLIENTE */}
+            <div className="p-3 border rounded-lg bg-slate-50/60 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-800">Termo de Aceite do Cliente</h4>
+                  <p className="text-[11px] text-slate-500">
+                    {assinaturaClienteData
+                      ? `${assinaturaClienteNome || 'Cliente'} em ${assinaturaClienteData}`
+                      : 'Pendente de assinatura'}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleOpenSignatureModal('cliente')}
+                  className="h-8 text-xs bg-white text-teal-800 border-teal-200 hover:bg-teal-50"
+                >
+                  <PenTool className="h-3.5 w-3.5 mr-1" />
+                  {assinaturaCliente ? 'Reassinar na Tela' : 'Coletar Aceite'}
+                </Button>
+              </div>
+
+              {assinaturaCliente ? (
+                <div className="bg-white border rounded-md p-2 flex flex-col items-center justify-center relative">
+                  <img
+                    src={assinaturaCliente}
+                    alt="Assinatura do Cliente"
+                    className="max-h-24 object-contain"
+                  />
+                  {assinaturaClienteNome && (
+                    <span className="text-xs font-semibold text-slate-700 mt-1">
+                      {assinaturaClienteNome}
+                    </span>
+                  )}
+                  <div className="w-full flex justify-end mt-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setAssinaturaCliente('')
+                        setAssinaturaClienteNome('')
+                        setAssinaturaClienteData('')
+                      }}
+                      className="text-[11px] text-rose-600 hover:text-rose-700 h-6 px-2"
+                    >
+                      <Trash2 className="h-3 w-3 mr-1" /> Limpar
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="h-24 bg-white border border-dashed rounded-md flex items-center justify-center text-xs text-slate-400">
+                  Nenhum aceite registrado
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Barra Inferior de Ações */}
         <div className="flex items-center justify-end gap-3 pt-2">
           <Link to="/ordens-servico">
@@ -2546,6 +2683,30 @@ export default function ServiceOrderForm() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Modal de Câmera ao Vivo com Georreferenciamento e Câmera Traseira */}
+      <LiveCameraCaptureModal
+        open={cameraModalOpen}
+        onClose={() => setCameraModalOpen(false)}
+        onCapture={handleCaptureLivePhoto}
+        title="Capturar Foto da Ordem de Serviço"
+      />
+
+      {/* Modal de Assinatura na Tela com Pointer Events */}
+      <SignatureCanvasModal
+        open={signatureModalOpen}
+        onClose={() => setSignatureModalOpen(false)}
+        signerRole={activeSignerRole}
+        initialSignerName={
+          activeSignerRole === 'cliente'
+            ? assinaturaClienteNome || customers.find((c) => c.id === cliente)?.nome_razao || ''
+            : usersList.find((u) => u.id === responsavel)?.name ||
+              employeesList.find((e) => e.user === responsavel || e.id === responsavel)?.nome ||
+              user?.name ||
+              ''
+        }
+        onSave={handleSaveSignature}
+      />
     </div>
   )
 }

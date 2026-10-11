@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-144',
+    version: 'v0.0.144',
+    date: '22/10/2026',
+    title:
+      'Fechamento Oficial v0.0.144: Estabilização de Tipagem da OS, Assinatura em Tela, Câmera com GPS e Sincronização Total PWA Mobile',
+    conclusion:
+      'Fechamento e consolidação oficial da v0.0.144: 1) Estabilização de tipagem e compilação TypeScript em LiveCameraCaptureModal (unificação de interfaces, suporte a prop title e preview nativo/stream) e SignatureCanvasModal (suporte a initialSignerName, title e pointer events no celular); 2) Preservação integral dos recursos operacionais da OS (foto de campo via câmera ao vivo com GPS e fallback para galeria de fotos, assinatura em canvas com toque para técnico e cliente/recebedor, e remoção do campo de veículo da OS); 3) Sincronização completa de versão em todos os pontos do ecossistema PWA mobile (public/sw.js, public/sw-0.0.144.js, index.html com auto-cura e cache-busting, public/version.json e src/lib/pwa-register.ts); 4) Validação integral do pipeline QA com compilação e build limpos.',
+    category: 'operacional',
+  },
+  {
     id: 'v0-0-140',
     version: 'v0.0.140',
     date: '22/10/2026',
@@ -539,4 +549,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '22 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.140'
+export const CURRENT_BUILD_VERSION = 'v0.0.144'
