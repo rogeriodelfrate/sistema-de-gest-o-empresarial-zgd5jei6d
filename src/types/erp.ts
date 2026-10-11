@@ -359,7 +359,7 @@ export interface EmployeeModel extends RecordModel {
   foto?: string
   email?: string
   telefone?: string
-  tipo_contrato?: 'CLT' | 'PJ' | 'Estágio' | 'Terceirizado'
+  tipo_contrato?: 'CLT' | 'PJ' | 'Estágio' | 'Terceirizado' | 'Contratado'
   salario_base?: number
   jornada_semanal?: number
   horario_trabalho?: string
@@ -1103,6 +1103,7 @@ export interface ServiceOrderModel extends RecordModel {
   status_conclusao?: OSStatusConclusao
   pendencias_descricao?: string
   proposta_origem?: string
+  custo_atendimento?: number
   expand?: {
     cliente?: CustomerModel
     responsavel?: { name?: string; email?: string }

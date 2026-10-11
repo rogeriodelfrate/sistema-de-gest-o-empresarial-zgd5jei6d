@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T16:07:23.114Z",
+  "generatedAt": "2026-10-11T19:05:37.748Z",
   "collections": [
     {
       "name": "users",
@@ -1527,6 +1527,12 @@
           "required": false,
           "system": false,
           "collectionRef": "proposals"
+        },
+        {
+          "name": "custo_atendimento",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -2969,7 +2975,7 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["CLT", "PJ", "Estágio", "Terceirizado"]
+          "selectValues": ["CLT", "PJ", "Estágio", "Terceirizado", "Contratado"]
         },
         {
           "name": "salario_base",

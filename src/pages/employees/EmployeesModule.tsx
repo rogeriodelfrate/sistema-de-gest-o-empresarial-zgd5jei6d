@@ -256,7 +256,7 @@ export default function EmployeesModule() {
     rg: string
     email: string
     telefone: string
-    tipo_contrato: 'CLT' | 'PJ' | 'Estágio' | 'Terceirizado'
+    tipo_contrato: 'CLT' | 'PJ' | 'Estágio' | 'Terceirizado' | 'Contratado'
     salario_base: number
     jornada_semanal: number
     horario_trabalho: string
@@ -1631,7 +1631,14 @@ export default function EmployeesModule() {
                           {/* Férias CLT e Benefícios */}
                           <td className="px-4 py-3">
                             <div className="space-y-1">
-                              {vacationCalc && !isDesligado ? (
+                              {emp.tipo_contrato === 'Contratado' ? (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] bg-amber-50 text-amber-800 border-amber-300"
+                                >
+                                  Regime Livre / Prestador Terceirizado — sem vínculo CLT
+                                </Badge>
+                              ) : vacationCalc && !isDesligado ? (
                                 <div className="flex items-center gap-1.5">
                                   <Palmtree className="h-3.5 w-3.5 text-amber-600 shrink-0" />
                                   <span className="text-[11px] font-medium text-slate-700">
@@ -1795,7 +1802,7 @@ export default function EmployeesModule() {
                               )}
 
                               {/* Requisito 9: Botão de Férias */}
-                              {canEditEmployees && (
+                              {canEditEmployees && emp.tipo_contrato !== 'Contratado' && (
                                 <Button
                                   variant="outline"
                                   size="sm"
@@ -2236,7 +2243,28 @@ export default function EmployeesModule() {
                 <Label className="text-xs font-semibold text-slate-700">Tipo de Contrato</Label>
                 <Select
                   value={empForm.tipo_contrato}
-                  onValueChange={(val: any) => setEmpForm({ ...empForm, tipo_contrato: val })}
+                  onValueChange={(val: any) => {
+                    if (val === 'Contratado') {
+                      const escalaLivre: EscalaSemanal = {
+                        domingo: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+                        segunda: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+                        terca: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+                        quarta: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+                        quinta: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+                        sexta: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+                        sabado: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+                        tipo_regime: 'livre',
+                      }
+                      setEmpForm((prev) => ({
+                        ...prev,
+                        tipo_contrato: val,
+                        escala_semanal: escalaLivre,
+                        jornada_semanal: 0,
+                      }))
+                    } else {
+                      setEmpForm((prev) => ({ ...prev, tipo_contrato: val }))
+                    }
+                  }}
                 >
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue />
@@ -2246,6 +2274,9 @@ export default function EmployeesModule() {
                     <SelectItem value="PJ">PJ</SelectItem>
                     <SelectItem value="Estágio">Estágio</SelectItem>
                     <SelectItem value="Terceirizado">Terceirizado</SelectItem>
+                    <SelectItem value="Contratado">
+                      Contratado (Empreitada / Terceirizado)
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -2279,35 +2310,48 @@ export default function EmployeesModule() {
             </div>
 
             {/* SEÇÃO DE ESCALA SEMANAL POR FUNCIONÁRIO (Ponto & Jornada MTE 671) */}
-            <div className="p-3 bg-teal-50/40 rounded-lg border border-teal-200/70 space-y-3">
-              <EscalaSemanalEditor
-                value={empForm.escala_semanal}
-                onChange={(novaEscala) => {
-                  const summary = calculateEscalaTotalHoras(novaEscala)
-                  // Atualiza a escala e sincroniza a carga horária semanal e descrição
-                  let horasArred = Math.round(summary.minutosSemanais / 60)
-                  if (
-                    novaEscala.tipo_regime === '12x36_dia' ||
-                    novaEscala.tipo_regime === '12x36_noite'
-                  ) {
-                    horasArred = 42
-                  } else if (novaEscala.tipo_regime === '4x3_plantao') {
-                    horasArred = 48
-                  } else if (novaEscala.tipo_regime === 'livre') {
-                    horasArred = 0
-                  }
-
-                  setEmpForm((prev) => {
-                    return {
-                      ...prev,
-                      escala_semanal: novaEscala,
-                      jornada_semanal: horasArred || prev.jornada_semanal,
+            {empForm.tipo_contrato === 'Contratado' ? (
+              <div className="p-3 bg-amber-50/70 rounded-lg border border-amber-300 text-xs text-amber-900 space-y-1">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <Badge className="bg-amber-600 text-white text-[10px]">Regime Livre</Badge>
+                  <span>Prestador Terceirizado — sem escala / sem vínculo CLT</span>
+                </div>
+                <p className="text-[11px] text-amber-800">
+                  Colaboradores cadastrados como Contratado têm escala livre forçada, não acumulam
+                  banco de horas e não geram previsão de jornada.
+                </p>
+              </div>
+            ) : (
+              <div className="p-3 bg-teal-50/40 rounded-lg border border-teal-200/70 space-y-3">
+                <EscalaSemanalEditor
+                  value={empForm.escala_semanal}
+                  onChange={(novaEscala) => {
+                    const summary = calculateEscalaTotalHoras(novaEscala)
+                    // Atualiza a escala e sincroniza a carga horária semanal e descrição
+                    let horasArred = Math.round(summary.minutosSemanais / 60)
+                    if (
+                      novaEscala.tipo_regime === '12x36_dia' ||
+                      novaEscala.tipo_regime === '12x36_noite'
+                    ) {
+                      horasArred = 42
+                    } else if (novaEscala.tipo_regime === '4x3_plantao') {
+                      horasArred = 48
+                    } else if (novaEscala.tipo_regime === 'livre') {
+                      horasArred = 0
                     }
-                  })
-                }}
-                showCardWrapper={false}
-              />
-            </div>
+
+                    setEmpForm((prev) => {
+                      return {
+                        ...prev,
+                        escala_semanal: novaEscala,
+                        jornada_semanal: horasArred || prev.jornada_semanal,
+                      }
+                    })
+                  }}
+                  showCardWrapper={false}
+                />
+              </div>
+            )}
 
             {/* SEÇÃO DE BENEFÍCIOS (Requisito 10) */}
             <div className="p-3 bg-blue-50/40 rounded-lg border border-blue-200/60 space-y-3">
@@ -3173,8 +3217,15 @@ export default function EmployeesModule() {
               <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider text-slate-500">
                 <Palmtree className="h-3.5 w-3.5 text-amber-700" /> Histórico de Férias
               </h4>
-              {selectedEmpForDetails?.historico_ferias &&
-              selectedEmpForDetails.historico_ferias.length > 0 ? (
+              {selectedEmpForDetails?.tipo_contrato === 'Contratado' ? (
+                <div className="p-3 bg-amber-50/70 rounded-lg border border-amber-300 text-xs text-amber-900 flex items-center gap-2">
+                  <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300">
+                    Regime Livre / Prestador Terceirizado — sem vínculo CLT
+                  </Badge>
+                  <span>Não aplicável a Contratado (sem férias nem banco de horas CLT).</span>
+                </div>
+              ) : selectedEmpForDetails?.historico_ferias &&
+                selectedEmpForDetails.historico_ferias.length > 0 ? (
                 <div className="space-y-2">
                   {selectedEmpForDetails.historico_ferias.map((fer, idx) => (
                     <div
