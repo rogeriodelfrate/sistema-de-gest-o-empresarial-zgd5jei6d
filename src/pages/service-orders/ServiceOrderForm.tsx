@@ -748,9 +748,11 @@ export default function ServiceOrderForm() {
     const dataAtual = agora.toISOString().slice(0, 10)
     const horaAtual = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 
+    // O valor previamente informado ou indicado pelo técnico PREVALECE;
+    // preenche automaticamente com o momento atual apenas como sugestão se vazio.
     if (!dataFimReal) setDataFimReal(dataAtual)
     if (!horaFimReal) setHoraFimReal(horaAtual)
-    if (!dataConclusao) setDataConclusao(dataAtual)
+    if (!dataConclusao) setDataConclusao(dataFimReal || dataAtual)
 
     setConcluirModalOpen(false)
     toast({
@@ -801,10 +803,10 @@ export default function ServiceOrderForm() {
         data_abertura: dataAbertura || undefined,
         data_conclusao:
           status === 'Concluida'
-            ? dataConclusao || new Date().toISOString().slice(0, 10)
+            ? dataFimReal || dataConclusao || new Date().toISOString().slice(0, 10)
             : dataConclusao || undefined,
         total: totalOS,
-        // Compatibilidade legada com hora_inicio e hora_fim
+        // Compatibilidade legada com hora_inicio e hora_fim (prevalece indicação real do técnico)
         hora_inicio: horaInicioReal || horarioInicioPrevisto || undefined,
         hora_fim: horaFimReal || horarioConclusaoPrevisto || undefined,
         foto_url: fotoUrl,
@@ -1492,26 +1494,73 @@ export default function ServiceOrderForm() {
               </div>
             </div>
 
-            {/* Visualização dos registros de data/hora reais gravados */}
+            {/* Visualização e Ajuste Editável dos registros de data/hora reais gravados */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 bg-emerald-50/50 border border-emerald-200 rounded-md">
-                <span className="text-[10px] font-bold text-emerald-800 uppercase block">
-                  Início Real Gravado
-                </span>
-                <span className="text-xs font-mono font-bold text-emerald-950 block mt-0.5">
-                  {dataIncioReal
-                    ? `${dataIncioReal} às ${horaInicioReal || '--:--'}`
-                    : 'Não iniciado'}
-                </span>
+              <div className="p-3 bg-emerald-50/50 border border-emerald-200 rounded-md space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold text-emerald-800 uppercase block">
+                    Início Real Gravado
+                  </span>
+                  <span className="text-[11px] font-mono font-semibold text-emerald-950">
+                    {dataIncioReal
+                      ? `${dataIncioReal} às ${horaInicioReal || '--:--'}`
+                      : 'Não iniciado'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-emerald-100">
+                  <div>
+                    <Label className="text-[10px] text-emerald-900 font-medium">Data Início</Label>
+                    <Input
+                      type="date"
+                      value={dataIncioReal}
+                      onChange={(e) => setDataInicioReal(e.target.value)}
+                      className="h-7 text-xs bg-white border-emerald-200 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-emerald-900 font-medium">Hora Início</Label>
+                    <Input
+                      type="time"
+                      value={horaInicioReal}
+                      onChange={(e) => setHoraInicioReal(e.target.value)}
+                      className="h-7 text-xs bg-white border-emerald-200 font-mono"
+                    />
+                  </div>
+                </div>
               </div>
 
-              <div className="p-3 bg-blue-50/50 border border-blue-200 rounded-md">
-                <span className="text-[10px] font-bold text-blue-800 uppercase block">
-                  Término Real Gravado
-                </span>
-                <span className="text-xs font-mono font-bold text-blue-950 block mt-0.5">
-                  {dataFimReal ? `${dataFimReal} às ${horaFimReal || '--:--'}` : 'Não finalizado'}
-                </span>
+              <div className="p-3 bg-blue-50/50 border border-blue-200 rounded-md space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold text-blue-800 uppercase block">
+                    Término Real Gravado
+                  </span>
+                  <span className="text-[11px] font-mono font-semibold text-blue-950">
+                    {dataFimReal ? `${dataFimReal} às ${horaFimReal || '--:--'}` : 'Não finalizado'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-blue-100">
+                  <div>
+                    <Label className="text-[10px] text-blue-900 font-medium">Data Término</Label>
+                    <Input
+                      type="date"
+                      value={dataFimReal}
+                      onChange={(e) => {
+                        setDataFimReal(e.target.value)
+                        if (!dataConclusao) setDataConclusao(e.target.value)
+                      }}
+                      className="h-7 text-xs bg-white border-blue-200 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] text-blue-900 font-medium">Hora Término</Label>
+                    <Input
+                      type="time"
+                      value={horaFimReal}
+                      onChange={(e) => setHoraFimReal(e.target.value)}
+                      className="h-7 text-xs bg-white border-blue-200 font-mono"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -2550,6 +2599,44 @@ export default function ServiceOrderForm() {
           </DialogHeader>
 
           <div className="space-y-4 py-2 text-xs">
+            {/* Conferência e ajuste do término real indicado pelo técnico */}
+            <div className="p-3 bg-blue-50/60 rounded-md border border-blue-200 space-y-2">
+              <span className="text-[11px] font-bold text-blue-950 flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-blue-900" />
+                Data e Horário do Término Real da Atividade
+              </span>
+              <p className="text-[10px] text-blue-800">
+                Confira ou ajuste o encerramento efetivo do serviço. Esse horário prevalecerá na OS
+                e no documento impresso.
+              </p>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <div>
+                  <Label className="text-[10px] text-slate-700 font-medium">Data Término *</Label>
+                  <Input
+                    type="date"
+                    value={dataFimReal || new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => {
+                      setDataFimReal(e.target.value)
+                      setDataConclusao(e.target.value)
+                    }}
+                    className="h-8 text-xs bg-white font-mono"
+                  />
+                </div>
+                <div>
+                  <Label className="text-[10px] text-slate-700 font-medium">Hora Término *</Label>
+                  <Input
+                    type="time"
+                    value={
+                      horaFimReal ||
+                      new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+                    }
+                    onChange={(e) => setHoraFimReal(e.target.value)}
+                    className="h-8 text-xs bg-white font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
             {/* Caixa de seleção com as opções: "Concluído sem pendências" e "Concluído com pendências" */}
             <div className="space-y-1.5">
               <Label className="font-semibold text-slate-700">Status de Conclusão *</Label>
@@ -2614,6 +2701,14 @@ export default function ServiceOrderForm() {
           total: totalOS,
           hora_inicio: horaInicioReal || horarioInicioPrevisto,
           hora_fim: horaFimReal || horarioConclusaoPrevisto,
+          foto_url: fotoUrl,
+          foto_gps_texto: fotoGpsTexto,
+          foto_timestamp: fotoTimestamp,
+          assinatura_tecnico: assinaturaTecnico,
+          assinatura_tecnico_data: assinaturaTecnicoData,
+          assinatura_cliente: assinaturaCliente,
+          assinatura_cliente_nome: assinaturaClienteNome,
+          assinatura_cliente_data: assinaturaClienteData,
           veiculo_utilizado: veiculoUtilizado,
           numero_serie_instalado: itensSerie.map((s) => `${s.item}: ${s.numero_serie}`).join(' | '),
           data_inicio_prevista: dataIncioPrevista,

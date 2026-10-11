@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-145',
+    version: 'v0.0.145',
+    date: '22/10/2026',
+    title:
+      'Fechamento Oficial v0.0.145: Evidências na Prévia/Impressão da OS e Horário de Término Real Editável',
+    conclusion:
+      'Fechamento e consolidação oficial da v0.0.145: 1) Resolução do Bug 1 — Fotos registradas em tempo real com GPS e assinaturas na tela (técnico e cliente/aceite) agora são repassadas fielmente do estado do formulário para o ServiceOrderPreviewDialog no ServiceOrderForm e contam com estilização de impressão robusta (@media print, inline printColorAdjust, breakInside avoid e max-h-[85px]) em ServiceOrderDocumentLayout; 2) Resolução do Bug 2 — Data e Horário de Término Real tornados editáveis e conferíveis diretamente pelo técnico tanto no bloco de execução quanto no diálogo de conclusão da atividade, garantindo a prevalência do horário indicado sobre o momento do fechamento modal (sem sobrescrever com new Date()); 3) Atualização do layout impresso da OS para priorizar data_fim_real e hora_fim_real gravados; 4) Sincronização rigorosa da versão v0.0.145 em package.json, public/sw.js, public/sw-0.0.145.js, index.html, public/version.json e src/lib/pwa-register.ts.',
+    category: 'operacional',
+  },
+  {
     id: 'v0-0-144',
     version: 'v0.0.144',
     date: '22/10/2026',
@@ -549,4 +559,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '22 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.144'
+export const CURRENT_BUILD_VERSION = 'v0.0.145'
