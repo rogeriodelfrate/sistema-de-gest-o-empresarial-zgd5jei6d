@@ -1067,7 +1067,10 @@ export default function EmployeesModule() {
     setEditingFeriasItem({
       item,
       employeeId,
-      newStatus: item.status,
+      newStatus:
+        item.status === 'Programada' || item.status === 'Concedida' || item.status === 'Cancelada'
+          ? item.status
+          : 'Programada',
     })
     setFeriasStatusDialogOpen(true)
   }

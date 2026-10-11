@@ -1,4 +1,4 @@
-import { pb } from '@/lib/pocketbase/client'
+import pb from '@/lib/pocketbase/client'
 import { ProposalModel, CustomerModel, ProductModel } from '@/types/erp'
 import { getNextProposalNumber } from '@/services/proposalNumberService'
 import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'

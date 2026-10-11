@@ -65,10 +65,15 @@ export function DpFeriasTab({ employees, canManage, onEmployeeUpdated }: DpFeria
     // Pré-calcular períodos aquisitivo e concessivo pela admissão
     if (emp.data_admissao) {
       const calc = calculateCltVacation(emp.data_admissao)
-      setPeriodoAquisitivo(
-        `${formatDate(calc.periodoAquisitivoAtual.inicio)} a ${formatDate(calc.periodoAquisitivoAtual.fim)}`,
-      )
-      setPeriodoConcessivoLimite(formatDate(calc.limiteConcessivoAtual))
+      if (calc) {
+        setPeriodoAquisitivo(
+          `${formatDate(calc.periodoAquisitivoInicio)} a ${formatDate(calc.periodoAquisitivoFim)}`,
+        )
+        setPeriodoConcessivoLimite(formatDate(calc.prazoLimiteGozo))
+      } else {
+        setPeriodoAquisitivo('')
+        setPeriodoConcessivoLimite('')
+      }
     } else {
       setPeriodoAquisitivo('')
       setPeriodoConcessivoLimite('')
@@ -206,21 +211,21 @@ export function DpFeriasTab({ employees, canManage, onEmployeeUpdated }: DpFeria
                     </span>
                   </div>
 
-                  {cltCalc?.emRiscoDobra ? (
+                  {cltCalc?.isVencido ? (
                     <Badge className="bg-rose-600 text-white text-[10px] shrink-0 font-bold flex items-center gap-1 animate-pulse">
                       <AlertTriangle className="h-3 w-3" />
                       Risco Dobra CLT
                     </Badge>
-                  ) : cltCalc?.periodoVencido ? (
+                  ) : cltCalc?.isAlertaProximo ? (
                     <Badge className="bg-amber-600 text-white text-[10px] shrink-0 font-bold">
-                      Aquisitivo Completo
+                      Prazo Próximo ({cltCalc.diasRestantesParaLimite}d)
                     </Badge>
                   ) : (
                     <Badge
                       variant="outline"
                       className="bg-emerald-50 text-emerald-800 border-emerald-300 text-[10px]"
                     >
-                      Em Aquisição
+                      Em Aquisição ({cltCalc?.periodosCompletados || 0} comp.)
                     </Badge>
                   )}
                 </div>
@@ -231,18 +236,18 @@ export function DpFeriasTab({ employees, canManage, onEmployeeUpdated }: DpFeria
                     <div className="flex justify-between">
                       <span className="text-slate-500">Aquisitivo Atual:</span>
                       <strong className="text-slate-800 font-mono">
-                        {formatDate(cltCalc.periodoAquisitivoAtual.inicio)} a{' '}
-                        {formatDate(cltCalc.periodoAquisitivoAtual.fim)}
+                        {formatDate(cltCalc.periodoAquisitivoInicio)} a{' '}
+                        {formatDate(cltCalc.periodoAquisitivoFim)}
                       </strong>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-500">Limite Concessivo:</span>
                       <strong
                         className={`font-mono ${
-                          cltCalc.emRiscoDobra ? 'text-rose-700 font-bold' : 'text-slate-800'
+                          cltCalc.isVencido ? 'text-rose-700 font-bold' : 'text-slate-800'
                         }`}
                       >
-                        {formatDate(cltCalc.limiteConcessivoAtual)}
+                        {formatDate(cltCalc.prazoLimiteGozo)}
                       </strong>
                     </div>
                   </div>

@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-127',
+    version: 'v0.0.127',
+    title: 'Fechamento Oficial da Entrega DP / RH — Rota Central /dp-rh e Build Sincronizado',
+    conclusion:
+      'Fechamento e estabilização completa do módulo Departamento Pessoal & RH: correção de import do cliente PocketBase no serviço de ações do assistente, alinhamento dos tipos de férias CLT (cálculo de limites e prazos), implementação da página central DpRhPage (com abas de DP Operacional e RH Estratégico, incluindo catálogo de benefícios do RH), registro da rota /dp-rh no App.tsx e sincronização de versão 0.0.127.',
+    date: '2026-10-18',
+    category: 'Departamento Pessoal & RH',
+  },
+  {
     id: 'v0-0-124',
     version: 'v0.0.124',
     title: 'Módulo DP / RH: Departamento Pessoal, Recursos Humanos e Área do Colaborador',
@@ -443,5 +452,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '15 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.124'
+export const LAST_DELIVERY_UPDATE = '18 de outubro de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.127'

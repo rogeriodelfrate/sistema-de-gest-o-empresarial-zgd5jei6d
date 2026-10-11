@@ -63,6 +63,7 @@ import CostCenters from '@/pages/financial/CostCenters'
 import InboundInvoicesModule from '@/pages/financial/InboundInvoicesModule'
 import SerialNumbersModule from '@/pages/inventory/SerialNumbersModule'
 import PontoJornadaPage from '@/pages/ponto/PontoJornadaPage'
+import DpRhPage from '@/pages/dprh/DpRhPage'
 
 export default function App() {
   return (
@@ -288,6 +289,14 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredModule="ponto_jornada" requiredAction="consultar">
                     <PontoJornadaPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/dp-rh"
+                element={
+                  <ProtectedRoute requiredModule="funcionarios" requiredAction="consultar">
+                    <DpRhPage />
                   </ProtectedRoute>
                 }
               />
