@@ -1,0 +1,500 @@
+import React, { useState, useEffect } from 'react'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
+} from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
+import {
+  ProjectModel,
+  ProjectStatus,
+  CustomerModel,
+  ProposalModel,
+  ServiceOrderModel,
+  UserModel,
+} from '@/types/erp'
+import { createProject, updateProject } from '@/services/projectCostService'
+import pb from '@/lib/pocketbase/client'
+import { useToast } from '@/hooks/use-toast'
+import { useAuth } from '@/contexts/AuthContext'
+import { Building2, Loader2, Calendar, DollarSign, UserCheck, FileText, Wrench } from 'lucide-react'
+
+interface ProjectFormDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  projectToEdit?: ProjectModel | null
+  onSaved: (project: ProjectModel) => void
+}
+
+export function ProjectFormDialog({
+  open,
+  onOpenChange,
+  projectToEdit,
+  onSaved,
+}: ProjectFormDialogProps) {
+  const { user } = useAuth()
+  const { toast } = useToast()
+
+  const [saving, setSaving] = useState(false)
+  const [nome, setNome] = useState('')
+  const [codigo, setCodigo] = useState('')
+  const [descricao, setDescricao] = useState('')
+  const [cliente, setCliente] = useState('')
+  const [status, setStatus] = useState<ProjectStatus>('planejamento')
+  const [dataInicioPrevista, setDataInicioPrevista] = useState('')
+  const [dataFimPrevista, setDataFimPrevista] = useState('')
+  const [dataInicioReal, setDataInicioReal] = useState('')
+  const [dataFimReal, setDataFimReal] = useState('')
+  const [orcamentoPrevisto, setOrcamentoPrevisto] = useState<number | ''>('')
+  const [valorContratado, setValorContratado] = useState<number | ''>('')
+  const [propostaId, setPropostaId] = useState('')
+  const [ordemServicoId, setOrdemServicoId] = useState('')
+  const [responsavelId, setResponsavelId] = useState('')
+  const [observacoes, setObservacoes] = useState('')
+
+  // Listas para seleção
+  const [customers, setCustomers] = useState<CustomerModel[]>([])
+  const [proposals, setProposals] = useState<ProposalModel[]>([])
+  const [serviceOrders, setServiceOrders] = useState<ServiceOrderModel[]>([])
+  const [users, setUsers] = useState<UserModel[]>([])
+
+  useEffect(() => {
+    if (!open) return
+
+    const loadOptions = async () => {
+      try {
+        const [custRes, propRes, osRes, userRes] = await Promise.all([
+          pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
+          pb.collection('proposals').getList<ProposalModel>(1, 50, {
+            sort: '-created',
+            filter: 'status != "Descartada"',
+          }),
+          pb.collection('service_orders').getList<ServiceOrderModel>(1, 50, {
+            sort: '-created',
+            filter: 'status != "Cancelada"',
+          }),
+          pb.collection('users').getFullList<UserModel>({ sort: 'name' }),
+        ])
+        setCustomers(custRes)
+        setProposals(propRes.items)
+        setServiceOrders(osRes.items)
+        setUsers(userRes)
+      } catch (err) {
+        console.warn('Erro ao carregar opções para o projeto:', err)
+      }
+    }
+    loadOptions()
+
+    if (projectToEdit) {
+      setNome(projectToEdit.nome || '')
+      setCodigo(projectToEdit.codigo || '')
+      setDescricao(projectToEdit.descricao || '')
+      setCliente(projectToEdit.cliente || '')
+      setStatus(projectToEdit.status || 'planejamento')
+      setDataInicioPrevista(
+        projectToEdit.data_inicio_prevista ? projectToEdit.data_inicio_prevista.slice(0, 10) : '',
+      )
+      setDataFimPrevista(
+        projectToEdit.data_fim_prevista ? projectToEdit.data_fim_prevista.slice(0, 10) : '',
+      )
+      setDataInicioReal(
+        projectToEdit.data_inicio_real ? projectToEdit.data_inicio_real.slice(0, 10) : '',
+      )
+      setDataFimReal(projectToEdit.data_fim_real ? projectToEdit.data_fim_real.slice(0, 10) : '')
+      setOrcamentoPrevisto(projectToEdit.orcamento_previsto ?? '')
+      setValorContratado(projectToEdit.valor_contratado ?? '')
+      setPropostaId(projectToEdit.proposta || '')
+      setOrdemServicoId(projectToEdit.ordem_servico || '')
+      setResponsavelId(projectToEdit.responsavel || '')
+      setObservacoes(projectToEdit.observacoes || '')
+    } else {
+      setNome('')
+      setCodigo('')
+      setDescricao('')
+      setCliente('')
+      setStatus('planejamento')
+      setDataInicioPrevista(new Date().toISOString().slice(0, 10))
+      setDataFimPrevista('')
+      setDataInicioReal('')
+      setDataFimReal('')
+      setOrcamentoPrevisto('')
+      setValorContratado('')
+      setPropostaId('')
+      setOrdemServicoId('')
+      setResponsavelId(user?.id || '')
+      setObservacoes('')
+    }
+  }, [open, projectToEdit, user])
+
+  // Ao selecionar uma proposta, auto-preencher cliente e valor contratado se vazios
+  const handleSelectProposal = (selectedId: string) => {
+    setPropostaId(selectedId)
+    if (!selectedId) return
+    const matched = proposals.find((p) => p.id === selectedId)
+    if (matched) {
+      if (!cliente && matched.cliente) setCliente(matched.cliente)
+      if (valorContratado === '' && matched.valor) setValorContratado(matched.valor)
+      if (!nome && matched.descricao) setNome(matched.descricao)
+    }
+  }
+
+  // Ao selecionar OS, auto-preencher cliente
+  const handleSelectServiceOrder = (selectedId: string) => {
+    setOrdemServicoId(selectedId)
+    if (!selectedId) return
+    const matched = serviceOrders.find((os) => os.id === selectedId)
+    if (matched) {
+      if (!cliente && matched.cliente) setCliente(matched.cliente)
+      if (!nome && matched.descricao) setNome(matched.descricao)
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!nome.trim()) {
+      toast({
+        title: 'Nome do Projeto Obrigatório',
+        description: 'Informe um nome descritivo para o projeto ou obra.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setSaving(true)
+    try {
+      const payload: Partial<ProjectModel> = {
+        nome: nome.trim(),
+        codigo: codigo.trim() || undefined,
+        descricao: descricao.trim(),
+        cliente: cliente || undefined,
+        status,
+        data_inicio_prevista: dataInicioPrevista || undefined,
+        data_fim_prevista: dataFimPrevista || undefined,
+        data_inicio_real: dataInicioReal || undefined,
+        data_fim_real: dataFimReal || undefined,
+        orcamento_previsto: orcamentoPrevisto === '' ? 0 : Number(orcamentoPrevisto),
+        valor_contratado: valorContratado === '' ? 0 : Number(valorContratado),
+        proposta: propostaId || undefined,
+        ordem_servico: ordemServicoId || undefined,
+        responsavel: responsavelId || undefined,
+        observacoes: observacoes.trim(),
+      }
+
+      let saved: ProjectModel
+      if (projectToEdit) {
+        saved = await updateProject(projectToEdit.id, payload)
+        toast({ title: 'Projeto atualizado com sucesso!' })
+      } else {
+        saved = await createProject(payload, user?.id)
+        toast({ title: 'Projeto criado com sucesso!' })
+      }
+
+      onSaved(saved)
+      onOpenChange(false)
+    } catch (err: any) {
+      console.error('Erro ao salvar projeto:', err)
+      toast({
+        title: 'Erro ao salvar projeto',
+        description: err?.message || 'Verifique os campos e tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <div className="flex items-center gap-2">
+            <div className="p-2 bg-teal-50 text-teal-700 rounded-lg">
+              <Building2 className="h-5 w-5" />
+            </div>
+            <div>
+              <DialogTitle className="text-base font-bold text-slate-900">
+                {projectToEdit ? 'Editar Projeto / Obra' : 'Novo Projeto / Obra'}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-500">
+                Defina o escopo, orçamento de expectativa de custo e valor contratado do projeto.
+              </DialogDescription>
+            </div>
+          </div>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-4 pt-2 text-xs">
+          {/* Identificação Principal */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2 space-y-1">
+              <label className="font-semibold text-slate-700">Nome do Projeto / Obra *</label>
+              <Input
+                placeholder="Ex.: Instalação CFTV Condomínio Solar das Flores"
+                value={nome}
+                onChange={(e) => setNome(e.target.value)}
+                className="h-9 text-xs"
+                required
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700">Código / ID</label>
+              <Input
+                placeholder="Auto (ex.: PRJ-001)"
+                value={codigo}
+                onChange={(e) => setCodigo(e.target.value)}
+                className="h-9 text-xs font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700">Cliente</label>
+              <select
+                value={cliente}
+                onChange={(e) => setCliente(e.target.value)}
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
+              >
+                <option value="">Selecione o Cliente (opcional)...</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nome_razao} {c.documento ? `(${c.documento})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700">Status do Projeto *</label>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as ProjectStatus)}
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
+              >
+                <option value="planejamento">Planejamento</option>
+                <option value="em_andamento">Em Andamento</option>
+                <option value="concluido">Concluído (recebe apontamentos de garantia)</option>
+                <option value="cancelado">Cancelado</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Vínculos Opcionais com Proposta e Ordem de Serviço */}
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-slate-800 text-[11px] uppercase tracking-wider flex items-center gap-1.5">
+                <FileText className="h-3.5 w-3.5 text-teal-600" />
+                Vínculo com Propostas &amp; Ordens de Serviço
+              </span>
+              <span className="text-[10px] text-slate-400">Opcional</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-slate-600 font-medium">Proposta Comercial Vinculada</label>
+                <select
+                  value={propostaId}
+                  onChange={(e) => handleSelectProposal(e.target.value)}
+                  className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs"
+                >
+                  <option value="">Nenhuma proposta vinculada</option>
+                  {proposals.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.numero} - {p.descricao || 'Sem descrição'} (R${' '}
+                      {(p.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-slate-600 font-medium">
+                  Ordem de Serviço (OS) Vinculada
+                </label>
+                <select
+                  value={ordemServicoId}
+                  onChange={(e) => handleSelectServiceOrder(e.target.value)}
+                  className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs"
+                >
+                  <option value="">Nenhuma OS vinculada</option>
+                  {serviceOrders.map((os) => (
+                    <option key={os.id} value={os.id}>
+                      OS #{os.numero} - {os.descricao || 'Sem descrição'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Valores Financeiros: Expectativa (Orçamento Previsto) vs Receita Contratada */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700 flex items-center gap-1">
+                <DollarSign className="h-3.5 w-3.5 text-amber-600" />
+                Orçamento de Custo Previsto (Expectativa R$)
+              </label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="0,00"
+                value={orcamentoPrevisto}
+                onChange={(e) =>
+                  setOrcamentoPrevisto(e.target.value === '' ? '' : Number(e.target.value))
+                }
+                className="h-9 text-xs font-mono font-bold"
+              />
+              <span className="text-[10px] text-slate-400">
+                Teto de gastos esperado para materiais, frete e mão de obra.
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700 flex items-center gap-1">
+                <DollarSign className="h-3.5 w-3.5 text-emerald-600" />
+                Valor Contratado / Receita Total (R$)
+              </label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="0,00"
+                value={valorContratado}
+                onChange={(e) =>
+                  setValorContratado(e.target.value === '' ? '' : Number(e.target.value))
+                }
+                className="h-9 text-xs font-mono font-bold"
+              />
+              <span className="text-[10px] text-slate-400">
+                Preço cobrado do cliente para cálculo de margem e resultado individual.
+              </span>
+            </div>
+          </div>
+
+          {/* Prazos Previstos e Reais */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-md space-y-2">
+              <span className="font-medium text-slate-700 text-[11px] flex items-center gap-1">
+                <Calendar className="h-3 w-3 text-slate-500" /> Prazos Previstos
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] text-slate-500">Início Previsto</label>
+                  <Input
+                    type="date"
+                    value={dataInicioPrevista}
+                    onChange={(e) => setDataInicioPrevista(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-500">Término Previsto</label>
+                  <Input
+                    type="date"
+                    value={dataFimPrevista}
+                    onChange={(e) => setDataFimPrevista(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-md space-y-2">
+              <span className="font-medium text-slate-700 text-[11px] flex items-center gap-1">
+                <Calendar className="h-3 w-3 text-slate-500" /> Execução Real
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] text-slate-500">Início Real</label>
+                  <Input
+                    type="date"
+                    value={dataInicioReal}
+                    onChange={(e) => setDataInicioReal(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-500">Término Real</label>
+                  <Input
+                    type="date"
+                    value={dataFimReal}
+                    onChange={(e) => setDataFimReal(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Responsável & Observações */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700">
+                Responsável / Gestor do Projeto
+              </label>
+              <select
+                value={responsavelId}
+                onChange={(e) => setResponsavelId(e.target.value)}
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
+              >
+                <option value="">Selecione o gestor...</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name || u.email}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700">Descrição Sintética</label>
+              <Input
+                placeholder="Breve descrição dos objetivos ou escopo"
+                value={descricao}
+                onChange={(e) => setDescricao(e.target.value)}
+                className="h-9 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="font-semibold text-slate-700">
+              Observações &amp; Condições Gerais
+            </label>
+            <textarea
+              rows={2}
+              placeholder="Anotações internas, premissas de custo, escopo de atendimento em garantia etc."
+              value={observacoes}
+              onChange={(e) => setObservacoes(e.target.value)}
+              className="w-full rounded-md border border-slate-300 bg-white p-2.5 text-xs"
+            />
+          </div>
+
+          <DialogFooter className="pt-2 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={saving}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              disabled={saving}
+              className="bg-teal-700 hover:bg-teal-800 text-white font-medium"
+            >
+              {saving ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
+              {projectToEdit ? 'Salvar Alterações' : 'Criar Projeto'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

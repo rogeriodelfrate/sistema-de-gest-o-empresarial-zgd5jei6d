@@ -1388,3 +1388,64 @@ export function calculateLocacaoPricing(params: {
     totalContrato: mensalidadeLocacao * mesesContrato + taxaImplantacao,
   }
 }
+
+// -------------------------------------------------------------
+// CONTROLE DE CUSTOS POR PROJETO / OBRA
+// -------------------------------------------------------------
+export type ProjectStatus = 'planejamento' | 'em_andamento' | 'concluido' | 'cancelado'
+
+export interface ProjectModel extends RecordModel {
+  nome: string
+  codigo?: string
+  descricao?: string
+  cliente?: string
+  status: ProjectStatus
+  data_inicio_prevista?: string
+  data_fim_prevista?: string
+  data_inicio_real?: string
+  data_fim_real?: string
+  orcamento_previsto?: number
+  valor_contratado?: number
+  proposta?: string
+  ordem_servico?: string
+  responsavel?: string
+  observacoes?: string
+  expand?: {
+    cliente?: CustomerModel
+    proposta?: ProposalModel
+    ordem_servico?: ServiceOrderModel
+    responsavel?: UserModel
+  }
+}
+
+export type ProjectCostType = 'material_nf' | 'mao_de_obra' | 'outro_direto'
+
+export interface ProjectCostEntryModel extends RecordModel {
+  projeto: string
+  tipo: ProjectCostType
+  descricao: string
+  data: string
+  valor: number
+  categoria?: string
+  // Materiais de NF
+  nota_fiscal?: string
+  item_nf_codigo?: string
+  item_nf_descricao?: string
+  quantidade_alocada?: number
+  unidade_medida?: string
+  valor_unitario?: number
+  // Mão de Obra
+  funcionario?: string
+  unidade_tempo?: 'horas' | 'dias'
+  quantidade_tempo?: number
+  valor_taxa_tempo?: number
+  // Outros e metadados
+  registrado_por?: string
+  observacoes?: string
+  expand?: {
+    projeto?: ProjectModel
+    nota_fiscal?: InboundInvoiceModel
+    funcionario?: EmployeeModel
+    registrado_por?: UserModel
+  }
+}

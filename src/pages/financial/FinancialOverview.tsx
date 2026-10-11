@@ -14,6 +14,8 @@ import {
   ChevronRight,
   ArrowUpRight,
   ArrowDownLeft,
+  Building2,
+  PieChart,
 } from 'lucide-react'
 
 export default function FinancialOverview() {
@@ -114,6 +116,15 @@ export default function FinancialOverview() {
           <Link to="/financeiro/despesas">
             <Button size="sm" variant="outline" className="text-xs border-slate-300">
               <TrendingDown className="mr-1.5 h-3.5 w-3.5" /> Controle de Despesas
+            </Button>
+          </Link>
+          <Link to="/financeiro/projetos">
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs border-teal-300 text-teal-800 bg-teal-50/50 hover:bg-teal-50"
+            >
+              <Building2 className="mr-1.5 h-3.5 w-3.5 text-teal-700" /> Custos de Projetos / Obras
             </Button>
           </Link>
         </div>
@@ -231,6 +242,31 @@ export default function FinancialOverview() {
               </Button>
             </Link>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Banner de Controle de Custos por Projeto & Obra */}
+      <Card className="border-slate-200 bg-white shadow-xs">
+        <CardContent className="p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-3 bg-teal-50 text-teal-700 rounded-lg shrink-0">
+              <Building2 className="h-6 w-6" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Controle de Custos por Projeto &amp; Obras
+              </h3>
+              <p className="text-xs text-slate-500">
+                Acompanhe se os gastos de cada obra estão dentro da expectativa orçada, aloque itens
+                de notas fiscais (total ou parcial), aponte horas trabalhadas e despesas diretas.
+              </p>
+            </div>
+          </div>
+          <Link to="/financeiro/projetos">
+            <Button size="sm" className="bg-teal-700 hover:bg-teal-800 text-white text-xs shrink-0">
+              Acessar Projetos &amp; Obras <ChevronRight className="ml-1 h-3.5 w-3.5" />
+            </Button>
+          </Link>
         </CardContent>
       </Card>
     </div>

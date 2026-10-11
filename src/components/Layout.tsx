@@ -94,6 +94,12 @@ const navItems: NavItem[] = [
     module: 'ponto_jornada',
   },
   { label: 'Financeiro', path: '/financeiro', icon: DollarSign, module: 'financeiro' },
+  {
+    label: 'Projetos & Obras',
+    path: '/financeiro/projetos',
+    icon: Building2,
+    module: 'financeiro',
+  },
   { label: 'Centros de Custo', path: '/centros-custo', icon: PieChart, module: 'financeiro' },
   { label: 'Fiscal (Emissão)', path: '/fiscal', icon: Receipt, module: 'fiscal' },
   {

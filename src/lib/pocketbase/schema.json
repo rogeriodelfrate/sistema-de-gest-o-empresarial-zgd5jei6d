@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T13:25:26.573Z",
+  "generatedAt": "2026-10-11T13:51:08.234Z",
   "collections": [
     {
       "name": "users",
@@ -5940,6 +5940,282 @@
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_cnh_rem_mes ON cnh_monthly_reminders (mes_referencia)"]
+    },
+    {
+      "name": "projects",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "codigo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cliente",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "customers"
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["planejamento", "em_andamento", "concluido", "cancelado"]
+        },
+        {
+          "name": "data_inicio_prevista",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_fim_prevista",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_inicio_real",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_fim_real",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "orcamento_previsto",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_contratado",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proposta",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "proposals"
+        },
+        {
+          "name": "ordem_servico",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "service_orders"
+        },
+        {
+          "name": "responsavel",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_projects_status ON projects (status)",
+        "CREATE INDEX idx_projects_cliente ON projects (cliente)",
+        "CREATE INDEX idx_projects_proposta ON projects (proposta)",
+        "CREATE INDEX idx_projects_created ON projects (created DESC)"
+      ]
+    },
+    {
+      "name": "project_cost_entries",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "projeto",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "projects"
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["material_nf", "mao_de_obra", "outro_direto"]
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "categoria",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nota_fiscal",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "inbound_invoices"
+        },
+        {
+          "name": "item_nf_codigo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "item_nf_descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "quantidade_alocada",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "unidade_medida",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_unitario",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "unidade_tempo",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["horas", "dias"]
+        },
+        {
+          "name": "quantidade_tempo",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_taxa_tempo",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "registrado_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_pce_projeto ON project_cost_entries (projeto)",
+        "CREATE INDEX idx_pce_tipo ON project_cost_entries (tipo)",
+        "CREATE INDEX idx_pce_data ON project_cost_entries (data DESC)",
+        "CREATE INDEX idx_pce_nf ON project_cost_entries (nota_fiscal)",
+        "CREATE INDEX idx_pce_func ON project_cost_entries (funcionario)"
+      ]
     }
   ]
 }

@@ -28,6 +28,7 @@ import {
   RotateCcw,
   History,
   Loader2,
+  Building2,
 } from 'lucide-react'
 
 export default function ExpensesList() {
@@ -199,16 +200,27 @@ export default function ExpensesList() {
             </p>
           </div>
         </div>
-        {hasPermission('financeiro', 'create') && (
-          <Link to="/financeiro/despesas/novo">
+        <div className="flex items-center gap-2">
+          <Link to="/financeiro/projetos">
             <Button
               size="sm"
-              className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
+              variant="outline"
+              className="text-xs border-teal-300 text-teal-800 bg-teal-50/50 hover:bg-teal-50"
             >
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> Nova Despesa
+              <Building2 className="mr-1.5 h-3.5 w-3.5 text-teal-700" /> Custos de Projetos / Obras
             </Button>
           </Link>
-        )}
+          {hasPermission('financeiro', 'create') && (
+            <Link to="/financeiro/despesas/novo">
+              <Button
+                size="sm"
+                className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> Nova Despesa
+              </Button>
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* KPI Cards */}

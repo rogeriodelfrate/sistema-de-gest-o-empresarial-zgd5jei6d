@@ -61,6 +61,8 @@ import FleetModule from '@/pages/fleet/FleetModule'
 import EmployeesModule from '@/pages/employees/EmployeesModule'
 import CostCenters from '@/pages/financial/CostCenters'
 import InboundInvoicesModule from '@/pages/financial/InboundInvoicesModule'
+import { ProjectsList } from '@/pages/financial/projects/ProjectsList'
+import { ProjectDetailView } from '@/pages/financial/projects/ProjectDetailView'
 import SerialNumbersModule from '@/pages/inventory/SerialNumbersModule'
 import PontoJornadaPage from '@/pages/ponto/PontoJornadaPage'
 import DpRhPage from '@/pages/dprh/DpRhPage'
@@ -89,7 +91,6 @@ export default function App() {
             <Route element={<Layout />}>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
-
               {/* Clientes */}
               <Route
                 path="/clientes"
@@ -115,7 +116,6 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-
               {/* Produtos & Serviços */}
               <Route
                 path="/produtos-servicos"
@@ -177,7 +177,6 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-
               {/* Propostas Comerciais & Orçamentos Unificados */}
               <Route path="/orcamentos" element={<Navigate to="/propostas-contratos" replace />} />
               <Route
@@ -192,7 +191,6 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-
               {/* Propostas Comerciais & Contratos */}
               <Route
                 path="/propostas-contratos"
@@ -242,7 +240,6 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-
               {/* Ordens de Serviço */}
               <Route
                 path="/ordens-servico"
@@ -300,7 +297,6 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-
               {/* Estoque */}
               <Route
                 path="/estoque"
@@ -326,7 +322,6 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-
               {/* Financeiro */}
               <Route
                 path="/financeiro"
@@ -393,6 +388,22 @@ export default function App() {
                 }
               />
               <Route
+                path="/financeiro/projetos"
+                element={
+                  <ProtectedRoute requiredModule="financeiro" requiredAction="consultar">
+                    <ProjectsList />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/financeiro/projetos/:id"
+                element={
+                  <ProtectedRoute requiredModule="financeiro" requiredAction="consultar">
+                    <ProjectDetailView />
+                  </ProtectedRoute>
+                }
+              />{' '}
+              <Route
                 path="/notas-compra"
                 element={
                   <ProtectedRoute requiredModule="fiscal" requiredAction="consultar">
@@ -400,7 +411,6 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-
               {/* Fiscal & Notas Recebidas */}
               <Route
                 path="/fiscal"
@@ -418,7 +428,6 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-
               {/* Configurações */}
               <Route
                 path="/configuracoes"
@@ -428,10 +437,8 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-
               {/* Assistente Inteligente IA Skip Cloud */}
               <Route path="/assistente" element={<AssistantPage />} />
-
               {/* Conclusões & Áudio (rota protegida do app para todos os usuários autenticados) */}
               <Route path="/conclusoes-audio" element={<ConclusoesAudioPage />} />
             </Route>
