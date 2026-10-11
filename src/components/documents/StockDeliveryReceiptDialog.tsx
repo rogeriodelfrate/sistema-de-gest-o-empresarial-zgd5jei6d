@@ -131,8 +131,11 @@ export const StockDeliveryReceiptDialog: React.FC<StockDeliveryReceiptDialogProp
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <img
-                  src={company?.logo_url || rdLogoUrl}
+                  src={company?.logo_url?.trim() || rdLogoUrl}
                   alt="Logo da Empresa"
+                  crossOrigin={
+                    company?.logo_url?.trim()?.startsWith('http') ? 'anonymous' : undefined
+                  }
                   className="h-12 w-auto object-contain"
                   onError={(e) => {
                     ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl

@@ -693,11 +693,17 @@ export function ManagerTimeMirrorView() {
         {/* CABEÇALHO DO DOCUMENTO TIMBRADO NO PADRÃO RD */}
         <div className="border-b-2 border-slate-900 pb-4 mb-6 flex items-start justify-between">
           <div className="flex items-center gap-4">
-            <div className="h-14 w-14 rounded-lg border border-slate-300 p-1 flex items-center justify-center bg-white shrink-0 overflow-hidden">
+            <div className="h-14 w-14 rounded-lg border border-slate-300 p-1 flex items-center justify-center bg-white shrink-0 overflow-hidden print:block print:border-slate-400">
               <img
-                src={company?.logo_url || rdLogoUrl}
-                alt="Logo RD"
+                src={company?.logo_url?.trim() || rdLogoUrl}
+                alt={company?.nome || 'RD Engenharia & Segurança'}
+                crossOrigin={
+                  company?.logo_url?.trim()?.startsWith('http') ? 'anonymous' : undefined
+                }
                 className="max-h-full max-w-full object-contain"
+                onError={(e) => {
+                  ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
+                }}
               />
             </div>
             <div>

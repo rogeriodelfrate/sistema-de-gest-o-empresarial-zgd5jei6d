@@ -361,6 +361,15 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
     category: 'PWA & Segurança',
   },
   {
+    id: 'v0-0-122',
+    version: 'v0.0.122',
+    title: 'Logotipo da Empresa no Cabeçalho do Espelho MTE da Marcação de Ponto',
+    conclusion:
+      'Corrigida a exibição do logotipo da empresa no cabeçalho timbrado do Espelho de Ponto Eletrônico (Portaria MTE 671/2021) na visualização e impressão em PDF: uso de fallback para a marca oficial RD quando o cadastro da empresa não possui URL de logo ou estiver com espaços vazios, tratamento onError contra quebra ou desaparecimento silencioso da imagem, container de dimensões fixas com estilos print:block/print:border preservando estritamente a paginação A4 e crossOrigin para requisições seguras.',
+    date: '2026-10-14',
+    category: 'Recursos Humanos',
+  },
+  {
     id: 'v0-0-121',
     version: 'v0.0.121',
     title: 'Correção de Captura de Foto/Selfie do Ponto no Celular (PWA & Câmera Nativa)',
@@ -417,4 +426,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.121'
+export const CURRENT_BUILD_VERSION = 'v0.0.122'
