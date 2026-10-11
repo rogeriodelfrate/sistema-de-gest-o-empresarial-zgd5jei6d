@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
+import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/payload'
 import {
   CustomerModel,
   ProductModel,
@@ -363,7 +365,31 @@ export default function ServiceOrderForm() {
             })
           setNotes(osNotes.items)
         } else {
-          const num = await getNextSequence('service_orders', 'OS')
+          // Geração robusta do próximo número de OS para prevenir colisão com idx_so_numero
+          let num = await getNextSequence('service_orders', 'OS')
+          try {
+            // Verificar se o número já existe no banco
+            const existing = await pb.collection('service_orders').getList(1, 1, {
+              filter: `numero = "${num}"`,
+            })
+            if (existing.totalItems > 0) {
+              // Buscar todos com prefixo OS- para calcular o maior real
+              const allOs = await pb.collection('service_orders').getFullList<{ numero?: string }>({
+                fields: 'numero',
+              })
+              let maxSo = 0
+              allOs.forEach((o) => {
+                const m = o.numero?.match(/^OS-(\d+)/i)
+                if (m && m[1]) {
+                  const val = parseInt(m[1], 10)
+                  if (!isNaN(val) && val > maxSo) maxSo = val
+                }
+              })
+              num = `OS-${String(maxSo + 1).padStart(3, '0')}`
+            }
+          } catch {
+            /* ignore verification failure */
+          }
           setNumero(num)
         }
       } catch (err) {
@@ -792,61 +818,71 @@ export default function ServiceOrderForm() {
 
     setLoading(true)
     try {
-      const payload: Partial<ServiceOrderModel> = {
-        numero,
-        cliente,
-        descricao,
-        responsavel: responsavel || undefined,
-        custo_atendimento: custoNum > 0 ? custoNum : undefined,
-        prioridade,
-        status,
-        data_abertura: dataAbertura || undefined,
-        data_conclusao:
-          status === 'Concluida'
-            ? dataFimReal || dataConclusao || new Date().toISOString().slice(0, 10)
-            : dataConclusao || undefined,
+      // Sanitização estrita: campos relacionais, datas e textos opcionais
+      // NUNCA enviar string vazia ("") pois o PocketBase rejeita com 400 Bad Request
+      const rawDataConclusao =
+        status === 'Concluida'
+          ? dataFimReal?.slice(0, 10) ||
+            dataConclusao?.slice(0, 10) ||
+            new Date().toISOString().slice(0, 10)
+          : dataConclusao?.slice(0, 10) || null
+
+      const payload: Record<string, any> = {
+        numero: numero.trim(),
+        cliente: sanitizeRelation(cliente),
+        descricao: sanitizeText(descricao) || '',
+        responsavel: sanitizeRelation(responsavel),
+        custo_atendimento: custoNum > 0 ? custoNum : null,
+        prioridade: prioridade || 'Media',
+        status: status || 'Aberta',
+        data_abertura: sanitizeDate(dataAbertura),
+        data_conclusao: sanitizeDate(rawDataConclusao),
         total: totalOS,
         // Compatibilidade legada com hora_inicio e hora_fim (prevalece indicação real do técnico)
-        hora_inicio: horaInicioReal || horarioInicioPrevisto || undefined,
-        hora_fim: horaFimReal || horarioConclusaoPrevisto || undefined,
-        foto_url: fotoUrl,
-        foto_gps_texto: fotoGpsTexto || undefined,
-        foto_timestamp: fotoTimestamp || undefined,
-        assinatura_tecnico: assinaturaTecnico || undefined,
-        assinatura_tecnico_data: assinaturaTecnicoData || undefined,
-        assinatura_cliente: assinaturaCliente || undefined,
-        assinatura_cliente_nome: assinaturaClienteNome || undefined,
-        assinatura_cliente_data: assinaturaClienteData || undefined,
-        veiculo_utilizado: veiculoUtilizado,
-        numero_serie_instalado: itensSerie.map((s) => `${s.item}: ${s.numero_serie}`).join(' | '),
+        hora_inicio: sanitizeText(horaInicioReal || horarioInicioPrevisto),
+        hora_fim: sanitizeText(horaFimReal || horarioConclusaoPrevisto),
+        foto_url: sanitizeText(fotoUrl),
+        foto_gps_texto: sanitizeText(fotoGpsTexto),
+        foto_timestamp: sanitizeText(fotoTimestamp),
+        assinatura_tecnico: sanitizeText(assinaturaTecnico),
+        assinatura_tecnico_data: sanitizeText(assinaturaTecnicoData),
+        assinatura_cliente: sanitizeText(assinaturaCliente),
+        assinatura_cliente_nome: sanitizeText(assinaturaClienteNome),
+        assinatura_cliente_data: sanitizeText(assinaturaClienteData),
+        veiculo_utilizado: sanitizeText(veiculoUtilizado),
+        numero_serie_instalado:
+          itensSerie.length > 0
+            ? itensSerie.map((s) => `${s.item}: ${s.numero_serie}`).join(' | ')
+            : null,
 
         // 1. Datas e horários previstos
-        data_inicio_prevista: dataIncioPrevista ? dataIncioPrevista : undefined,
-        horario_inicio_previsto: horarioInicioPrevisto || undefined,
-        data_conclusao_prevista: dataConclusaoPrevista ? dataConclusaoPrevista : undefined,
-        horario_conclusao_previsto: horarioConclusaoPrevisto || undefined,
+        data_inicio_prevista: sanitizeDate(dataIncioPrevista),
+        horario_inicio_previsto: sanitizeText(horarioInicioPrevisto),
+        data_conclusao_prevista: sanitizeDate(dataConclusaoPrevista),
+        horario_conclusao_previsto: sanitizeText(horarioConclusaoPrevisto),
 
         // 2. Execução com botões e registro automático
-        data_inicio_real: dataIncioReal || undefined,
-        hora_inicio_real: horaInicioReal || undefined,
-        data_fim_real: dataFimReal || undefined,
-        hora_fim_real: horaFimReal || undefined,
+        data_inicio_real: sanitizeText(dataIncioReal),
+        hora_inicio_real: sanitizeText(horaInicioReal),
+        data_fim_real: sanitizeText(dataFimReal),
+        hora_fim_real: sanitizeText(horaFimReal),
 
         // 2. Pausas
         pausas_json: pausas,
 
         // 3. Motivo da abertura, outro e observações
-        motivo_abertura: motivoAbertura,
-        motivo_abertura_outro: motivoAbertura === 'Outro' ? motivoAberturaOutro : undefined,
-        observacoes_motivo: observacoesMotivo || undefined,
-        relatorio_atividade: relatorioAtividade || undefined,
+        motivo_abertura: motivoAbertura || null,
+        motivo_abertura_outro:
+          motivoAbertura === 'Outro' ? sanitizeText(motivoAberturaOutro) : null,
+        observacoes_motivo: sanitizeText(observacoesMotivo),
+        relatorio_atividade: sanitizeText(relatorioAtividade),
 
         // 4. Retirada e instalação de itens com número de série
         itens_serie_json: itensSerie,
 
         // 5. Materiais utilizados (cache estruturado)
         materiais_utilizados_json: materiaisList.map((m) => ({
-          produtoId: m.produtoId,
+          produtoId: sanitizeRelation(m.produtoId),
           nome: m.nome,
           quantidade: m.quantidade,
           preco: m.preco,
@@ -854,9 +890,9 @@ export default function ServiceOrderForm() {
         })),
 
         // 6. Conclusão e pendências
-        status_conclusao: statusConclusao || undefined,
+        status_conclusao: statusConclusao || null,
         pendencias_descricao:
-          statusConclusao === 'Concluído com pendências' ? pendenciasDescricao : undefined,
+          statusConclusao === 'Concluído com pendências' ? sanitizeText(pendenciasDescricao) : null,
       }
 
       let osId = id
@@ -864,8 +900,41 @@ export default function ServiceOrderForm() {
       if (isEditing && id) {
         await pb.collection('service_orders').update(id, payload)
       } else {
-        const created = await pb.collection('service_orders').create(payload)
-        osId = created.id
+        // Se houver conflito de índice único no número da OS, tentar próximo sequencial
+        try {
+          const created = await pb.collection('service_orders').create(payload)
+          osId = created.id
+        } catch (createErr: any) {
+          const errMsg = getErrorMessage(createErr)
+          if (
+            errMsg.includes('numero') ||
+            errMsg.includes('idx_so_numero') ||
+            createErr?.status === 400
+          ) {
+            // Tentar recalcular sequencial único
+            const allOs = await pb
+              .collection('service_orders')
+              .getFullList<{ numero?: string }>({
+                fields: 'numero',
+              })
+              .catch(() => [])
+            let maxSo = 0
+            allOs.forEach((o) => {
+              const m = o.numero?.match(/^OS-(\d+)/i)
+              if (m && m[1]) {
+                const val = parseInt(m[1], 10)
+                if (!isNaN(val) && val > maxSo) maxSo = val
+              }
+            })
+            const nextSafeNum = `OS-${String(maxSo + 1).padStart(3, '0')}`
+            payload.numero = nextSafeNum
+            setNumero(nextSafeNum)
+            const retryCreated = await pb.collection('service_orders').create(payload)
+            osId = retryCreated.id
+          } else {
+            throw createErr
+          }
+        }
       }
 
       // Se for edição, limpar itens antigos e regravá-los
@@ -898,24 +967,29 @@ export default function ServiceOrderForm() {
 
       // Gravar itens da OS e processar baixa com multi-localização
       for (const it of items) {
-        await pb.collection('service_order_items').create({
-          os: osId,
-          produto: it.produtoId || null,
-          tipo_item: it.tipo,
-          nome_item: it.nome,
-          quantidade: it.quantidade,
-          preco_unitario: it.preco,
-          subtotal: it.subtotal,
-        })
+        try {
+          await pb.collection('service_order_items').create({
+            os: osId,
+            produto: sanitizeRelation(it.produtoId),
+            tipo_item: it.tipo === 'servico' ? 'servico' : 'produto',
+            nome_item: it.nome || 'Item da OS',
+            quantidade: it.quantidade || 1,
+            preco_unitario: it.preco || 0,
+            subtotal: it.subtotal || 0,
+          })
+        } catch (itemErr) {
+          console.error('Erro ao gravar item da OS (não-bloqueante):', itemErr)
+        }
 
-        // Dar baixa no estoque se for item do tipo produto
-        if (it.tipo === 'produto' && it.produtoId) {
+        // Dar baixa no estoque se for item do tipo produto com id válido
+        const cleanProdId = sanitizeRelation(it.produtoId)
+        if (it.tipo === 'produto' && cleanProdId) {
           try {
             // Calcular saldo desse produto no carro do técnico
             let saldoNoCarro = 0
             if (tecnicoLoc) {
               tecMovements.forEach((m) => {
-                if (m.produto === it.produtoId) {
+                if (m.produto === cleanProdId) {
                   if (m.localizacao_destino === tecnicoLoc!.id)
                     saldoNoCarro += Number(m.quantidade) || 0
                   if (m.localizacao_origem === tecnicoLoc!.id)
@@ -924,7 +998,7 @@ export default function ServiceOrderForm() {
               })
             }
 
-            let locOrigemBaixa = tecnicoLoc?.id || centralLoc?.id || null
+            let locOrigemBaixa = sanitizeRelation(tecnicoLoc?.id || centralLoc?.id)
             let obsBaixa = `Baixa de material OS ${numero}`
 
             if (tecnicoLoc && saldoNoCarro >= it.quantidade) {
@@ -945,23 +1019,26 @@ export default function ServiceOrderForm() {
               obsBaixa = `Baixa de material OS ${numero} (Estoque Central — Técnico sem estoque atribuído)`
             }
 
-            await pb.collection('stock_movements').create({
-              produto: it.produtoId,
-              tipo: 'saida',
-              quantidade: it.quantidade,
-              motivo: 'os',
-              data: new Date().toISOString(),
-              localizacao_origem: locOrigemBaixa,
-              observacoes: obsBaixa,
-              usuario: user?.id || null,
-            })
+            // Não criar movimentação se a localização de origem for nula ou o produto estiver ausente
+            if (locOrigemBaixa && cleanProdId && it.quantidade > 0) {
+              await pb.collection('stock_movements').create({
+                produto: cleanProdId,
+                tipo: 'saida',
+                quantidade: it.quantidade,
+                motivo: 'os',
+                data: `${new Date().toISOString().slice(0, 10)} 00:00:00.000Z`,
+                localizacao_origem: locOrigemBaixa,
+                observacoes: obsBaixa,
+                usuario: sanitizeRelation(user?.id),
+              })
+            }
           } catch (stkErr) {
-            console.error('Falha ao movimentar estoque:', stkErr)
+            console.error('Falha ao movimentar estoque (não-bloqueante da OS):', stkErr)
           }
         }
       }
 
-      // Se concluída com datas reais de início e fim, apontar custo real de mão de obra no projeto
+      // Se concluída com datas reais de início e fim, apontar custo real de mão de obra no projeto (NÃO-BLOQUEANTE)
       if (status === 'Concluida' && dataIncioReal && dataFimReal) {
         try {
           const laborResult = await registerLaborCostFromCompletedServiceOrder(
@@ -971,7 +1048,7 @@ export default function ServiceOrderForm() {
               status: 'Concluida',
               data_inicio_real: dataIncioReal,
               data_fim_real: dataFimReal,
-              proposta_origem: (payload as any).proposta_origem,
+              proposta_origem: (payload as any).proposta_origem || undefined,
               responsavel: responsavel || undefined,
               custo_atendimento: custoNum > 0 ? custoNum : undefined,
             },
@@ -982,9 +1059,22 @@ export default function ServiceOrderForm() {
               title: 'Mão de Obra Apontada no Projeto!',
               description: laborResult.message,
             })
+          } else if (laborResult.message) {
+            // Toast informativo (não erro) caso não haja projeto ou já tenha sido gravado
+            toast({
+              title: 'Aviso sobre Custo do Projeto',
+              description: laborResult.message,
+              variant: 'default',
+            })
           }
-        } catch (laborErr) {
-          console.warn('Erro ao apontar mão de obra no projeto via OS:', laborErr)
+        } catch (laborErr: any) {
+          console.warn('Erro ao apontar mão de obra no projeto via OS (não-bloqueante):', laborErr)
+          toast({
+            title: 'Mão de obra não vinculada a projeto',
+            description:
+              'A OS foi salva como Concluída, mas o custo de mão de obra não pôde ser lançado em projeto.',
+            variant: 'default',
+          })
         }
       }
 
@@ -997,7 +1087,8 @@ export default function ServiceOrderForm() {
         navigate('/ordens-servico')
       }
     } catch (err: any) {
-      toast({ title: 'Erro ao salvar', description: err?.message, variant: 'destructive' })
+      const msg = getErrorMessage(err)
+      toast({ title: 'Erro ao salvar', description: msg, variant: 'destructive' })
     } finally {
       setLoading(false)
     }

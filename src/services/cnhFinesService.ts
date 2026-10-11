@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/payload'
 import {
   CnhFineModel,
   CnhFineSeverity,
@@ -195,16 +196,20 @@ export async function saveCnhFine(input: SaveCnhFineInput): Promise<CnhFineModel
   const valorFinal = input.multa_dobrada ? valorOriginal * 2 : valorOriginal
 
   const formData = new FormData()
-  formData.append('funcionario', input.funcionario)
-  if (input.veiculo) formData.append('veiculo', input.veiculo)
+  const cleanFuncId = sanitizeRelation(input.funcionario) || input.funcionario
+  formData.append('funcionario', cleanFuncId)
+  const cleanVeicId = sanitizeRelation(input.veiculo)
+  if (cleanVeicId) formData.append('veiculo', cleanVeicId)
   if (input.veiculo_placa) formData.append('veiculo_placa', input.veiculo_placa)
   if (input.veiculo_modelo) formData.append('veiculo_modelo', input.veiculo_modelo)
   formData.append('veiculo_empresa', String(!!input.veiculo_empresa))
 
   formData.append('numero_auto', input.numero_auto.trim())
-  formData.append('data_infracao', input.data_infracao)
+  const cleanDataInfracao = sanitizeDate(input.data_infracao) || input.data_infracao
+  formData.append('data_infracao', cleanDataInfracao)
   if (input.hora_infracao) formData.append('hora_infracao', input.hora_infracao)
-  if (input.data_notificacao) formData.append('data_notificacao', input.data_notificacao)
+  const cleanDataNotif = sanitizeDate(input.data_notificacao)
+  if (cleanDataNotif) formData.append('data_notificacao', cleanDataNotif)
   formData.append('orgao_autuador', input.orgao_autuador.trim())
   formData.append('descricao_infracao', input.descricao_infracao.trim())
   if (input.codigo_infracao) formData.append('codigo_infracao', input.codigo_infracao.trim())
@@ -213,11 +218,13 @@ export async function saveCnhFine(input: SaveCnhFineInput): Promise<CnhFineModel
   formData.append('valor_original', String(valorOriginal))
   formData.append('valor_final', String(valorFinal))
 
-  if (input.prazo_indicacao_condutor) {
-    formData.append('prazo_indicacao_condutor', input.prazo_indicacao_condutor)
+  const cleanPrazoInd = sanitizeDate(input.prazo_indicacao_condutor)
+  if (cleanPrazoInd) {
+    formData.append('prazo_indicacao_condutor', cleanPrazoInd)
   }
-  if (input.prazo_defesa) {
-    formData.append('prazo_defesa', input.prazo_defesa)
+  const cleanPrazoDef = sanitizeDate(input.prazo_defesa)
+  if (cleanPrazoDef) {
+    formData.append('prazo_defesa', cleanPrazoDef)
   }
 
   formData.append('status', input.status || 'notificada')

@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import pb from '@/lib/pocketbase/client'
+import { sanitizeRelation, sanitizeDate } from '@/lib/pocketbase/payload'
 import { EmployeeModel, EmployeeAtestadoModel } from '@/types/erp'
 import { formatDate } from '@/lib/formatters'
 import {
@@ -86,8 +87,10 @@ export const EmployeeAtestadosDialog: React.FC<EmployeeAtestadosDialogProps> = (
     try {
       setSaving(true)
       const formData = new FormData()
-      formData.append('funcionario', employee.id)
-      formData.append('data_emissao', dataEmissao)
+      const cleanEmpId = sanitizeRelation(employee.id) || employee.id
+      formData.append('funcionario', cleanEmpId)
+      const cleanDataEmissao = sanitizeDate(dataEmissao) || dataEmissao
+      formData.append('data_emissao', cleanDataEmissao)
       if (diasAfastamento) {
         formData.append('dias_afastamento', diasAfastamento)
       }

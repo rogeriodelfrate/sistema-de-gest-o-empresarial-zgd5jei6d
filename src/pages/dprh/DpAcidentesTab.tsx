@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
+import { sanitizeRelation, sanitizeDate } from '@/lib/pocketbase/payload'
 import { EmployeeModel, EmployeeAccidentModel } from '@/types/erp'
 import { formatDate } from '@/lib/formatters'
 
@@ -130,8 +131,10 @@ export function DpAcidentesTab({ employees, canManage, currentEmployeeId }: DpAc
     setSaving(true)
     try {
       const formData = new FormData()
-      formData.append('funcionario', funcionarioId)
-      formData.append('data_acidente', dataAcidente)
+      const cleanFuncId = sanitizeRelation(funcionarioId)
+      if (cleanFuncId) formData.append('funcionario', cleanFuncId)
+      const cleanDataAcidente = sanitizeDate(dataAcidente) || dataAcidente
+      formData.append('data_acidente', cleanDataAcidente)
       if (horaAcidente) formData.append('hora_acidente', horaAcidente)
       if (localAcidente) formData.append('local_acidente', localAcidente)
       if (tipoAcidente) formData.append('tipo_acidente', tipoAcidente)
@@ -143,7 +146,8 @@ export function DpAcidentesTab({ employees, canManage, currentEmployeeId }: DpAc
       if (agenteCausador) formData.append('agente_causador', agenteCausador.trim())
       formData.append('houve_cat', houveCat ? 'true' : 'false')
       if (numeroCat) formData.append('numero_cat', numeroCat.trim())
-      if (dataEmissaoCat) formData.append('data_emissao_cat', dataEmissaoCat)
+      const cleanDataCat = sanitizeDate(dataEmissaoCat)
+      if (cleanDataCat) formData.append('data_emissao_cat', cleanDataCat)
       if (medidasPreventivas)
         formData.append('medidas_preventivas_adotadas', medidasPreventivas.trim())
       if (selectedFile) formData.append('arquivo_cat', selectedFile)

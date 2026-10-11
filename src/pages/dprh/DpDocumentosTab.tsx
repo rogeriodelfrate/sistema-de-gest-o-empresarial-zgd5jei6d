@@ -32,6 +32,8 @@ import {
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
+import { sanitizeRelation, sanitizeDate } from '@/lib/pocketbase/payload'
 import { EmployeeModel, EmployeeDocumentModel } from '@/types/erp'
 import { formatDate } from '@/lib/formatters'
 
@@ -92,8 +94,8 @@ export function DpDocumentosTab({ employees, canManage, currentEmployeeId }: DpD
     } catch (err) {
       console.error('Erro ao carregar documentos:', err)
       toast({
-        title: 'Erro ao carregar documentos',
-        description: 'Não foi possível carregar a lista de documentos dos colaboradores.',
+        title: 'Erro ao carregar',
+        description: 'Não foi possível carregar os documentos.',
         variant: 'destructive',
       })
     } finally {
@@ -127,13 +129,16 @@ export function DpDocumentosTab({ employees, canManage, currentEmployeeId }: DpD
     setSaving(true)
     try {
       const formData = new FormData()
-      formData.append('funcionario', funcionarioId)
+      const cleanFuncId = sanitizeRelation(funcionarioId)
+      if (cleanFuncId) formData.append('funcionario', cleanFuncId)
       formData.append('tipo_documento', tipoDocumento)
       formData.append('titulo', titulo.trim())
-      if (numeroRegistro) formData.append('numero_registro', numeroRegistro.trim())
-      if (dataEmissao) formData.append('data_emissao', dataEmissao)
-      if (dataValidade) formData.append('data_validade', dataValidade)
-      if (observacoes) formData.append('observacoes', observacoes.trim())
+      if (numeroRegistro.trim()) formData.append('numero_registro', numeroRegistro.trim())
+      const cleanDataEmissao = sanitizeDate(dataEmissao)
+      if (cleanDataEmissao) formData.append('data_emissao', cleanDataEmissao)
+      const cleanDataValidade = sanitizeDate(dataValidade)
+      if (cleanDataValidade) formData.append('data_validade', cleanDataValidade)
+      if (observacoes.trim()) formData.append('observacoes', observacoes.trim())
       if (selectedFile) formData.append('arquivo', selectedFile)
 
       await pb.collection('employee_documents').create(formData)
@@ -153,10 +158,10 @@ export function DpDocumentosTab({ employees, canManage, currentEmployeeId }: DpD
       setShowAddDialog(false)
       loadDocuments()
     } catch (err) {
-      console.error('Erro ao salvar documento:', err)
+      console.error('Erro ao carregar documentos:', err)
       toast({
-        title: 'Erro ao salvar',
-        description: 'Houve uma falha ao registrar o documento no servidor.',
+        title: 'Erro ao carregar',
+        description: 'Não foi possível carregar os documentos.',
         variant: 'destructive',
       })
     } finally {

@@ -3,6 +3,8 @@ import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { CustomerModel, ProductModel, getNextSequence } from '@/types/erp'
 import { formatCurrency, formatPercent } from '@/lib/formatters'
+import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/payload'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -236,16 +238,16 @@ export default function InvoiceForm() {
     setLoading(true)
     try {
       const payload = {
-        numero,
-        cliente,
+        numero: numero.trim(),
+        cliente: sanitizeRelation(cliente),
         tipo,
-        data_emissao: dataEmissao,
-        data_vencimento: dataVencimento,
+        data_emissao: sanitizeDate(dataEmissao),
+        data_vencimento: sanitizeDate(dataVencimento),
         status,
         valor: totalFatura,
         custo_total: custoTotal,
         margem: margemPercent,
-        observacoes,
+        observacoes: sanitizeText(observacoes),
       }
 
       let invoiceId = id
@@ -266,27 +268,28 @@ export default function InvoiceForm() {
       for (const it of items) {
         await pb.collection('invoice_items').create({
           fatura: invoiceId,
-          produto: it.produtoId || null,
-          nome_item: it.nome,
-          quantidade: it.quantidade,
-          preco_unitario: it.preco,
-          custo_unitario: it.custo,
-          subtotal: it.subtotal,
-          ncm: it.ncm,
-          cfop: it.cfop,
-          codigo_emissao: it.codigo_emissao,
-          codigo_municipal: it.codigo_municipal,
-          cnae: it.cnae,
-          lc116: it.lc116,
-          aliquota_icms: it.aliquota_icms,
-          aliquota_ipi: it.aliquota_ipi,
+          produto: sanitizeRelation(it.produtoId),
+          nome_item: sanitizeText(it.nome) || 'Item da Fatura',
+          quantidade: it.quantidade || 1,
+          preco_unitario: it.preco || 0,
+          custo_unitario: it.custo || 0,
+          subtotal: it.subtotal || 0,
+          ncm: sanitizeText(it.ncm),
+          cfop: sanitizeText(it.cfop),
+          codigo_emissao: sanitizeText(it.codigo_emissao),
+          codigo_municipal: sanitizeText(it.codigo_municipal),
+          cnae: sanitizeText(it.cnae),
+          lc116: sanitizeText(it.lc116),
+          aliquota_icms: it.aliquota_icms !== undefined ? Number(it.aliquota_icms) : null,
+          aliquota_ipi: it.aliquota_ipi !== undefined ? Number(it.aliquota_ipi) : null,
         })
       }
 
       toast({ title: 'Fatura salva com sucesso!' })
       navigate('/financeiro/faturas')
     } catch (err: any) {
-      toast({ title: 'Erro ao salvar', description: err?.message, variant: 'destructive' })
+      const msg = getErrorMessage(err)
+      toast({ title: 'Erro ao salvar', description: msg, variant: 'destructive' })
     } finally {
       setLoading(false)
     }

@@ -1,5 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { formatCurrency } from '@/lib/formatters'
+import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/payload'
 import {
   ProjectModel,
   ProjectCostEntryModel,
@@ -157,32 +158,42 @@ export async function createCostEntry(
   data: Partial<ProjectCostEntryModel>,
   userId?: string,
 ): Promise<ProjectCostEntryModel> {
-  const payload: Partial<ProjectCostEntryModel> = {
-    projeto: data.projeto,
+  const payload: Record<string, any> = {
+    projeto: sanitizeRelation(data.projeto),
     tipo: data.tipo,
-    descricao: data.descricao?.trim() || 'Lançamento de custo',
-    data: data.data || new Date().toISOString().slice(0, 10),
+    descricao: sanitizeText(data.descricao) || 'Lançamento de custo',
+    data: sanitizeDate(data.data) || `${new Date().toISOString().slice(0, 10)} 00:00:00.000Z`,
     valor: Number(data.valor) || 0,
-    categoria: data.categoria || 'Geral',
-    registrado_por: userId || undefined,
-    observacoes: data.observacoes?.trim() || '',
+    categoria: sanitizeText(data.categoria) || 'Geral',
+    registrado_por: sanitizeRelation(userId || data.registrado_por),
+    observacoes: sanitizeText(data.observacoes),
 
     // Material NF
-    nota_fiscal: data.nota_fiscal || undefined,
-    item_nf_codigo: data.item_nf_codigo || undefined,
-    item_nf_descricao: data.item_nf_descricao || undefined,
+    nota_fiscal: sanitizeRelation(data.nota_fiscal),
+    item_nf_codigo: sanitizeText(data.item_nf_codigo),
+    item_nf_descricao: sanitizeText(data.item_nf_descricao),
     quantidade_alocada:
-      data.quantidade_alocada !== undefined ? Number(data.quantidade_alocada) : undefined,
-    unidade_medida: data.unidade_medida || undefined,
-    valor_unitario: data.valor_unitario !== undefined ? Number(data.valor_unitario) : undefined,
+      data.quantidade_alocada !== undefined && data.quantidade_alocada !== null
+        ? Number(data.quantidade_alocada)
+        : null,
+    unidade_medida: sanitizeText(data.unidade_medida),
+    valor_unitario:
+      data.valor_unitario !== undefined && data.valor_unitario !== null
+        ? Number(data.valor_unitario)
+        : null,
 
     // Mão de Obra
-    funcionario: data.funcionario || undefined,
-    unidade_tempo: data.unidade_tempo || undefined,
+    funcionario: sanitizeRelation(data.funcionario),
+    unidade_tempo:
+      data.unidade_tempo === 'horas' || data.unidade_tempo === 'dias' ? data.unidade_tempo : null,
     quantidade_tempo:
-      data.quantidade_tempo !== undefined ? Number(data.quantidade_tempo) : undefined,
+      data.quantidade_tempo !== undefined && data.quantidade_tempo !== null
+        ? Number(data.quantidade_tempo)
+        : null,
     valor_taxa_tempo:
-      data.valor_taxa_tempo !== undefined ? Number(data.valor_taxa_tempo) : undefined,
+      data.valor_taxa_tempo !== undefined && data.valor_taxa_tempo !== null
+        ? Number(data.valor_taxa_tempo)
+        : null,
   }
   return await pb.collection('project_cost_entries').create<ProjectCostEntryModel>(payload)
 }
@@ -536,14 +547,17 @@ export async function registerLaborCostFromCompletedServiceOrder(
   // (b) Ou pela proposta da OS (campo proposta_origem da OS = projeto.proposta)
   let targetProjects: ProjectModel[] = []
   try {
-    const directProjects = await pb.collection('projects').getFullList<ProjectModel>({
-      filter: `ordem_servico = "${soId}"`,
-    })
-    targetProjects.push(...directProjects)
+    if (soId) {
+      const directProjects = await pb.collection('projects').getFullList<ProjectModel>({
+        filter: `ordem_servico = "${soId}"`,
+      })
+      targetProjects.push(...directProjects)
+    }
 
-    if (serviceOrder.proposta_origem) {
+    const cleanPropId = sanitizeRelation(serviceOrder.proposta_origem)
+    if (cleanPropId) {
       const propProjects = await pb.collection('projects').getFullList<ProjectModel>({
-        filter: `proposta = "${serviceOrder.proposta_origem}"`,
+        filter: `proposta = "${cleanPropId}"`,
       })
       for (const p of propProjects) {
         if (!targetProjects.some((tp) => tp.id === p.id)) {

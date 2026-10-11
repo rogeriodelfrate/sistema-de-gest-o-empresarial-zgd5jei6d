@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-147',
+    version: 'v0.0.147',
+    title: 'Conclusão de OS e Sanitização PocketBase',
+    conclusion:
+      'Correção definitiva do erro "Failed to create record" ao clicar em Concluir Atividade na OS. Sanitização de campos relacionais (null em vez de "" ou "none") e campos de data com UTC ("YYYY-MM-DD 00:00:00.000Z") em service_orders, project_cost_entries, invoices e RH. Desacoplamento da conclusão da OS: a atualização do status para Concluída ocorre primeiro, enquanto baixas de estoque e custos de mão de obra rodam em blocos try/catch informativos com idempotência, sem travar o encerramento da atividade.',
+    date: '2025-05-18',
+    category: 'Ordens de Serviço & PocketBase',
+  },
+  {
     id: 'v0-0-145',
     version: 'v0.0.145',
     date: '22/10/2026',
@@ -558,5 +567,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '22 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.145'
+export const LAST_DELIVERY_UPDATE = '18 de maio de 2025'
+export const CURRENT_BUILD_VERSION = 'v0.0.147'
