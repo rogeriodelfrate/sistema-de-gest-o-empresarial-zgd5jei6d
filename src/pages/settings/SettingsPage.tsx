@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { rdLogoUrl } from '@/assets/logo'
+import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
 import { rdAssinaturaUrl } from '@/assets/assinatura'
 import { CompanySettingsModel, EmployeeModel, UserRole } from '@/types/erp'
 import { formatCPFCNPJ, formatPhone } from '@/lib/formatters'
@@ -753,12 +754,10 @@ export default function SettingsPage() {
                     {/* Container com fundo branco arredondado para visualização fiel */}
                     <div className="h-16 w-28 bg-white rounded-lg border border-slate-200 shadow-xs p-1.5 flex items-center justify-center shrink-0 overflow-hidden">
                       <img
-                        src={companyForm.logo_url || rdLogoUrl}
+                        src={resolveCompanyLogoUrl(companyForm.logo_url)}
                         alt="Logo RD Engenharia & Segurança"
                         className="max-h-full max-w-full object-contain"
-                        onError={(e) => {
-                          ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
-                        }}
+                        onError={handleCompanyLogoError}
                       />
                     </div>
                   </div>

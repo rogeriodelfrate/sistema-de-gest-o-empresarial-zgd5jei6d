@@ -30,6 +30,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { rdLogoUrl } from '@/assets/logo'
+import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
 import { useAuth } from '@/contexts/AuthContext'
 import pb from '@/lib/pocketbase/client'
 import { CompanySettingsModel } from '@/types/erp'
@@ -135,9 +136,7 @@ export default function Layout() {
           filter: 'singleton_key = "only"',
         })
         if (res.length > 0) {
-          if (res[0].logo_url && res[0].logo_url.trim()) {
-            setCompanyLogo(res[0].logo_url.trim())
-          }
+          setCompanyLogo(resolveCompanyLogoUrl(res[0].logo_url))
           if (res[0].nome && res[0].nome.trim()) {
             setCompanyName(res[0].nome.trim())
           }
@@ -230,11 +229,9 @@ export default function Layout() {
           <div className="h-10 w-10 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 shadow-md shadow-slate-950/40 border border-slate-700/60 overflow-hidden">
             <img
               src={companyLogo}
-              alt="Logo RD Engenharia & Segurança"
+              alt="RD Engenharia & Segurança"
               className="max-h-full max-w-full object-contain"
-              onError={(e) => {
-                ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
-              }}
+              onError={handleCompanyLogoError}
             />
           </div>
           <div className="flex flex-col overflow-hidden">
@@ -426,11 +423,9 @@ export default function Layout() {
                 <div className="h-9 w-9 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 border border-slate-700 overflow-hidden">
                   <img
                     src={companyLogo}
-                    alt="Logo RD Engenharia & Segurança"
+                    alt="RD Engenharia & Segurança"
                     className="max-h-full max-w-full object-contain"
-                    onError={(e) => {
-                      ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
-                    }}
+                    onError={handleCompanyLogoError}
                   />
                 </div>
                 <span className="font-bold text-white text-xs tracking-wider uppercase truncate">
@@ -647,11 +642,9 @@ export default function Layout() {
               <div className="h-8 w-8 rounded-lg bg-white p-0.5 border border-slate-200 shadow-2xs flex items-center justify-center shrink-0 overflow-hidden">
                 <img
                   src={companyLogo}
-                  alt="RD Logo"
+                  alt="RD Engenharia & Segurança"
                   className="max-h-full max-w-full object-contain"
-                  onError={(e) => {
-                    ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
-                  }}
+                  onError={handleCompanyLogoError}
                 />
               </div>
             </div>

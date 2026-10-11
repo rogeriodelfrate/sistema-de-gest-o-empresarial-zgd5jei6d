@@ -361,6 +361,15 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
     category: 'PWA & Segurança',
   },
   {
+    id: 'v0-0-123',
+    version: 'v0.0.123',
+    title: 'Resolução Definitiva do Logotipo Cadastrado no Espelho MTE e Termo de Estoque',
+    conclusion:
+      'Solucionada a inconsistência que impedia o logotipo cadastrado da empresa de aparecer no Espelho de Ponto Eletrônico (Portaria MTE 671/2021) e no Termo de Recebimento de Estoque. Implementado o utilitário central de resolução de logotipo (src/lib/companyLogo.ts) com suporte a normalização de hashes do Vite gerados em builds anteriores, resolução de caminhos de assets locais, URLs absolutas e fallbacks inteligentes com onError. Aplicada migration para normalizar company_settings.logo_url e garantir alinhamento de singleton_key ("only"). Atualizados o espelho MTE, termo de recebimento de materiais, propostas públicas e o layout corporativo.',
+    date: '2026-10-14',
+    category: 'Recursos Humanos & Estoque',
+  },
+  {
     id: 'v0-0-122',
     version: 'v0.0.122',
     title: 'Logotipo da Empresa no Cabeçalho do Espelho MTE da Marcação de Ponto',
@@ -426,4 +435,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.122'
+export const CURRENT_BUILD_VERSION = 'v0.0.123'

@@ -78,6 +78,7 @@ import {
 import { EscalaSemanalEditor } from '@/components/ponto/EscalaSemanalEditor'
 import { formatDate, formatDateTime } from '@/lib/formatters'
 import { rdLogoUrl } from '@/assets/logo'
+import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
 
 export function ManagerTimeMirrorView() {
   const { user, canManagePonto, isAdmin, isGestor } = useAuth()
@@ -695,15 +696,13 @@ export function ManagerTimeMirrorView() {
           <div className="flex items-center gap-4">
             <div className="h-14 w-14 rounded-lg border border-slate-300 p-1 flex items-center justify-center bg-white shrink-0 overflow-hidden print:block print:border-slate-400">
               <img
-                src={company?.logo_url?.trim() || rdLogoUrl}
+                src={resolveCompanyLogoUrl(company?.logo_url)}
                 alt={company?.nome || 'RD Engenharia & Segurança'}
                 crossOrigin={
                   company?.logo_url?.trim()?.startsWith('http') ? 'anonymous' : undefined
                 }
                 className="max-h-full max-w-full object-contain"
-                onError={(e) => {
-                  ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
-                }}
+                onError={handleCompanyLogoError}
               />
             </div>
             <div>

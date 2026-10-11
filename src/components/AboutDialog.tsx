@@ -34,6 +34,7 @@ import {
 import { detectDeviceAndBrowser } from '@/lib/pwa-device'
 import { formatDateTime } from '@/lib/formatters'
 import { rdLogoUrl } from '@/assets/logo'
+import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
 
 interface AboutDialogProps {
   open: boolean
@@ -169,12 +170,10 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
           <div className="flex items-center gap-3">
             <div className="h-11 w-11 rounded-xl bg-slate-900 p-1.5 flex items-center justify-center shrink-0 shadow-sm border border-slate-700 overflow-hidden">
               <img
-                src={companyLogo}
-                alt={companyName}
+                src={resolveCompanyLogoUrl(companyLogo)}
+                alt="Logo do Sistema"
                 className="max-h-full max-w-full object-contain"
-                onError={(e) => {
-                  ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
-                }}
+                onError={handleCompanyLogoError}
               />
             </div>
             <div className="flex-1 min-w-0">

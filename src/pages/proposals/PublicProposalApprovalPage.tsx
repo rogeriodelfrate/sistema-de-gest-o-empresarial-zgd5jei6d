@@ -34,6 +34,7 @@ import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone } from '@/lib/fo
 import pb from '@/lib/pocketbase/client'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { rdLogoUrl } from '@/assets/logo'
+import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
 import { rdAssinaturaUrl } from '@/assets/assinatura'
 
 interface ProposalPublicData {
@@ -460,9 +461,10 @@ export const PublicProposalApprovalPage: React.FC = () => {
               <div className="flex items-center gap-3.5">
                 <div className="h-11 w-11 sm:h-12 sm:w-12 bg-white rounded-md p-1 shadow-xs flex items-center justify-center shrink-0">
                   <img
-                    src={empresa?.logo_url || rdLogoUrl}
+                    src={resolveCompanyLogoUrl(empresa?.logo_url)}
                     alt="RD Engenharia e Segurança"
                     className="max-h-full max-w-full object-contain"
+                    onError={handleCompanyLogoError}
                   />
                 </div>
                 <div>

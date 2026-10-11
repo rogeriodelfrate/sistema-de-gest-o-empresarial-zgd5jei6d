@@ -1,6 +1,7 @@
 import React, { useRef } from 'react'
 import { rdLogoUrl } from '@/assets/logo'
 import { rdAssinaturaUrl } from '@/assets/assinatura'
+import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
 import {
   CustomerModel,
   ServiceOrderModel,
@@ -90,7 +91,7 @@ export default function ServiceOrderDocumentLayout({
   const empresaWhatsapp = company?.telefone || '11 2638-3215'
   const empresaEmail = company?.email_contato || 'rogerio.delfrate@rd-engseg.com'
   const empresaSlogan = company?.slogan || 'Experiência em segurança'
-  const empresaLogo = company?.logo_url?.trim() || rdLogoUrl
+  const empresaLogo = resolveCompanyLogoUrl(company?.logo_url)
   // Assinatura oficial: se explicitamente vazia string "none" oculta; caso contrário usa o configurado na empresa ou fallback no asset oficial rdAssinaturaUrl
   const empresaAssinatura =
     company?.assinatura_url?.trim() === 'none'
@@ -151,9 +152,7 @@ export default function ServiceOrderDocumentLayout({
                     src={empresaLogo}
                     alt="RD Engenharia e Segurança"
                     className="max-h-full max-w-full object-contain"
-                    onError={(e) => {
-                      ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
-                    }}
+                    onError={handleCompanyLogoError}
                   />
                 </div>
                 <div>

@@ -6,6 +6,7 @@ import { StockDeliveryModel, CompanySettingsModel } from '@/types/erp'
 import { formatDate, formatDateTime } from '@/lib/formatters'
 import { rdLogoUrl } from '@/assets/logo'
 import { rdAssinaturaUrl } from '@/assets/assinatura'
+import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
 import pb from '@/lib/pocketbase/client'
 import {
   Printer,
@@ -34,21 +35,33 @@ export const StockDeliveryReceiptDialog: React.FC<StockDeliveryReceiptDialogProp
   useEffect(() => {
     if (open) {
       pb.collection('company_settings')
-        .getFirstListItem<CompanySettingsModel>('singleton_key = "default"')
+        .getFirstListItem<CompanySettingsModel>('singleton_key = "only"')
         .then((res) => setCompany(res))
-        .catch(() => {
+        .catch(async () => {
+          // Se singleton_key = "only" não vier diretamente com getFirstListItem, tenta getList
+          try {
+            const list = await pb.collection('company_settings').getList<CompanySettingsModel>(1, 1)
+            if (list.items.length > 0) {
+              setCompany(list.items[0])
+              return
+            }
+          } catch {
+            // Continua para o fallback
+          }
+
           // Fallback padrão da empresa
           setCompany({
-            id: 'default',
-            singleton_key: 'default',
-            nome: 'RD TELECOM E ELETRICA LTDA',
-            cnpj: '46.128.435/0001-44',
-            ie: '133.398.924.116',
-            endereco: 'Rua das Camélias, 100 - São Paulo/SP',
+            id: 'only',
+            singleton_key: 'only',
+            nome: 'RD ENGENHARIA E SEGURANÇA',
+            cnpj: '34.324.237/0001-40',
+            ie: '126.453.909.116',
+            endereco:
+              'Rua Antônio de Souza Campos, 22 - Sala 03, Vila Matilde - São Paulo/SP - CEP: 03511-010',
             email_contato: 'contato@rd-engseg.com',
-            telefone: '(11) 98765-4321',
+            telefone: '11 2638-3215',
             responsavel_tecnico: 'Rogério Delfrate',
-            crea_responsavel: 'CREA-SP 5069999999',
+            crea_responsavel: 'CREA-SP 5069874521',
             assinatura_url: rdAssinaturaUrl,
             logo_url: rdLogoUrl,
           } as CompanySettingsModel)
@@ -131,27 +144,24 @@ export const StockDeliveryReceiptDialog: React.FC<StockDeliveryReceiptDialogProp
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <img
-                  src={company?.logo_url?.trim() || rdLogoUrl}
+                  src={resolveCompanyLogoUrl(company?.logo_url)}
                   alt="Logo da Empresa"
                   crossOrigin={
                     company?.logo_url?.trim()?.startsWith('http') ? 'anonymous' : undefined
                   }
                   className="h-12 w-auto object-contain"
-                  onError={(e) => {
-                    ;(e.currentTarget as HTMLImageElement).src = rdLogoUrl
-                  }}
+                  onError={handleCompanyLogoError}
                 />
                 <div>
                   <h1 className="font-black text-sm uppercase tracking-tight text-slate-950">
-                    {company?.nome || 'RD TELECOM E ELETRICA LTDA'}
+                    {company?.nome || 'RD ENGENHARIA E SEGURANÇA'}
                   </h1>
                   <p className="text-[10px] text-slate-500 font-mono">
-                    CNPJ: {company?.cnpj || '46.128.435/0001-44'} • IE:{' '}
-                    {company?.ie || '133.398.924.116'}
+                    CNPJ: {company?.cnpj || '34.324.237/0001-40'} • IE:{' '}
+                    {company?.ie || '126.453.909.116'}
                   </p>
                   <p className="text-[10px] text-slate-500">
-                    {company?.endereco || 'São Paulo - SP'} •{' '}
-                    {company?.telefone || '(11) 98765-4321'}
+                    {company?.endereco || 'São Paulo - SP'} • {company?.telefone || '11 2638-3215'}
                   </p>
                 </div>
               </div>
