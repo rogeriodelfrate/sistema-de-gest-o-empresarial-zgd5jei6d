@@ -286,7 +286,9 @@ export function DpFeriasTab({ employees, canManage, onEmployeeUpdated }: DpFeria
                 {/* Histórico / Programações */}
                 <div className="space-y-1">
                   <span className="text-[11px] font-semibold text-slate-700 block">
-                    Programações Registradas ({feriasList.length})
+                    {isContratado
+                      ? `Histórico de Férias (${feriasList.length})`
+                      : `Programações Registradas (${feriasList.length})`}
                   </span>
 
                   {feriasList.length === 0 ? (
@@ -295,49 +297,71 @@ export function DpFeriasTab({ employees, canManage, onEmployeeUpdated }: DpFeria
                     </div>
                   ) : (
                     <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                      {feriasList.map((f) => (
-                        <div
-                          key={f.id || f.data_inicio}
-                          className="p-2 rounded-lg border border-slate-200 bg-white text-xs space-y-1"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-slate-900">
-                              {formatDate(f.data_inicio)} a {formatDate(f.data_fim)}
-                            </span>
-                            <Badge
-                              variant="outline"
-                              className={
-                                f.status === 'Gozada'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]'
-                                  : f.status === 'Em Andamento'
-                                    ? 'bg-blue-50 text-blue-800 border-blue-200 text-[10px]'
-                                    : 'bg-amber-50 text-amber-800 border-amber-200 text-[10px]'
-                              }
-                            >
-                              {f.status} ({f.dias} dias)
-                            </Badge>
-                          </div>
+                      {feriasList.map((f) => {
+                        const isInativoContratado = isContratado || f.inativa_contratado === true
 
-                          <div className="flex items-center justify-between text-[10px] text-slate-500">
-                            <span>{f.periodo_aquisitivo}</span>
-                            {canManage && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteFeriasItem(emp, f.id)}
-                                className="text-rose-600 hover:text-rose-800 font-medium"
-                              >
-                                Excluir
-                              </button>
-                            )}
+                        return (
+                          <div
+                            key={f.id || f.data_inicio}
+                            className={`p-2 rounded-lg border text-xs space-y-1 ${
+                              isInativoContratado
+                                ? 'border-purple-200 bg-purple-50/40 opacity-80'
+                                : 'border-slate-200 bg-white'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-900">
+                                {formatDate(f.data_inicio)} a {formatDate(f.data_fim)}
+                              </span>
+                              {isInativoContratado ? (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-purple-100 text-purple-800 border-purple-300 text-[9px] font-semibold"
+                                  title="Histórico CLT preservado (inativo sob regime de contratação por empreitada)"
+                                >
+                                  Histórico CLT preservado (inativo sob regime de contratação por
+                                  empreitada)
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant="outline"
+                                  className={
+                                    f.status === 'Gozada'
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]'
+                                      : f.status === 'Em Andamento'
+                                        ? 'bg-blue-50 text-blue-800 border-blue-200 text-[10px]'
+                                        : 'bg-amber-50 text-amber-800 border-amber-200 text-[10px]'
+                                  }
+                                >
+                                  {f.status} ({f.dias} dias)
+                                </Badge>
+                              )}
+                            </div>
+
+                            <div className="flex items-center justify-between text-[10px] text-slate-500">
+                              <span>
+                                {f.periodo_aquisitivo || 'Período Vigente'}{' '}
+                                {isInativoContratado ? '• Registro Inativo' : ''}
+                              </span>
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteFeriasItem(emp, f.id)}
+                                  className="text-rose-600 hover:text-rose-800 font-medium"
+                                >
+                                  Excluir
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        )
+                      })}
                     </div>
                   )}
                 </div>
               </div>
 
-              {canManage && (
+              {canManage && !isContratado && (
                 <div className="pt-2 border-t border-slate-100">
                   <Button
                     type="button"

@@ -226,6 +226,7 @@ export interface FeriasItem {
   observacao?: string
   ciencia_funcionario?: boolean
   data_ciencia_funcionario?: string
+  inativa_contratado?: boolean
 }
 export type BeneficioTipo = 'VT' | 'VR' | 'Combustível' | 'Ajuda de Custo' | 'Bolsa de Estudo'
 

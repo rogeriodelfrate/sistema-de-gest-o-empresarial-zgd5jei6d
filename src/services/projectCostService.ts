@@ -518,8 +518,9 @@ export async function registerLaborCostFromCompletedServiceOrder(
   if (serviceOrder.responsavel) {
     try {
       const empList = await pb.collection('employees').getFullList<any>({
-        filter: `user = "${serviceOrder.responsavel}"`,
+        filter: `user = "${serviceOrder.responsavel}" || id = "${serviceOrder.responsavel}"`,
         limit: 1,
+        requestKey: null,
       })
       if (empList.length > 0) {
         funcRecord = empList[0]

@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-139',
+    version: 'v0.0.139',
+    date: '21/10/2026',
+    title:
+      'Técnico Contratado na OS, Preservação de Férias e Repropagação Cadastral — Entrega Oficial v0.0.139',
+    conclusion:
+      'Fechamento e estabilização integral do fluxo de técnicos contratados e esteira de férias: 1) Dropdown de Responsável/Técnico no ServiceOrderForm híbrido e inclusivo com usuários e employees cadastrados, selo "[Contratado / Empreitada]" e compatibilidade mesmo sem vínculo user_roles; 2) Detecção robusta do colaborador por user.id, employee.id ou e-mail, habilitando e obrigando o campo "Custo do Atendimento (R$)" com fetch sem cache (requestKey: null); 3) Apontamento de custo de mão de obra de OS concluída no Projeto/Obra com busca abrangente por user ou id do funcionário em projectCostService.ts; 4) Rotina de repropagação no cadastro de funcionários ao alternar regime (mudança para Contratado zera escala/regime livre, inativa histórico de férias sem deletar e congela banco de horas; mudança para CLT restaura escala 44h e reabilita férias); 5) Ocultação do botão Programar Férias para contratados e badge destacando histórico CLT preservado na aba de férias; 6) Sincronização estrita da versão v0.0.139 em todos os pontos do PWA.',
+    category: 'rh',
+  },
+  {
     id: 'v0-0-138',
     version: 'v0.0.138',
     date: '21/10/2026',
@@ -519,4 +529,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '21 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.138'
+export const CURRENT_BUILD_VERSION = 'v0.0.139'

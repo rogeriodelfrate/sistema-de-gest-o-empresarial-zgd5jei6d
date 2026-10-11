@@ -731,8 +731,98 @@ export default function EmployeesModule() {
           payload.historico_cargos = [...historicoExistente, novaMudanca]
         }
 
-        await pb.collection('employees').update(editingEmp.id, payload)
-        toast({ title: 'Funcionário atualizado com sucesso!' })
+        // Item C: Rotina de repropagação ao mudar tipo de contrato
+        // se editingEmp.tipo_contrato !== empForm.tipo_contrato
+        const mudouTipoContrato = editingEmp.tipo_contrato !== empForm.tipo_contrato
+        const mudouParaContratado = mudouTipoContrato && empForm.tipo_contrato === 'Contratado'
+        const mudouDeContratadoParaClt =
+          mudouTipoContrato &&
+          editingEmp.tipo_contrato === 'Contratado' &&
+          empForm.tipo_contrato !== 'Contratado'
+
+        if (mudouParaContratado) {
+          // Forçar escala_semanal para regime 'livre' (carga 0h)
+          const escalaLivre = {
+            domingo: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+            segunda: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+            terca: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+            quarta: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+            quinta: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+            sexta: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+            sabado: { trabalha: false, entrada: '', saida: '', intervaloMinutos: 0 },
+            tipo_regime: 'livre' as const,
+          }
+          payload.escala_semanal = escalaLivre
+          payload.jornada_semanal = 0
+
+          // Inativar registros de férias existentes (marcar inativa_contratado = true — NÃO deletar, preservar histórico)
+          const feriasAtuais: FeriasItem[] = Array.isArray(editingEmp.historico_ferias)
+            ? [...editingEmp.historico_ferias]
+            : []
+          if (feriasAtuais.length > 0) {
+            payload.historico_ferias = feriasAtuais.map((f) => ({
+              ...f,
+              inativa_contratado: true,
+            }))
+          }
+
+          // Congelar/invalidar apurações subsequentes de banco de horas sem apagar batidas de ponto
+          payload.banco_horas_saldo = 0
+          payload.folgas_trabalhadas = 0
+
+          // Se tiver vínculo com usuário, cancelar movimentações de banco de horas pendentes
+          const userVinculado = editingEmp.user || empForm.userId
+          if (userVinculado) {
+            try {
+              const pendentes = await pb.collection('time_bank_movements').getFullList({
+                filter: `funcionario = "${userVinculado}" && status_liquidacao = "pendente"`,
+                requestKey: null,
+              })
+              for (const mov of pendentes) {
+                await pb.collection('time_bank_movements').update(mov.id, {
+                  status_liquidacao: 'compensado',
+                  observacao:
+                    `${mov.observacao || ''} [Congelado: transição para regime Contratado/Empreitada]`.trim(),
+                })
+              }
+            } catch (bhErr) {
+              console.warn('Aviso ao congelar movimentações de banco de horas:', bhErr)
+            }
+          }
+
+          await pb.collection('employees').update(editingEmp.id, payload)
+          toast({
+            title: 'Relação alterada para Contratado',
+            description:
+              'Relação alterada para Contratado: escala redefinida para Livre, programação de férias inativada e OSs configuradas para Mão de Obra Terceirizada.',
+          })
+        } else if (mudouDeContratadoParaClt) {
+          // Mudou DE 'Contratado' para CLT/efetivo: restaurar escala padrão 44h comerciais e reabilitar esteira de férias CLT
+          if (!payload.escala_semanal || payload.escala_semanal.tipo_regime === 'livre') {
+            payload.escala_semanal = buildDefaultEscalaFromLegacy('08:00', '17:48', 60)
+            payload.jornada_semanal = payload.jornada_semanal || 44
+          }
+          // Reabilitar esteira de férias CLT (desmarcar inativa_contratado)
+          const feriasAtuais: FeriasItem[] = Array.isArray(editingEmp.historico_ferias)
+            ? [...editingEmp.historico_ferias]
+            : []
+          if (feriasAtuais.length > 0) {
+            payload.historico_ferias = feriasAtuais.map((f) => ({
+              ...f,
+              inativa_contratado: false,
+            }))
+          }
+
+          await pb.collection('employees').update(editingEmp.id, payload)
+          toast({
+            title: 'Regime CLT / Efetivo restaurado',
+            description:
+              'Escala semanal padrão 44h redefinida e esteira de férias CLT reabilitada com sucesso.',
+          })
+        } else {
+          await pb.collection('employees').update(editingEmp.id, payload)
+          toast({ title: 'Funcionário atualizado com sucesso!' })
+        }
       } else {
         await pb.collection('employees').create(payload)
         toast({ title: 'Funcionário cadastrado com sucesso!' })

@@ -187,15 +187,19 @@ export default function ServiceOrderForm() {
     const init = async () => {
       try {
         const [custRes, usersRes, rolesRes, prodRes, vehRes, serRes, empRes] = await Promise.all([
-          pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
-          pb.collection('users').getFullList(),
-          pb.collection('user_roles').getFullList(),
-          pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
-          pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa' }),
-          pb.collection('serial_numbers').getFullList<SerialNumberModel>({ sort: 'numero_serie' }),
+          pb
+            .collection('customers')
+            .getFullList<CustomerModel>({ sort: 'nome_razao', requestKey: null }),
+          pb.collection('users').getFullList({ requestKey: null }),
+          pb.collection('user_roles').getFullList({ requestKey: null }),
+          pb.collection('products').getFullList<ProductModel>({ sort: 'nome', requestKey: null }),
+          pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa', requestKey: null }),
+          pb
+            .collection('serial_numbers')
+            .getFullList<SerialNumberModel>({ sort: 'numero_serie', requestKey: null }),
           pb
             .collection('employees')
-            .getFullList<EmployeeModel>({ sort: 'nome' })
+            .getFullList<EmployeeModel>({ sort: 'nome', requestKey: null })
             .catch(() => [] as EmployeeModel[]),
         ])
         setCustomers(custRes)
@@ -205,13 +209,19 @@ export default function ServiceOrderForm() {
         const tecnicosOuAdmin = usersRes.filter((u: any) => {
           const r = rolesRes.find((roleRec: any) => roleRec.user === u.id)
           const roles = Array.isArray(r?.roles) ? r.roles : []
+          const empMatch = empRes.find(
+            (e: any) => e.user === u.id || (e.email && e.email === u.email),
+          )
           return (
             u.email === 'rogeriodelfrate@gmail.com' ||
             r?.role === 'Admin' ||
             r?.nivel_acesso === 'Técnico' ||
             r?.nivel_acesso === 'Administrador' ||
             roles.includes('Técnico') ||
-            roles.includes('Administrador')
+            roles.includes('Administrador') ||
+            empMatch?.cargo?.toLowerCase().includes('técnico') ||
+            empMatch?.cargo?.toLowerCase().includes('tecnico') ||
+            empMatch?.tipo_contrato === 'Contratado'
           )
         })
 
@@ -601,7 +611,12 @@ export default function ServiceOrderForm() {
     }
 
     // Validação de colaborador Contratado: campo Custo do Atendimento é OBRIGATÓRIO
-    const responsavelEmp = employeesList.find((e) => e.user === responsavel)
+    const responsavelEmp = employeesList.find(
+      (e) =>
+        e.user === responsavel ||
+        e.id === responsavel ||
+        (responsavel && e.email && e.email === usersList.find((u) => u.id === responsavel)?.email),
+    )
     const isTecnicoContratado = responsavelEmp?.tipo_contrato === 'Contratado'
     const custoNum = custoAtendimento ? parseFloat(custoAtendimento.replace(',', '.')) : 0
 
@@ -985,8 +1000,14 @@ export default function ServiceOrderForm() {
                 <Label className="text-xs font-semibold text-slate-700">Técnico Responsável</Label>
                 <div className="flex items-center gap-1">
                   {responsavel &&
-                    employeesList.find((e) => e.user === responsavel)?.tipo_contrato ===
-                      'Contratado' && (
+                    employeesList.find(
+                      (e) =>
+                        e.user === responsavel ||
+                        e.id === responsavel ||
+                        (responsavel &&
+                          e.email &&
+                          e.email === usersList.find((u) => u.id === responsavel)?.email),
+                    )?.tipo_contrato === 'Contratado' && (
                       <span className="text-[10px] text-purple-700 font-bold bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200">
                         Contratado (Empreitada)
                       </span>
@@ -999,27 +1020,79 @@ export default function ServiceOrderForm() {
                 </div>
               </div>
               <div className="flex gap-1.5">
-                <Select
-                  value={responsavel || 'none'}
-                  onValueChange={(val) => setResponsavel(val === 'none' ? '' : val)}
-                >
-                  <SelectTrigger className="h-9 text-xs flex-1">
-                    <SelectValue placeholder="Selecione o técnico responsável..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Não atribuída (Pendente)</SelectItem>
-                    {usersList.map((u) => {
-                      const empMatch = employeesList.find((e) => e.user === u.id)
-                      const isContr = empMatch?.tipo_contrato === 'Contratado'
-                      return (
-                        <SelectItem key={u.id} value={u.id}>
-                          {u.name || u.email} {isContr ? '• [Contratado/Empreitada]' : ''}{' '}
-                          {u.email === 'rogeriodelfrate@gmail.com' ? '(Admin/Técnico)' : ''}
-                        </SelectItem>
-                      )
-                    })}
-                  </SelectContent>
-                </Select>
+                {(() => {
+                  // Montar lista unificada e inclusiva: Usuários do sistema + Employees ativos
+                  type RespOption = {
+                    value: string // user.id se houver, senão employee.id
+                    label: string
+                    isContratado: boolean
+                    cargo?: string
+                  }
+                  const optionsMap = new Map<string, RespOption>()
+
+                  // 1. Inserir usuários filtrados
+                  usersList.forEach((u) => {
+                    const empMatch = employeesList.find(
+                      (e) => e.user === u.id || (e.email && e.email === u.email),
+                    )
+                    const isContr = empMatch?.tipo_contrato === 'Contratado'
+                    const label = `${u.name || empMatch?.nome || u.email}${isContr ? ' [Contratado / Empreitada]' : ''}${u.email === 'rogeriodelfrate@gmail.com' ? ' (Admin/Técnico)' : ''}`
+                    optionsMap.set(u.id, {
+                      value: u.id,
+                      label,
+                      isContratado: !!isContr,
+                      cargo: empMatch?.cargo,
+                    })
+                  })
+
+                  // 2. Inserir todos os employees ativos (inclusive sem usuário ou com usuário já inserido)
+                  employeesList
+                    .filter((e) => !e.status || e.status === 'Ativo')
+                    .forEach((e) => {
+                      const userKey = e.user || e.id
+                      const isContr = e.tipo_contrato === 'Contratado'
+                      const label = `${e.nome}${e.cargo ? ` (${e.cargo})` : ''}${isContr ? ' [Contratado / Empreitada]' : ''}`
+
+                      if (!optionsMap.has(userKey)) {
+                        optionsMap.set(userKey, {
+                          value: userKey,
+                          label,
+                          isContratado: isContr,
+                          cargo: e.cargo,
+                        })
+                      } else {
+                        // Atualiza label caso o usuário original não contivesse o nome completo do employee
+                        const existing = optionsMap.get(userKey)!
+                        if (isContr && !existing.label.includes('[Contratado / Empreitada]')) {
+                          existing.label = `${e.nome} [Contratado / Empreitada]`
+                          existing.isContratado = true
+                        }
+                      }
+                    })
+
+                  const optionsList = Array.from(optionsMap.values()).sort((a, b) =>
+                    a.label.localeCompare(b.label),
+                  )
+
+                  return (
+                    <Select
+                      value={responsavel || 'none'}
+                      onValueChange={(val) => setResponsavel(val === 'none' ? '' : val)}
+                    >
+                      <SelectTrigger className="h-9 text-xs flex-1">
+                        <SelectValue placeholder="Selecione o técnico responsável..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Não atribuída (Pendente)</SelectItem>
+                        {optionsList.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )
+                })()}
                 {user && (
                   <Button
                     type="button"
@@ -1037,7 +1110,14 @@ export default function ServiceOrderForm() {
 
             {/* CAMPO CONDICIONAL E OBRIGATÓRIO PARA TÉCNICO CONTRATADO */}
             {responsavel &&
-              employeesList.find((e) => e.user === responsavel)?.tipo_contrato === 'Contratado' && (
+              employeesList.find(
+                (e) =>
+                  e.user === responsavel ||
+                  e.id === responsavel ||
+                  (responsavel &&
+                    e.email &&
+                    e.email === usersList.find((u) => u.id === responsavel)?.email),
+              )?.tipo_contrato === 'Contratado' && (
                 <div className="md:col-span-3 p-3.5 bg-purple-50/60 border border-purple-200 rounded-lg space-y-2">
                   <div className="flex items-center gap-2">
                     <Badge className="bg-purple-700 text-white text-[10px] font-bold">
@@ -2213,7 +2293,11 @@ export default function ServiceOrderForm() {
           }
         })}
         notes={notes}
-        responsavelNome={usersList.find((u) => u.id === responsavel)?.name || undefined}
+        responsavelNome={
+          usersList.find((u) => u.id === responsavel)?.name ||
+          employeesList.find((e) => e.user === responsavel || e.id === responsavel)?.nome ||
+          undefined
+        }
         canSeePrices={canSeePrices}
       />
 
