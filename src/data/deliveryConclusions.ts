@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-128',
+    version: 'v0.0.128',
+    title: 'Publicação do Bundle v0.0.128 no Preview e PWA (Módulo DP/RH e Auto-cura de Versão)',
+    conclusion:
+      'Reconstrução completa do pacote de produção com sincronização estrita de versão v0.0.128 no version.json, sw.js, sw-0.0.128.js, index.html e Sobre o Sistema. Garante a entrega do módulo completo de Departamento Pessoal & RH (rota /dp-rh com DpRhPage, abas operacionais e estratégicas, catálogo de benefícios, CLT e contratos), correções do Assistente IA e ativação imediata no PWA mobile por meio da auto-cura remota de cache.',
+    date: '2026-10-18',
+    category: 'Infraestrutura & PWA',
+  },
+  {
     id: 'v0-0-127',
     version: 'v0.0.127',
     title: 'Fechamento Oficial da Entrega DP / RH — Rota Central /dp-rh e Build Sincronizado',
@@ -453,4 +462,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '18 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.127'
+export const CURRENT_BUILD_VERSION = 'v0.0.128'
