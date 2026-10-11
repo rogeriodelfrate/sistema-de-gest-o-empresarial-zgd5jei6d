@@ -221,13 +221,16 @@ export function ManagerTimeMirrorView() {
     fetchMonthData()
   }, [selectedEmployeeId, currentYear, currentMonth])
 
-  // Cálculo do espelho do mês respeitando a escala semanal do funcionário
+  const isContratado = employeeRecord?.tipo_contrato === 'Contratado'
+
+  // Cálculo do espelho do mês respeitando a escala semanal do funcionário e regras de Contratado
   const mirrorData = calculateMonthMirror({
     year: currentYear,
     month: currentMonth,
     entries,
     adjustments,
     escalaSemanal: employeeRecord?.escala_semanal || null,
+    tipoContrato: employeeRecord?.tipo_contrato || null,
   })
 
   const selectedEmployee = employees.find((e) => e.id === selectedEmployeeId)
@@ -551,18 +554,36 @@ export function ManagerTimeMirrorView() {
                     Escala Semanal
                   </Button>
 
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={handleSyncMirrorToBank}
-                    disabled={isSyncingBank}
-                    className="text-xs gap-1.5 h-9 border-teal-500/50 text-teal-700 dark:text-teal-300 hover:bg-teal-500/10 font-medium"
-                  >
-                    <Clock
-                      className={`w-4 h-4 text-teal-600 ${isSyncingBank ? 'animate-spin' : ''}`}
-                    />
-                    Apurar Banco no Mês
-                  </Button>
+                  {isContratado ? (
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled
+                        className="text-xs gap-1.5 h-9 border-slate-300 text-slate-400 bg-slate-50 cursor-not-allowed font-medium opacity-60"
+                        title="Contratado — sem escala/extras/férias (empreitada)"
+                      >
+                        <Clock className="w-4 h-4 text-slate-400" />
+                        Apurar Banco no Mês
+                      </Button>
+                      <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 px-2 py-1 rounded-md">
+                        Contratado — sem escala/extras/férias (empreitada)
+                      </span>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleSyncMirrorToBank}
+                      disabled={isSyncingBank}
+                      className="text-xs gap-1.5 h-9 border-teal-500/50 text-teal-700 dark:text-teal-300 hover:bg-teal-500/10 font-medium"
+                    >
+                      <Clock
+                        className={`w-4 h-4 text-teal-600 ${isSyncingBank ? 'animate-spin' : ''}`}
+                      />
+                      Apurar Banco no Mês
+                    </Button>
+                  )}
 
                   <Button
                     type="button"
@@ -732,9 +753,16 @@ export function ManagerTimeMirrorView() {
         {/* IDENTIFICAÇÃO DO COLABORADOR */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200 mb-6 text-xs">
           <div>
-            <span className="text-slate-500 font-medium block text-[10px] uppercase">
-              Empregado
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-500 font-medium block text-[10px] uppercase">
+                Empregado
+              </span>
+              {isContratado && (
+                <Badge className="bg-purple-100 text-purple-800 border-purple-300 text-[9px] px-1.5 py-0 font-bold">
+                  Contratado (Empreitada)
+                </Badge>
+              )}
+            </div>
             <strong className="text-slate-900 text-sm truncate block">
               {selectedEmployee?.name || selectedEmployee?.email}
             </strong>
@@ -751,6 +779,9 @@ export function ManagerTimeMirrorView() {
             </span>
             <span className="text-slate-700 block font-medium">
               {(() => {
+                if (isContratado) {
+                  return 'Regime Livre / Prestador Terceirizado — sem vínculo CLT'
+                }
                 const esc = employeeRecord?.escala_semanal
                 if (!esc) {
                   return `${employeeRecord?.jornada_entrada_padrao || '08:00'} às ${employeeRecord?.jornada_saida_padrao || '17:48'} (44h Uniforme)`
@@ -791,12 +822,15 @@ export function ManagerTimeMirrorView() {
               Acordo de Banco de Horas
             </span>
             <span className="text-slate-700 block font-semibold">
-              {bankConfig.tipoAcordo === 'tacito' && 'Tácito (Mês atual)'}
-              {bankConfig.tipoAcordo === 'individual_escrito' &&
-                `Individual Escrito (${bankConfig.limiteMesesCompensacao} meses)`}
-              {bankConfig.tipoAcordo === 'acordo_coletivo' &&
-                `Acordo Coletivo (${bankConfig.limiteMesesCompensacao} meses)`}
-              {bankConfig.tipoAcordo === 'nenhum' && 'Sem Banco'}
+              {isContratado
+                ? 'Não aplicável (Contratado / Empreitada)'
+                : bankConfig.tipoAcordo === 'tacito'
+                  ? 'Tácito (Mês atual)'
+                  : bankConfig.tipoAcordo === 'individual_escrito'
+                    ? `Individual Escrito (${bankConfig.limiteMesesCompensacao} meses)`
+                    : bankConfig.tipoAcordo === 'acordo_coletivo'
+                      ? `Acordo Coletivo (${bankConfig.limiteMesesCompensacao} meses)`
+                      : 'Sem Banco'}
             </span>
           </div>
         </div>

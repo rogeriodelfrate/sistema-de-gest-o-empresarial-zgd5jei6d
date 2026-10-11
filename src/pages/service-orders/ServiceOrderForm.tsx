@@ -125,6 +125,8 @@ export default function ServiceOrderForm() {
   const [cliente, setCliente] = useState('')
   const [descricao, setDescricao] = useState('')
   const [responsavel, setResponsavel] = useState('')
+  const [custoAtendimento, setCustoAtendimento] = useState<string>('')
+  const [employeesList, setEmployeesList] = useState<EmployeeModel[]>([])
   const [prioridade, setPrioridade] = useState<'Baixa' | 'Media' | 'Alta' | 'Urgente'>('Media')
   const [status, setStatus] = useState<
     'Aberta' | 'Em Andamento' | 'Aguardando Pecas' | 'Concluida' | 'Cancelada'
@@ -183,15 +185,20 @@ export default function ServiceOrderForm() {
   useEffect(() => {
     const init = async () => {
       try {
-        const [custRes, usersRes, rolesRes, prodRes, vehRes, serRes] = await Promise.all([
+        const [custRes, usersRes, rolesRes, prodRes, vehRes, serRes, empRes] = await Promise.all([
           pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
           pb.collection('users').getFullList(),
           pb.collection('user_roles').getFullList(),
           pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
           pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa' }),
           pb.collection('serial_numbers').getFullList<SerialNumberModel>({ sort: 'numero_serie' }),
+          pb
+            .collection('employees')
+            .getFullList<EmployeeModel>({ sort: 'nome' })
+            .catch(() => [] as EmployeeModel[]),
         ])
         setCustomers(custRes)
+        setEmployeesList(empRes)
 
         // Filtrar ou destacar usuários com perfil de Técnico
         const tecnicosOuAdmin = usersRes.filter((u: any) => {
@@ -218,6 +225,11 @@ export default function ServiceOrderForm() {
           setCliente(rec.cliente || '')
           setDescricao(rec.descricao || '')
           setResponsavel(rec.responsavel || '')
+          setCustoAtendimento(
+            rec.custo_atendimento != null && rec.custo_atendimento > 0
+              ? String(rec.custo_atendimento)
+              : '',
+          )
           setPrioridade(rec.prioridade || 'Media')
           setStatus(rec.status || 'Aberta')
           setDataAbertura(rec.data_abertura ? rec.data_abertura.slice(0, 10) : '')
@@ -587,6 +599,23 @@ export default function ServiceOrderForm() {
       return
     }
 
+    // Validação de colaborador Contratado: campo Custo do Atendimento é OBRIGATÓRIO
+    const responsavelEmp = employeesList.find((e) => e.user === responsavel)
+    const isTecnicoContratado = responsavelEmp?.tipo_contrato === 'Contratado'
+    const custoNum = custoAtendimento ? parseFloat(custoAtendimento.replace(',', '.')) : 0
+
+    if (isTecnicoContratado) {
+      if (!custoAtendimento || isNaN(custoNum) || custoNum <= 0) {
+        toast({
+          title: 'Custo do Atendimento obrigatório',
+          description:
+            'Para técnicos com contrato "Contratado" (empreitada), informe o Custo do Atendimento (R$). Não gera diária CLT padrão.',
+          variant: 'destructive',
+        })
+        return
+      }
+    }
+
     setLoading(true)
     try {
       const payload: Partial<ServiceOrderModel> = {
@@ -594,6 +623,7 @@ export default function ServiceOrderForm() {
         cliente,
         descricao,
         responsavel: responsavel || undefined,
+        custo_atendimento: custoNum > 0 ? custoNum : undefined,
         prioridade,
         status,
         data_abertura: dataAbertura || undefined,
@@ -762,6 +792,7 @@ export default function ServiceOrderForm() {
               data_fim_real: dataFimReal,
               proposta_origem: (payload as any).proposta_origem,
               responsavel: responsavel || undefined,
+              custo_atendimento: custoNum > 0 ? custoNum : undefined,
             },
             user?.id,
           )
@@ -951,11 +982,20 @@ export default function ServiceOrderForm() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-semibold text-slate-700">Técnico Responsável</Label>
-                {responsavel && (
-                  <span className="text-[10px] text-teal-700 font-semibold bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200">
-                    Atribuída
-                  </span>
-                )}
+                <div className="flex items-center gap-1">
+                  {responsavel &&
+                    employeesList.find((e) => e.user === responsavel)?.tipo_contrato ===
+                      'Contratado' && (
+                      <span className="text-[10px] text-purple-700 font-bold bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200">
+                        Contratado (Empreitada)
+                      </span>
+                    )}
+                  {responsavel && (
+                    <span className="text-[10px] text-teal-700 font-semibold bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200">
+                      Atribuída
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="flex gap-1.5">
                 <Select
@@ -967,12 +1007,16 @@ export default function ServiceOrderForm() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Não atribuída (Pendente)</SelectItem>
-                    {usersList.map((u) => (
-                      <SelectItem key={u.id} value={u.id}>
-                        {u.name || u.email}{' '}
-                        {u.email === 'rogeriodelfrate@gmail.com' ? '(Admin/Técnico)' : ''}
-                      </SelectItem>
-                    ))}
+                    {usersList.map((u) => {
+                      const empMatch = employeesList.find((e) => e.user === u.id)
+                      const isContr = empMatch?.tipo_contrato === 'Contratado'
+                      return (
+                        <SelectItem key={u.id} value={u.id}>
+                          {u.name || u.email} {isContr ? '• [Contratado/Empreitada]' : ''}{' '}
+                          {u.email === 'rogeriodelfrate@gmail.com' ? '(Admin/Técnico)' : ''}
+                        </SelectItem>
+                      )
+                    })}
                   </SelectContent>
                 </Select>
                 {user && (
@@ -989,6 +1033,49 @@ export default function ServiceOrderForm() {
                 )}
               </div>
             </div>
+
+            {/* CAMPO CONDICIONAL E OBRIGATÓRIO PARA TÉCNICO CONTRATADO */}
+            {responsavel &&
+              employeesList.find((e) => e.user === responsavel)?.tipo_contrato === 'Contratado' && (
+                <div className="md:col-span-3 p-3.5 bg-purple-50/60 border border-purple-200 rounded-lg space-y-2">
+                  <div className="flex items-center gap-2">
+                    <Badge className="bg-purple-700 text-white text-[10px] font-bold">
+                      Técnico Contratado (Empreitada / Terceirizado)
+                    </Badge>
+                    <span className="text-[11px] font-medium text-purple-900">
+                      Atenção: este colaborador NÃO gera a diária CLT padrão de R$ 206,67.
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-bold text-purple-950 flex items-center gap-1">
+                        Custo do Atendimento (R$) *
+                        <span className="text-[10px] text-rose-600 font-semibold">
+                          (Obrigatório)
+                        </span>
+                      </Label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-2 text-xs font-bold text-slate-500">
+                          R$
+                        </span>
+                        <Input
+                          type="text"
+                          value={custoAtendimento}
+                          onChange={(e) => setCustoAtendimento(e.target.value)}
+                          placeholder="0,00"
+                          required
+                          className="pl-9 h-9 text-xs font-mono font-bold bg-white border-purple-300 focus:border-purple-500"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-purple-700 leading-relaxed pt-3 sm:pt-0">
+                      Este valor será o custo real de atendimento lançado diretamente no
+                      projeto/obra ao concluir a OS, sem incidência de encargos ou custos CLT
+                      adicionais.
+                    </p>
+                  </div>
+                </div>
+              )}
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Prioridade</Label>

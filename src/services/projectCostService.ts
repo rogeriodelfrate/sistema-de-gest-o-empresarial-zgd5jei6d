@@ -481,6 +481,7 @@ export async function registerLaborCostFromCompletedServiceOrder(
     data_fim_real?: string
     proposta_origem?: string
     responsavel?: string
+    custo_atendimento?: number
   },
   userId?: string,
 ): Promise<RegisterLaborCostFromSoResult> {
@@ -508,6 +509,24 @@ export async function registerLaborCostFromCompletedServiceOrder(
       valor: 0,
       dias: 0,
       message: `OS ${soNumero} não possui data de início real e data de fim real preenchidas.`,
+    }
+  }
+
+  // Verificar se o responsável é funcionário Contratado (empreitada/terceirizado)
+  let funcRecord: any = null
+  let isContratado = false
+  if (serviceOrder.responsavel) {
+    try {
+      const empList = await pb.collection('employees').getFullList<any>({
+        filter: `user = "${serviceOrder.responsavel}"`,
+        limit: 1,
+      })
+      if (empList.length > 0) {
+        funcRecord = empList[0]
+        isContratado = funcRecord.tipo_contrato === 'Contratado'
+      }
+    } catch {
+      /* intentionally ignored */
     }
   }
 
@@ -551,7 +570,24 @@ export async function registerLaborCostFromCompletedServiceOrder(
   const diffTime = dtFim.getTime() - dtInicio.getTime()
   const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24))
   const diasCorridos = Math.max(1, diffDays >= 0 ? diffDays + 1 : 1) // inclusivo ou fim - início, mínimo 1
-  const valorTotalMo = Math.round(diasCorridos * DAILY_STANDARD_CREW_RATE * 100) / 100
+
+  // Definição do custo real:
+  // Se técnico for Contratado (empreitada): NÃO gera diária CLT (R$ 206,67/dia).
+  // Lança exclusivamente o custo_atendimento informado.
+  let valorFinalMo = 0
+  let descricaoLancamento = ''
+  let obsLancamento = ''
+
+  if (isContratado) {
+    const custoAtendimento = Number(serviceOrder.custo_atendimento) || 0
+    valorFinalMo = Math.round(custoAtendimento * 100) / 100
+    descricaoLancamento = `Mão de Obra OS ${soNumero} — Atendimento Contratado/Empreitada (${funcRecord?.nome || 'Técnico Terceirizado'})`
+    obsLancamento = `Origem automática: Conclusão da OS ${soNumero} (ID: ${soId}). Período: ${dataInicioStr} a ${dataFimStr}. Colaborador Contratado/Empreitada (sem diária CLT padrão). Custo fixo do atendimento acordado: ${formatCurrency(valorFinalMo)}.`
+  } else {
+    valorFinalMo = Math.round(diasCorridos * DAILY_STANDARD_CREW_RATE * 100) / 100
+    descricaoLancamento = `Mão de Obra OS ${soNumero} (${diasCorridos} dia(s) corridos — Equipe padrão)`
+    obsLancamento = `Origem automática: Conclusão da OS ${soNumero} (ID: ${soId}). Período: ${dataInicioStr} a ${dataFimStr}. Taxa equipe padrão CLT (R$ 206,67/dia).`
+  }
 
   let lastEntry: ProjectCostEntryModel | undefined
   let anyRecorded = false
@@ -572,35 +608,19 @@ export async function registerLaborCostFromCompletedServiceOrder(
         continue
       }
 
-      // Buscar se o responsável da OS é um funcionário cadastrado para vincular
-      let funcId: string | undefined
-      if (serviceOrder.responsavel) {
-        try {
-          const empList = await pb.collection('employees').getFullList<any>({
-            filter: `user = "${serviceOrder.responsavel}"`,
-            limit: 1,
-          })
-          if (empList.length > 0) {
-            funcId = empList[0].id
-          }
-        } catch {
-          /* intentionally ignored */
-        }
-      }
-
       const costEntry = await createCostEntry(
         {
           projeto: proj.id,
           tipo: 'mao_de_obra',
-          descricao: `Mão de Obra OS ${soNumero} (${diasCorridos} dia(s) corridos — Equipe padrão)`,
+          descricao: descricaoLancamento,
           data: dataFimStr,
-          valor: valorTotalMo,
-          categoria: 'Mão de Obra',
-          unidade_tempo: 'dias',
-          quantidade_tempo: diasCorridos,
-          valor_taxa_tempo: DAILY_STANDARD_CREW_RATE,
-          funcionario: funcId,
-          observacoes: `Origem automática: Conclusão da OS ${soNumero} (ID: ${soId}). Período: ${dataInicioStr} a ${dataFimStr}. Taxa equipe padrão (R$ 206,67/dia).`,
+          valor: valorFinalMo,
+          categoria: isContratado ? 'Mão de Obra Terceirizada' : 'Mão de Obra',
+          unidade_tempo: isContratado ? 'servico' : 'dias',
+          quantidade_tempo: isContratado ? 1 : diasCorridos,
+          valor_taxa_tempo: isContratado ? valorFinalMo : DAILY_STANDARD_CREW_RATE,
+          funcionario: funcRecord?.id,
+          observacoes: obsLancamento,
         },
         userId,
       )
@@ -613,13 +633,17 @@ export async function registerLaborCostFromCompletedServiceOrder(
   }
 
   if (anyRecorded) {
+    const detailMsg = isContratado
+      ? `Custo de atendimento contratado de ${formatCurrency(valorFinalMo)} apontado no projeto via OS ${soNumero}.`
+      : `Custo de mão de obra de ${formatCurrency(valorFinalMo)} (${diasCorridos} dia(s)) apontado no projeto via OS ${soNumero}.`
+
     return {
       recorded: true,
       alreadyRecorded: false,
       costEntry: lastEntry,
-      valor: valorTotalMo,
-      dias: diasCorridos,
-      message: `Custo de mão de obra de ${formatCurrency(valorTotalMo)} (${diasCorridos} dia(s)) apontado no projeto via OS ${soNumero}.`,
+      valor: valorFinalMo,
+      dias: isContratado ? 1 : diasCorridos,
+      message: detailMsg,
     }
   }
 
@@ -627,8 +651,8 @@ export async function registerLaborCostFromCompletedServiceOrder(
     recorded: false,
     alreadyRecorded: true,
     costEntry: lastEntry,
-    valor: valorTotalMo,
-    dias: diasCorridos,
+    valor: valorFinalMo,
+    dias: isContratado ? 1 : diasCorridos,
     message: `Apontamento de mão de obra da OS ${soNumero} já registrado anteriormente.`,
   }
 }

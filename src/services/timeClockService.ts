@@ -846,6 +846,7 @@ export function calculateMonthMirror(params: {
   standardWorkMinutes?: number // ex: 8h48 = 528 min (legado de seg a sex)
   dailyIntervalMinutes?: number // ex: 60 min
   escalaSemanal?: EscalaSemanal | null
+  tipoContrato?: string | null
 }): {
   days: DayMirrorRecord[]
   totalWorkedMinutes: number
@@ -863,7 +864,10 @@ export function calculateMonthMirror(params: {
     adjustments,
     standardWorkMinutes = 528, // 8h48min padrão legado
     escalaSemanal,
+    tipoContrato,
   } = params
+
+  const isContratado = tipoContrato === 'Contratado'
 
   const daysInMonth = new Date(year, month, 0).getDate()
   const days: DayMirrorRecord[] = []
@@ -970,9 +974,11 @@ export function calculateMonthMirror(params: {
     }
 
     // Jornada esperada conforme a escala do dia:
-    // No regime livre (Terceirizados): expected = 0 sempre (nunca gera falta/débito).
+    // No regime livre ou colaborador "Contratado" (empreitada/terceirizado):
+    // expected = 0 sempre (a apuração não gera previsão, extras nem débito/faltas).
+    // As batidas continuam valendo para presença e auditoria.
     let expected = 0
-    if (!isFolga && schedule.regimeTipo !== 'livre') {
+    if (!isFolga && schedule.regimeTipo !== 'livre' && !isContratado) {
       if (isPastOrToday && curDate.toDateString() !== today.toDateString()) {
         expected = expectedForThisDay
       } else if (curDate.toDateString() === today.toDateString() && workedMinutes > 0) {
@@ -984,8 +990,8 @@ export function calculateMonthMirror(params: {
     let extra = 0
     let missing = 0
 
-    if (schedule.regimeTipo === 'livre') {
-      // Regime Livre: todas as batidas são horas trabalhadas normais, sem extras artificiais e sem débitos
+    if (isContratado || schedule.regimeTipo === 'livre') {
+      // Regime Livre ou Contratado: todas as batidas são horas trabalhadas normais, sem extras artificiais e sem débitos/faltas
       extra = 0
       missing = 0
     } else if (workedMinutes > expected) {
@@ -1031,7 +1037,8 @@ export function calculateMonthMirror(params: {
     if (isFolga && workedMinutes > 0) obs.push('Trabalho em dia de folga/DSR')
     if (schedule.regimeTipo === '12x36_noite' && !isFolga)
       obs.push('Adicional Noturno (Art. 73 CLT)')
-    if (schedule.regimeTipo === 'livre') obs.push('Regime Livre (Terceirizado)')
+    if (isContratado) obs.push('Contratado — sem escala/extras/férias (empreitada)')
+    else if (schedule.regimeTipo === 'livre') obs.push('Regime Livre (Terceirizado)')
 
     days.push({
       dateYMD,
@@ -1261,7 +1268,7 @@ export async function syncMonthMirrorToTimeBank(params: {
       day.regimeTipo === '12x36_noite' ||
       day.regimeTipo === '4x3_plantao' ||
       day.isFolga
-    const isLivre = day.regimeTipo === 'livre'
+    const isLivre = day.regimeTipo === 'livre' || employeeConfig?.tipoAcordo === 'nenhum'
 
     const delta = calculateDayBankDelta({
       workedMinutes: day.totalWorkedMinutes,

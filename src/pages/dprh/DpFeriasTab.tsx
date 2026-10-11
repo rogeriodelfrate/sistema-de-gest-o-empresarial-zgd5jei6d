@@ -192,18 +192,30 @@ export function DpFeriasTab({ employees, canManage, onEmployeeUpdated }: DpFeria
       {/* Grid de colaboradores e férias */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredEmployees.map((emp) => {
-          const cltCalc = emp.data_admissao ? calculateCltVacation(emp.data_admissao) : null
+          const isContratado = emp.tipo_contrato === 'Contratado'
+          // Colaboradores 'Contratado' (empreitada/terceirizado) são excluídos dos alertas de risco de dobra e cálculo CLT
+          const cltCalc =
+            !isContratado && emp.data_admissao ? calculateCltVacation(emp.data_admissao) : null
           const feriasList = emp.historico_ferias || []
 
           return (
             <div
               key={emp.id}
-              className="p-4 rounded-xl border border-slate-200 bg-white shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between space-y-3"
+              className={`p-4 rounded-xl border bg-white shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between space-y-3 ${
+                isContratado ? 'border-purple-200 bg-purple-50/20' : 'border-slate-200'
+              }`}
             >
               <div className="space-y-2.5">
                 <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
                   <div>
-                    <h4 className="font-bold text-slate-900 text-sm">{emp.nome}</h4>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <h4 className="font-bold text-slate-900 text-sm">{emp.nome}</h4>
+                      {isContratado && (
+                        <span className="text-[10px] text-purple-700 font-semibold bg-purple-100 px-1.5 py-0.2 rounded border border-purple-200">
+                          Contratado
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-slate-500">{emp.cargo}</p>
                     <span className="text-[10px] text-slate-400">
                       Admissão:{' '}
@@ -211,7 +223,14 @@ export function DpFeriasTab({ employees, canManage, onEmployeeUpdated }: DpFeria
                     </span>
                   </div>
 
-                  {cltCalc?.isVencido ? (
+                  {isContratado ? (
+                    <Badge
+                      variant="outline"
+                      className="bg-purple-50 text-purple-800 border-purple-300 text-[10px] font-semibold shrink-0"
+                    >
+                      Não aplicável a Contratado
+                    </Badge>
+                  ) : cltCalc?.isVencido ? (
                     <Badge className="bg-rose-600 text-white text-[10px] shrink-0 font-bold flex items-center gap-1 animate-pulse">
                       <AlertTriangle className="h-3 w-3" />
                       Risco Dobra CLT
@@ -230,27 +249,38 @@ export function DpFeriasTab({ employees, canManage, onEmployeeUpdated }: DpFeria
                   )}
                 </div>
 
-                {/* Período Concessivo CLT */}
-                {cltCalc && (
-                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-[11px] space-y-1">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Aquisitivo Atual:</span>
-                      <strong className="text-slate-800 font-mono">
-                        {formatDate(cltCalc.periodoAquisitivoInicio)} a{' '}
-                        {formatDate(cltCalc.periodoAquisitivoFim)}
-                      </strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Limite Concessivo:</span>
-                      <strong
-                        className={`font-mono ${
-                          cltCalc.isVencido ? 'text-rose-700 font-bold' : 'text-slate-800'
-                        }`}
-                      >
-                        {formatDate(cltCalc.prazoLimiteGozo)}
-                      </strong>
-                    </div>
+                {/* Período Concessivo CLT ou Aviso de Não Aplicabilidade */}
+                {isContratado ? (
+                  <div className="p-2.5 rounded-lg bg-purple-50/50 border border-purple-100 text-[11px] text-purple-900 space-y-1">
+                    <p className="font-medium">
+                      Prestador por empreitada/terceirizado (sem vínculo empregatício CLT).
+                    </p>
+                    <p className="text-[10px] text-purple-700">
+                      Férias, período aquisitivo e risco de dobra não se aplicam a este contrato.
+                    </p>
                   </div>
+                ) : (
+                  cltCalc && (
+                    <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-[11px] space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Aquisitivo Atual:</span>
+                        <strong className="text-slate-800 font-mono">
+                          {formatDate(cltCalc.periodoAquisitivoInicio)} a{' '}
+                          {formatDate(cltCalc.periodoAquisitivoFim)}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Limite Concessivo:</span>
+                        <strong
+                          className={`font-mono ${
+                            cltCalc.isVencido ? 'text-rose-700 font-bold' : 'text-slate-800'
+                          }`}
+                        >
+                          {formatDate(cltCalc.prazoLimiteGozo)}
+                        </strong>
+                      </div>
+                    </div>
+                  )
                 )}
 
                 {/* Histórico / Programações */}
