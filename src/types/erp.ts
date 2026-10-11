@@ -382,6 +382,95 @@ export interface EmployeeModel extends RecordModel {
   tolerancia_minutos?: number
   limite_banco_horas_meses?: number
   escala_semanal?: EscalaSemanal
+  // Dados CNH (Habilitação)
+  cnh_numero?: string
+  cnh_categoria?: string
+  cnh_validade?: string
+  cnh_primeira_habilitacao?: string
+}
+
+// -------------------------------------------------------------
+// MODELOS DE MULTAS E PONTUAÇÃO CNH
+// -------------------------------------------------------------
+export type CnhFineSeverity = 'Leve' | 'Média' | 'Grave' | 'Gravíssima'
+
+export type CnhFineStatus =
+  | 'notificada'
+  | 'aguardando_indicacao'
+  | 'indicado'
+  | 'sem_indicacao_dobrada'
+  | 'em_defesa'
+  | 'paga'
+  | 'cancelada'
+
+export type CnhFineDecision = 'nenhuma' | 'indicar_condutor' | 'assumir_sem_indicacao'
+
+export interface CnhFineModel extends RecordModel {
+  funcionario: string
+  veiculo?: string
+  veiculo_placa?: string
+  veiculo_modelo?: string
+  veiculo_empresa?: boolean
+  numero_auto: string
+  data_infracao: string
+  hora_infracao?: string
+  data_notificacao?: string
+  orgao_autuador: string
+  descricao_infracao: string
+  codigo_infracao?: string
+  gravidade: CnhFineSeverity
+  pontos: number
+  valor_original?: number
+  valor_final?: number
+  prazo_indicacao_condutor?: string
+  prazo_defesa?: string
+  status: CnhFineStatus
+  decisao_tipo?: CnhFineDecision
+  condutor_indicado_nome?: string
+  condutor_indicado_cpf?: string
+  condutor_indicado_cnh?: string
+  condutor_indicado_cnh_categoria?: string
+  condutor_indicado_cnh_validade?: string
+  multa_dobrada?: boolean
+  ciencia_registrada?: boolean
+  ciencia_data?: string
+  ciencia_horario?: string
+  ciencia_usuario_nome?: string
+  ciencia_texto_concordancia?: string
+  ciencia_ip?: string
+  anexo_notificacao?: string
+  data_pagamento?: string
+  valor_pago?: number
+  comprovante_pagamento?: string
+  despesa_financeiro_id?: string
+  observacoes?: string
+  expand?: {
+    funcionario?: EmployeeModel
+    veiculo?: VehicleModel
+  }
+}
+
+export interface CnhMonthlyReminderModel extends RecordModel {
+  mes_referencia: string
+  dia_execucao?: number
+  data_execucao: string
+  total_colaboradores_habilitados?: number
+  total_pontos_acumulados_geral?: number
+  colaboradores_alerta_json?: Array<{
+    funcionario_id: string
+    funcionario_nome: string
+    cnh_numero: string
+    cnh_categoria: string
+    pontos: number
+    limite_pontos: number
+    percentual_atingido: number
+    gravissimas: number
+    status_alerta: 'critico' | 'atencao' | 'informativo'
+  }>
+  mensagem: string
+  visualizado?: boolean
+  visualizado_em?: string
+  visualizado_por_nome?: string
 }
 
 // -------------------------------------------------------------

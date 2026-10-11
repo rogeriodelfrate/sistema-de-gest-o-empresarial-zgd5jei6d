@@ -10,6 +10,7 @@ import {
   ShieldAlert,
   AlertOctagon,
   FileCheck2,
+  Car,
   FolderLock,
   Layers,
   Sparkles,
@@ -30,6 +31,8 @@ import { formatDate } from '@/lib/formatters'
 
 // Sub-abas do DP
 import { DpDocumentosTab } from './DpDocumentosTab'
+import { CnhFinesModule } from '@/components/employees/CnhFinesModule'
+import { VehicleModel } from '@/types/erp'
 import { DpCursosTab } from './DpCursosTab'
 import { DpBeneficiosTab } from './DpBeneficiosTab'
 import { DpFeriasTab } from './DpFeriasTab'
@@ -66,6 +69,7 @@ export default function DpRhPage() {
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
   const [employeeItems, setEmployeeItems] = useState<EmployeeItemModel[]>([])
   const [employeeAtestados, setEmployeeAtestados] = useState<EmployeeAtestadoModel[]>([])
+  const [vehicles, setVehicles] = useState<VehicleModel[]>([])
   const [loading, setLoading] = useState(true)
 
   // Diálogos de EPIs e Atestados
@@ -79,7 +83,7 @@ export default function DpRhPage() {
   const loadData = async () => {
     setLoading(true)
     try {
-      const [eRes, itemsRes, atestRes] = await Promise.all([
+      const [eRes, itemsRes, atestRes, vRes] = await Promise.all([
         pb.collection('employees').getFullList<EmployeeModel>({ sort: 'nome' }),
         pb
           .collection('employee_items')
@@ -95,10 +99,15 @@ export default function DpRhPage() {
             expand: 'funcionario',
           })
           .catch(() => [] as EmployeeAtestadoModel[]),
+        pb
+          .collection('vehicles')
+          .getFullList<VehicleModel>({ sort: 'placa' })
+          .catch(() => [] as VehicleModel[]),
       ])
       setEmployees(eRes)
       setEmployeeItems(itemsRes)
       setEmployeeAtestados(atestRes)
+      setVehicles(vRes)
     } catch (err) {
       console.error('Erro ao carregar dados de DP/RH:', err)
     } finally {
@@ -324,6 +333,14 @@ export default function DpRhPage() {
                 </TabsTrigger>
 
                 <TabsTrigger
+                  value="multas-cnh"
+                  className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-2xs rounded-lg py-2 px-3"
+                >
+                  <Car className="h-3.5 w-3.5 mr-1.5 text-rose-600" />
+                  Multas &amp; Pontuação CNH
+                </TabsTrigger>
+
+                <TabsTrigger
                   value="contratos"
                   className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-2xs rounded-lg py-2 px-3"
                 >
@@ -481,6 +498,18 @@ export default function DpRhPage() {
                   })}
                 </div>
               </div>
+            </TabsContent>
+
+            {/* Sub-aba: Multas & Pontuação CNH */}
+            <TabsContent value="multas-cnh" className="pt-2">
+              <CnhFinesModule
+                canManage={canManage}
+                currentUserId={user?.id}
+                currentEmployee={loggedEmployee}
+                employees={employees}
+                vehicles={vehicles}
+                onDataChanged={loadData}
+              />
             </TabsContent>
 
             {/* Sub-aba 9: Contratos de Trabalho (Placeholder reservado) */}

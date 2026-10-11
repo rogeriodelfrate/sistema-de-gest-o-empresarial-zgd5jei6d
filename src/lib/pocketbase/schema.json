@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T12:51:54.889Z",
+  "generatedAt": "2026-10-11T13:12:37.926Z",
   "collections": [
     {
       "name": "users",
@@ -3267,6 +3267,30 @@
           "type": "file",
           "required": false,
           "system": false
+        },
+        {
+          "name": "cnh_numero",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cnh_categoria",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cnh_validade",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cnh_primeira_habilitacao",
+          "type": "date",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -5553,6 +5577,369 @@
         "CREATE INDEX idx_emp_accidents_func ON employee_accidents (funcionario)",
         "CREATE INDEX idx_emp_accidents_data ON employee_accidents (data_acidente DESC)"
       ]
+    },
+    {
+      "name": "cnh_fines",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "veiculo",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "vehicles"
+        },
+        {
+          "name": "veiculo_placa",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "veiculo_modelo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "veiculo_empresa",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numero_auto",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_infracao",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "hora_infracao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_notificacao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "orgao_autuador",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "descricao_infracao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "codigo_infracao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "gravidade",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["Leve", "Média", "Grave", "Gravíssima"]
+        },
+        {
+          "name": "pontos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_original",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_final",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prazo_indicacao_condutor",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prazo_defesa",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "notificada",
+            "aguardando_indicacao",
+            "indicado",
+            "sem_indicacao_dobrada",
+            "em_defesa",
+            "paga",
+            "cancelada"
+          ]
+        },
+        {
+          "name": "decisao_tipo",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["nenhuma", "indicar_condutor", "assumir_sem_indicacao"]
+        },
+        {
+          "name": "condutor_indicado_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "condutor_indicado_cpf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "condutor_indicado_cnh",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "condutor_indicado_cnh_categoria",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "condutor_indicado_cnh_validade",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "multa_dobrada",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_registrada",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_horario",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_usuario_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_texto_concordancia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_ip",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "anexo_notificacao",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_pagamento",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_pago",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "comprovante_pagamento",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "despesa_financeiro_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_cnh_fines_func ON cnh_fines (funcionario)",
+        "CREATE INDEX idx_cnh_fines_veic ON cnh_fines (veiculo)",
+        "CREATE INDEX idx_cnh_fines_data ON cnh_fines (data_infracao DESC)",
+        "CREATE INDEX idx_cnh_fines_status ON cnh_fines (status)",
+        "CREATE UNIQUE INDEX idx_cnh_fines_auto ON cnh_fines (numero_auto)"
+      ]
+    },
+    {
+      "name": "cnh_monthly_reminders",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "mes_referencia",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "dia_execucao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_execucao",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "total_colaboradores_habilitados",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_pontos_acumulados_geral",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "colaboradores_alerta_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "mensagem",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "visualizado",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visualizado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visualizado_por_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE UNIQUE INDEX idx_cnh_rem_mes ON cnh_monthly_reminders (mes_referencia)"]
     }
   ]
 }

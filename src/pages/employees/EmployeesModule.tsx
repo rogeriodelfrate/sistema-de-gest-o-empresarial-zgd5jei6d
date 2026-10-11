@@ -21,6 +21,8 @@ import {
 import { EscalaSemanalEditor } from '@/components/ponto/EscalaSemanalEditor'
 import { EmployeeItemsDialog } from './EmployeeItemsDialog'
 import { EmployeeAtestadosDialog } from './EmployeeAtestadosDialog'
+import { CnhFinesModule } from '@/components/employees/CnhFinesModule'
+import { VehicleModel } from '@/types/erp'
 import { formatCurrency, formatDate, formatCPFCNPJ } from '@/lib/formatters'
 import { calculateCltVacation } from '@/lib/cltVacation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -183,7 +185,10 @@ export default function EmployeesModule() {
     'Todos',
   )
   const [searchTerm, setSearchTerm] = useState('')
-  const [activeTab, setActiveTab] = useState<'funcionarios' | 'cursos'>('funcionarios')
+  const [activeTab, setActiveTab] = useState<'funcionarios' | 'cursos' | 'multas-cnh'>(
+    'funcionarios',
+  )
+  const [vehicles, setVehicles] = useState<VehicleModel[]>([])
 
   // Dialog Funcionário
   const [empDialogOpen, setEmpDialogOpen] = useState(false)
@@ -261,6 +266,9 @@ export default function EmployeesModule() {
     status: EmployeeStatus
     observacoes: string
     userId: string
+    cnh_numero: string
+    cnh_categoria: string
+    cnh_validade: string
     data_mudanca_cargo: string // Data real (retroativa) caso haja alteração de cargo
     beneficios: BeneficioItem[]
     escala_semanal: EscalaSemanal
@@ -282,6 +290,9 @@ export default function EmployeesModule() {
     status: 'Ativo',
     observacoes: '',
     userId: '',
+    cnh_numero: '',
+    cnh_categoria: '',
+    cnh_validade: '',
     data_mudanca_cargo: '',
     beneficios: [],
     escala_semanal: buildDefaultEscalaFromLegacy(),
@@ -435,7 +446,7 @@ export default function EmployeesModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [eRes, cRes, itemsRes, atestRes, uRes] = await Promise.all([
+      const [eRes, cRes, itemsRes, atestRes, uRes, vRes] = await Promise.all([
         pb.collection('employees').getFullList<EmployeeModel>({ sort: 'nome' }),
         pb.collection('employee_courses').getFullList<EmployeeCourseModel>({
           sort: 'data_validade',
@@ -462,12 +473,17 @@ export default function EmployeesModule() {
             list.map((u: any) => ({ id: u.id, name: u.name || '', email: u.email || '' })),
           )
           .catch(() => []),
+        pb
+          .collection('vehicles')
+          .getFullList<VehicleModel>({ sort: 'placa' })
+          .catch(() => [] as VehicleModel[]),
       ])
       setEmployees(eRes)
       setCourses(cRes)
       setEmployeeItems(itemsRes)
       setEmployeeAtestados(atestRes)
       setSystemUsers(uRes)
+      setVehicles(vRes)
       if (eRes.length > 0 && !courseForm.funcionario) {
         setCourseForm((prev) => ({ ...prev, funcionario: eRes[0].id }))
       }
@@ -569,6 +585,9 @@ export default function EmployeesModule() {
         status: emp.status === 'Férias' || emp.status === 'Desligado' ? emp.status : 'Ativo',
         observacoes: emp.observacoes || '',
         userId: emp.user || '',
+        cnh_numero: emp.cnh_numero || '',
+        cnh_categoria: emp.cnh_categoria || '',
+        cnh_validade: emp.cnh_validade ? emp.cnh_validade.split('T')[0] : '',
         data_mudanca_cargo: new Date().toISOString().split('T')[0],
         beneficios: benefs,
         escala_semanal:
@@ -599,6 +618,9 @@ export default function EmployeesModule() {
         status: 'Ativo',
         observacoes: '',
         userId: '',
+        cnh_numero: '',
+        cnh_categoria: '',
+        cnh_validade: '',
         data_mudanca_cargo: new Date().toISOString().split('T')[0],
         beneficios: [],
         escala_semanal: buildDefaultEscalaFromLegacy(),
@@ -678,6 +700,9 @@ export default function EmployeesModule() {
         status: empForm.status,
         observacoes: empForm.observacoes || '',
         user: empForm.userId || null,
+        cnh_numero: empForm.cnh_numero.trim() || null,
+        cnh_categoria: empForm.cnh_categoria.trim() || null,
+        cnh_validade: empForm.cnh_validade || null,
         beneficios: empForm.beneficios,
         escala_semanal: empForm.escala_semanal,
       }
@@ -1364,6 +1389,9 @@ export default function EmployeesModule() {
             <TabsTrigger value="cursos" className="text-xs font-semibold px-4">
               <Award className="h-3.5 w-3.5 mr-1.5" /> Cursos & Treinamentos ({courses.length})
             </TabsTrigger>
+            <TabsTrigger value="multas-cnh" className="text-xs font-semibold px-4">
+              <Car className="h-3.5 w-3.5 mr-1.5 text-rose-600" /> Multas &amp; Pontuação
+            </TabsTrigger>
           </TabsList>
 
           {/* Requisito 6: Botão de filtro por status na listagem com opções Ativo, Férias, Desligado e Todos */}
@@ -1828,6 +1856,20 @@ export default function EmployeesModule() {
         </TabsContent>
 
         {/* ========================================================= */}
+        {/* TAB 3: SEÇÃO DE MULTAS E PONTUAÇÃO CNH                    */}
+        {/* ========================================================= */}
+        <TabsContent value="multas-cnh" className="m-0 space-y-4">
+          <CnhFinesModule
+            canManage={canEditEmployees}
+            currentUserId={user?.id}
+            currentEmployee={loggedEmployee}
+            employees={employees}
+            vehicles={vehicles}
+            onDataChanged={loadData}
+          />
+        </TabsContent>
+
+        {/* ========================================================= */}
         {/* TAB 2: SEÇÃO DE CURSOS / TREINAMENTOS (Requisitos 2, 3, 4) */}
         {/* ========================================================= */}
         <TabsContent value="cursos" className="m-0 space-y-4">
@@ -2089,6 +2131,39 @@ export default function EmployeesModule() {
                   value={empForm.email}
                   onChange={(e) => setEmpForm({ ...empForm, email: e.target.value })}
                   placeholder="email@empresa.com"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              {/* Dados CNH do Funcionário */}
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Nº da CNH</Label>
+                <Input
+                  value={empForm.cnh_numero}
+                  onChange={(e) => setEmpForm({ ...empForm, cnh_numero: e.target.value })}
+                  placeholder="Ex: 01234567890"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Categoria CNH</Label>
+                <Input
+                  value={empForm.cnh_categoria}
+                  onChange={(e) =>
+                    setEmpForm({ ...empForm, cnh_categoria: e.target.value.toUpperCase() })
+                  }
+                  placeholder="Ex: B, AB, D"
+                  className="h-9 text-xs uppercase"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Validade CNH</Label>
+                <Input
+                  type="date"
+                  value={empForm.cnh_validade}
+                  onChange={(e) => setEmpForm({ ...empForm, cnh_validade: e.target.value })}
                   className="h-9 text-xs"
                 />
               </div>
@@ -3236,6 +3311,55 @@ export default function EmployeesModule() {
                   Nenhum benefício associado a este colaborador.
                 </p>
               )}
+            </div>
+
+            {/* 5. Dados da Habilitação / CNH e Multas */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider text-slate-500">
+                  <Car className="h-3.5 w-3.5 text-blue-900" /> Habilitação (CNH) e Infrações
+                </h4>
+                {selectedEmpForDetails?.cnh_numero && (
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] font-mono bg-blue-50 text-blue-900 border-blue-200"
+                  >
+                    CNH: {selectedEmpForDetails.cnh_numero}
+                  </Badge>
+                )}
+              </div>
+
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs">
+                {selectedEmpForDetails?.cnh_numero ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <span className="text-slate-500 block text-[10px]">Número da CNH</span>
+                      <strong className="font-mono text-slate-900">
+                        {selectedEmpForDetails.cnh_numero}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block text-[10px]">Categoria</span>
+                      <strong className="text-slate-900">
+                        {selectedEmpForDetails.cnh_categoria || 'Não informada'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block text-[10px]">Validade da CNH</span>
+                      <strong className="text-slate-900">
+                        {selectedEmpForDetails.cnh_validade
+                          ? formatDate(selectedEmpForDetails.cnh_validade)
+                          : 'Não informada'}
+                      </strong>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-slate-400 italic">
+                    Nenhuma CNH cadastrada para este colaborador. Para adicionar, edite os dados do
+                    funcionário.
+                  </p>
+                )}
+              </div>
             </div>
           </div>
 
