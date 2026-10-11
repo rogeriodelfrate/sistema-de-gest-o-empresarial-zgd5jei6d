@@ -285,6 +285,13 @@ export interface DiaEscalaSemanal {
   intervaloMinutos: number // 60
 }
 
+export type TipoRegimeEscala =
+  | 'semanal_padrao' // Padrão semanal por dia (segunda a sexta, etc.)
+  | '12x36_dia' // 12x36 Plantão Dia (07:00 às 19:00, 1h int)
+  | '12x36_noite' // 12x36 Plantão Noite (19:00 às 07:00, noturno CLT)
+  | '4x3_plantao' // 4x3 12h alternando Dia/Noite por ciclo
+  | 'livre' // Terceirizados / sem jornada prevista
+
 export type EscalaSemanal = {
   domingo: DiaEscalaSemanal
   segunda: DiaEscalaSemanal
@@ -293,6 +300,10 @@ export type EscalaSemanal = {
   quinta: DiaEscalaSemanal
   sexta: DiaEscalaSemanal
   sabado: DiaEscalaSemanal
+  // Campos estendidos para regimes de ciclo e terceirizados (sem requerer nova coluna de banco)
+  tipo_regime?: TipoRegimeEscala
+  data_referencia_ciclo?: string // YYYY-MM-DD da primeira escala/plantão trabalhado
+  intervalo_minutos_plantao?: number // padrão 60 min para plantão 12h
 }
 
 export interface EmployeeModel extends RecordModel {

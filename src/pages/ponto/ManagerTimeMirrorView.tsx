@@ -20,6 +20,7 @@ import {
   Camera,
   MapPin,
   Lock,
+  CalendarCheck,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -637,7 +638,7 @@ export function ManagerTimeMirrorView() {
         )}
 
         {/* CARDS RESUMO DO MÊS */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           <Card className="p-3 bg-white dark:bg-slate-900 border-slate-200">
             <span className="text-[11px] font-medium text-slate-500 block">Horas Trabalhadas</span>
             <span className="text-xl font-bold font-mono text-teal-600 mt-1 block">
@@ -662,6 +663,16 @@ export function ManagerTimeMirrorView() {
               -{formatMinutesToHHMM(mirrorData.totalMissingMinutes)}
             </span>
             <span className="text-[10px] text-slate-400">A compensar/descontar</span>
+          </Card>
+
+          <Card className="p-3 bg-white dark:bg-slate-900 border-slate-200">
+            <span className="text-[11px] font-medium text-slate-500 block">
+              Adicional Noturno (CLT)
+            </span>
+            <span className="text-xl font-bold font-mono text-indigo-600 mt-1 block">
+              {mirrorData.horasNoturnasTotalFormatada}
+            </span>
+            <span className="text-[10px] text-slate-400">Hora reduzida (Art. 73)</span>
           </Card>
 
           <Card className="p-3 bg-white dark:bg-slate-900 border-slate-200">
@@ -739,8 +750,25 @@ export function ManagerTimeMirrorView() {
                 if (!esc) {
                   return `${employeeRecord?.jornada_entrada_padrao || '08:00'} às ${employeeRecord?.jornada_saida_padrao || '17:48'} (44h Uniforme)`
                 }
-                const sum = calculateEscalaTotalHoras(esc)
-                // Se for a 44h compensada
+                if (esc.tipo_regime === '12x36_dia') {
+                  return `12x36 Plantão Dia (07:00–19:00) — Início: ${esc.data_referencia_ciclo || 'Padrão'}`
+                }
+                if (esc.tipo_regime === '12x36_noite') {
+                  return `12x36 Plantão Noite (19:00–07:00) Noturno — Início: ${esc.data_referencia_ciclo || 'Padrão'}`
+                }
+                if (esc.tipo_regime === '4x3_plantao') {
+                  return `4x3 Plantão 12h Dia/Noite (Rodízio) — Início: ${esc.data_referencia_ciclo || 'Padrão'}`
+                }
+                if (esc.tipo_regime === 'livre') {
+                  return 'Regime Livre (Terceirizado / Sem Horário Fixo)'
+                }
+                if (
+                  esc.segunda?.entrada === '07:00' &&
+                  esc.segunda?.saida === '17:00' &&
+                  esc.sexta?.saida === '16:00'
+                ) {
+                  return '5x2 Seg-Qui 7h-17h / Sex 7h-16h (44h Compensada CLT)'
+                }
                 if (
                   esc.segunda?.entrada === '08:00' &&
                   esc.segunda?.saida === '18:00' &&
@@ -748,6 +776,7 @@ export function ManagerTimeMirrorView() {
                 ) {
                   return 'Seg-Qui 8h-18h / Sex 8h-17h (44h Compensada CLT)'
                 }
+                const sum = calculateEscalaTotalHoras(esc)
                 return `${sum.horasSemanaisFormatada}h semanais (${sum.diasTrabalhados} dias ativos)`
               })()}
             </span>
@@ -795,7 +824,9 @@ export function ManagerTimeMirrorView() {
 
                 const previstoTexto = day.isFolga
                   ? 'Folga / DSR'
-                  : `${day.previstoEntrada || '08:00'}–${day.previstoSaida || '17:48'}`
+                  : day.regimeTipo === 'livre'
+                    ? 'Livre (Terceirizado)'
+                    : `${day.previstoEntrada || '08:00'}–${day.previstoSaida || '17:48'}`
 
                 return (
                   <tr key={day.dateYMD} className={rowBg}>
@@ -805,10 +836,19 @@ export function ManagerTimeMirrorView() {
                     <td className="p-1.5 border border-slate-200 text-center font-mono text-[10px] text-slate-600">
                       {day.isFolga ? (
                         <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[9px] font-medium border border-slate-200">
-                          Folga
+                          {day.regimeRotulo || 'Folga'}
+                        </span>
+                      ) : day.regimeTipo === 'livre' ? (
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[9px] font-medium border border-indigo-200">
+                          Livre
                         </span>
                       ) : (
                         <span className="font-semibold text-slate-700">
+                          {day.regimeRotulo && day.regimeTipo !== 'semanal_padrao' && (
+                            <span className="block text-[8px] uppercase tracking-wider text-purple-700 dark:text-purple-400 font-bold">
+                              {day.regimeRotulo}
+                            </span>
+                          )}
                           {previstoTexto}
                           <span className="text-[9px] text-slate-400 block">
                             ({formatMinutesToHHMM(day.expectedMinutes)})
@@ -850,12 +890,21 @@ export function ManagerTimeMirrorView() {
                                   ? 'bg-amber-100 text-amber-800 border-amber-300 font-bold'
                                   : obs.includes('folga')
                                     ? 'bg-teal-100 text-teal-800 border-teal-300 font-semibold'
-                                    : 'bg-slate-100 text-slate-700 border-slate-200'
+                                    : obs.includes('Noturno')
+                                      ? 'bg-purple-100 text-purple-800 border-purple-300 font-semibold'
+                                      : obs.includes('Livre')
+                                        ? 'bg-indigo-100 text-indigo-800 border-indigo-300 font-semibold'
+                                        : 'bg-slate-100 text-slate-700 border-slate-200'
                               }`}
                             >
                               {obs}
                             </span>
                           ))}
+                          {day.minutosNoturnosClt != null && day.minutosNoturnosClt > 0 && (
+                            <span className="px-1.5 py-0.2 rounded border text-[9px] bg-purple-50 text-purple-700 border-purple-200 font-mono font-semibold">
+                              Noturno CLT: {day.horasNoturnasFormatada}
+                            </span>
+                          )}
                         </div>
                       ) : isHighlightFolga ? (
                         <span className="text-slate-400">Folga prevista na escala</span>
@@ -882,7 +931,12 @@ export function ManagerTimeMirrorView() {
                   -{formatMinutesToHHMM(mirrorData.totalMissingMinutes)}
                 </td>
                 <td className="p-2 border border-slate-300 text-[10px] text-slate-500">
-                  Previsto total: {formatMinutesToHHMM(mirrorData.totalExpectedMinutes)}
+                  <div>Previsto: {formatMinutesToHHMM(mirrorData.totalExpectedMinutes)}</div>
+                  {mirrorData.totalMinutosNoturnosClt > 0 && (
+                    <div className="text-purple-700 font-semibold font-mono">
+                      Noturno CLT: {mirrorData.horasNoturnasTotalFormatada}
+                    </div>
+                  )}
                 </td>
               </tr>
             </tfoot>

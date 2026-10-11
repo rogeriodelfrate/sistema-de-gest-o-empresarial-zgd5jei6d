@@ -361,6 +361,15 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
     category: 'PWA & Segurança',
   },
   {
+    id: 'v0-0-120',
+    version: 'v0.0.120',
+    title: 'Novos Presets de Escala: 12x36 Dia/Noite, 5x2 7h–17h, 4x3 12h e Livre Terceirizados',
+    conclusion:
+      'Presets de escala de trabalho para plantões 12x36 (07h às 19h e 19h às 07h) e 4x3 12h em ciclo alternado com data de referência editável, 5x2 44h compensada (7h–17h / 7h–16h) e regime Livre para prestadores terceirizados (sem horas esperadas e sem faltas). Cálculo automático de Adicional Noturno e hora noturna reduzida CLT (Art. 73) e apuração do banco de horas sem corte artificial de 2h/dia em plantões por acordo coletivo/individual.',
+    date: '2026-10-14',
+    category: 'Recursos Humanos',
+  },
+  {
     id: 'v0-0-119',
     version: 'v0.0.119',
     title: 'Escala Semanal de Trabalho por Funcionário (CLT 44h Compensada & MTE 671)',
@@ -399,4 +408,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.119'
+export const CURRENT_BUILD_VERSION = 'v0.0.120'

@@ -13,9 +13,19 @@ import {
   UserModel,
   EscalaSemanal,
   DiaEscalaSemanal,
+  TipoRegimeEscala,
 } from '@/types/erp'
 
-export const DIAS_SEMANA_CHAVES: (keyof EscalaSemanal)[] = [
+export type DiaSemanaChave =
+  | 'domingo'
+  | 'segunda'
+  | 'terca'
+  | 'quarta'
+  | 'quinta'
+  | 'sexta'
+  | 'sabado'
+
+export const DIAS_SEMANA_CHAVES: DiaSemanaChave[] = [
   'domingo',
   'segunda',
   'terca',
@@ -26,7 +36,7 @@ export const DIAS_SEMANA_CHAVES: (keyof EscalaSemanal)[] = [
 ]
 
 export const DIAS_SEMANA_NOMES: Record<
-  keyof EscalaSemanal,
+  DiaSemanaChave,
   { nomeCurto: string; nomeCompleto: string }
 > = {
   domingo: { nomeCurto: 'Dom', nomeCompleto: 'Domingo' },
@@ -60,10 +70,43 @@ export function calculateEscalaTotalHoras(escala?: EscalaSemanal | null): {
   if (!escala) {
     return { minutosSemanais: 2640, horasSemanaisFormatada: '44:00', diasTrabalhados: 5 }
   }
+
+  if (escala.tipo_regime === 'livre') {
+    return {
+      minutosSemanais: 0,
+      horasSemanaisFormatada: '00:00 (Livre)',
+      diasTrabalhados: 0,
+    }
+  }
+
+  if (escala.tipo_regime === '12x36_dia' || escala.tipo_regime === '12x36_noite') {
+    const intPlantao =
+      escala.intervalo_minutos_plantao != null ? escala.intervalo_minutos_plantao : 60
+    const plantaoLiquidoMinutos = Math.max(0, 12 * 60 - intPlantao)
+    const minutosSemanais = Math.round(plantaoLiquidoMinutos * 3.5)
+    return {
+      minutosSemanais,
+      horasSemanaisFormatada: formatMinutesToHHMM(minutosSemanais),
+      diasTrabalhados: 4,
+    }
+  }
+
+  if (escala.tipo_regime === '4x3_plantao') {
+    const intPlantao =
+      escala.intervalo_minutos_plantao != null ? escala.intervalo_minutos_plantao : 60
+    const plantaoLiquidoMinutos = Math.max(0, 12 * 60 - intPlantao)
+    const minutosCiclo = plantaoLiquidoMinutos * 4
+    return {
+      minutosSemanais: minutosCiclo,
+      horasSemanaisFormatada: formatMinutesToHHMM(minutosCiclo),
+      diasTrabalhados: 4,
+    }
+  }
+
   let totalMin = 0
   let dias = 0
   DIAS_SEMANA_CHAVES.forEach((chave) => {
-    const dia = escala[chave]
+    const dia = escala[chave] as DiaEscalaSemanal | undefined
     if (dia && dia.trabalha) {
       dias++
       totalMin += calculateDiaTrabalhadoMinutos(dia)
@@ -91,12 +134,101 @@ export interface EscalaPreset {
 
 export const PRESETS_ESCALA_SEMANAL: EscalaPreset[] = [
   {
+    id: '12x36_dia',
+    nome: '12x36 – Plantão Dia (7h às 19h)',
+    descricao:
+      'Plantão 12h diurno (07:00 às 19:00 com 1h de intervalo) seguido de 36h de folga intercalada (ciclo alternado 1x1).',
+    cargaSemanal: '12x36 (Média 42h)',
+    escala: {
+      tipo_regime: '12x36_dia',
+      intervalo_minutos_plantao: 60,
+      domingo: { trabalha: false, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      segunda: { trabalha: true, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      terca: { trabalha: false, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      quarta: { trabalha: true, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      quinta: { trabalha: false, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      sexta: { trabalha: true, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      sabado: { trabalha: false, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+    },
+  },
+  {
+    id: '12x36_noite',
+    nome: '12x36 – Plantão Noite (19h às 7h)',
+    descricao:
+      'Plantão 12h noturno (19:00 às 07:00 do dia seguinte com 1h de intervalo), folga de 36h intercalada e cômputo da hora noturna CLT.',
+    cargaSemanal: '12x36 (Média 42h Noturna)',
+    escala: {
+      tipo_regime: '12x36_noite',
+      intervalo_minutos_plantao: 60,
+      domingo: { trabalha: false, entrada: '19:00', saida: '07:00', intervaloMinutos: 60 },
+      segunda: { trabalha: true, entrada: '19:00', saida: '07:00', intervaloMinutos: 60 },
+      terca: { trabalha: false, entrada: '19:00', saida: '07:00', intervaloMinutos: 60 },
+      quarta: { trabalha: true, entrada: '19:00', saida: '07:00', intervaloMinutos: 60 },
+      quinta: { trabalha: false, entrada: '19:00', saida: '07:00', intervaloMinutos: 60 },
+      sexta: { trabalha: true, entrada: '19:00', saida: '07:00', intervaloMinutos: 60 },
+      sabado: { trabalha: false, entrada: '19:00', saida: '07:00', intervaloMinutos: 60 },
+    },
+  },
+  {
+    id: '5x2_7_17_compensada',
+    nome: '5x2 – Seg a Qui 7h–17h + Sex 7h–16h (44h Compensada)',
+    descricao:
+      'Segunda a Quinta das 7h às 17h (9h úteis, 1h intervalo) e Sexta das 7h às 16h (8h úteis). Sáb/Dom folga.',
+    cargaSemanal: '44h semanais',
+    escala: {
+      tipo_regime: 'semanal_padrao',
+      domingo: { trabalha: false, entrada: '07:00', saida: '17:00', intervaloMinutos: 60 },
+      segunda: { trabalha: true, entrada: '07:00', saida: '17:00', intervaloMinutos: 60 },
+      terca: { trabalha: true, entrada: '07:00', saida: '17:00', intervaloMinutos: 60 },
+      quarta: { trabalha: true, entrada: '07:00', saida: '17:00', intervaloMinutos: 60 },
+      quinta: { trabalha: true, entrada: '07:00', saida: '17:00', intervaloMinutos: 60 },
+      sexta: { trabalha: true, entrada: '07:00', saida: '16:00', intervaloMinutos: 60 },
+      sabado: { trabalha: false, entrada: '07:00', saida: '12:00', intervaloMinutos: 0 },
+    },
+  },
+  {
+    id: '4x3_plantao',
+    nome: '4x3 – Plantão 12h Dia/Noite (7h às 19h)',
+    descricao:
+      'Ciclo de 4 plantões de 12h de trabalho + 3 dias de folga consecutiva, com rodízio dia (07:00–19:00) e noite (19:00–07:00).',
+    cargaSemanal: 'Ciclo 4x3 12h (48h ciclo)',
+    escala: {
+      tipo_regime: '4x3_plantao',
+      intervalo_minutos_plantao: 60,
+      domingo: { trabalha: false, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      segunda: { trabalha: true, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      terca: { trabalha: true, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      quarta: { trabalha: true, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      quinta: { trabalha: true, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      sexta: { trabalha: false, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+      sabado: { trabalha: false, entrada: '07:00', saida: '19:00', intervaloMinutos: 60 },
+    },
+  },
+  {
+    id: 'livre_terceirizados',
+    nome: 'Livre (Terceirizados)',
+    descricao:
+      'Sem jornada fixa prevista. Batidas são computadas como trabalhadas normais, sem faltas e sem débitos no espelho.',
+    cargaSemanal: 'Sob Demanda (Livre)',
+    escala: {
+      tipo_regime: 'livre',
+      domingo: { trabalha: false, entrada: '08:00', saida: '17:00', intervaloMinutos: 0 },
+      segunda: { trabalha: false, entrada: '08:00', saida: '17:00', intervaloMinutos: 0 },
+      terca: { trabalha: false, entrada: '08:00', saida: '17:00', intervaloMinutos: 0 },
+      quarta: { trabalha: false, entrada: '08:00', saida: '17:00', intervaloMinutos: 0 },
+      quinta: { trabalha: false, entrada: '08:00', saida: '17:00', intervaloMinutos: 0 },
+      sexta: { trabalha: false, entrada: '08:00', saida: '17:00', intervaloMinutos: 0 },
+      sabado: { trabalha: false, entrada: '08:00', saida: '17:00', intervaloMinutos: 0 },
+    },
+  },
+  {
     id: '44h_compensada',
     nome: 'Seg a Qui 8h-18h + Sex 8h-17h (44h Compensada)',
     descricao:
       'Segunda a Quinta das 8h às 18h (9h/dia) e Sexta das 8h às 17h (8h) com 1h de intervalo. Sáb/Dom folga.',
     cargaSemanal: '44h semanais',
     escala: {
+      tipo_regime: 'semanal_padrao',
       domingo: { trabalha: false, entrada: '08:00', saida: '18:00', intervaloMinutos: 60 },
       segunda: { trabalha: true, entrada: '08:00', saida: '18:00', intervaloMinutos: 60 },
       terca: { trabalha: true, entrada: '08:00', saida: '18:00', intervaloMinutos: 60 },
@@ -112,6 +244,7 @@ export const PRESETS_ESCALA_SEMANAL: EscalaPreset[] = [
     descricao: 'Segunda a Sexta das 8h às 17h48 (8h48/dia) com 1h de intervalo. Sáb/Dom folga.',
     cargaSemanal: '44h semanais',
     escala: {
+      tipo_regime: 'semanal_padrao',
       domingo: { trabalha: false, entrada: '08:00', saida: '17:48', intervaloMinutos: 60 },
       segunda: { trabalha: true, entrada: '08:00', saida: '17:48', intervaloMinutos: 60 },
       terca: { trabalha: true, entrada: '08:00', saida: '17:48', intervaloMinutos: 60 },
@@ -128,6 +261,7 @@ export const PRESETS_ESCALA_SEMANAL: EscalaPreset[] = [
       'Segunda a Sexta 8h às 17h (8h/dia) com 1h de intervalo + Sábado 8h às 12h (4h sem intervalo). Dom folga.',
     cargaSemanal: '44h semanais',
     escala: {
+      tipo_regime: 'semanal_padrao',
       domingo: { trabalha: false, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
       segunda: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
       terca: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
@@ -143,6 +277,7 @@ export const PRESETS_ESCALA_SEMANAL: EscalaPreset[] = [
     descricao: 'Segunda a Sexta das 8h às 17h (8h/dia) com 1h de intervalo. Sáb/Dom folga.',
     cargaSemanal: '40h semanais',
     escala: {
+      tipo_regime: 'semanal_padrao',
       domingo: { trabalha: false, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
       segunda: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
       terca: { trabalha: true, entrada: '08:00', saida: '17:00', intervaloMinutos: 60 },
@@ -409,6 +544,11 @@ export interface DayMirrorRecord {
   isIncomplete: boolean
   hasAdjustments: boolean
   observacoes: string[]
+  // Detalhes de regime especial (12x36, 4x3, Livre, Horas Noturnas)
+  regimeTipo?: TipoRegimeEscala
+  regimeRotulo?: string // "Plantão Dia", "Plantão Noite", "Folga de Plantão", "Livre (Terceirizado)"
+  minutosNoturnosClt?: number // Minutos em horário noturno (22h–05h CLT / plantão 19h–07h) computados
+  horasNoturnasFormatada?: string // Ex: "07:00" ou "08:00"
 }
 
 /**
@@ -422,6 +562,277 @@ export function formatMinutesToHHMM(totalMinutes: number): string {
   const mins = Math.floor(absMin % 60)
   const sign = isNegative ? '-' : ''
   return `${sign}${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
+}
+
+/**
+ * Calcula o espelho de ponto para um funcionário em um mês/ano especificado
+ */
+/**
+ * Diferença em dias civis (UTC) entre duas datas YMD para cálculo determinístico de ciclo
+ */
+export function diffCalendarDays(dateStrA: string, dateStrB: string): number {
+  const [yA, mA, dA] = dateStrA.slice(0, 10).split('-').map(Number)
+  const [yB, mB, dB] = dateStrB.slice(0, 10).split('-').map(Number)
+  const utcA = Date.UTC(yA, mA - 1, dA)
+  const utcB = Date.UTC(yB, mB - 1, dB)
+  return Math.round((utcA - utcB) / (1000 * 60 * 60 * 24))
+}
+
+/**
+ * Determina o status previsto para um dia específico considerando o regime e ciclos (12x36, 4x3, Livre)
+ */
+export function resolveDayScheduleForRegime(params: {
+  dateYMD: string
+  dayOfWeekIndex: number // 0=Dom..6=Sáb
+  escalaSemanal?: EscalaSemanal | null
+  standardWorkMinutes?: number
+}): {
+  isFolga: boolean
+  previstoEntrada?: string
+  previstoSaida?: string
+  previstoIntervaloMinutos?: number
+  expectedMinutes: number
+  regimeTipo: TipoRegimeEscala
+  regimeRotulo: string
+} {
+  const { dateYMD, dayOfWeekIndex, escalaSemanal, standardWorkMinutes = 528 } = params
+  const isWeekend = dayOfWeekIndex === 0 || dayOfWeekIndex === 6
+  const weekDaysChaves: (keyof EscalaSemanal)[] = [
+    'domingo',
+    'segunda',
+    'terca',
+    'quarta',
+    'quinta',
+    'sexta',
+    'sabado',
+  ]
+
+  // Detecta o regime efetivo
+  const regime: TipoRegimeEscala = escalaSemanal?.tipo_regime || 'semanal_padrao'
+  const refDateStr = escalaSemanal?.data_referencia_ciclo || `${dateYMD.slice(0, 7)}-01`
+  const intervaloPlantao =
+    escalaSemanal?.intervalo_minutos_plantao != null ? escalaSemanal.intervalo_minutos_plantao : 60
+
+  // 1. REGIME LIVRE (Terceirizados)
+  if (regime === 'livre') {
+    return {
+      isFolga: false,
+      previstoEntrada: undefined,
+      previstoSaida: undefined,
+      previstoIntervaloMinutos: 0,
+      expectedMinutes: 0,
+      regimeTipo: 'livre',
+      regimeRotulo: 'Livre (Terceirizado)',
+    }
+  }
+
+  // 2. REGIME 12x36 (Plantão Dia ou Noite)
+  // Ciclo alternado de 2 dias a partir da data de referência: dia 0 = plantão trabalhado, dia 1 = folga
+  if (regime === '12x36_dia' || regime === '12x36_noite') {
+    const diffDays = diffCalendarDays(dateYMD, refDateStr)
+    // Módulo positivo de 2
+    const cycleDay = ((diffDays % 2) + 2) % 2
+    const isWorkDay = cycleDay === 0
+    const isNight = regime === '12x36_noite'
+    // 12h de duração bruta menos intervalo configurado (ex: 12h - 1h = 11h = 660 min)
+    const duracaoUtilMinutos = Math.max(0, 12 * 60 - intervaloPlantao)
+
+    if (isWorkDay) {
+      return {
+        isFolga: false,
+        previstoEntrada: isNight ? '19:00' : '07:00',
+        previstoSaida: isNight ? '07:00' : '19:00',
+        previstoIntervaloMinutos: intervaloPlantao,
+        expectedMinutes: duracaoUtilMinutos,
+        regimeTipo: regime,
+        regimeRotulo: isNight ? 'Plantão Noite 12x36' : 'Plantão Dia 12x36',
+      }
+    } else {
+      return {
+        isFolga: true,
+        previstoEntrada: isNight ? '19:00' : '07:00',
+        previstoSaida: isNight ? '07:00' : '19:00',
+        previstoIntervaloMinutos: intervaloPlantao,
+        expectedMinutes: 0,
+        regimeTipo: regime,
+        regimeRotulo: 'Folga 12x36',
+      }
+    }
+  }
+
+  // 3. REGIME 4x3 (Plantão 12h: 4 dias de plantão + 3 dias de folga)
+  // Ciclo quinzenal/14 dias:
+  // Dias 0..3: 4 plantões Dia (07:00–19:00)
+  // Dias 4..6: 3 folgas
+  // Dias 7..10: 4 plantões Noite (19:00–07:00)
+  // Dias 11..13: 3 folgas
+  if (regime === '4x3_plantao') {
+    const diffDays = diffCalendarDays(dateYMD, refDateStr)
+    const cycleIndex = ((diffDays % 14) + 14) % 14
+    const duracaoUtilMinutos = Math.max(0, 12 * 60 - intervaloPlantao)
+
+    if (cycleIndex >= 0 && cycleIndex <= 3) {
+      // 4 plantões dia
+      return {
+        isFolga: false,
+        previstoEntrada: '07:00',
+        previstoSaida: '19:00',
+        previstoIntervaloMinutos: intervaloPlantao,
+        expectedMinutes: duracaoUtilMinutos,
+        regimeTipo: '4x3_plantao',
+        regimeRotulo: 'Plantão Dia 4x3',
+      }
+    } else if (cycleIndex >= 4 && cycleIndex <= 6) {
+      // 3 folgas
+      return {
+        isFolga: true,
+        previstoEntrada: '07:00',
+        previstoSaida: '19:00',
+        previstoIntervaloMinutos: intervaloPlantao,
+        expectedMinutes: 0,
+        regimeTipo: '4x3_plantao',
+        regimeRotulo: 'Folga 4x3',
+      }
+    } else if (cycleIndex >= 7 && cycleIndex <= 10) {
+      // 4 plantões noite
+      return {
+        isFolga: false,
+        previstoEntrada: '19:00',
+        previstoSaida: '07:00',
+        previstoIntervaloMinutos: intervaloPlantao,
+        expectedMinutes: duracaoUtilMinutos,
+        regimeTipo: '4x3_plantao',
+        regimeRotulo: 'Plantão Noite 4x3',
+      }
+    } else {
+      // 3 folgas
+      return {
+        isFolga: true,
+        previstoEntrada: '19:00',
+        previstoSaida: '07:00',
+        previstoIntervaloMinutos: intervaloPlantao,
+        expectedMinutes: 0,
+        regimeTipo: '4x3_plantao',
+        regimeRotulo: 'Folga 4x3',
+      }
+    }
+  }
+
+  // 4. REGIME SEMANAL PADRÃO (Seg-Qui 7h-17h Sex 7h-16h / 44h compensada / etc.)
+  const diaChave = weekDaysChaves[dayOfWeekIndex]
+  const diaEscalaConfig = escalaSemanal
+    ? (escalaSemanal[diaChave] as DiaEscalaSemanal | undefined)
+    : null
+
+  if (diaEscalaConfig) {
+    if (!diaEscalaConfig.trabalha) {
+      return {
+        isFolga: true,
+        previstoEntrada: diaEscalaConfig.entrada,
+        previstoSaida: diaEscalaConfig.saida,
+        previstoIntervaloMinutos: diaEscalaConfig.intervaloMinutos,
+        expectedMinutes: 0,
+        regimeTipo: 'semanal_padrao',
+        regimeRotulo: isWeekend ? 'DSR / Fim de Semana' : 'Folga Compensada',
+      }
+    } else {
+      return {
+        isFolga: false,
+        previstoEntrada: diaEscalaConfig.entrada,
+        previstoSaida: diaEscalaConfig.saida,
+        previstoIntervaloMinutos: diaEscalaConfig.intervaloMinutos,
+        expectedMinutes: calculateDiaTrabalhadoMinutos(diaEscalaConfig),
+        regimeTipo: 'semanal_padrao',
+        regimeRotulo: 'Jornada Prevista',
+      }
+    }
+  }
+
+  // Fallback padrão sem escala
+  if (isWeekend) {
+    return {
+      isFolga: true,
+      previstoEntrada: undefined,
+      previstoSaida: undefined,
+      previstoIntervaloMinutos: 0,
+      expectedMinutes: 0,
+      regimeTipo: 'semanal_padrao',
+      regimeRotulo: 'DSR / Fim de Semana',
+    }
+  } else {
+    return {
+      isFolga: false,
+      previstoEntrada: '08:00',
+      previstoSaida: '17:48',
+      previstoIntervaloMinutos: 60,
+      expectedMinutes: standardWorkMinutes,
+      regimeTipo: 'semanal_padrao',
+      regimeRotulo: 'Jornada Prevista',
+    }
+  }
+}
+
+/**
+ * Calcula os minutos trabalhados entre dois horários HH:mm com suporte a jornadas que
+ * atravessam a meia-noite (ex: 19:00 às 07:00 = 12 horas).
+ */
+export function calculateTurnoDurationMinutes(entradaHHMM: string, saidaHHMM: string): number {
+  if (!entradaHHMM || !saidaHHMM) return 0
+  const [eh, em] = entradaHHMM.split(':').map(Number)
+  const [sh, sm] = saidaHHMM.split(':').map(Number)
+  const entMin = (eh || 0) * 60 + (em || 0)
+  const saiMin = (sh || 0) * 60 + (sm || 0)
+
+  if (saiMin >= entMin) {
+    return saiMin - entMin
+  } else {
+    // Atravessa a meia-noite (ex: 19:00 = 1140 min até 07:00 = 420 min -> (1440 - 1140) + 420 = 720 min = 12h)
+    return 1440 - entMin + saiMin
+  }
+}
+
+/**
+ * Calcula os minutos trabalhados em horário noturno conforme CLT (22:00 às 05:00 ou extensão do plantão noturno)
+ * e calcula a hora noturna reduzida da CLT (1 hora ficta = 52min30s = fator ~1.142857)
+ */
+export function calculateHorasNoturnasClt(
+  entradaHHMM?: string,
+  saidaHHMM?: string,
+): { minutosNoturnosReais: number; minutosNoturnosComputadosClt: number; horasFormatada: string } {
+  if (!entradaHHMM || !saidaHHMM) {
+    return { minutosNoturnosReais: 0, minutosNoturnosComputadosClt: 0, horasFormatada: '00:00' }
+  }
+
+  const [eh, em] = entradaHHMM.split(':').map(Number)
+  const [sh, sm] = saidaHHMM.split(':').map(Number)
+  const entTotal = (eh || 0) * 60 + (em || 0)
+  let saiTotal = (sh || 0) * 60 + (sm || 0)
+  if (saiTotal < entTotal) {
+    saiTotal += 1440 // adiciona 24h para cruzar a meia-noite
+  }
+
+  // Intervalo noturno CLT: das 22h (1320 min) às 05h do dia seguinte (1740 min = 24*60 + 5*60)
+  // Súmula 60 II do TST: cumprida integralmente a jornada no período noturno e prorrogada, é devido também sobre as horas prorrogadas.
+  // Para plantão 19:00 às 07:00: das 22h às 07h são 9 horas de trabalho noturno (540 min).
+  let noturnoReal = 0
+  for (let m = entTotal; m < saiTotal; m++) {
+    const horaDoDia = (m % 1440) / 60
+    // Janela das 22:00 às 07:00 (cobre Art. 73 CLT 22h-05h e extensão de plantão 12h)
+    if (horaDoDia >= 22 || horaDoDia < 7) {
+      noturnoReal++
+    }
+  }
+
+  // Hora reduzida: 60 / 52.5 = 8 / 7 = 1.14285714
+  const computadosClt = Math.round(noturnoReal * (60 / 52.5))
+  const h = Math.floor(computadosClt / 60)
+  const min = computadosClt % 60
+
+  return {
+    minutosNoturnosReais: noturnoReal,
+    minutosNoturnosComputadosClt: computadosClt,
+    horasFormatada: `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`,
+  }
 }
 
 /**
@@ -442,6 +853,8 @@ export function calculateMonthMirror(params: {
   totalExtraMinutes: number
   totalMissingMinutes: number
   incompleteDaysCount: number
+  totalMinutosNoturnosClt: number
+  horasNoturnasTotalFormatada: string
 } {
   const {
     year,
@@ -455,21 +868,13 @@ export function calculateMonthMirror(params: {
   const daysInMonth = new Date(year, month, 0).getDate()
   const days: DayMirrorRecord[] = []
   const weekDaysShort = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
-  const weekDaysChaves: (keyof EscalaSemanal)[] = [
-    'domingo',
-    'segunda',
-    'terca',
-    'quarta',
-    'quinta',
-    'sexta',
-    'sabado',
-  ]
 
   let totalWorkedMinutes = 0
   let totalExpectedMinutes = 0
   let totalExtraMinutes = 0
   let totalMissingMinutes = 0
   let incompleteDaysCount = 0
+  let totalMinutosNoturnosClt = 0
 
   for (let d = 1; d <= daysInMonth; d++) {
     const curDate = new Date(year, month - 1, d)
@@ -477,43 +882,23 @@ export function calculateMonthMirror(params: {
     const isWeekend = dayOfWeekIdx === 0 || dayOfWeekIdx === 6
     const dateYMD = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
 
-    // Determina a regra da escala semanal para este dia da semana (0=Dom .. 6=Sab)
-    const diaChave = weekDaysChaves[dayOfWeekIdx]
-    const diaEscalaConfig = escalaSemanal ? escalaSemanal[diaChave] : null
+    // Resolução da jornada prevista considerando regimes de ciclo (12x36, 4x3, Livre) ou semanal comum
+    const schedule = resolveDayScheduleForRegime({
+      dateYMD,
+      dayOfWeekIndex: dayOfWeekIdx,
+      escalaSemanal,
+      standardWorkMinutes,
+    })
 
-    // Folga e horários previstos
-    let isFolga = false
-    let previstoEntrada: string | undefined
-    let previstoSaida: string | undefined
-    let previstoIntervalo: number | undefined
-    let expectedForThisDay = 0
-
-    if (diaEscalaConfig) {
-      if (!diaEscalaConfig.trabalha) {
-        isFolga = true
-        expectedForThisDay = 0
-      } else {
-        isFolga = false
-        previstoEntrada = diaEscalaConfig.entrada
-        previstoSaida = diaEscalaConfig.saida
-        previstoIntervalo = diaEscalaConfig.intervaloMinutos
-        expectedForThisDay = calculateDiaTrabalhadoMinutos(diaEscalaConfig)
-      }
-    } else {
-      // Sem escala personalizada: fallback para o comportamento legado
-      if (isWeekend) {
-        isFolga = true
-        expectedForThisDay = 0
-      } else {
-        isFolga = false
-        expectedForThisDay = standardWorkMinutes
-        previstoEntrada = '08:00'
-        previstoSaida = '17:48'
-        previstoIntervalo = 60
-      }
-    }
+    const isFolga = schedule.isFolga
+    const previstoEntrada = schedule.previstoEntrada
+    const previstoSaida = schedule.previstoSaida
+    const previstoIntervalo = schedule.previstoIntervaloMinutos
+    const expectedForThisDay = schedule.expectedMinutes
 
     // Filtra marcações do dia (pela data local)
+    // Para plantão noturno (19h às 07h do dia seguinte), os registros que iniciam às 19h
+    // pertencem ao dia de início do plantão conforme solicitado
     const dayEntries = entries
       .filter((e) => {
         const eDate = new Date(e.timestamp_servidor)
@@ -558,28 +943,24 @@ export function calculateMonthMirror(params: {
       }
     })
 
-    // Cálculo dos minutos trabalhados:
-    // Bloco 1: entrada até intervalo_saida (ou até saida se sem intervalo)
-    // Bloco 2: intervalo_retorno até saida
+    // Cálculo dos minutos trabalhados com suporte a travessia de meia-noite (19h–07h)
     let workedMinutes = 0
-    const parseHHMMToMinutes = (str: string) => {
-      const [h, m] = str.split(':').map(Number)
-      return (h || 0) * 60 + (m || 0)
-    }
-
     if (entradaStr && saidaStr) {
       if (intSaidaStr && intRetornoStr) {
-        const p1 = Math.max(0, parseHHMMToMinutes(intSaidaStr) - parseHHMMToMinutes(entradaStr))
-        const p2 = Math.max(0, parseHHMMToMinutes(saidaStr) - parseHHMMToMinutes(intRetornoStr))
+        const p1 = Math.max(0, calculateTurnoDurationMinutes(entradaStr, intSaidaStr))
+        const p2 = Math.max(0, calculateTurnoDurationMinutes(intRetornoStr, saidaStr))
         workedMinutes = p1 + p2
       } else {
-        workedMinutes = Math.max(0, parseHHMMToMinutes(saidaStr) - parseHHMMToMinutes(entradaStr))
+        const durTotal = calculateTurnoDurationMinutes(entradaStr, saidaStr)
+        // Se for plantão e não bateu intervalo, desconta o intervalo previsto configurado
+        const intervaloDeduzir = previstoIntervalo || 0
+        workedMinutes = Math.max(0, durTotal - intervaloDeduzir)
       }
     } else if (entradaStr && intSaidaStr && !saidaStr) {
-      workedMinutes = Math.max(0, parseHHMMToMinutes(intSaidaStr) - parseHHMMToMinutes(entradaStr))
+      workedMinutes = Math.max(0, calculateTurnoDurationMinutes(entradaStr, intSaidaStr))
     }
 
-    // Se houve entrada mas não houve saída final em dia útil passado
+    // Se houve entrada mas não houve saída final em dia passado
     const today = new Date()
     const isPastOrToday = curDate <= today
     const isIncomplete = !!entradaStr && !saidaStr && isPastOrToday
@@ -589,10 +970,9 @@ export function calculateMonthMirror(params: {
     }
 
     // Jornada esperada conforme a escala do dia:
-    // Se o dia não é dia de trabalho (trabalha: false ou fim de semana no legado), expected = 0.
-    // Não gera falta/débito. Qualquer batida feita nesse dia vira crédito integral no banco (até 2h/120min de HE ou integral conforme Art. 59).
+    // No regime livre (Terceirizados): expected = 0 sempre (nunca gera falta/débito).
     let expected = 0
-    if (!isFolga) {
+    if (!isFolga && schedule.regimeTipo !== 'livre') {
       if (isPastOrToday && curDate.toDateString() !== today.toDateString()) {
         expected = expectedForThisDay
       } else if (curDate.toDateString() === today.toDateString() && workedMinutes > 0) {
@@ -600,15 +980,43 @@ export function calculateMonthMirror(params: {
       }
     }
 
+    // Cálculo de extras e faltas:
     let extra = 0
     let missing = 0
-    if (workedMinutes > expected) {
-      // Se era dia de folga/DSR, todo o tempo trabalhado é hora extra / crédito integral no banco
+
+    if (schedule.regimeTipo === 'livre') {
+      // Regime Livre: todas as batidas são horas trabalhadas normais, sem extras artificiais e sem débitos
+      extra = 0
+      missing = 0
+    } else if (workedMinutes > expected) {
       const diff = workedMinutes - expected
-      // Limite legal CLT Art. 59: máximo de 2 horas extras por dia creditadas no banco (120 minutos)
-      extra = Math.min(diff, 120)
+      // Para plantões 12x36 e 4x3 por acordo, ou folga trabalhada:
+      // Se era dia de folga/DSR, todo o tempo trabalhado vira crédito integral.
+      // Se era plantão programado de 12h e excedeu a jornada do plantão, credita o excedente.
+      const isPlantaoRegime =
+        schedule.regimeTipo === '12x36_dia' ||
+        schedule.regimeTipo === '12x36_noite' ||
+        schedule.regimeTipo === '4x3_plantao'
+
+      if (isPlantaoRegime || isFolga) {
+        // Nos regimes de plantão por acordo coletivo/individual, o crédito integral de horas excede sem corte artificial de 2h
+        extra = diff
+      } else {
+        // Limite legal CLT Art. 59 de 2 horas extras/dia para jornada semanal tradicional de 8h
+        extra = Math.min(diff, 120)
+      }
     } else if (expected > workedMinutes && isPastOrToday && !isFolga) {
       missing = expected - workedMinutes
+    }
+
+    // Cálculo de Adicional / Horas Noturnas CLT se o plantão atravessar período noturno ou registro noturno
+    const noturnoInfo = calculateHorasNoturnasClt(
+      entradaStr || (schedule.regimeTipo === '12x36_noite' && !isFolga ? '19:00' : undefined),
+      saidaStr || (schedule.regimeTipo === '12x36_noite' && !isFolga ? '07:00' : undefined),
+    )
+
+    if (workedMinutes > 0 && noturnoInfo.minutosNoturnosComputadosClt > 0) {
+      totalMinutosNoturnosClt += noturnoInfo.minutosNoturnosComputadosClt
     }
 
     totalWorkedMinutes += workedMinutes
@@ -621,6 +1029,9 @@ export function calculateMonthMirror(params: {
     if (dayAdjustments.length > 0) obs.push(`Ajustes: ${dayAdjustments.length}`)
     if (dayEntries.some((e) => e.sem_geolocalizacao)) obs.push('Sem GPS')
     if (isFolga && workedMinutes > 0) obs.push('Trabalho em dia de folga/DSR')
+    if (schedule.regimeTipo === '12x36_noite' && !isFolga)
+      obs.push('Adicional Noturno (Art. 73 CLT)')
+    if (schedule.regimeTipo === 'livre') obs.push('Regime Livre (Terceirizado)')
 
     days.push({
       dateYMD,
@@ -645,8 +1056,15 @@ export function calculateMonthMirror(params: {
       isIncomplete,
       hasAdjustments: dayAdjustments.length > 0,
       observacoes: obs,
+      regimeTipo: schedule.regimeTipo,
+      regimeRotulo: schedule.regimeRotulo,
+      minutosNoturnosClt: noturnoInfo.minutosNoturnosComputadosClt,
+      horasNoturnasFormatada: noturnoInfo.horasFormatada,
     })
   }
+
+  const noturnoH = Math.floor(totalMinutosNoturnosClt / 60)
+  const noturnoM = totalMinutosNoturnosClt % 60
 
   return {
     days,
@@ -655,6 +1073,8 @@ export function calculateMonthMirror(params: {
     totalExtraMinutes,
     totalMissingMinutes,
     incompleteDaysCount,
+    totalMinutosNoturnosClt,
+    horasNoturnasTotalFormatada: `${String(noturnoH).padStart(2, '0')}:${String(noturnoM).padStart(2, '0')}`,
   }
 }
 
@@ -836,11 +1256,20 @@ export async function syncMonthMirrorToTimeBank(params: {
   for (const day of mirrorDays) {
     if (day.totalWorkedMinutes === 0 && day.expectedMinutes === 0) continue
 
+    const isPlantao =
+      day.regimeTipo === '12x36_dia' ||
+      day.regimeTipo === '12x36_noite' ||
+      day.regimeTipo === '4x3_plantao' ||
+      day.isFolga
+    const isLivre = day.regimeTipo === 'livre'
+
     const delta = calculateDayBankDelta({
       workedMinutes: day.totalWorkedMinutes,
       expectedMinutes: day.expectedMinutes,
       toleranciaMinutos: config.toleranciaMinutos,
       dateYMD: day.dateYMD,
+      isPlantaoOuFolga: isPlantao,
+      isRegimeLivre: isLivre,
     })
 
     const deadlineYMD = calculateCompensacaoDeadline(day.dateYMD, config.limiteMesesCompensacao)
@@ -982,15 +1411,38 @@ export interface DayBankDelta {
 }
 
 /**
- * Calcula a apuração diária de crédito/débito aplicando tolerância CLT e limite legal de 2h/dia
+ * Calcula a apuração diária de crédito/débito aplicando tolerância CLT e regras de acordo/plantão
  */
 export function calculateDayBankDelta(params: {
   workedMinutes: number
   expectedMinutes: number
   toleranciaMinutos?: number
   dateYMD: string
+  isPlantaoOuFolga?: boolean // Em plantões (12x36, 4x3) ou folgas trabalhadas, horas excedentes são por acordo
+  isRegimeLivre?: boolean // Regime Livre (Terceirizados) não gera débito e nem crédito artificial
 }): DayBankDelta {
-  const { workedMinutes, expectedMinutes, toleranciaMinutos = 10, dateYMD } = params
+  const {
+    workedMinutes,
+    expectedMinutes,
+    toleranciaMinutos = 10,
+    dateYMD,
+    isPlantaoOuFolga = false,
+    isRegimeLivre = false,
+  } = params
+
+  if (isRegimeLivre) {
+    return {
+      dateYMD,
+      workedMinutes,
+      expectedMinutes: 0,
+      rawDiffMinutes: 0,
+      creditMinutes: 0,
+      debitMinutes: 0,
+      withinTolerance: false,
+      motivoTolerancia: 'Regime Livre / Terceirizado: sem apuração de débitos no banco de horas',
+    }
+  }
+
   const rawDiff = workedMinutes - expectedMinutes
 
   // Art. 58 § 1º CLT: Não serão descontadas nem computadas como jornada extraordinária
@@ -1013,8 +1465,10 @@ export function calculateDayBankDelta(params: {
   }
 
   if (rawDiff > 0) {
-    // Limite legal de 2h extras por dia creditadas no banco (120 minutos)
-    const credit = Math.min(rawDiff, 120)
+    // Nas escalas de plantão 12h (12x36, 4x3) ou trabalho em folga/DSR regulados por acordo coletivo/individual,
+    // a hora excedente é compensada integralmente sem o corte artificial de 2h/dia.
+    // Na jornada comum de 8h diárias, aplica-se o teto legal de 120min (2h) de HE para banco por dia.
+    const credit = isPlantaoOuFolga ? rawDiff : Math.min(rawDiff, 120)
     return {
       dateYMD,
       workedMinutes,

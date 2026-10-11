@@ -20,6 +20,7 @@ import {
   Info,
   DollarSign,
   Briefcase,
+  CalendarDays,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -51,6 +52,7 @@ import {
   TipoAcordoBancoHoras,
   UserModel,
   EmployeeModel,
+  EscalaSemanal,
 } from '@/types/erp'
 import {
   getEligibleEmployeesList,
@@ -194,11 +196,11 @@ export function TimeBankView() {
 
       // Atualiza formulário do acordo se abrir modal
       const escalaAtual =
-        emp?.escala_semanal ||
+        empRec?.escala_semanal ||
         buildDefaultEscalaFromLegacy(
-          emp?.jornada_entrada_padrao || '08:00',
-          emp?.jornada_saida_padrao || '17:48',
-          emp?.jornada_intervalo_minutos || 60,
+          empRec?.jornada_entrada_padrao || '08:00',
+          empRec?.jornada_saida_padrao || '17:48',
+          empRec?.jornada_intervalo_minutos || 60,
         )
       setAgreementForm({
         tipoAcordo: cfg.tipoAcordo,

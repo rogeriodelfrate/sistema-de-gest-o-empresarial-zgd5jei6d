@@ -2206,12 +2206,25 @@ export default function EmployeesModule() {
                 onChange={(novaEscala) => {
                   const summary = calculateEscalaTotalHoras(novaEscala)
                   // Atualiza a escala e sincroniza a carga horária semanal e descrição
-                  const horasArred = Math.round(summary.minutosSemanais / 60)
-                  setEmpForm((prev) => ({
-                    ...prev,
-                    escala_semanal: novaEscala,
-                    jornada_semanal: horasArred || prev.jornada_semanal,
-                  }))
+                  let horasArred = Math.round(summary.minutosSemanais / 60)
+                  if (
+                    novaEscala.tipo_regime === '12x36_dia' ||
+                    novaEscala.tipo_regime === '12x36_noite'
+                  ) {
+                    horasArred = 42
+                  } else if (novaEscala.tipo_regime === '4x3_plantao') {
+                    horasArred = 48
+                  } else if (novaEscala.tipo_regime === 'livre') {
+                    horasArred = 0
+                  }
+
+                  setEmpForm((prev) => {
+                    return {
+                      ...prev,
+                      escala_semanal: novaEscala,
+                      jornada_semanal: horasArred || prev.jornada_semanal,
+                    }
+                  })
                 }}
                 showCardWrapper={false}
               />
