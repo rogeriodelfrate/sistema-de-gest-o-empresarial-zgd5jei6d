@@ -361,6 +361,15 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
     category: 'PWA & Segurança',
   },
   {
+    id: 'v0-0-121',
+    version: 'v0.0.121',
+    title: 'Correção de Captura de Foto/Selfie do Ponto no Celular (PWA & Câmera Nativa)',
+    conclusion:
+      'Corrigida a abertura da câmera na marcação de ponto pelo celular (PWA): manutenção do elemento de vídeo montado no DOM para bind confiável do getUserMedia, constraints flexíveis de câmera frontal com fallback transparente para câmera nativa do aparelho via input capture="user", mensagens de permissão claras e orientações em português quando bloqueado no navegador, sem bloqueio da selfie obrigatória.',
+    date: '2026-10-14',
+    category: 'PWA & Recursos Humanos',
+  },
+  {
     id: 'v0-0-120',
     version: 'v0.0.120',
     title: 'Novos Presets de Escala: 12x36 Dia/Noite, 5x2 7h–17h, 4x3 12h e Livre Terceirizados',
@@ -408,4 +417,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.120'
+export const CURRENT_BUILD_VERSION = 'v0.0.121'

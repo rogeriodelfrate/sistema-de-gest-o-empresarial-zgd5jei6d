@@ -2,7 +2,7 @@
  * Registro seguro e simplificado do Service Worker no navegador com detecção
  * e recarregamento automático de nova versão de build
  */
-export const APP_VERSION = '0.0.120'
+export const APP_VERSION = '0.0.121'
 
 /**
  * Metadados do build para exibição técnica, auditoria e conferência de versão
