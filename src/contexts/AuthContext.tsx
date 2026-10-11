@@ -204,14 +204,6 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: false,
       gerenciar_dprh: true,
     },
-    dprh: {
-      consultar: true,
-      incluir: false,
-      editar: false,
-      alterar_status: false,
-      excluir: false,
-      gerenciar_dprh: false,
-    },
     funcionarios: {
       consultar: true,
       incluir: true,
