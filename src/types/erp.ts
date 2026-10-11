@@ -311,6 +311,43 @@ export interface EmployeeModel extends RecordModel {
   cargo: string
   cpf?: string
   rg?: string
+  ctps?: string
+  rg_orgao_emissor?: string
+  data_nascimento?: string
+  estado_civil?:
+    | 'Solteiro(a)'
+    | 'Casado(a)'
+    | 'Divorciado(a)'
+    | 'Viúvo(a)'
+    | 'União Estável'
+    | 'Outro'
+  endereco_rua?: string
+  endereco_numero?: string
+  endereco_complemento?: string
+  endereco_bairro?: string
+  endereco_cidade?: string
+  endereco_uf?: string
+  endereco_cep?: string
+  // Dados bancários (sensíveis)
+  banco_nome?: string
+  banco_agencia?: string
+  banco_conta?: string
+  banco_tipo_conta?: string
+  banco_chave_pix?: string
+  // Contato de emergência
+  contato_emergencia_nome?: string
+  contato_emergencia_parentesco?: string
+  contato_emergencia_telefone?: string
+  // Ciclo admissão / demissão
+  motivo_desligamento?: string
+  tipo_demissao?:
+    | 'Sem justa causa pelo empregador'
+    | 'Com justa causa pelo empregador'
+    | 'Pedido de demissão pelo empregado'
+    | 'Acordo mútuo (art. 484-A CLT)'
+    | 'Término de contrato de experiência/prazo'
+    | 'Outro'
+  foto?: string
   email?: string
   telefone?: string
   tipo_contrato?: 'CLT' | 'PJ' | 'Estágio' | 'Terceirizado'
@@ -336,6 +373,127 @@ export interface EmployeeModel extends RecordModel {
   tolerancia_minutos?: number
   limite_banco_horas_meses?: number
   escala_semanal?: EscalaSemanal
+}
+
+// -------------------------------------------------------------
+// MODELOS DO MÓDULO DP / RH
+// -------------------------------------------------------------
+export interface EmployeeDocumentModel extends RecordModel {
+  funcionario: string
+  tipo_documento: string // RG, CPF, CNH, ASO, CTPS, Comprovante Residência, Outro
+  titulo: string
+  numero_registro?: string
+  data_emissao?: string
+  data_validade?: string
+  arquivo?: string
+  observacoes?: string
+  expand?: {
+    funcionario?: EmployeeModel
+  }
+}
+
+export interface RhBenefitCatalogModel extends RecordModel {
+  nome: string
+  codigo?: string
+  categoria?:
+    | 'Alimentação / Refeição'
+    | 'Transporte'
+    | 'Saúde & Odonto'
+    | 'Educação'
+    | 'Auxílio / Custo'
+    | 'Seguro / Previdência'
+    | 'Outros'
+  fornecedor_operadora?: string
+  valor_padrao?: number
+  percentual_desconto_clt?: number
+  descricao?: string
+  ativo?: boolean
+}
+
+export interface RhJobPositionModel extends RecordModel {
+  titulo: string
+  departamento?: string
+  nivel?: string
+  cbo?: string
+  salario_piso?: number
+  salario_teto?: number
+  descricao_perfil?: string
+  requisitos_qualificacao?: string
+  competencias_esperadas?: string
+  ativo?: boolean
+}
+
+export type TalentStatus =
+  | 'Novo'
+  | 'Triagem'
+  | 'Entrevista'
+  | 'Banco de Reserva'
+  | 'Contratado'
+  | 'Desqualificado'
+
+export interface RhTalentPoolModel extends RecordModel {
+  nome_completo: string
+  email: string
+  telefone?: string
+  cidade_uf?: string
+  cargo_interesse: string
+  pretensao_salarial?: number
+  status?: TalentStatus
+  resumo_experiencia?: string
+  linkedin_portfolio?: string
+  curriculo_arquivo?: string
+  observacoes_rh?: string
+  origem?: string
+}
+
+export interface ReviewCriterion {
+  criterio: string
+  nota: number
+  comentario?: string
+}
+
+export interface RhPerformanceReviewModel extends RecordModel {
+  funcionario: string
+  ciclo_periodo: string
+  data_avaliacao: string
+  avaliador_nome?: string
+  status?: 'Rascunho' | 'Concluída' | 'Cancelada'
+  nota_geral?: number
+  criterios_json?: ReviewCriterion[]
+  pontos_fortes?: string
+  pontos_melhoria?: string
+  plano_desenvolvimento_pdi?: string
+  comentarios_gerais?: string
+  ciencia_colaborador?: boolean
+  data_ciencia_colaborador?: string
+  expand?: {
+    funcionario?: EmployeeModel
+  }
+}
+
+export interface EmployeeAccidentModel extends RecordModel {
+  funcionario: string
+  data_acidente: string
+  hora_acidente?: string
+  local_acidente?: string
+  tipo_acidente?:
+    | 'Típico (no local de trabalho)'
+    | 'Trajeto (ida/volta do trabalho)'
+    | 'Doença Ocupacional'
+  gravidade?: 'Leve (sem afastamento)' | 'Moderada (afastamento temporário)' | 'Grave' | 'Fatal'
+  houve_afastamento?: boolean
+  dias_afastamento?: number
+  descricao_ocorrencia: string
+  parte_corpo_atingida?: string
+  agente_causador?: string
+  houve_cat?: boolean
+  numero_cat?: string
+  data_emissao_cat?: string
+  arquivo_cat?: string
+  medidas_preventivas_adotadas?: string
+  expand?: {
+    funcionario?: EmployeeModel
+  }
 }
 
 export interface EmployeeCourseModel extends RecordModel {

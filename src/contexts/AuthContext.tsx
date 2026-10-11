@@ -15,12 +15,13 @@ export type AccessLevel =
 export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor' | AccessLevel
 
 export interface ModulePermissionActions {
-  consultar: boolean
-  incluir: boolean
-  editar: boolean
-  alterar_status: boolean
-  excluir: boolean
-  movimentar_estoque?: boolean
+  consultar?: boolean
+  incluir?: boolean
+  editar?: boolean
+  alterar_status?: boolean
+  excluir?: boolean
+  movimentar_estoque?: boolean // Permissão especial adicional do módulo estoque
+  gerenciar_dprh?: boolean // Permissão dedicada de DP/RH (dados sensíveis, desligamentos, férias, etc.)
 }
 
 export type PermissionsMatrix = Record<string, ModulePermissionActions>
@@ -32,6 +33,7 @@ export type PermissionActionKey =
   | 'alterar_status'
   | 'excluir'
   | 'movimentar_estoque'
+  | 'gerenciar_dprh'
   | 'view'
   | 'create'
   | 'update'
@@ -42,19 +44,19 @@ export type PermissionActionKey =
 export const SYSTEM_MODULES = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'clientes', label: 'Clientes' },
-  { id: 'produtos', label: 'Produtos & Serviços' },
+  { id: 'produtos', label: 'Produtos / Serviços / Fornecedores' },
   { id: 'grupos', label: 'Grupos & Subgrupos' },
   { id: 'ambientes_sistemas', label: 'Ambientes / Sistemas' },
   { id: 'propostas_contratos', label: 'Propostas & Contratos' },
   { id: 'ordens_servico', label: 'Ordens de Serviço' },
-  { id: 'estoque', label: 'Estoque' },
-  { id: 'financeiro', label: 'Financeiro' },
-  { id: 'fiscal', label: 'Fiscal' },
-  { id: 'funcionarios', label: 'Área de Funcionários' },
+  { id: 'estoque', label: 'Estoque Central & Veículos' },
+  { id: 'financeiro', label: 'Financeiro (Faturas & Despesas)' },
+  { id: 'fiscal', label: 'Fiscal & Documentos Fiscais' },
+  { id: 'dprh', label: 'DP / RH (Departamento Pessoal & RH)' },
+  { id: 'funcionarios', label: 'Funcionários (RH & Equipe)' },
   { id: 'ponto_jornada', label: 'Ponto & Jornada' },
-  { id: 'configuracoes', label: 'Usuários & Configurações' },
+  { id: 'configuracoes', label: 'Configurações do Sistema' },
 ] as const
-
 export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix> = {
   Administrador: {
     dashboard: {
@@ -104,6 +106,14 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: true,
     },
     fiscal: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
+    dprh: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
+      gerenciar_dprh: true,
+    },
     funcionarios: {
       consultar: true,
       incluir: true,
@@ -186,6 +196,22 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: false,
     },
     fiscal: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
+    dprh: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+      gerenciar_dprh: true,
+    },
+    dprh: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+      gerenciar_dprh: false,
+    },
     funcionarios: {
       consultar: true,
       incluir: true,
@@ -310,6 +336,14 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
     },
+    dprh: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+      gerenciar_dprh: false,
+    },
     clientes: {
       consultar: true,
       incluir: true,
@@ -405,6 +439,14 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
     },
+    dprh: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+      gerenciar_dprh: false,
+    },
     clientes: {
       consultar: true,
       incluir: false,
@@ -498,6 +540,14 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       editar: false,
       alterar_status: false,
       excluir: false,
+    },
+    dprh: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+      gerenciar_dprh: false,
     },
     clientes: {
       consultar: true,
@@ -593,6 +643,14 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
     },
+    dprh: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+      gerenciar_dprh: true,
+    },
     clientes: {
       consultar: true,
       incluir: true,
@@ -674,6 +732,14 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       editar: false,
       alterar_status: false,
       excluir: false,
+    },
+    dprh: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+      gerenciar_dprh: false,
     },
     clientes: {
       consultar: false,
@@ -781,6 +847,7 @@ export interface AuthContextType {
   isFuncionarioOnly: boolean
   canMoveStock: boolean
   canManagePonto: boolean
+  canManageDpRh: boolean
   login: (email: string, pass: string) => Promise<void>
   logout: () => void
   refreshUser: () => Promise<void>
@@ -920,6 +987,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     !!permissionsMatrix?.ponto_jornada?.alterar_status ||
     !!permissionsMatrix?.ponto_jornada?.editar
 
+  // Permissão dedicada "Gerenciar DP / RH" para dados sensíveis, cadastros e aprovações
+  const canManageDpRh =
+    isAdmin ||
+    isGestor ||
+    userRolesList.includes('Administrador') ||
+    userRolesList.includes('Gestor') ||
+    userRolesList.includes('Administrativo') ||
+    !!permissionsMatrix?.dprh?.gerenciar_dprh ||
+    !!permissionsMatrix?.dprh?.editar ||
+    !!permissionsMatrix?.funcionarios?.editar
+
   const hasRole = (r: AccessLevel): boolean => {
     if (isAdmin) return true
     return userRolesList.includes(r) || nivelAcesso === r
@@ -969,6 +1047,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       m === 'subgrupos-produtos'
     )
       return 'grupos'
+    if (m === 'dprh' || m === 'dp-rh' || m === 'rh' || m === 'dp') return 'dprh'
     if (m === 'funcionarios') return 'funcionarios'
     if (m === 'usuarios' || m === 'configuracoes' || m === 'settings') return 'configuracoes'
     if (m === 'centros-custo' || m === 'financeiro') return 'financeiro'
@@ -1040,6 +1119,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isFuncionarioOnly,
         canMoveStock,
         canManagePonto,
+        canManageDpRh,
         login,
         logout,
         refreshUser,

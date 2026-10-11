@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T11:33:49.294Z",
+  "generatedAt": "2026-10-11T11:45:50.969Z",
   "collections": [
     {
       "name": "users",
@@ -3119,6 +3119,154 @@
           "type": "json",
           "required": false,
           "system": false
+        },
+        {
+          "name": "ctps",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "rg_orgao_emissor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_nascimento",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estado_civil",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Solteiro(a)",
+            "Casado(a)",
+            "Divorciado(a)",
+            "Viúvo(a)",
+            "União Estável",
+            "Outro"
+          ]
+        },
+        {
+          "name": "endereco_rua",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "endereco_numero",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "endereco_complemento",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "endereco_bairro",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "endereco_cidade",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "endereco_uf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "endereco_cep",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_agencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_conta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_tipo_conta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_chave_pix",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "contato_emergencia_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "contato_emergencia_parentesco",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "contato_emergencia_telefone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "motivo_desligamento",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_demissao",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Sem justa causa pelo empregador",
+            "Com justa causa pelo empregador",
+            "Pedido de demissão pelo empregado",
+            "Acordo mútuo (art. 484-A CLT)",
+            "Término de contrato de experiência/prazo",
+            "Outro"
+          ]
+        },
+        {
+          "name": "foto",
+          "type": "file",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -4790,6 +4938,620 @@
         "CREATE INDEX idx_tbm_func ON time_bank_movements (funcionario)",
         "CREATE INDEX idx_tbm_data ON time_bank_movements (data_referencia)",
         "CREATE INDEX idx_tbm_tipo ON time_bank_movements (tipo)"
+      ]
+    },
+    {
+      "name": "employee_documents",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "tipo_documento",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "numero_registro",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_emissao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_validade",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "arquivo",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_emp_docs_func ON employee_documents (funcionario)",
+        "CREATE INDEX idx_emp_docs_val ON employee_documents (data_validade)"
+      ]
+    },
+    {
+      "name": "rh_benefit_catalog",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "codigo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "categoria",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Alimentação / Refeição",
+            "Transporte",
+            "Saúde & Odonto",
+            "Educação",
+            "Auxílio / Custo",
+            "Seguro / Previdência",
+            "Outros"
+          ]
+        },
+        {
+          "name": "fornecedor_operadora",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_padrao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "percentual_desconto_clt",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "name": "rh_job_positions",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "departamento",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nivel",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cbo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "salario_piso",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "salario_teto",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao_perfil",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "requisitos_qualificacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "competencias_esperadas",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "name": "rh_talent_pool",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "nome_completo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "telefone",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cidade_uf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cargo_interesse",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "pretensao_salarial",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Novo",
+            "Triagem",
+            "Entrevista",
+            "Banco de Reserva",
+            "Contratado",
+            "Desqualificado"
+          ]
+        },
+        {
+          "name": "resumo_experiencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "linkedin_portfolio",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "curriculo_arquivo",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes_rh",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "origem",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_talent_status ON rh_talent_pool (status)",
+        "CREATE INDEX idx_talent_cargo ON rh_talent_pool (cargo_interesse)"
+      ]
+    },
+    {
+      "name": "rh_performance_reviews",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "ciclo_periodo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_avaliacao",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "avaliador_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Rascunho", "Concluída", "Cancelada"]
+        },
+        {
+          "name": "nota_geral",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "criterios_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pontos_fortes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pontos_melhoria",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "plano_desenvolvimento_pdi",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "comentarios_gerais",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_colaborador",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_ciencia_colaborador",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_rh_eval_func ON rh_performance_reviews (funcionario)",
+        "CREATE INDEX idx_rh_eval_ciclo ON rh_performance_reviews (ciclo_periodo)"
+      ]
+    },
+    {
+      "name": "employee_accidents",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "data_acidente",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "hora_acidente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "local_acidente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_acidente",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Típico (no local de trabalho)",
+            "Trajeto (ida/volta do trabalho)",
+            "Doença Ocupacional"
+          ]
+        },
+        {
+          "name": "gravidade",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Leve (sem afastamento)",
+            "Moderada (afastamento temporário)",
+            "Grave",
+            "Fatal"
+          ]
+        },
+        {
+          "name": "houve_afastamento",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dias_afastamento",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao_ocorrencia",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "parte_corpo_atingida",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "agente_causador",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "houve_cat",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numero_cat",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_emissao_cat",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "arquivo_cat",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "medidas_preventivas_adotadas",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_emp_accidents_func ON employee_accidents (funcionario)",
+        "CREATE INDEX idx_emp_accidents_data ON employee_accidents (data_acidente DESC)"
       ]
     }
   ]

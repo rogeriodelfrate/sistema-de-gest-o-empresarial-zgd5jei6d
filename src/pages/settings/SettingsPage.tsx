@@ -1412,6 +1412,17 @@ export default function SettingsPage() {
                                 <span>Movimentar Estoque (Transferir / Atender)</span>
                               </label>
                             )}
+
+                            {/* Botão de permissão especial "Gerenciar DP / RH" */}
+                            {(activeMod.id === 'dprh' || activeMod.id === 'funcionarios') && (
+                              <label className="flex items-center gap-1.5 text-xs text-teal-900 bg-teal-50 px-2 py-1 rounded border border-teal-300 font-semibold cursor-pointer">
+                                <Checkbox
+                                  checked={!!curPerm.gerenciar_dprh}
+                                  onCheckedChange={() => toggleAction('gerenciar_dprh')}
+                                />
+                                <span>Gerenciar DP / RH (Dados Sensíveis & Demissões)</span>
+                              </label>
+                            )}
                           </div>
                         </div>
                       )
@@ -1509,6 +1520,21 @@ export default function SettingsPage() {
                                         className="h-3 w-3"
                                       />
                                       <span>Movimentar Estoque (Transferir)</span>
+                                    </label>
+                                  </div>
+                                )}
+                                {(mod.id === 'dprh' || mod.id === 'funcionarios') && (
+                                  <div
+                                    className="mt-1 flex items-center gap-1 text-[10px]"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <label className="inline-flex items-center gap-1 bg-teal-50 text-teal-900 border border-teal-300 px-1.5 py-0.5 rounded cursor-pointer font-semibold">
+                                      <Checkbox
+                                        checked={!!currentModPerms.gerenciar_dprh}
+                                        onCheckedChange={() => toggleAction('gerenciar_dprh')}
+                                        className="h-3 w-3"
+                                      />
+                                      <span>Gerenciar DP/RH</span>
                                     </label>
                                   </div>
                                 )}

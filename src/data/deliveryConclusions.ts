@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-124',
+    version: 'v0.0.124',
+    title: 'Módulo DP / RH: Departamento Pessoal, Recursos Humanos e Área do Colaborador',
+    conclusion:
+      'Implantado o módulo completo "DP / RH" no sistema com navegação no menu lateral desktop e drawer mobile, preservando estritamente intacto o módulo Ponto & Jornada. A área DP reúne: 1) Controle de Jornada integrado (resumo e atalhos sem duplicação); 2) Controle de Documentos do colaborador com upload, tipos (RG, CPF, CNH, ASO, CTPS, etc.), datas de emissão/validade e alertas visuais de vencimento; 3) Cursos e Treinamentos com carga horária, data de conclusão e validade de certificados; 4) EPIs, Uniformes e Ferramentas com CA obrigatório, validade de reposição e registro de ciência de recebimento/desconto; 5) Controle de Benefícios por colaborador consumindo o catálogo do RH; 6) Contratos de Trabalho com reserva "Em definição"; 7) Atestados Médicos com upload de arquivo, dias de afastamento, CID e CRM; 8) Férias com programação CLT, períodos aquisitivo/concessivo, saldos e histórico; 9) Ciclo de Admissão e Demissão (data, motivo, tipos de rescisão); 10) Registro de Acidente de Trabalho / CAT (gravidade, afastamento, anexo da CAT e medidas preventivas); 11) Ficha Cadastral Completa com foto, documentos, contatos de emergência e DADOS SENSÍVEIS (bancários e documentos protegidos com a nova permissão granular "Gerenciar DP/RH" para Administrador/Gestor/DP). A área RH contempla: Perfis de Cargos e Faixas Salariais (CBO, requisitos e piso/teto), Banco de Talentos para futuras vagas (pronto para link com o site externo), Tabela Central de Benefícios e Avaliação de Desempenho com ciclos, critérios e notas. Para o funcionário comum, foi implementada a Visão do Colaborador em modo resumo com acesso ao próprio histórico de escala, atestados, férias, sanções disciplinares, EPIs e ferramentas entregues.',
+    date: '2026-10-15',
+    category: 'Departamento Pessoal & RH',
+  },
+  {
     id: 'v0-0-117',
     version: 'v0.0.117',
     title:
@@ -434,5 +443,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.123'
+export const LAST_DELIVERY_UPDATE = '15 de outubro de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.124'
