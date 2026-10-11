@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T14:12:50.914Z",
+  "generatedAt": "2026-10-11T16:07:23.114Z",
   "collections": [
     {
       "name": "users",
@@ -6060,6 +6060,30 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "origem",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "orcamento_materiais_previsto",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "orcamento_mo_previsto",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prazo_dias_previsto",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

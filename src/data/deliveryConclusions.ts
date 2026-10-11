@@ -9,14 +9,23 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-134',
+    version: 'v0.0.134',
+    date: '11/10/2026',
+    title: 'Automações do Controle de Custos por Projeto & Obra — Entrega Oficial v0.0.134',
+    conclusion:
+      'Refinamento e automação integral do Controle de Custos por Projeto & Obra: 1) Geração automática de projetos ao aprovar Propostas (status "Aceita"), com vínculo, selo "Proposta", valor contratado e prazos previstos; 2) Cálculo de Custo Estimado detalhado: itens do orçamento de origem (custo unitário de referência / último preço pago) + equipe padrão (técnico R$ 4.000 + auxiliar R$ 2.200 = R$ 206,67/dia) multiplicado pelo prazo da proposta; 3) Apontamento automático e idempotente de custo real de mão de obra ao concluir Ordem de Serviço (OS) com datas reais (dias corridos × R$ 206,67); 4) Painel analítico aprimorado com cards detalhados de custo estimado (materiais + mão de obra prevista) e selo de origem; 5) Sincronização rigorosa do bundle v0.0.134 nos arquivos PWA e auto-cura no celular.',
+    category: 'financeiro',
+  },
+  {
     id: 'v0-0-133',
     version: 'v0.0.133',
+    date: '11/10/2026',
     title:
       'Controle de Custos por Projeto & Obra dentro do Módulo Financeiro — Entrega Oficial v0.0.133',
     conclusion:
       'Recomposição e publicação oficial do bundle v0.0.133 para o celular e PWA com o módulo completo "Controle de Custos por Projeto & Obra" dentro do Financeiro (/financeiro/projetos): 1) Cadastro de Projetos/Obras com escopo, cliente, status (planejamento, em andamento, concluído com atendimento em garantia ativo), prazos, orçamentos previstos (expectativa de custo) e receita/valor contratado com vínculos opcionais a propostas e ordens de serviço; 2) Apontamento de despesas por três vias: (a) Materiais de Notas Fiscais com alocação total ou PARCIAL de itens existentes, rastreabilidade de saldos e múltiplos projetos para o mesmo item sem baixa automática de estoque; (b) Mão de obra por horas ou diárias por colaborador (baseado no salário ou taxa manual); (c) Outros custos diretos livres (fretes, extras, locações, serviços terceiros); 3) Painel analítico da obra com comparação orçado vs apontado, consumo percentual, alerta visual de 80% e 100%, margem de lucro e detalhamento por categoria; 4) Integração com rotas do App.tsx, menu lateral e painel financeiro; 5) Migração PocketBase das coleções projects e project_cost_entries aplicada; 6) Sincronização rigorosa da versão v0.0.133 nos 6 pontos de build, sw-0.0.133.js e auto-cura no celular.',
-    date: '2026-10-20',
-    category: 'Financeiro & Obras',
+    category: 'financeiro',
   },
   {
     id: 'v0-0-132',
@@ -500,4 +509,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '20 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.133'
+export const CURRENT_BUILD_VERSION = 'v0.0.134'

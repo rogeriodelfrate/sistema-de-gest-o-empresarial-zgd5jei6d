@@ -319,12 +319,23 @@ export function ProjectsList() {
                     <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
                       {/* Código e Nome */}
                       <td className="px-4 py-3">
-                        <div className="font-mono text-[10px] text-teal-800 font-bold">
-                          {p.codigo || 'PRJ'}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono text-[10px] text-teal-800 font-bold">
+                            {p.codigo || 'PRJ'}
+                          </span>
+                          {(p.origem === 'Proposta' || p.proposta) && (
+                            <Badge
+                              variant="outline"
+                              className="bg-blue-50 text-blue-800 border-blue-300 text-[10px] px-1.5 py-0 h-4 font-semibold"
+                              title="Projeto gerado automaticamente pela aprovação de proposta comercial"
+                            >
+                              Proposta
+                            </Badge>
+                          )}
                         </div>
                         <Link
                           to={`/financeiro/projetos/${p.id}`}
-                          className="font-bold text-slate-900 hover:text-teal-700 hover:underline text-xs"
+                          className="font-bold text-slate-900 hover:text-teal-700 hover:underline text-xs block mt-0.5"
                         >
                           {p.nome}
                         </Link>

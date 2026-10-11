@@ -24,6 +24,7 @@ import { SaveVersionConfirmDialog } from '@/components/proposals/SaveVersionConf
 import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
 import { ProposalVersionHistoryDialog } from '@/components/proposals/ProposalVersionHistoryDialog'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
+import { generateProjectForAcceptedProposal } from '@/services/projectCostService'
 import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'
 import { SelectTechnicianEmAndamentoDialog } from '@/components/proposals/SelectTechnicianEmAndamentoDialog'
 import {
@@ -1080,32 +1081,38 @@ export default function ProposalForm() {
         }
       }
 
-      // Se o status da proposta salva for 'Aceita', gerar automaticamente o financeiro a receber (Item 2)
+      // Se o status da proposta salva for 'Aceita', gerar automaticamente o financeiro a receber e o projeto de controle de custos
       if (formData.status === 'Aceita') {
+        let finMsg = ''
         try {
           const finResult = await generateReceivablesForProposal(savedProposal, {
             customTotal: summary.totalGeral,
             custoMateriais: summary.totalProdutos,
             valorServicos: summary.totalServicos,
           })
-
-          if (finResult.generated) {
-            toast({
-              title: 'Financeiro a Receber Gerado!',
-              description: finResult.message,
-            })
-          } else if (finResult.alreadyExisted) {
-            toast({
-              title: 'Lançamentos já existentes',
-              description: finResult.message,
-            })
-          }
+          finMsg = finResult.message || ''
         } catch (finErr: any) {
           console.error('Erro ao gerar financeiro:', finErr)
+        }
+
+        try {
+          const projResult = await generateProjectForAcceptedProposal(savedProposal, user?.id)
+          if (projResult.generated) {
+            toast({
+              title: 'Proposta Aceita e Projeto Gerado!',
+              description: `${projResult.message}${finMsg ? ` ${finMsg}` : ''}`,
+            })
+          } else {
+            toast({
+              title: 'Proposta Aceita!',
+              description: finMsg || projResult.message,
+            })
+          }
+        } catch (projErr: any) {
+          console.error('Erro ao gerar projeto automático:', projErr)
           toast({
-            title: 'Aviso sobre o financeiro',
-            description: finErr?.message || 'Não foi possível gerar as parcelas automaticamente.',
-            variant: 'destructive',
+            title: 'Proposta Salva como Aceita!',
+            description: finMsg || 'Registro atualizado.',
           })
         }
       } else if (formData.status === 'Em Andamento') {

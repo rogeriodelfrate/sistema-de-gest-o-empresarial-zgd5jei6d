@@ -36,6 +36,7 @@ import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { rdLogoUrl } from '@/assets/logo'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
 import { rdAssinaturaUrl } from '@/assets/assinatura'
+import { generateProjectForAcceptedProposal } from '@/services/projectCostService'
 
 interface ProposalPublicData {
   id: string
@@ -201,8 +202,8 @@ export const PublicProposalApprovalPage: React.FC = () => {
         json.sinal_gerado
           ? `Proposta aprovada com sucesso! A fatura de entrada no valor de ${formatCurrency(
               json.valor_sinal || 0,
-            )} foi gerada para continuidade dos trabalhos.`
-          : 'Proposta aprovada com sucesso! Nossa equipe entrará em contato para agendamento do início dos serviços.',
+            )} e o Projeto de Execução foram gerados para continuidade dos trabalhos.`
+          : 'Proposta aprovada com sucesso! O Projeto de Execução foi gerado e nossa equipe entrará em contato para agendamento do início dos serviços.',
       )
 
       if (proposalData) {
@@ -211,6 +212,25 @@ export const PublicProposalApprovalPage: React.FC = () => {
           status: 'Aceita',
           respondido_em: json.respondido_em,
         })
+      }
+
+      // Garantir geração do projeto no cliente caso o webhook do backend não o tenha gerado
+      try {
+        if (proposalData?.id) {
+          await generateProjectForAcceptedProposal({
+            id: proposalData.id,
+            numero: proposalData.numero,
+            cliente: proposalData.cliente?.id || proposalData.cliente,
+            descricao: proposalData.descricao,
+            valor: totalGeral,
+            orcamento_origem: (proposalData as any).orcamento_origem,
+            prazo_execucao: proposalData.prazo_execucao,
+            vendedor: (proposalData as any).vendedor?.id,
+            status: 'Aceita',
+          } as any)
+        }
+      } catch (projClientErr) {
+        console.warn('Tentativa de criação do projeto no aceite público:', projClientErr)
       }
     } catch (err: any) {
       alert(err?.message || 'Ocorreu um erro ao aceitar a proposta. Tente novamente.')

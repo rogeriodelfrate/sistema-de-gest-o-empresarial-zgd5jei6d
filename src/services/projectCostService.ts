@@ -1,7 +1,9 @@
 import pb from '@/lib/pocketbase/client'
+import { formatCurrency } from '@/lib/formatters'
 import {
   ProjectModel,
   ProjectCostEntryModel,
+  ProposalModel,
   ProjectStatus,
   ProjectCostType,
   InboundInvoiceModel,
@@ -11,6 +13,9 @@ import {
 export interface ProjectSummary {
   projeto: ProjectModel
   orcamentoPrevisto: number
+  orcamentoMateriaisPrevisto: number
+  orcamentoMoPrevisto: number
+  prazoDiasPrevisto: number
   valorContratado: number
   custoTotalApontado: number
   custoMateriais: number
@@ -23,6 +28,9 @@ export interface ProjectSummary {
   statusConsumo: 'normal' | 'atencao' | 'estourado' // < 80%: normal, 80-100%: atencao, > 100%: estourado
   totalLancamentos: number
 }
+
+// Taxa diária da equipe padrão: Técnico (R$ 4.000) + Auxiliar (R$ 2.200) = R$ 6.200 / 30 dias = R$ 206,67/dia
+export const DAILY_STANDARD_CREW_RATE = 206.67
 
 export interface AllocatedItemSummary {
   notaId: string
@@ -87,11 +95,20 @@ export async function createProject(
     descricao: data.descricao?.trim() || '',
     cliente: data.cliente || '',
     status: data.status || 'planejamento',
+    origem: data.origem || 'Manual',
     data_inicio_prevista: data.data_inicio_prevista || undefined,
     data_fim_prevista: data.data_fim_prevista || undefined,
     data_inicio_real: data.data_inicio_real || undefined,
     data_fim_real: data.data_fim_real || undefined,
     orcamento_previsto: Number(data.orcamento_previsto) || 0,
+    orcamento_materiais_previsto:
+      data.orcamento_materiais_previsto !== undefined
+        ? Number(data.orcamento_materiais_previsto)
+        : undefined,
+    orcamento_mo_previsto:
+      data.orcamento_mo_previsto !== undefined ? Number(data.orcamento_mo_previsto) : undefined,
+    prazo_dias_previsto:
+      data.prazo_dias_previsto !== undefined ? Number(data.prazo_dias_previsto) : undefined,
     valor_contratado: Number(data.valor_contratado) || 0,
     proposta: data.proposta || undefined,
     ordem_servico: data.ordem_servico || undefined,
@@ -268,6 +285,354 @@ export function calculateItemAllocationStatus(params: {
 // CÁLCULO DE RESUMO FINANCEIRO E EXPECTATIVA DO PROJETO
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// GERAÇÃO AUTOMÁTICA DE PROJETO A PARTIR DE PROPOSTA ACEITA
+// ---------------------------------------------------------------------------
+
+export interface EstimateCostResult {
+  custoMateriaisPrevisto: number
+  custoMoPrevisto: number
+  prazoDias: number
+  custoTotalEstimado: number
+  totalItensAvaliados: number
+}
+
+/**
+ * Calcula a estimativa de custo de uma proposta:
+ * (a) Custos previstos dos itens orçados (produtos.custo_unitario fallback ultimo_preco_pago, senão 0)
+ * (b) Custo de equipe padrão: R$ 206,67/dia × prazo_execucao em dias
+ */
+export async function calculateEstimatedCostForProposal(
+  proposal: ProposalModel,
+): Promise<EstimateCostResult> {
+  let custoMateriaisPrevisto = 0
+  let totalItensAvaliados = 0
+
+  // (a) Buscar itens do orçamento de origem
+  const orcamentoId = proposal.orcamento_origem
+  if (orcamentoId) {
+    try {
+      const quoteItems = await pb.collection('quote_items').getFullList<any>({
+        filter: `orcamento = "${orcamentoId}"`,
+      })
+
+      // Coletar produtos vinculados para buscar custos unitários
+      const productIds = Array.from(
+        new Set(quoteItems.map((qi) => qi.produto).filter(Boolean)),
+      ) as string[]
+
+      const productCostMap = new Map<string, number>()
+      if (productIds.length > 0) {
+        // Buscar em lotes caso haja muitos produtos
+        const filterStr = productIds.map((pid) => `id = "${pid}"`).join(' || ')
+        const productsList = await pb.collection('products').getFullList<any>({
+          filter: filterStr,
+        })
+        productsList.forEach((prod) => {
+          const cost = Number(prod.custo_unitario) || Number(prod.ultimo_preco_pago) || 0
+          productCostMap.set(prod.id, cost)
+        })
+      }
+
+      for (const item of quoteItems) {
+        totalItensAvaliados++
+        const qtd = Number(item.quantidade) || 0
+        let unitCost = 0
+        if (item.produto && productCostMap.has(item.produto)) {
+          unitCost = productCostMap.get(item.produto) || 0
+        }
+        custoMateriaisPrevisto += qtd * unitCost
+      }
+    } catch (err) {
+      console.warn('Erro ao consultar itens do orçamento para custo previsto:', err)
+    }
+  }
+
+  // (b) Prazo e equipe padrão
+  // Equipe padrão = R$ 206,67 / dia
+  const prazoRaw = String(proposal.prazo_execucao || '').trim()
+  let prazoDias = 0
+  const matchDigits = prazoRaw.match(/\d+/)
+  if (matchDigits) {
+    prazoDias = Math.max(1, parseInt(matchDigits[0], 10))
+  } else {
+    // Se não especificado ou vazio, assumir mínimo 1 dia para projetos aceitos
+    prazoDias = 1
+  }
+
+  const custoMoPrevisto = Math.round(prazoDias * DAILY_STANDARD_CREW_RATE * 100) / 100
+  custoMateriaisPrevisto = Math.round(custoMateriaisPrevisto * 100) / 100
+  const custoTotalEstimado = Math.round((custoMateriaisPrevisto + custoMoPrevisto) * 100) / 100
+
+  return {
+    custoMateriaisPrevisto,
+    custoMoPrevisto,
+    prazoDias,
+    custoTotalEstimado,
+    totalItensAvaliados,
+  }
+}
+
+export interface GenerateProjectForProposalResult {
+  generated: boolean
+  alreadyExisted: boolean
+  project?: ProjectModel
+  message: string
+}
+
+/**
+ * Cria ou recupera o projeto para uma proposta aceita (idempotente: não duplica se já existir).
+ */
+export async function generateProjectForAcceptedProposal(
+  proposal: ProposalModel,
+  userId?: string,
+): Promise<GenerateProjectForProposalResult> {
+  try {
+    // 1. Checagem de idempotência: verificar se já existe projeto atrelado a esta proposta
+    const existing = await pb.collection('projects').getFullList<ProjectModel>({
+      filter: `proposta = "${proposal.id}"`,
+      limit: 1,
+    })
+
+    if (existing && existing.length > 0) {
+      return {
+        generated: false,
+        alreadyExisted: true,
+        project: existing[0],
+        message: `Projeto "${existing[0].nome}" (${existing[0].codigo || 'PRJ'}) já existe para a proposta.`,
+      }
+    }
+
+    // 2. Calcular custos estimados (materiais + mão de obra padrão)
+    const estimate = await calculateEstimatedCostForProposal(proposal)
+
+    // 3. Datas previstas
+    const today = new Date().toISOString().slice(0, 10)
+    const baseDate = proposal.data ? proposal.data.slice(0, 10) : today
+    const dataInicioPrevista = today
+    const fimDate = new Date(today)
+    fimDate.setDate(fimDate.getDate() + estimate.prazoDias)
+    const dataFimPrevista = fimDate.toISOString().slice(0, 10)
+
+    // 4. Nome do projeto: "Projeto - [Número da Proposta] - [Descrição ou Cliente]"
+    const numProp = proposal.numero || 'Proposta'
+    const descProp = proposal.descricao ? ` - ${proposal.descricao}` : ''
+    const nomeProjeto = `Projeto ${numProp}${descProp}`.slice(0, 150)
+
+    // 5. Criar registro no projects
+    const createdProject = await createProject(
+      {
+        nome: nomeProjeto,
+        descricao: `Projeto gerado automaticamente a partir da aprovação da Proposta ${numProp}. Prazo estimado: ${estimate.prazoDias} dias.`,
+        cliente: proposal.cliente || undefined,
+        status: 'em_andamento',
+        origem: 'Proposta',
+        proposta: proposal.id,
+        valor_contratado: Number(proposal.valor) || 0,
+        orcamento_previsto: estimate.custoTotalEstimado,
+        orcamento_materiais_previsto: estimate.custoMateriaisPrevisto,
+        orcamento_mo_previsto: estimate.custoMoPrevisto,
+        prazo_dias_previsto: estimate.prazoDias,
+        data_inicio_prevista: dataInicioPrevista,
+        data_fim_prevista: dataFimPrevista,
+        responsavel: proposal.vendedor || userId || undefined,
+        observacoes: `Custo previsto: ${formatCurrency(estimate.custoTotalEstimado)} (Materiais: ${formatCurrency(estimate.custoMateriaisPrevisto)} + Equipe padrão: ${formatCurrency(estimate.custoMoPrevisto)} por ${estimate.prazoDias} dias).`,
+      },
+      userId,
+    )
+
+    return {
+      generated: true,
+      alreadyExisted: false,
+      project: createdProject,
+      message: `Projeto ${createdProject.codigo || ''} gerado automaticamente com orçamento previsto de ${formatCurrency(estimate.custoTotalEstimado)}.`,
+    }
+  } catch (err: any) {
+    console.error('Erro ao gerar projeto automático para proposta:', err)
+    throw err
+  }
+}
+
+// ---------------------------------------------------------------------------
+// APONTAMENTO REAL DE MÃO DE OBRA VIA CONCLUSÃO DE OS
+// ---------------------------------------------------------------------------
+
+export interface RegisterLaborCostFromSoResult {
+  recorded: boolean
+  alreadyRecorded: boolean
+  costEntry?: ProjectCostEntryModel
+  valor: number
+  dias: number
+  message: string
+}
+
+/**
+ * Ao concluir uma OS (status "Concluída") que tenha data_inicio_real e data_fim_real marcadas:
+ * grava apontamento de mão de obra real em project_cost_entries para os projetos vinculados à OS ou à proposta da OS.
+ * Custo real = dias corridos (fim - início, mínimo 1) × R$ 206,67.
+ * Idempotente: não lança duas vezes para a mesma OS.
+ */
+export async function registerLaborCostFromCompletedServiceOrder(
+  serviceOrder: {
+    id: string
+    numero?: string
+    status?: string
+    data_inicio_real?: string
+    data_fim_real?: string
+    proposta_origem?: string
+    responsavel?: string
+  },
+  userId?: string,
+): Promise<RegisterLaborCostFromSoResult> {
+  const soId = serviceOrder.id
+  const soNumero = serviceOrder.numero || soId
+
+  // Validar se status é Concluída
+  if (serviceOrder.status !== 'Concluida') {
+    return {
+      recorded: false,
+      alreadyRecorded: false,
+      valor: 0,
+      dias: 0,
+      message: `OS ${soNumero} não está com status Concluída.`,
+    }
+  }
+
+  // Validar datas reais
+  const dataInicioStr = (serviceOrder.data_inicio_real || '').slice(0, 10)
+  const dataFimStr = (serviceOrder.data_fim_real || '').slice(0, 10)
+  if (!dataInicioStr || !dataFimStr) {
+    return {
+      recorded: false,
+      alreadyRecorded: false,
+      valor: 0,
+      dias: 0,
+      message: `OS ${soNumero} não possui data de início real e data de fim real preenchidas.`,
+    }
+  }
+
+  // 1. Localizar projetos vinculados à OS:
+  // (a) Diretamente pelo campo ordem_servico da collection projects
+  // (b) Ou pela proposta da OS (campo proposta_origem da OS = projeto.proposta)
+  let targetProjects: ProjectModel[] = []
+  try {
+    const directProjects = await pb.collection('projects').getFullList<ProjectModel>({
+      filter: `ordem_servico = "${soId}"`,
+    })
+    targetProjects.push(...directProjects)
+
+    if (serviceOrder.proposta_origem) {
+      const propProjects = await pb.collection('projects').getFullList<ProjectModel>({
+        filter: `proposta = "${serviceOrder.proposta_origem}"`,
+      })
+      for (const p of propProjects) {
+        if (!targetProjects.some((tp) => tp.id === p.id)) {
+          targetProjects.push(p)
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Erro ao buscar projetos vinculados à OS:', err)
+  }
+
+  if (targetProjects.length === 0) {
+    return {
+      recorded: false,
+      alreadyRecorded: false,
+      valor: 0,
+      dias: 0,
+      message: `Nenhum projeto vinculado à OS ${soNumero} ou à sua proposta de origem.`,
+    }
+  }
+
+  // Calcular dias corridos (mínimo 1 dia)
+  const dtInicio = new Date(dataInicioStr)
+  const dtFim = new Date(dataFimStr)
+  const diffTime = dtFim.getTime() - dtInicio.getTime()
+  const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24))
+  const diasCorridos = Math.max(1, diffDays >= 0 ? diffDays + 1 : 1) // inclusivo ou fim - início, mínimo 1
+  const valorTotalMo = Math.round(diasCorridos * DAILY_STANDARD_CREW_RATE * 100) / 100
+
+  let lastEntry: ProjectCostEntryModel | undefined
+  let anyRecorded = false
+
+  // Para cada projeto vinculado, checar idempotência e gravar
+  for (const proj of targetProjects) {
+    try {
+      // Checar se já existe apontamento de mão de obra para esta OS neste projeto
+      // Identificado pela menção [OS #...] ou [OS: <id>] na descrição ou observações
+      const existingEntries = await pb
+        .collection('project_cost_entries')
+        .getFullList<ProjectCostEntryModel>({
+          filter: `projeto = "${proj.id}" && tipo = "mao_de_obra" && (descricao ~ "OS ${soNumero}" || observacoes ~ "${soId}")`,
+        })
+
+      if (existingEntries.length > 0) {
+        lastEntry = existingEntries[0]
+        continue
+      }
+
+      // Buscar se o responsável da OS é um funcionário cadastrado para vincular
+      let funcId: string | undefined
+      if (serviceOrder.responsavel) {
+        try {
+          const empList = await pb.collection('employees').getFullList<any>({
+            filter: `user = "${serviceOrder.responsavel}"`,
+            limit: 1,
+          })
+          if (empList.length > 0) {
+            funcId = empList[0].id
+          }
+        } catch {
+          /* intentionally ignored */
+        }
+      }
+
+      const costEntry = await createCostEntry(
+        {
+          projeto: proj.id,
+          tipo: 'mao_de_obra',
+          descricao: `Mão de Obra OS ${soNumero} (${diasCorridos} dia(s) corridos — Equipe padrão)`,
+          data: dataFimStr,
+          valor: valorTotalMo,
+          categoria: 'Mão de Obra',
+          unidade_tempo: 'dias',
+          quantidade_tempo: diasCorridos,
+          valor_taxa_tempo: DAILY_STANDARD_CREW_RATE,
+          funcionario: funcId,
+          observacoes: `Origem automática: Conclusão da OS ${soNumero} (ID: ${soId}). Período: ${dataInicioStr} a ${dataFimStr}. Taxa equipe padrão (R$ 206,67/dia).`,
+        },
+        userId,
+      )
+
+      lastEntry = costEntry
+      anyRecorded = true
+    } catch (entryErr) {
+      console.error(`Erro ao gravar custo de MO para projeto ${proj.id}:`, entryErr)
+    }
+  }
+
+  if (anyRecorded) {
+    return {
+      recorded: true,
+      alreadyRecorded: false,
+      costEntry: lastEntry,
+      valor: valorTotalMo,
+      dias: diasCorridos,
+      message: `Custo de mão de obra de ${formatCurrency(valorTotalMo)} (${diasCorridos} dia(s)) apontado no projeto via OS ${soNumero}.`,
+    }
+  }
+
+  return {
+    recorded: false,
+    alreadyRecorded: true,
+    costEntry: lastEntry,
+    valor: valorTotalMo,
+    dias: diasCorridos,
+    message: `Apontamento de mão de obra da OS ${soNumero} já registrado anteriormente.`,
+  }
+}
+
 export function calculateProjectSummary(
   project: ProjectModel,
   entries: ProjectCostEntryModel[],
@@ -289,6 +654,9 @@ export function calculateProjectSummary(
 
   const custoTotalApontado = custoMateriais + custoMaoDeObra + custoOutros
   const orcamentoPrevisto = Number(project.orcamento_previsto) || 0
+  const orcamentoMateriaisPrevisto = Number(project.orcamento_materiais_previsto) || 0
+  const orcamentoMoPrevisto = Number(project.orcamento_mo_previsto) || 0
+  const prazoDiasPrevisto = Number(project.prazo_dias_previsto) || 0
   const valorContratado = Number(project.valor_contratado) || 0
   const saldoOrcamento = orcamentoPrevisto - custoTotalApontado
 
@@ -309,6 +677,9 @@ export function calculateProjectSummary(
   return {
     projeto: project,
     orcamentoPrevisto,
+    orcamentoMateriaisPrevisto,
+    orcamentoMoPrevisto,
+    prazoDiasPrevisto,
     valorContratado,
     custoTotalApontado,
     custoMateriais,

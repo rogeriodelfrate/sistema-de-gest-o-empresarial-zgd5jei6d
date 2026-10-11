@@ -499,6 +499,127 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     console.warn('[route_public_proposals] Erro ao criar faturas financeiras:', invErr)
   }
 
+  // Gerar projeto automático atrelado à proposta aprovada
+  let generatedProjectId = null
+  try {
+    const colProjects = app.findCollectionByNameOrId('projects')
+    const existingProjects = app.findRecordsByFilter(
+      'projects',
+      `proposta = "${proposal.id}"`,
+      '',
+      1,
+      0,
+    )
+
+    if (existingProjects.length === 0 && colProjects) {
+      // 1. Calcular custo previsto dos materiais a partir dos quote_items
+      let custoMateriaisPrevisto = 0
+      if (quoteId) {
+        try {
+          const qItems = app.findRecordsByFilter(
+            'quote_items',
+            `orcamento = "${quoteId}"`,
+            '',
+            200,
+            0,
+          )
+          for (let qi = 0; qi < qItems.length; qi++) {
+            const it = qItems[qi]
+            const qtd = it.getFloat('quantidade') || 0
+            const prodId = it.getString('produto')
+            let itemCusto = 0
+            if (prodId) {
+              try {
+                const pr = app.findRecordById('products', prodId)
+                if (pr) {
+                  itemCusto = pr.getFloat('custo_unitario') || pr.getFloat('ultimo_preco_pago') || 0
+                }
+              } catch (_) {}
+            }
+            custoMateriaisPrevisto += qtd * itemCusto
+          }
+        } catch (_) {}
+      }
+
+      // 2. Prazo e custo de equipe padrão (R$ 206,67/dia)
+      let prazoDias = 1
+      if (prazoExecucao) {
+        const mPrazo = String(prazoExecucao).match(/\d+/)
+        if (mPrazo) prazoDias = Math.max(1, parseInt(mPrazo[0], 10))
+      }
+      const custoMoPrevisto = Math.round(prazoDias * 206.67 * 100) / 100
+      custoMateriaisPrevisto = Math.round(custoMateriaisPrevisto * 100) / 100
+      const totalOrcamentoPrevisto =
+        Math.round((custoMateriaisPrevisto + custoMoPrevisto) * 100) / 100
+
+      // 3. Gerar código sequencial do projeto PRJ-XXXX
+      let nextPrjNum = 1
+      try {
+        const lastPrjs = app.findRecordsByFilter('projects', '', '-created', 10, 0)
+        for (let pj = 0; pj < lastPrjs.length; pj++) {
+          const cod = lastPrjs[pj].getString('codigo') || ''
+          const mCod = cod.match(/\d+/)
+          if (mCod && mCod[0]) {
+            const parsedCod = parseInt(mCod[0], 10)
+            if (parsedCod >= nextPrjNum) nextPrjNum = parsedCod + 1
+          }
+        }
+      } catch (_) {}
+
+      const prjCodigo = 'PRJ-' + String(nextPrjNum).padStart(4, '0')
+      const prjNome =
+        'Projeto ' +
+        proposal.getString('numero') +
+        (proposal.getString('descricao') ? ' - ' + proposal.getString('descricao') : '')
+
+      const dFim = new Date(todayDate)
+      dFim.setDate(dFim.getDate() + prazoDias)
+      const dataFimPrevista = dFim.toISOString().slice(0, 10)
+
+      const prj = new Record(colProjects)
+      prj.set('nome', prjNome.slice(0, 150))
+      prj.set('codigo', prjCodigo)
+      prj.set(
+        'descricao',
+        'Projeto gerado automaticamente pelo aceite público da Proposta ' +
+          proposal.getString('numero') +
+          '. Prazo estimado: ' +
+          prazoDias +
+          ' dias.',
+      )
+      if (clienteId) prj.set('cliente', clienteId)
+      prj.set('status', 'em_andamento')
+      prj.set('origem', 'Proposta')
+      prj.set('proposta', proposal.id)
+      prj.set('valor_contratado', valorTotal)
+      prj.set('orcamento_previsto', totalOrcamentoPrevisto)
+      prj.set('orcamento_materiais_previsto', custoMateriaisPrevisto)
+      prj.set('orcamento_mo_previsto', custoMoPrevisto)
+      prj.set('prazo_dias_previsto', prazoDias)
+      prj.set('data_inicio_prevista', todayDate)
+      prj.set('data_fim_prevista', dataFimPrevista)
+      const vendId = proposal.getString('vendedor')
+      if (vendId) prj.set('responsavel', vendId)
+      prj.set(
+        'observacoes',
+        'Custo previsto estimado: R$ ' +
+          totalOrcamentoPrevisto.toFixed(2) +
+          ' (Materiais: R$ ' +
+          custoMateriaisPrevisto.toFixed(2) +
+          ' + Equipe padrão: R$ ' +
+          custoMoPrevisto.toFixed(2) +
+          ' por ' +
+          prazoDias +
+          ' dias).',
+      )
+
+      app.save(prj)
+      generatedProjectId = prj.id
+    }
+  } catch (prjErr) {
+    console.warn('[route_public_proposals] Erro ao criar projeto automático:', prjErr)
+  }
+
   return e.json(200, {
     ok: true,
     status: 'Aceita',
@@ -508,5 +629,6 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     sinal_gerado: Boolean(invoiceSinalCriada),
     valor_sinal: valorSinal,
     invoice_sinal: invoiceSinalCriada,
+    projeto_gerado: Boolean(generatedProjectId),
   })
 })

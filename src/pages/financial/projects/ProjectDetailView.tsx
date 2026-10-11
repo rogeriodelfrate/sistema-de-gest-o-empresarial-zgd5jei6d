@@ -185,6 +185,15 @@ export function ProjectDetailView() {
               <span className="font-mono text-xs font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
                 {project.codigo || 'PRJ'}
               </span>
+              {(project.origem === 'Proposta' || project.proposta) && (
+                <Badge
+                  variant="outline"
+                  className="bg-blue-50 text-blue-800 border-blue-300 text-xs px-2 py-0.5 font-semibold"
+                  title="Projeto originado de proposta comercial aprovada"
+                >
+                  Origem: Proposta
+                </Badge>
+              )}
               <h2 className="text-xl font-bold tracking-tight text-slate-900">{project.nome}</h2>
               <Badge
                 className={
@@ -349,15 +358,37 @@ export function ProjectDetailView() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="border-slate-200 shadow-2xs">
           <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-semibold text-slate-500 uppercase">
-              Expectativa de Custo (Orçado)
+            <CardTitle className="text-xs font-semibold text-slate-500 uppercase flex items-center justify-between">
+              <span>Custo Estimado (Previsto)</span>
+              {project.origem === 'Proposta' && (
+                <span className="text-[10px] text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded font-mono font-bold">
+                  Proposta
+                </span>
+              )}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-slate-900 font-mono">
               {formatCurrency(summary.orcamentoPrevisto)}
             </div>
-            <span className="text-[11px] text-slate-400">Teto planejado de despesas</span>
+            <div className="text-[11px] text-slate-600 mt-1 space-y-0.5">
+              <div>
+                Materiais previstos:{' '}
+                <strong className="text-slate-800 font-mono">
+                  {formatCurrency(summary.orcamentoMateriaisPrevisto)}
+                </strong>
+              </div>
+              <div>
+                Equipe padrão ({summary.prazoDiasPrevisto > 0 ? summary.prazoDiasPrevisto : 1}d × R$
+                206,67):{' '}
+                <strong className="text-slate-800 font-mono">
+                  {formatCurrency(summary.orcamentoMoPrevisto)}
+                </strong>
+              </div>
+            </div>
+            <span className="text-[10px] text-slate-400 block mt-1">
+              Teto planejado de despesas
+            </span>
           </CardContent>
         </Card>
 

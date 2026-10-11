@@ -11,6 +11,7 @@ import {
 } from '@/types/erp'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
+import { generateProjectForAcceptedProposal } from '@/services/projectCostService'
 import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'
 import { SelectTechnicianEmAndamentoDialog } from '@/components/proposals/SelectTechnicianEmAndamentoDialog'
 import { formatCurrency, formatDate } from '@/lib/formatters'
@@ -116,22 +117,35 @@ export default function ProposalsList() {
         status: newStatus,
       })
 
-      // Se mudou para Aceita, gerar financeiro automático (Item 2)
+      // Se mudou para Aceita, gerar financeiro automático e projeto de controle de custos
       if (newStatus === 'Aceita') {
-        const finResult = await generateReceivablesForProposal(updated)
-        if (finResult.generated) {
-          toast({
-            title: 'Proposta Aceita e Financeiro Gerado!',
-            description: finResult.message,
-          })
-        } else if (finResult.alreadyExisted) {
+        let finMsg = ''
+        try {
+          const finResult = await generateReceivablesForProposal(updated)
+          finMsg = finResult.message || ''
+        } catch (e: any) {
+          console.warn('Erro ao gerar financeiro para proposta:', e)
+        }
+
+        // Geração automática do Projeto de Controle de Custos (Item 1 & 2)
+        try {
+          const projResult = await generateProjectForAcceptedProposal(updated, user?.id)
+          if (projResult.generated) {
+            toast({
+              title: 'Proposta Aceita e Projeto Gerado!',
+              description: `${projResult.message}${finMsg ? ` ${finMsg}` : ''}`,
+            })
+          } else {
+            toast({
+              title: 'Proposta Aceita!',
+              description: finMsg || projResult.message,
+            })
+          }
+        } catch (projErr: any) {
+          console.warn('Erro ao gerar projeto automático:', projErr)
           toast({
             title: 'Proposta Aceita!',
-            description: finResult.message,
-          })
-        } else {
-          toast({
-            title: 'Status atualizado para Aceita',
+            description: finMsg || 'Status atualizado com sucesso.',
           })
         }
       } else if (newStatus === 'Em Andamento') {

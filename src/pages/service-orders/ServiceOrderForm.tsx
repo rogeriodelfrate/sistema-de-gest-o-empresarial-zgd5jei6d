@@ -67,6 +67,7 @@ import {
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 import { getTechnicianLocation, getCentralStockLocation } from '@/services/stockLocationService'
+import { registerLaborCostFromCompletedServiceOrder } from '@/services/projectCostService'
 
 interface OSItem {
   id?: string
@@ -746,6 +747,32 @@ export default function ServiceOrderForm() {
           } catch (stkErr) {
             console.error('Falha ao movimentar estoque:', stkErr)
           }
+        }
+      }
+
+      // Se concluída com datas reais de início e fim, apontar custo real de mão de obra no projeto
+      if (status === 'Concluida' && dataIncioReal && dataFimReal) {
+        try {
+          const laborResult = await registerLaborCostFromCompletedServiceOrder(
+            {
+              id: osId,
+              numero,
+              status: 'Concluida',
+              data_inicio_real: dataIncioReal,
+              data_fim_real: dataFimReal,
+              proposta_origem: (payload as any).proposta_origem,
+              responsavel: responsavel || undefined,
+            },
+            user?.id,
+          )
+          if (laborResult.recorded) {
+            toast({
+              title: 'Mão de Obra Apontada no Projeto!',
+              description: laborResult.message,
+            })
+          }
+        } catch (laborErr) {
+          console.warn('Erro ao apontar mão de obra no projeto via OS:', laborErr)
         }
       }
 

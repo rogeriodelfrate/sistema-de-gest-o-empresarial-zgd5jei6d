@@ -1400,11 +1400,15 @@ export interface ProjectModel extends RecordModel {
   descricao?: string
   cliente?: string
   status: ProjectStatus
+  origem?: string // 'Proposta' | 'Manual' | string
   data_inicio_prevista?: string
   data_fim_prevista?: string
   data_inicio_real?: string
   data_fim_real?: string
   orcamento_previsto?: number
+  orcamento_materiais_previsto?: number
+  orcamento_mo_previsto?: number
+  prazo_dias_previsto?: number
   valor_contratado?: number
   proposta?: string
   ordem_servico?: string
