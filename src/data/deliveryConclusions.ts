@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-140',
+    version: 'v0.0.140',
+    date: '22/10/2026',
+    title:
+      'Melhorias da Ordem de Serviço (OS): Foto ao Vivo com GPS, Assinaturas Digitais e Layout PDF — Entrega Oficial v0.0.140',
+    conclusion:
+      'Consolidação completa das melhorias operacionais da Ordem de Serviço: 1) Captura de foto ao vivo na OS com geolocalização por GPS via LiveCameraCaptureModal; 2) Assinatura digital em canvas tanto para o técnico responsável quanto para o cliente/recebedor via SignatureCanvasModal; 3) Documento e impressão PDF da OS timbrada sem observações gerais e com áreas de assinatura em branco para validação presencial; 4) Correção de imports de ícones e dependências de UI; 5) Sincronização rigorosa da versão v0.0.140 em todos os pontos do PWA, service worker, registro e auto-cura mobile.',
+    category: 'operacional',
+  },
+  {
     id: 'v0-0-139',
     version: 'v0.0.139',
     date: '21/10/2026',
@@ -528,5 +538,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '21 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.139'
+export const LAST_DELIVERY_UPDATE = '22 de outubro de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.140'

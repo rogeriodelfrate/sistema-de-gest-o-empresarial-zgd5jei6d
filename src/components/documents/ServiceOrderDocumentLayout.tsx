@@ -34,6 +34,8 @@ import {
   QrCode,
   FileText,
   CheckCircle2,
+  Camera,
+  MapPin,
 } from 'lucide-react'
 
 export interface ServiceOrderDocItem {
