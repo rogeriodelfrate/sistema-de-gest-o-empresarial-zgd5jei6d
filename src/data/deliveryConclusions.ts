@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-131',
+    version: 'v0.0.131',
+    title:
+      'Módulo Multas e Pontuação CNH dos Colaboradores (CTB e Frota) — Entrega Oficial v0.0.131',
+    conclusion:
+      'Publicação oficial da versão 0.0.131 com o módulo completo "Multas e Pontuação CNH" e sincronização total dos endpoints de PWA/Preview: 1) Lembrete mensal no dia 1º para conferência de pontuação no Detran (com cron Add job ativo e nota informativa sobre autenticação gov.br); 2) Extrato dinâmico de pontuação com janela móvel de 12 meses (Art. 261 do CTB) e tetos graduados (40, 30 e 20 pontos por gravíssimas); 3) Cadastro e gestão de autuações completas com vinculação a funcionários e veículos da frota; 4) Diálogo de Ciência do Colaborador com opção formal de indicação de condutor real ou termo de assunção de multa em dobro PJ (Art. 257 § 8º CTB - NIC) com desconto em folha; 5) Baixa de pagamento e quitação integrada ao Financeiro em Despesas (Categoria Transporte); e 6) Recomposição completa do bundle de produção com sw-0.0.131.js, version.json e auto-cura no celular.',
+    date: '2026-10-19',
+    category: 'Recursos Humanos & Frotas',
+  },
+  {
     id: 'v0-0-130',
     version: 'v0.0.130',
     title: 'Módulo Multas e Pontuação CNH dos Colaboradores (CTB e Frota)',
@@ -471,4 +481,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '19 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.130'
+export const CURRENT_BUILD_VERSION = 'v0.0.131'
