@@ -616,7 +616,7 @@ export async function registerLaborCostFromCompletedServiceOrder(
           data: dataFimStr,
           valor: valorFinalMo,
           categoria: isContratado ? 'Mão de Obra Terceirizada' : 'Mão de Obra',
-          unidade_tempo: isContratado ? 'servico' : 'dias',
+          unidade_tempo: 'dias',
           quantidade_tempo: isContratado ? 1 : diasCorridos,
           valor_taxa_tempo: isContratado ? valorFinalMo : DAILY_STANDARD_CREW_RATE,
           funcionario: funcRecord?.id,

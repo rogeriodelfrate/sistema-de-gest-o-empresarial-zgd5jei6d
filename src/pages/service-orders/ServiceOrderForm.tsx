@@ -15,6 +15,7 @@ import {
   OSItemNumeroSerie,
   OSStatusConclusao,
   ServiceOrderModel,
+  EmployeeModel,
 } from '@/types/erp'
 import { formatCurrency, formatDateTime } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'

@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-138',
+    version: 'v0.0.138',
+    date: '21/10/2026',
+    title:
+      'Fechamento da Regra "Contratado (Empreitada / Terceirizado)" — Entrega Oficial v0.0.138',
+    conclusion:
+      'Fechamento e consolidação oficial da regra Contratado (Empreitada / Terceirizado): 1) Cadastro de funcionários com opção Contratado, regime livre forçado e selo "sem vínculo CLT"; 2) Ponto & Jornada com espelho sem previsão/extras/faltas e bloqueio de apuração de banco; 3) Férias com selo "Não aplicável a Contratado" e exclusão de alertas CLT; 4) Ordem de Serviço com campo obrigatório "Custo do Atendimento (R$)", persistido em custo_atendimento e apontado no Projeto/Obra como "Mão de Obra Terceirizada" sem duplicidade; 5) Correção de tipagem e import de EmployeeModel no ServiceOrderForm; 6) Sincronização integral de versão v0.0.138 em todos os pontos do PWA e mobile.',
+    category: 'rh',
+  },
+  {
     id: 'v0-0-134',
     version: 'v0.0.134',
     date: '11/10/2026',
@@ -508,5 +518,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '20 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.134'
+export const LAST_DELIVERY_UPDATE = '21 de outubro de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.138'
