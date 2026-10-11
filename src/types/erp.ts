@@ -1105,6 +1105,16 @@ export interface ServiceOrderModel extends RecordModel {
   pendencias_descricao?: string
   proposta_origem?: string
   custo_atendimento?: number
+  foto_gps_latitude?: number
+  foto_gps_longitude?: number
+  foto_gps_precisao?: number
+  foto_gps_texto?: string
+  foto_timestamp?: string
+  assinatura_tecnico?: string
+  assinatura_tecnico_data?: string
+  assinatura_cliente?: string
+  assinatura_cliente_nome?: string
+  assinatura_cliente_data?: string
   expand?: {
     cliente?: CustomerModel
     responsavel?: { name?: string; email?: string }

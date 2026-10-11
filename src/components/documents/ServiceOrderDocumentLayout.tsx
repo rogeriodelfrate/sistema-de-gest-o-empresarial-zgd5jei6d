@@ -691,25 +691,44 @@ export default function ServiceOrderDocumentLayout({
         )}
 
         {/* ======================================================== */}
-        {/* 8.1. OBSERVAÇÕES GERAIS E CONDIÇÕES DA EMPRESA           */}
+        {/* FOTOS AO VIVO DA OS (SE REGISTRADAS EM CAMPO)            */}
         {/* ======================================================== */}
-        {company?.texto_padrao_observacoes && (
-          <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid">
-            <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-2.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-amber-400" />
-                <FileText className="h-3.5 w-3.5 text-amber-400" />
-                <h2 className="text-xs font-black uppercase tracking-wider text-white">
-                  Observações Gerais & Condições de Execução
+        {order.foto_url && (
+          <div className="mb-6 rounded-lg border border-slate-200 bg-white p-4 shadow-2xs page-break-inside-avoid">
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
+              <div className="flex items-center gap-1.5">
+                <Camera className="h-4 w-4 text-blue-900" />
+                <h2 className="text-xs font-black uppercase tracking-wider text-blue-950">
+                  Registro Fotográfico em Tempo Real da Instalação / Atendimento
                 </h2>
               </div>
-              <span className="text-[10px] text-blue-200 font-medium">
-                RD Engenharia e Segurança
-              </span>
+              {order.foto_timestamp && (
+                <span className="text-[10px] font-mono font-medium text-slate-500">
+                  Capturada em: {order.foto_timestamp}
+                </span>
+              )}
             </div>
-            <div className="p-4 border-l-4 border-amber-500 bg-gradient-to-r from-amber-50/20 via-white to-white">
-              <div className="text-xs text-slate-800 whitespace-pre-line leading-relaxed font-normal">
-                {company.texto_padrao_observacoes}
+            <div className="flex flex-col sm:flex-row items-center gap-4">
+              <div className="max-w-[280px] max-h-[220px] rounded border border-slate-200 overflow-hidden bg-slate-900 shrink-0">
+                <img
+                  src={order.foto_url}
+                  alt="Registro fotográfico ao vivo"
+                  className="w-full h-full object-contain max-h-[220px]"
+                />
+              </div>
+              <div className="text-xs space-y-1.5 text-slate-600">
+                <p className="font-semibold text-slate-800">
+                  Foto capturada obrigatoriamente pela câmera em campo durante o atendimento.
+                </p>
+                {order.foto_gps_texto && (
+                  <div className="flex items-start gap-1.5 text-[11px] text-teal-800 bg-teal-50/70 p-2 rounded border border-teal-200">
+                    <MapPin className="h-3.5 w-3.5 text-teal-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">Coordenadas de Execução:</span>
+                      <div className="font-mono text-[10px]">{order.foto_gps_texto}</div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -728,10 +747,10 @@ export default function ServiceOrderDocumentLayout({
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 text-center text-xs pt-2">
+            {/* LADO DO TÉCNICO: Se assinado na tela, exibe a assinatura desenhada pelo técnico. Se não, fica em branco para assinar de caneta */}
             <div className="space-y-1">
-              {/* Linha com assinatura manuscrita opcional renderizada sobreposta/acima */}
               <div
-                className="relative w-4/5 mx-auto h-20 flex flex-col justify-end print:h-20"
+                className="relative w-4/5 mx-auto h-24 flex flex-col justify-end print:h-24"
                 style={{
                   breakInside: 'avoid',
                   pageBreakInside: 'avoid',
@@ -739,19 +758,12 @@ export default function ServiceOrderDocumentLayout({
                   printColorAdjust: 'exact',
                 }}
               >
-                {empresaAssinatura ? (
+                {order.assinatura_tecnico ? (
                   <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none pb-1 print:z-20">
                     <img
-                      src={empresaAssinatura}
-                      alt="Assinatura Manuscrita do Responsável Técnico"
-                      className="max-w-[200px] max-h-[75px] object-contain select-none transform -rotate-1 drop-shadow-2xs print:max-h-[75px] print:block print:opacity-100"
-                      style={{
-                        WebkitPrintColorAdjust: 'exact',
-                        printColorAdjust: 'exact',
-                      }}
-                      onError={(e) => {
-                        ;(e.currentTarget as HTMLImageElement).src = rdAssinaturaUrl
-                      }}
+                      src={order.assinatura_tecnico}
+                      alt="Assinatura na Tela do Técnico Responsável"
+                      className="max-w-[220px] max-h-[85px] object-contain select-none print:max-h-[85px] print:block print:opacity-100"
                     />
                   </div>
                 ) : null}
@@ -761,19 +773,48 @@ export default function ServiceOrderDocumentLayout({
                 {responsavelNome || 'Técnico Responsável RD'}
               </div>
               <div className="text-slate-600 text-[11px]">{empresaRazao}</div>
+              {order.assinatura_tecnico_data && (
+                <div className="text-[10px] text-slate-400 font-mono">
+                  Assinado digitalmente em: {order.assinatura_tecnico_data}
+                </div>
+              )}
             </div>
 
+            {/* LADO DO CLIENTE: Se assinado na tela, exibe a assinatura do cliente. Se não, fica em branco com linha tracejada */}
             <div className="space-y-1">
-              <div className="relative w-4/5 mx-auto h-20 flex flex-col justify-end">
-                <div className="border-b-2 border-slate-400 w-full" />
+              <div
+                className="relative w-4/5 mx-auto h-24 flex flex-col justify-end print:h-24"
+                style={{
+                  breakInside: 'avoid',
+                  pageBreakInside: 'avoid',
+                  WebkitPrintColorAdjust: 'exact',
+                  printColorAdjust: 'exact',
+                }}
+              >
+                {order.assinatura_cliente ? (
+                  <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none pb-1 print:z-20">
+                    <img
+                      src={order.assinatura_cliente}
+                      alt="Assinatura na Tela do Aceite do Cliente"
+                      className="max-w-[220px] max-h-[85px] object-contain select-none print:max-h-[85px] print:block print:opacity-100"
+                    />
+                  </div>
+                ) : null}
+                <div className="border-b-2 border-slate-400 w-full relative z-10" />
               </div>
               <div className="font-black text-slate-900 text-xs pt-1">
-                {client?.nome_razao || 'Aceite do Cliente'}
+                {order.assinatura_cliente_nome || client?.nome_razao || 'Aceite do Cliente'}
               </div>
               <div className="text-slate-600 text-[11px]">Responsável / Solicitante</div>
-              <div className="text-[10px] text-slate-400">
-                Data do Recebimento: _____/_____/202___
-              </div>
+              {order.assinatura_cliente_data ? (
+                <div className="text-[10px] text-slate-400 font-mono">
+                  Assinado em: {order.assinatura_cliente_data}
+                </div>
+              ) : (
+                <div className="text-[10px] text-slate-400">
+                  Data do Recebimento: _____/_____/202___
+                </div>
+              )}
             </div>
           </div>
         </div>

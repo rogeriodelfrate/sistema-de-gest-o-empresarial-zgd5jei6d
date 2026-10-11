@@ -1,0 +1,287 @@
+import React, { useRef, useState, useEffect } from 'react'
+import { Button } from '@/components/ui/button'
+import { Eraser, Check, X, PenTool } from 'lucide-react'
+
+interface SignatureCanvasModalProps {
+  open: boolean
+  title: string
+  signerRole: 'tecnico' | 'cliente'
+  defaultSignerName?: string
+  initialDataUrl?: string
+  onSave: (dataUrl: string, signerName?: string) => void
+  onClose: () => void
+}
+
+export default function SignatureCanvasModal({
+  open,
+  title,
+  signerRole,
+  defaultSignerName = '',
+  initialDataUrl,
+  onSave,
+  onClose,
+}: SignatureCanvasModalProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const [isDrawing, setIsDrawing] = useState(false)
+  const [hasDrawn, setHasDrawn] = useState(false)
+  const [signerName, setSignerName] = useState(defaultSignerName)
+
+  useEffect(() => {
+    if (open) {
+      setSignerName(defaultSignerName)
+      setHasDrawn(Boolean(initialDataUrl))
+      setTimeout(() => {
+        initCanvas()
+      }, 100)
+    }
+  }, [open, defaultSignerName, initialDataUrl])
+
+  const initCanvas = () => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    // Ajustar tamanho real do canvas com base na largura do container
+    const rect = canvas.getBoundingClientRect()
+    const dpr = window.devicePixelRatio || 1
+    canvas.width = Math.round(rect.width * dpr)
+    canvas.height = Math.round(rect.height * dpr)
+    ctx.scale(dpr, dpr)
+
+    // Fundo branco limpo
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, rect.width, rect.height)
+
+    // Linha guia de assinatura
+    ctx.strokeStyle = '#e2e8f0'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(20, rect.height - 35)
+    ctx.lineTo(rect.width - 20, rect.height - 35)
+    ctx.stroke()
+
+    // Configuração do traço da caneta
+    ctx.strokeStyle = '#0f172a' // cor azul escuro/grafite corporativo
+    ctx.lineWidth = 2.5
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+
+    // Se já havia assinatura gravada, recarrega
+    if (initialDataUrl) {
+      const img = new Image()
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, rect.width, rect.height)
+      }
+      img.src = initialDataUrl
+    }
+  }
+
+  const getCanvasCoordinates = (
+    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>,
+  ) => {
+    const canvas = canvasRef.current
+    if (!canvas) return { x: 0, y: 0 }
+    const rect = canvas.getBoundingClientRect()
+
+    if ('touches' in e && e.touches.length > 0) {
+      return {
+        x: e.touches[0].clientX - rect.left,
+        y: e.touches[0].clientY - rect.top,
+      }
+    } else if ('clientX' in e) {
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+      }
+    }
+    return { x: 0, y: 0 }
+  }
+
+  const startDrawing = (
+    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>,
+  ) => {
+    e.preventDefault()
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const { x, y } = getCanvasCoordinates(e)
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    setIsDrawing(true)
+    setHasDrawn(true)
+  }
+
+  const draw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+    if (!isDrawing) return
+    e.preventDefault()
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const { x, y } = getCanvasCoordinates(e)
+    ctx.lineTo(x, y)
+    ctx.stroke()
+  }
+
+  const stopDrawing = (e?: React.SyntheticEvent) => {
+    if (e) e.preventDefault()
+    setIsDrawing(false)
+  }
+
+  const handleClear = () => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const rect = canvas.getBoundingClientRect()
+
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, rect.width, rect.height)
+
+    // Linha guia
+    ctx.strokeStyle = '#e2e8f0'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(20, rect.height - 35)
+    ctx.lineTo(rect.width - 20, rect.height - 35)
+    ctx.stroke()
+
+    ctx.strokeStyle = '#0f172a'
+    ctx.lineWidth = 2.5
+    setHasDrawn(false)
+  }
+
+  const handleConfirm = () => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    // Gera PNG otimizado
+    const dataUrl = canvas.toDataURL('image/png')
+    onSave(dataUrl, signerName.trim())
+    onClose()
+  }
+
+  if (!open) return null
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 animate-in fade-in">
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[92vh]">
+        {/* Header */}
+        <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-slate-900 text-white px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-md bg-amber-400/20 text-amber-300">
+              <PenTool className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold tracking-tight text-white">{title}</h3>
+              <p className="text-[11px] text-blue-200">
+                {signerRole === 'tecnico'
+                  ? 'Assinatura do Técnico Responsável na tela do celular'
+                  : 'Assinatura de aceite do Cliente/Solicitante'}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="text-slate-300 hover:text-white p-1 rounded-md transition-colors"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Corpo com input do nome e canvas */}
+        <div className="p-4 space-y-3 flex-1 overflow-y-auto">
+          {signerRole === 'cliente' && (
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700 block">
+                Nome do Responsável / Solicitante (Cliente)
+              </label>
+              <input
+                type="text"
+                value={signerName}
+                onChange={(e) => setSignerName(e.target.value)}
+                placeholder="Ex: Carlos Alberto da Silva"
+                className="w-full h-8 text-xs px-2.5 rounded-md border border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+              />
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-700">
+                Desenhe a assinatura abaixo com o dedo ou caneta touch:
+              </span>
+              <button
+                type="button"
+                onClick={handleClear}
+                className="text-[11px] text-rose-600 hover:text-rose-700 font-semibold flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-rose-50"
+              >
+                <Eraser className="h-3 w-3" /> Limpar
+              </button>
+            </div>
+
+            <div className="relative border-2 border-dashed border-slate-300 rounded-lg overflow-hidden bg-white touch-none">
+              <canvas
+                ref={canvasRef}
+                onMouseDown={startDrawing}
+                onMouseMove={draw}
+                onMouseUp={stopDrawing}
+                onMouseLeave={stopDrawing}
+                onTouchStart={startDrawing}
+                onTouchMove={draw}
+                onTouchEnd={stopDrawing}
+                className="w-full h-48 cursor-crosshair block"
+                style={{ touchAction: 'none' }}
+              />
+              {!hasDrawn && (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-slate-400 text-xs italic">
+                  Assine aqui com o dedo...
+                </div>
+              )}
+            </div>
+            <p className="text-[10px] text-slate-400 text-center">
+              A assinatura será gravada na OS e impressa no documento oficial de entrega técnica.
+            </p>
+          </div>
+        </div>
+
+        {/* Rodapé com botões de ação */}
+        <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onClose}
+            className="text-xs text-slate-600"
+          >
+            Cancelar
+          </Button>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleClear}
+              className="text-xs border-slate-300 text-slate-700"
+            >
+              <Eraser className="mr-1 h-3.5 w-3.5" /> Limpar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleConfirm}
+              disabled={!hasDrawn}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+            >
+              <Check className="mr-1 h-3.5 w-3.5" /> Confirmar Assinatura
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
