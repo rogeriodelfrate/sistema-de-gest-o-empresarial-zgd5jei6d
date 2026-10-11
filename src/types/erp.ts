@@ -182,7 +182,7 @@ export interface VehicleExpenseModel extends RecordModel {
   }
 }
 
-export type EmployeeStatus = 'Ativo' | 'Férias' | 'Desligado'
+export type EmployeeStatus = 'Ativo' | 'Férias' | 'Desligado' | 'Inativo' | 'Afastado'
 
 export type SancaoTipo =
   | 'Advertência Verbal'
@@ -197,6 +197,7 @@ export interface SancaoAdministrativa {
   data: string
   motivo: string
   duracao?: string // ex: "3 dias" para Suspensão
+  dias_suspensao?: number
   registrado_em?: string
 }
 
@@ -211,13 +212,17 @@ export interface HistoricoCargo {
 
 export interface FeriasItem {
   id?: string
+  periodo_aquisitivo?: string
   periodo_aquisitivo_inicio?: string
   periodo_aquisitivo_fim?: string
   prazo_limite_gozo?: string
   data_inicio: string
   data_fim: string
   dias: number
-  status: 'Programada' | 'Concedida' | 'Cancelada'
+  abono_pecuniario?: boolean
+  dias_abono?: number
+  status: 'Programada' | 'Concedida' | 'Cancelada' | 'Em Andamento' | 'Gozada'
+  observacoes?: string
   observacao?: string
   ciencia_funcionario?: boolean
   data_ciencia_funcionario?: string
@@ -226,8 +231,12 @@ export type BeneficioTipo = 'VT' | 'VR' | 'Combustível' | 'Ajuda de Custo' | 'B
 
 export interface BeneficioItem {
   id: string
-  tipo: BeneficioTipo
+  tipo?: BeneficioTipo
+  nome?: string
   valor?: number
+  desconto_percentual?: number
+  tipo_desconto?: string
+  descricao?: string
   ativo?: boolean
   // Ajuda de Custo:
   finalidade?: string

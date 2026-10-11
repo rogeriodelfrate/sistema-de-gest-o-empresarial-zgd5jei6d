@@ -85,7 +85,7 @@ export function DpAdmissaoDemissaoTab({
     setSaving(true)
     try {
       await pb.collection('employees').update(selectedEmployee.id, {
-        status: 'Inativo',
+        status: 'Desligado',
         data_desligamento: dataDesligamento,
         tipo_demissao: tipoDemissao,
         motivo_desligamento: motivoDesligamento.trim() || undefined,
@@ -93,7 +93,7 @@ export function DpAdmissaoDemissaoTab({
 
       toast({
         title: 'Desligamento registrado',
-        description: `O colaborador ${selectedEmployee.nome} foi marcado como Inativo e o ciclo de rescisão registrado.`,
+        description: `O colaborador ${selectedEmployee.nome} foi marcado como Desligado e o ciclo de rescisão registrado.`,
       })
 
       setShowDesligarModal(false)
@@ -148,7 +148,8 @@ export function DpAdmissaoDemissaoTab({
     const matchesStatus =
       filtroStatus === 'todos' ||
       (filtroStatus === 'ativos' && emp.status === 'Ativo') ||
-      (filtroStatus === 'desligados' && (emp.status === 'Inativo' || !!emp.data_desligamento))
+      (filtroStatus === 'desligados' &&
+        (emp.status === 'Desligado' || emp.status === 'Inativo' || !!emp.data_desligamento))
 
     return matchesSearch && matchesStatus
   })
@@ -187,7 +188,8 @@ export function DpAdmissaoDemissaoTab({
       {/* Tabela / Cards de Admissão e Demissão */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredEmployees.map((emp) => {
-          const isDesligado = emp.status === 'Inativo' || !!emp.data_desligamento
+          const isDesligado =
+            emp.status === 'Desligado' || emp.status === 'Inativo' || !!emp.data_desligamento
 
           return (
             <div
