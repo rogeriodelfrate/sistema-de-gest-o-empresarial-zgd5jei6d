@@ -34,11 +34,24 @@ export default function LiveCameraCaptureModal({
   const stopCamera = () => {
     if (streamRef.current) {
       try {
-        streamRef.current.getTracks().forEach((t) => t.stop())
+        streamRef.current.getTracks().forEach((t) => {
+          try {
+            t.stop()
+          } catch {
+            /* ignore */
+          }
+        })
       } catch {
         /* intentionally ignored */
       }
       streamRef.current = null
+    }
+    if (videoRef.current) {
+      try {
+        videoRef.current.srcObject = null
+      } catch {
+        /* ignore */
+      }
     }
     setCameraActive(false)
     setIsInitializingCamera(false)
@@ -92,6 +105,13 @@ export default function LiveCameraCaptureModal({
           setCapturedTime(new Date().toLocaleString('pt-BR'))
           setCameraActive(false)
         }
+      }
+      img.onerror = () => {
+        toast({
+          title: 'Erro ao carregar foto',
+          description: 'Não foi possível processar a foto tirada pela câmera.',
+          variant: 'destructive',
+        })
       }
       img.src = src
     }

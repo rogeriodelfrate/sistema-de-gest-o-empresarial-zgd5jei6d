@@ -376,25 +376,13 @@ export default function ServiceOrderDocumentLayout({
             </div>
           )}
 
-          {(order.veiculo_utilizado || order.numero_serie_instalado) && (
-            <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              {order.veiculo_utilizado && (
-                <div className="flex items-center gap-2 text-slate-700">
-                  <Car className="h-3.5 w-3.5 text-blue-900 shrink-0" />
-                  <span>
-                    Veículo: <strong>{order.veiculo_utilizado}</strong>
-                  </span>
-                </div>
-              )}
-              {order.numero_serie_instalado && (
-                <div className="flex items-center gap-2 text-slate-700">
-                  <QrCode className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                  <span>
-                    Equipamentos/Séries:{' '}
-                    <strong className="font-mono">{order.numero_serie_instalado}</strong>
-                  </span>
-                </div>
-              )}
+          {order.numero_serie_instalado && (
+            <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-2 text-xs text-slate-700">
+              <QrCode className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+              <span>
+                Equipamentos/Séries:{' '}
+                <strong className="font-mono">{order.numero_serie_instalado}</strong>
+              </span>
             </div>
           )}
         </div>
@@ -720,7 +708,7 @@ export default function ServiceOrderDocumentLayout({
               </div>
               <div className="text-xs space-y-1.5 text-slate-600">
                 <p className="font-semibold text-slate-800">
-                  Foto capturada obrigatoriamente pela câmera em campo durante o atendimento.
+                  Registro fotográfico da execução dos serviços e materiais aplicados em campo.
                 </p>
                 {order.foto_gps_texto && (
                   <div className="flex items-start gap-1.5 text-[11px] text-teal-800 bg-teal-50/70 p-2 rounded border border-teal-200">

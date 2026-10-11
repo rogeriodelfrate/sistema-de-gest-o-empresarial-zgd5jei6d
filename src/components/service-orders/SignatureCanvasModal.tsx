@@ -77,44 +77,39 @@ export default function SignatureCanvasModal({
     }
   }
 
-  const getCanvasCoordinates = (
-    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>,
-  ) => {
+  const getPointerPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current
     if (!canvas) return { x: 0, y: 0 }
     const rect = canvas.getBoundingClientRect()
-
-    if ('touches' in e && e.touches.length > 0) {
-      return {
-        x: e.touches[0].clientX - rect.left,
-        y: e.touches[0].clientY - rect.top,
-      }
-    } else if ('clientX' in e) {
-      return {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
-      }
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
     }
-    return { x: 0, y: 0 }
   }
 
-  const startDrawing = (
-    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>,
-  ) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.preventDefault()
     const canvas = canvasRef.current
     if (!canvas) return
+    try {
+      canvas.setPointerCapture(e.pointerId)
+    } catch {
+      /* ignore */
+    }
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    const { x, y } = getCanvasCoordinates(e)
+    const { x, y } = getPointerPos(e)
     ctx.beginPath()
     ctx.moveTo(x, y)
+    // Desenha um ponto imediato caso seja apenas um toque curto
+    ctx.lineTo(x, y + 0.1)
+    ctx.stroke()
     setIsDrawing(true)
     setHasDrawn(true)
   }
 
-  const draw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawing) return
     e.preventDefault()
     const canvas = canvasRef.current
@@ -122,14 +117,26 @@ export default function SignatureCanvasModal({
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    const { x, y } = getCanvasCoordinates(e)
+    const { x, y } = getPointerPos(e)
     ctx.lineTo(x, y)
     ctx.stroke()
   }
 
-  const stopDrawing = (e?: React.SyntheticEvent) => {
-    if (e) e.preventDefault()
-    setIsDrawing(false)
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (isDrawing) {
+      e.preventDefault()
+      const canvas = canvasRef.current
+      if (canvas) {
+        try {
+          if (canvas.hasPointerCapture(e.pointerId)) {
+            canvas.releasePointerCapture(e.pointerId)
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+      setIsDrawing(false)
+    }
   }
 
   const handleClear = () => {
@@ -223,22 +230,19 @@ export default function SignatureCanvasModal({
               </button>
             </div>
 
-            <div className="relative border-2 border-dashed border-slate-300 rounded-lg overflow-hidden bg-white touch-none">
+            <div className="relative border-2 border-dashed border-slate-300 rounded-lg overflow-hidden bg-white select-none touch-none">
               <canvas
                 ref={canvasRef}
-                onMouseDown={startDrawing}
-                onMouseMove={draw}
-                onMouseUp={stopDrawing}
-                onMouseLeave={stopDrawing}
-                onTouchStart={startDrawing}
-                onTouchMove={draw}
-                onTouchEnd={stopDrawing}
-                className="w-full h-48 cursor-crosshair block"
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                className="w-full h-48 cursor-crosshair block select-none touch-none"
                 style={{ touchAction: 'none' }}
               />
               {!hasDrawn && (
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-slate-400 text-xs italic">
-                  Assine aqui com o dedo...
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-slate-400 text-xs italic select-none">
+                  Assine aqui com o dedo ou caneta touch...
                 </div>
               )}
             </div>

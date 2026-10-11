@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import {
@@ -33,26 +33,26 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { useToast } from '@/hooks/use-toast'
-import {
   ArrowLeft,
   Save,
   Plus,
   Trash2,
   Clock,
+  User,
+  Check,
+  Wrench,
+  Package,
   MessageSquare,
+  AlertCircle,
+  Building2,
+  FileSpreadsheet,
   Receipt,
   Boxes,
   Loader2,
   CheckCircle2,
-  Car,
   Camera,
+  UploadCloud,
+  PenTool,
   PauseCircle,
   PlayCircle,
   StopCircle,
@@ -64,8 +64,12 @@ import {
   Calendar,
   Layers,
   Info,
+  MapPin,
 } from 'lucide-react'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
+import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
+import SignatureCanvasModal from '@/components/service-orders/SignatureCanvasModal'
+import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 import { getTechnicianLocation, getCentralStockLocation } from '@/services/stockLocationService'
 import { registerLaborCostFromCompletedServiceOrder } from '@/services/projectCostService'
@@ -179,9 +183,24 @@ export default function ServiceOrderForm() {
   )
   const [pendenciasDescricao, setPendenciasDescricao] = useState('')
 
-  // Outros campos existentes (veículo, foto)
+  // Outros campos existentes (veículo mantido no estado para preservar dados históricos se houver)
   const [veiculoUtilizado, setVeiculoUtilizado] = useState('')
   const [fotoUrl, setFotoUrl] = useState('')
+  const [fotoGpsTexto, setFotoGpsTexto] = useState('')
+  const [fotoTimestamp, setFotoTimestamp] = useState('')
+
+  // Assinaturas na tela
+  const [assinaturaTecnico, setAssinaturaTecnico] = useState('')
+  const [assinaturaTecnicoData, setAssinaturaTecnicoData] = useState('')
+  const [assinaturaCliente, setAssinaturaCliente] = useState('')
+  const [assinaturaClienteNome, setAssinaturaClienteNome] = useState('')
+  const [assinaturaClienteData, setAssinaturaClienteData] = useState('')
+
+  // Modais de câmera e assinatura
+  const [cameraModalOpen, setCameraModalOpen] = useState(false)
+  const [signatureModalOpen, setSignatureModalOpen] = useState(false)
+  const [activeSignerRole, setActiveSignerRole] = useState<'tecnico' | 'cliente'>('tecnico')
+  const galleryInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const init = async () => {
@@ -298,7 +317,16 @@ export default function ServiceOrderForm() {
 
           // Foto e veículo
           setFotoUrl(rec.foto_url || '')
+          setFotoGpsTexto(rec.foto_gps_texto || '')
+          setFotoTimestamp(rec.foto_timestamp || '')
           setVeiculoUtilizado(rec.veiculo_utilizado || '')
+
+          // Assinaturas salvas
+          setAssinaturaTecnico(rec.assinatura_tecnico || '')
+          setAssinaturaTecnicoData(rec.assinatura_tecnico_data || '')
+          setAssinaturaCliente(rec.assinatura_cliente || '')
+          setAssinaturaClienteNome(rec.assinatura_cliente_nome || '')
+          setAssinaturaClienteData(rec.assinatura_cliente_data || '')
 
           // Carregar Itens da OS (Materiais e Serviços)
           const osItems = await pb.collection('service_order_items').getFullList({
@@ -545,6 +573,126 @@ export default function ServiceOrderForm() {
   const materiaisList = items.filter((it) => it.tipo === 'produto')
   const servicosList = items.filter((it) => it.tipo === 'servico')
 
+  // Manipulação de fotos (Câmera ao vivo OU Galeria de fotos)
+  const handleCaptureLivePhoto = (
+    dataUrl: string,
+    gps?: { latitude?: number; longitude?: number; addressText?: string },
+    capturedTime?: string,
+  ) => {
+    setFotoUrl(dataUrl)
+    setFotoTimestamp(capturedTime || new Date().toLocaleString('pt-BR'))
+    if (gps && !gps.withoutGeo) {
+      setFotoGpsTexto(
+        gps.addressText || `${gps.latitude?.toFixed(5)}, ${gps.longitude?.toFixed(5)}`,
+      )
+    }
+    toast({
+      title: 'Foto capturada com sucesso!',
+      description: 'Registro com câmera ao vivo e geolocalização adicionado à OS.',
+    })
+  }
+
+  const handleOpenGalleryPicker = () => {
+    if (galleryInputRef.current) {
+      galleryInputRef.current.click()
+    }
+  }
+
+  const handleGalleryFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    // Tentar obter geolocalização em segundo plano para foto da galeria
+    try {
+      captureCurrentCoordinates()
+        .then((coords) => {
+          if (coords && !coords.withoutGeo) {
+            setFotoGpsTexto(
+              coords.addressText ||
+                `${coords.latitude?.toFixed(5)}, ${coords.longitude?.toFixed(5)}`,
+            )
+          }
+        })
+        .catch(() => {
+          /* ignore */
+        })
+    } catch {
+      /* ignore */
+    }
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const src = event.target?.result as string
+      if (!src) return
+
+      const img = new Image()
+      img.onload = () => {
+        const canvas = document.createElement('canvas')
+        const MAX_WIDTH = 1280
+        const MAX_HEIGHT = 1280
+        let width = img.width
+        let height = img.height
+
+        if (width > height) {
+          if (width > MAX_WIDTH) {
+            height = Math.round((height * MAX_WIDTH) / width)
+            width = MAX_WIDTH
+          }
+        } else {
+          if (height > MAX_HEIGHT) {
+            width = Math.round((width * MAX_HEIGHT) / height)
+            height = MAX_HEIGHT
+          }
+        }
+
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height)
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
+          setFotoUrl(dataUrl)
+          setFotoTimestamp(new Date().toLocaleString('pt-BR'))
+          toast({
+            title: 'Foto da Galeria carregada',
+            description: 'Imagem importada com sucesso para a Ordem de Serviço.',
+          })
+        }
+      }
+      img.src = src
+    }
+    reader.readAsDataURL(file)
+    e.target.value = ''
+  }
+
+  // Manipulação de Assinaturas (Técnico e Cliente)
+  const handleOpenSignatureModal = (role: 'tecnico' | 'cliente') => {
+    setActiveSignerRole(role)
+    setSignatureModalOpen(true)
+  }
+
+  const handleSaveSignature = (dataUrl: string, name?: string) => {
+    const dataHora = new Date().toLocaleString('pt-BR')
+    if (activeSignerRole === 'tecnico') {
+      setAssinaturaTecnico(dataUrl)
+      setAssinaturaTecnicoData(dataHora)
+      toast({
+        title: 'Assinatura do Técnico gravada',
+        description: 'Assinatura na tela registrada para emissão do documento técnico.',
+      })
+    } else {
+      setAssinaturaCliente(dataUrl)
+      setAssinaturaClienteData(dataHora)
+      if (name) {
+        setAssinaturaClienteNome(name)
+      }
+      toast({
+        title: 'Assinatura do Cliente gravada',
+        description: 'Termo de aceite do cliente registrado com sucesso.',
+      })
+    }
+  }
+
   const handleAddNote = async () => {
     if (!newNoteText.trim() || !id) return
     setAddingNote(true)
@@ -652,6 +800,13 @@ export default function ServiceOrderForm() {
         hora_inicio: horaInicioReal || horarioInicioPrevisto || undefined,
         hora_fim: horaFimReal || horarioConclusaoPrevisto || undefined,
         foto_url: fotoUrl,
+        foto_gps_texto: fotoGpsTexto || undefined,
+        foto_timestamp: fotoTimestamp || undefined,
+        assinatura_tecnico: assinaturaTecnico || undefined,
+        assinatura_tecnico_data: assinaturaTecnicoData || undefined,
+        assinatura_cliente: assinaturaCliente || undefined,
+        assinatura_cliente_nome: assinaturaClienteNome || undefined,
+        assinatura_cliente_data: assinaturaClienteData || undefined,
         veiculo_utilizado: veiculoUtilizado,
         numero_serie_instalado: itensSerie.map((s) => `${s.item}: ${s.numero_serie}`).join(' | '),
 
@@ -1330,7 +1485,7 @@ export default function ServiceOrderForm() {
             </div>
 
             {/* Visualização dos registros de data/hora reais gravados */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 bg-emerald-50/50 border border-emerald-200 rounded-md">
                 <span className="text-[10px] font-bold text-emerald-800 uppercase block">
                   Início Real Gravado
@@ -1350,40 +1505,103 @@ export default function ServiceOrderForm() {
                   {dataFimReal ? `${dataFimReal} às ${horaFimReal || '--:--'}` : 'Não finalizado'}
                 </span>
               </div>
+            </div>
 
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-                <span className="text-[10px] font-bold text-slate-600 uppercase block">
-                  Veículo Utilizado
-                </span>
-                <Select
-                  value={veiculoUtilizado || 'none'}
-                  onValueChange={(val) => setVeiculoUtilizado(val === 'none' ? '' : val)}
-                >
-                  <SelectTrigger className="h-7 text-xs bg-white mt-1">
-                    <SelectValue placeholder="Selecione o veículo..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Nenhum veículo alocado</SelectItem>
-                    {vehicles.map((v) => (
-                      <SelectItem key={v.id} value={`${v.placa} - ${v.marca_modelo}`}>
-                        {v.placa} ({v.marca_modelo})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+            {/* SEÇÃO DE REGISTRO FOTOGRÁFICO: Câmera ao vivo OU Galeria de fotos */}
+            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Camera className="h-4 w-4 text-teal-700" />
+                    Registro Fotográfico da OS
+                  </span>
+                  <p className="text-[11px] text-slate-500">
+                    Tire uma foto ao vivo pela câmera em campo ou selecione da galeria para
+                    envio/edição posterior.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setCameraModalOpen(true)}
+                    className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold h-8"
+                  >
+                    <Camera className="mr-1.5 h-3.5 w-3.5" /> Tirar Foto (Câmera)
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleOpenGalleryPicker}
+                    className="border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold h-8 bg-white"
+                  >
+                    <UploadCloud className="mr-1.5 h-3.5 w-3.5 text-blue-800" /> Enviar da Galeria
+                  </Button>
+                  {/* Input invisível para galeria (SEM capture para abrir seletor/arquivos) */}
+                  <input
+                    ref={galleryInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleGalleryFileSelect}
+                    className="hidden"
+                  />
+                </div>
               </div>
 
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-                <span className="text-[10px] font-bold text-slate-600 uppercase block">
-                  Foto da Instalação / Registro
-                </span>
-                <Input
-                  value={fotoUrl}
-                  onChange={(e) => setFotoUrl(e.target.value)}
-                  placeholder="https://exemplo.com/foto.jpg"
-                  className="h-7 text-xs bg-white mt-1"
-                />
-              </div>
+              {/* Pré-visualização da foto selecionada/capturada */}
+              {fotoUrl ? (
+                <div className="flex flex-col sm:flex-row items-center gap-3 p-2.5 bg-white border border-slate-200 rounded-md">
+                  <div className="h-24 w-32 rounded overflow-hidden bg-slate-900 border border-slate-300 shrink-0 flex items-center justify-center">
+                    <img
+                      src={fotoUrl}
+                      alt="Foto da Ordem de Serviço"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1 text-xs text-slate-600">
+                    <div className="flex items-center gap-2">
+                      <Badge className="bg-emerald-600 text-white text-[10px]">Foto Anexada</Badge>
+                      {fotoTimestamp && (
+                        <span className="font-mono text-[11px] text-slate-500">
+                          {fotoTimestamp}
+                        </span>
+                      )}
+                    </div>
+                    {fotoGpsTexto ? (
+                      <div className="text-[11px] text-teal-800 flex items-center gap-1 font-mono">
+                        <MapPin className="h-3 w-3 text-teal-600 shrink-0" />
+                        <span className="truncate max-w-sm">{fotoGpsTexto}</span>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 italic">
+                        Localização não registrada ou sem permissão de GPS
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setFotoUrl('')
+                        setFotoGpsTexto('')
+                        setFotoTimestamp('')
+                      }}
+                      className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 h-8"
+                    >
+                      <Trash2 className="mr-1 h-3.5 w-3.5" /> Remover Foto
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3 text-center text-xs text-slate-400 bg-white border border-dashed rounded-md">
+                  Nenhuma foto anexada ainda. Utilize "Tirar Foto" com a câmera traseira do celular
+                  ou "Enviar da Galeria".
+                </div>
+              )}
             </div>
 
             {/* Histórico detalhado de pausas registradas */}
