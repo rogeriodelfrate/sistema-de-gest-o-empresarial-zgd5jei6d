@@ -13,7 +13,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Eye, EyeOff, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Eye, EyeOff, Loader2, AlertCircle, CheckCircle2, ShieldCheck } from 'lucide-react'
 import { rdLogoUrl } from '@/assets/logo'
 
 export default function Login() {
@@ -203,6 +203,17 @@ export default function Login() {
                 Novo por aqui?{' '}
                 <Link to="/register" className="font-semibold text-teal-700 hover:underline">
                   Criar conta
+                </Link>
+              </div>
+
+              {/* LINK PUBLICO CANAL DO TITULAR LGPD */}
+              <div className="pt-2 border-t border-slate-100 text-center">
+                <Link
+                  to="/lgpd"
+                  className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-teal-800 transition-colors"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />
+                  <span>Exercer seus direitos LGPD (Canal do Titular)</span>
                 </Link>
               </div>
             </CardFooter>

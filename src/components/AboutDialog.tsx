@@ -14,6 +14,8 @@ import {
   Laptop,
   Volume2,
   Sparkles,
+  ShieldCheck,
+  ExternalLink,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import {
@@ -278,6 +280,23 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
             >
               {BUILD_INFO.backendUrl || 'URL Padrão (PocketBase Cloud)'}
             </span>
+          </div>
+
+          {/* Termo e Política de Privacidade LGPD */}
+          <div className="flex items-center justify-between p-2.5 rounded-lg bg-blue-50/60 border border-blue-100">
+            <div className="flex items-center gap-2 text-slate-700">
+              <ShieldCheck className="h-4 w-4 text-blue-600 shrink-0" />
+              <span className="font-medium text-slate-800">Conformidade LGPD</span>
+            </div>
+            <a
+              href="/lgpd"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] font-semibold text-blue-700 hover:text-blue-900 hover:underline flex items-center gap-1"
+            >
+              <span>Política de Privacidade</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
           </div>
 
           {/* Dispositivo e Navegador */}

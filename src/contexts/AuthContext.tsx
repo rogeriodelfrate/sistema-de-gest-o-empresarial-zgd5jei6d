@@ -1,6 +1,9 @@
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { RecordModel } from 'pocketbase'
+import { PrivacyPolicyModel } from '@/types/erp'
+import { getActivePrivacyPolicy, checkUserAcceptedPolicy } from '@/services/lgpdService'
+import { PrivacyAcceptanceModal } from '@/components/privacy/PrivacyAcceptanceModal'
 
 export type AccessLevel =
   | 'Administrador'
@@ -856,6 +859,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [permissionsMatrix, setPermissionsMatrix] = useState<PermissionsMatrix | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
 
+  // LGPD Privacy Policy Acceptance state
+  const [pendingPolicy, setPendingPolicy] = useState<PrivacyPolicyModel | null>(null)
+  const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false)
+  const [hasCheckedPrivacy, setHasCheckedPrivacy] = useState<boolean>(false)
+
   const fetchRole = async (userId: string) => {
     try {
       const records = await pb.collection('user_roles').getList(1, 1, {
@@ -898,16 +906,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }
 
+  const checkPrivacyStatus = useCallback(async (userId: string) => {
+    try {
+      const activePolicy = await getActivePrivacyPolicy()
+      if (!activePolicy) {
+        setShowPrivacyModal(false)
+        setPendingPolicy(null)
+        setHasCheckedPrivacy(true)
+        return
+      }
+
+      const hasAccepted = await checkUserAcceptedPolicy(userId, activePolicy.versao)
+      if (!hasAccepted) {
+        setPendingPolicy(activePolicy)
+        setShowPrivacyModal(true)
+      } else {
+        setPendingPolicy(activePolicy)
+        setShowPrivacyModal(false)
+      }
+    } catch (e) {
+      console.error('Erro ao verificar aceite da política de privacidade:', e)
+    } finally {
+      setHasCheckedPrivacy(true)
+    }
+  }, [])
+
   const refreshUser = async () => {
     if (pb.authStore.isValid && pb.authStore.record) {
       setUser(pb.authStore.record)
       await fetchRole(pb.authStore.record.id)
+      await checkPrivacyStatus(pb.authStore.record.id)
     } else {
       setUser(null)
       setRole('Operador')
       setNivelAcesso(null)
       setUserRolesList([])
       setPermissionsMatrix(null)
+      setShowPrivacyModal(false)
+      setPendingPolicy(null)
+      setHasCheckedPrivacy(false)
     }
     setIsLoading(false)
   }
@@ -939,6 +976,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setNivelAcesso(null)
     setUserRolesList([])
     setPermissionsMatrix(null)
+    setShowPrivacyModal(false)
+    setPendingPolicy(null)
+    setHasCheckedPrivacy(false)
+  }
+
+  const handlePolicyAccepted = () => {
+    setShowPrivacyModal(false)
   }
 
   const isAdmin =
@@ -1129,6 +1173,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }}
     >
       {children}
+      {user && showPrivacyModal && pendingPolicy && (
+        <PrivacyAcceptanceModal
+          open={showPrivacyModal}
+          policy={pendingPolicy}
+          userId={user.id}
+          onAccepted={handlePolicyAccepted}
+          onLogout={logout}
+        />
+      )}
     </AuthContext.Provider>
   )
 }

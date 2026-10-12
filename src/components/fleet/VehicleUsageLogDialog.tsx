@@ -507,6 +507,15 @@ export default function VehicleUsageLogDialog({
           </div>
 
           <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 space-y-4">
+            {/* AVISO LEGAL LGPD: GEOLOCALIZAÇÃO NO DIÁRIO DE BORDO DA FROTA */}
+            <div className="px-3 py-2 rounded-lg bg-blue-50/80 border border-blue-200/80 flex items-center gap-2 text-[11px] text-blue-900 leading-snug">
+              <span className="text-sm">🔒</span>
+              <span>
+                Sua localização será registrada nesta batida para comprovação do local de execução
+                (conforme a <strong>Política de Privacidade</strong>).
+              </span>
+            </div>
+
             {/* Seletor do Tipo de Ação (permite alternar diretamente se o usuário mudou de ideia) */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Tipo de Registro</Label>

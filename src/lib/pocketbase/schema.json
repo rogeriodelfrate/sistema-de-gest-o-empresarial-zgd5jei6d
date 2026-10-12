@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T20:33:02.915Z",
+  "generatedAt": "2026-10-12T21:09:42.097Z",
   "collections": [
     {
       "name": "users",
@@ -6975,6 +6975,245 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX idx_email_settings_singleton ON email_settings (singleton_key)"
+      ]
+    },
+    {
+      "name": "privacy_policies",
+      "type": "base",
+      "apiRules": {
+        "list": "",
+        "view": "",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "versao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "conteudo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_vigencia",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "vigente",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE UNIQUE INDEX idx_privacy_policies_versao ON privacy_policies (versao)"]
+    },
+    {
+      "name": "privacy_acceptances",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "user",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "versao_termo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_aceite",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "ip_usuario",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "user_agent",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_privacy_acceptances_user_versao ON privacy_acceptances (user, versao_termo)"
+      ]
+    },
+    {
+      "name": "lgpd_requests",
+      "type": "base",
+      "apiRules": {
+        "list": "",
+        "view": "",
+        "create": "",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "protocolo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome_titular",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo_titular",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["cliente", "funcionario", "fornecedor", "outro"]
+        },
+        {
+          "name": "contato",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "categoria_pedido",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "acesso_dados",
+            "correcao",
+            "exclusao",
+            "portabilidade",
+            "revogacao_consentimento",
+            "outra"
+          ]
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_abertura",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "prazo_legal",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["aberta", "em_analise", "atendida", "recusada"]
+        },
+        {
+          "name": "resposta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_resposta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "responsavel_atendimento",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "observacoes_internas",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_lgpd_requests_protocolo ON lgpd_requests (protocolo)",
+        "CREATE INDEX idx_lgpd_requests_status ON lgpd_requests (status)"
       ]
     }
   ]

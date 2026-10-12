@@ -514,6 +514,15 @@ export function MobilePunchView() {
             </span>
             <span className="font-mono text-[11px] text-teal-400">Hora do Servidor</span>
           </div>
+
+          {/* AVISO LEGAL LGPD: GEOLOCALIZAÇÃO NO PONTO */}
+          <div className="mt-3 px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700/60 flex items-center gap-2 text-[11px] text-slate-300">
+            <span className="text-sm">🔒</span>
+            <span>
+              Sua localização será registrada nesta batida para comprovação do local de execução
+              (conforme a <strong>Política de Privacidade</strong>).
+            </span>
+          </div>
         </CardContent>
       </Card>
 

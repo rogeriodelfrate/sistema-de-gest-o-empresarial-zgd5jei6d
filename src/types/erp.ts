@@ -1688,3 +1688,56 @@ export interface SmtpTestResponse {
   target_email?: string
   tested_at?: string
 }
+
+// -------------------------------------------------------------
+// LGPD & PRIVACIDADE (ITEM 1 E ITEM 2)
+// -------------------------------------------------------------
+export interface PrivacyPolicyModel extends RecordModel {
+  versao: string
+  titulo: string
+  conteudo: string
+  data_vigencia: string
+  vigente: boolean
+}
+
+export interface PrivacyAcceptanceModel extends RecordModel {
+  user: string
+  versao_termo: string
+  data_aceite: string
+  ip_usuario?: string
+  user_agent?: string
+  expand?: {
+    user?: UserModel
+  }
+}
+
+export type LgpdTitularTipo = 'cliente' | 'funcionario' | 'fornecedor' | 'outro'
+
+export type LgpdCategoriaPedido =
+  | 'acesso_dados'
+  | 'correcao'
+  | 'exclusao'
+  | 'portabilidade'
+  | 'revogacao_consentimento'
+  | 'outra'
+
+export type LgpdRequestStatus = 'aberta' | 'em_analise' | 'atendida' | 'recusada'
+
+export interface LgpdRequestModel extends RecordModel {
+  protocolo: string
+  nome_titular: string
+  tipo_titular: LgpdTitularTipo
+  contato: string
+  categoria_pedido: LgpdCategoriaPedido
+  descricao: string
+  data_abertura: string
+  prazo_legal: string
+  status: LgpdRequestStatus
+  resposta?: string
+  data_resposta?: string
+  responsavel_atendimento?: string
+  observacoes_internas?: string
+  expand?: {
+    responsavel_atendimento?: UserModel
+  }
+}

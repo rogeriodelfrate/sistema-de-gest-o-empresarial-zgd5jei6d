@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { rdLogoUrl } from '@/assets/logo'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
@@ -51,6 +52,9 @@ import {
   MapPin,
   Navigation,
   Mail,
+  ShieldCheck,
+  FileText,
+  ExternalLink,
 } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
@@ -586,11 +590,87 @@ export default function SettingsPage() {
           <TabsTrigger value="app-pwa" className="text-xs flex items-center gap-1.5">
             <Smartphone className="h-3.5 w-3.5" /> App Celular &amp; PWA
           </TabsTrigger>
+          <TabsTrigger value="lgpd" className="text-xs flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 text-blue-600" /> LGPD &amp; Privacidade
+          </TabsTrigger>
         </TabsList>
 
         {/* TAB: APP CELULAR & PWA */}
         <TabsContent value="app-pwa" className="space-y-6">
           <PwaSettingsCard />
+        </TabsContent>
+
+        {/* TAB: LGPD & PRIVACIDADE */}
+        <TabsContent value="lgpd" className="space-y-6">
+          <Card className="border-slate-200 shadow-sm bg-white">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-blue-600" />
+                    Conformidade LGPD &amp; Proteção de Dados
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500 mt-0.5">
+                    Gerenciamento do programa de conformidade, termos de privacidade e solicitações
+                    de titulares.
+                  </CardDescription>
+                </div>
+                <Badge className="bg-blue-100 text-blue-800 border-blue-200 text-xs">
+                  Lei nº 13.709/2018
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-5 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
+                  <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <FileText className="h-4 w-4 text-blue-600" />
+                    Termo e Política de Privacidade
+                  </h4>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Visualizar ou consultar os registros de aceite dos colaboradores ao acessar o
+                    sistema.
+                  </p>
+                  <div className="pt-2 flex gap-2">
+                    <a href="/lgpd" target="_blank" rel="noopener noreferrer">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="text-xs gap-1.5 border-slate-300"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Ver Termo Vigente
+                      </Button>
+                    </a>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
+                  <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <Users className="h-4 w-4 text-teal-600" />
+                    Canal do Titular de Dados
+                  </h4>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Acompanhamento formal das solicitações enviadas por clientes, colaboradores e
+                    fornecedores no prazo legal (15 dias).
+                  </p>
+                  <div className="pt-2">
+                    <Link to="/lgpd-gestao">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="text-xs bg-blue-700 hover:bg-blue-800 text-white gap-1.5"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Acessar Gestão LGPD
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* TAB 1: DADOS DA EMPRESA */}

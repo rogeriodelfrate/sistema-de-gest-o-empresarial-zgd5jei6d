@@ -4,6 +4,8 @@ import { AuthProvider } from '@/contexts/AuthContext'
 import { ProtectedRoute, PublicRoute } from '@/components/ProtectedRoute'
 import Layout from '@/components/Layout'
 import { Toaster } from '@/components/ui/toaster'
+import { PublicLgpdChannelPage } from '@/pages/lgpd/PublicLgpdChannelPage'
+import { LgpdManagementPage } from '@/pages/lgpd/LgpdManagementPage'
 
 // Auth Pages
 import Login from '@/pages/auth/Login'
@@ -75,6 +77,10 @@ export default function App() {
           {/* Public Approval & Shared Document Routes (sem autenticação) */}
           <Route path="/proposta/:token" element={<PublicProposalApprovalPage />} />
           <Route path="/p/:token" element={<PublicProposalApprovalPage />} />
+
+          {/* LGPD - Canal do Titular Público (acessível sem login) */}
+          <Route path="/lgpd" element={<PublicLgpdChannelPage />} />
+          <Route path="/canal-do-titular" element={<PublicLgpdChannelPage />} />
 
           {/* Public Auth Routes */}
           <Route element={<PublicRoute />}>
@@ -425,6 +431,15 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredModule="fiscal" requiredAction="consultar">
                     <ReceivedInvoicesPage />
+                  </ProtectedRoute>
+                }
+              />
+              {/* LGPD - Gestão de Solicitações e Termos (Admin/Gestor) */}
+              <Route
+                path="/lgpd-gestao"
+                element={
+                  <ProtectedRoute requiredModule="configuracoes" requiredAction="consultar">
+                    <LgpdManagementPage />
                   </ProtectedRoute>
                 }
               />

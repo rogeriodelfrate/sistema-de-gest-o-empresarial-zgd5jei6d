@@ -109,6 +109,12 @@ const navItems: NavItem[] = [
     module: 'fiscal',
   },
   { label: 'Notas de Compra (XML)', path: '/notas-compra', icon: FileUp, module: 'fiscal' },
+  {
+    label: 'LGPD & Privacidade',
+    path: '/lgpd-gestao',
+    icon: ShieldCheck,
+    module: 'configuracoes',
+  },
   { label: 'Configurações', path: '/configuracoes', icon: Settings, module: 'configuracoes' },
 ]
 
