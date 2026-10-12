@@ -152,8 +152,16 @@ export default function ServiceOrderForm() {
     'Aberta' | 'Em Andamento' | 'Aguardando Pecas' | 'Concluida' | 'Cancelada'
   >('Aberta')
 
+  // Formatação segura de data local YYYY-MM-DD (sem atraso/avanço de fuso UTC)
+  const getLocalDateYMD = (d = new Date()) => {
+    const year = d.getFullYear()
+    const month = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+  }
+
   // 1. Datas e horários previstos da OS
-  const [dataAbertura, setDataAbertura] = useState(new Date().toISOString().slice(0, 10))
+  const [dataAbertura, setDataAbertura] = useState(getLocalDateYMD())
   const [dataIncioPrevista, setDataInicioPrevista] = useState('')
   const [horarioInicioPrevisto, setHorarioInicioPrevisto] = useState('')
   const [dataConclusaoPrevista, setDataConclusaoPrevista] = useState('')
@@ -419,7 +427,7 @@ export default function ServiceOrderForm() {
   // Botão INÍCIO da atividade: registra data e hora automaticamente no momento do clique
   const handleRegistrarInicioAutomatico = () => {
     const agora = new Date()
-    const dataAtual = agora.toISOString().slice(0, 10)
+    const dataAtual = getLocalDateYMD(agora)
     const horaAtual = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 
     setDataInicioReal(dataAtual)
@@ -435,7 +443,7 @@ export default function ServiceOrderForm() {
   // Botão FIM da atividade: registra data e hora automaticamente no momento do clique
   const handleRegistrarFimAutomatico = () => {
     const agora = new Date()
-    const dataAtual = agora.toISOString().slice(0, 10)
+    const dataAtual = getLocalDateYMD(agora)
     const horaAtual = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 
     setDataFimReal(dataAtual)
@@ -788,14 +796,24 @@ export default function ServiceOrderForm() {
 
     setStatus('Concluida')
     const agora = new Date()
-    const dataAtual = agora.toISOString().slice(0, 10)
+    const dataAtual = getLocalDateYMD(agora)
     const horaAtual = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 
-    // O valor previamente informado ou indicado pelo técnico PREVALECE;
-    // preenche automaticamente com o momento atual apenas como sugestão se vazio.
-    if (!dataFimReal) setDataFimReal(dataAtual)
-    if (!horaFimReal) setHoraFimReal(horaAtual)
-    if (!dataConclusao) setDataConclusao(dataFimReal || dataAtual)
+    // O valor previamente informado ou digitado pelo técnico PREVALECE sempre.
+    // NUNCA sobrescrever com a hora do clique; a hora do clique só é sugestão se vazio.
+    if (horaFimReal) {
+      setHoraFimReal(horaFimReal)
+    } else {
+      setHoraFimReal(horaAtual)
+    }
+
+    if (dataFimReal) {
+      setDataFimReal(dataFimReal)
+      setDataConclusao(dataFimReal)
+    } else {
+      setDataFimReal(dataAtual)
+      setDataConclusao(dataAtual)
+    }
 
     setConcluirModalOpen(false)
     toast({
@@ -839,9 +857,7 @@ export default function ServiceOrderForm() {
       // NUNCA enviar string vazia ("") pois o PocketBase rejeita com 400 Bad Request
       const rawDataConclusao =
         status === 'Concluida'
-          ? dataFimReal?.slice(0, 10) ||
-            dataConclusao?.slice(0, 10) ||
-            new Date().toISOString().slice(0, 10)
+          ? dataConclusao?.slice(0, 10) || dataFimReal?.slice(0, 10) || getLocalDateYMD()
           : dataConclusao?.slice(0, 10) || null
 
       // 1. Preparar conversão de dataURL base64 para arquivos reais (File)
@@ -903,7 +919,10 @@ export default function ServiceOrderForm() {
         prioridade: prioridade || 'Media',
         status: status || 'Aberta',
         data_abertura: sanitizeDate(dataAbertura),
-        data_conclusao: sanitizeDate(rawDataConclusao),
+        data_conclusao:
+          status === 'Concluida'
+            ? sanitizeDate(dataConclusao || dataFimReal || getLocalDateYMD())
+            : sanitizeDate(dataConclusao),
         total: totalOS,
         // Compatibilidade legada com hora_inicio e hora_fim (prevalece indicação real do técnico)
         hora_inicio: sanitizeText(horaInicioReal || horarioInicioPrevisto),
@@ -2844,7 +2863,7 @@ export default function ServiceOrderForm() {
                   <Label className="text-[10px] text-slate-700 font-medium">Data Término *</Label>
                   <Input
                     type="date"
-                    value={dataFimReal || new Date().toISOString().slice(0, 10)}
+                    value={dataFimReal || getLocalDateYMD()}
                     onChange={(e) => {
                       setDataFimReal(e.target.value)
                       setDataConclusao(e.target.value)
@@ -2856,10 +2875,8 @@ export default function ServiceOrderForm() {
                   <Label className="text-[10px] text-slate-700 font-medium">Hora Término *</Label>
                   <Input
                     type="time"
-                    value={
-                      horaFimReal ||
-                      new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-                    }
+                    value={horaFimReal}
+                    placeholder="HH:mm"
                     onChange={(e) => setHoraFimReal(e.target.value)}
                     className="h-8 text-xs bg-white font-mono"
                   />

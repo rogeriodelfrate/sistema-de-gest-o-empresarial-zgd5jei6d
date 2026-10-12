@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-150',
+    version: 'v0.0.150',
+    title: 'Fidelidade do Horário de Término Real da OS na Listagem, Prévia e Impressão',
+    conclusion:
+      'Correção definitiva do apontamento de término da Ordem de Serviço pelo técnico: 1) Em ServiceOrdersList, o objeto da OS repassado para a prévia/impressão do documento inclui integralmente data_inicio_real, hora_inicio_real, data_fim_real, hora_fim_real, hora_inicio e hora_fim; 2) No ServiceOrderForm, eliminação do uso de toISOString (que após as 21h em fuso UTC-3 gravava o dia seguinte) e adoção de data local YYYY-MM-DD; 3) O modal de conclusão da OS e o bloco de execução respeitam estritamente a hora e data digitadas pelo técnico, nunca as sobrescrevendo com a hora do clique; 4) O documento oficial timbrado em ServiceOrderDocumentLayout prioriza hora_fim_real e hora_fim, e data_fim_real sobre data_conclusao sem distorções de timezone; 5) Sincronização rigorosa da versão v0.0.150 em todos os pontos do PWA e mobile.',
+    date: '2026-10-23',
+    category: 'Ordens de Serviço & PWA',
+  },
+  {
     id: 'v0-0-149',
     version: 'v0.0.149',
     title: 'Recomposição do Build e Sincronização Integral da Versão no Preview',
@@ -586,4 +595,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '23 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.149'
+export const CURRENT_BUILD_VERSION = 'v0.0.150'

@@ -437,7 +437,21 @@ export default function ServiceOrdersList() {
         <ServiceOrderPreviewDialog
           open={previewOpen}
           onOpenChange={setPreviewOpen}
-          order={selectedOrderForPreview}
+          order={{
+            ...selectedOrderForPreview,
+            data_inicio_real: selectedOrderForPreview.data_inicio_real,
+            hora_inicio_real: selectedOrderForPreview.hora_inicio_real,
+            data_fim_real: selectedOrderForPreview.data_fim_real,
+            hora_fim_real: selectedOrderForPreview.hora_fim_real,
+            hora_inicio:
+              selectedOrderForPreview.hora_inicio_real ||
+              selectedOrderForPreview.hora_inicio ||
+              selectedOrderForPreview.horario_inicio_previsto,
+            hora_fim:
+              selectedOrderForPreview.hora_fim_real ||
+              selectedOrderForPreview.hora_fim ||
+              selectedOrderForPreview.horario_conclusao_previsto,
+          }}
           client={selectedOrderForPreview.expand?.cliente || null}
           items={previewItems}
           responsavelNome={

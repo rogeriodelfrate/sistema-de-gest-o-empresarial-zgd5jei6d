@@ -336,8 +336,10 @@ export default function ServiceOrderDocumentLayout({
               </span>
               <span className="font-mono font-semibold text-emerald-950 block mt-0.5">
                 {order.data_inicio_real
-                  ? `${formatDate(order.data_inicio_real)} às ${order.hora_inicio_real || ''}`
-                  : '-'}
+                  ? `${formatDate(order.data_inicio_real)}${order.hora_inicio_real || order.hora_inicio ? ` às ${order.hora_inicio_real || order.hora_inicio}` : ''}`
+                  : order.hora_inicio_real || order.hora_inicio
+                    ? `${order.hora_inicio_real || order.hora_inicio}`
+                    : '-'}
               </span>
             </div>
 
@@ -346,11 +348,20 @@ export default function ServiceOrderDocumentLayout({
                 Término Real Gravado
               </span>
               <span className="font-mono font-semibold text-blue-950 block mt-0.5">
-                {order.data_fim_real
-                  ? `${formatDate(order.data_fim_real)}${order.hora_fim_real ? ` às ${order.hora_fim_real}` : ''}`
-                  : order.hora_fim_real
-                    ? `${dataConclusaoFmt !== 'Em execução' ? dataConclusaoFmt : formatDate(new Date().toISOString())} às ${order.hora_fim_real}`
-                    : dataConclusaoFmt}
+                {(() => {
+                  const horaFim = order.hora_fim_real || order.hora_fim || ''
+                  const dataFim = order.data_fim_real || order.data_conclusao || ''
+                  if (dataFim && horaFim) {
+                    return `${formatDate(dataFim)} às ${horaFim}`
+                  }
+                  if (dataFim) {
+                    return formatDate(dataFim)
+                  }
+                  if (horaFim) {
+                    return `às ${horaFim}`
+                  }
+                  return dataConclusaoFmt
+                })()}
               </span>
             </div>
 
