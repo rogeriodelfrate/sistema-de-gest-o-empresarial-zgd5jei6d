@@ -11,7 +11,7 @@ function postBuildCopy() {
   const rootDir = process.cwd()
   const pkgPath = path.join(rootDir, 'package.json')
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
-  const version = pkg.version || '0.0.85'
+  const version = pkg.version || '0.0.174'
 
   const swSource = path.join(rootDir, `public/sw-${version}.js`)
   const swFallback = path.join(rootDir, 'public/sw.js')
@@ -39,6 +39,19 @@ function postBuildCopy() {
       fs.writeFileSync(path.join(dirPath, `sw-${version}.js`), content, 'utf8')
       // 3. Garantir version.json em dist e dev-dist
       fs.writeFileSync(path.join(dirPath, 'version.json'), versionJsonContent, 'utf8')
+
+      // 4. Garantir que outros sw-*.js mais recentes também estejam presentes se existirem
+      const publicFiles = fs.readdirSync(path.join(rootDir, 'public'))
+      for (const f of publicFiles) {
+        if (f.startsWith('sw-') && f.endsWith('.js')) {
+          fs.writeFileSync(
+            path.join(dirPath, f),
+            fs.readFileSync(path.join(rootDir, 'public', f), 'utf8'),
+            'utf8',
+          )
+        }
+      }
+
       console.log(
         `[postbuild-copy] Service workers e version.json copiados para ${dirName}/ (sw.js, sw-${version}.js, version.json)`,
       )
