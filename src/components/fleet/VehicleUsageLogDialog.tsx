@@ -33,6 +33,13 @@ import {
 } from 'lucide-react'
 import { VehicleModel, VehicleUsageLogType } from '@/types/erp'
 import { createVehicleUsageLog, getLatestVehicleKm } from '@/services/vehicleFleetService'
+import {
+  captureCurrentCoordinates,
+  GeoLocationResult,
+  KnownLocation,
+  fetchAllKnownLocations,
+} from '@/services/geolocationService'
+import LocationChip from '@/components/common/LocationChip'
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
 import { useToast } from '@/hooks/use-toast'
 
@@ -68,11 +75,27 @@ export default function VehicleUsageLogDialog({
   const [fotosAvarias, setFotosAvarias] = useState<string[]>([]) // dataUrls
   const [saving, setSaving] = useState(false)
 
+  // Geolocalização e Locais Conhecidos para cruzamento em tempo real
+  const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])
+  const [geoResult, setGeoResult] = useState<GeoLocationResult | null>(null)
+  const [isCapturingGps, setIsCapturingGps] = useState(false)
+
   // Camera modal & file input
   const [cameraModalOpen, setCameraModalOpen] = useState(false)
   const galleryInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Inicializar estado quando abre o diálogo
+  // Carrega locais conhecidos ao montar
+  useEffect(() => {
+    let isMounted = true
+    fetchAllKnownLocations().then((locs) => {
+      if (isMounted) setKnownLocations(locs)
+    })
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  // Inicializar estado e disparar captura do GPS quando abre o diálogo
   useEffect(() => {
     if (open) {
       setTipoRegistro(defaultType)
@@ -82,10 +105,24 @@ export default function VehicleUsageLogDialog({
       setHouveAvaria(false)
       setObservacoesAvarias('')
       setFotosAvarias([])
+      setGeoResult(null)
 
       if (initialVehicle) {
         fetchLastKm(initialVehicle)
       }
+
+      // Captura o GPS silenciosamente em background para dar feedback visual imediato ao técnico
+      setIsCapturingGps(true)
+      captureCurrentCoordinates()
+        .then((res) => {
+          setGeoResult(res)
+        })
+        .catch(() => {
+          setGeoResult({ withoutGeo: true, error: 'Falha ao obter GPS' })
+        })
+        .finally(() => {
+          setIsCapturingGps(false)
+        })
     }
   }, [open, defaultType, selectedVehicleId, vehicles])
 
@@ -192,6 +229,16 @@ export default function VehicleUsageLogDialog({
 
     setSaving(true)
     try {
+      // Se por ventura o GPS ainda estiver capturando ou não tiver concluído, tenta uma rápida verificação
+      let finalGeo = geoResult
+      if (!finalGeo && !isCapturingGps) {
+        try {
+          finalGeo = await captureCurrentCoordinates()
+        } catch {
+          finalGeo = { withoutGeo: true }
+        }
+      }
+
       await createVehicleUsageLog({
         veiculoId,
         usuarioId: userId,
@@ -201,6 +248,11 @@ export default function VehicleUsageLogDialog({
         houveAvaria,
         observacoesAvarias: observacoesAvarias.trim() || undefined,
         fotosAvariasDataUrls: fotosAvarias,
+        latitude: finalGeo?.latitude,
+        longitude: finalGeo?.longitude,
+        localizacaoPrecisao: finalGeo?.accuracy,
+        semGeolocalizacao: finalGeo?.withoutGeo ?? true,
+        localizacaoTexto: finalGeo?.addressText,
       })
 
       toast({
@@ -409,6 +461,44 @@ export default function VehicleUsageLogDialog({
                 className="h-10 text-xs"
                 required={tipoRegistro === 'Chegada a Destino'}
               />
+            </div>
+
+            {/* Feedback Visual Imediato de Geolocalização (Cruzamento em Tempo Real) */}
+            <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Navigation className="h-3.5 w-3.5 text-blue-800" />
+                  Localização Detectada no Momento:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCapturingGps(true)
+                    captureCurrentCoordinates()
+                      .then((res) => setGeoResult(res))
+                      .finally(() => setIsCapturingGps(false))
+                  }}
+                  className="text-[11px] text-blue-700 hover:text-blue-900 underline font-medium"
+                >
+                  Recapturar GPS
+                </button>
+              </div>
+
+              <div className="pt-0.5">
+                <LocationChip
+                  latitude={geoResult?.latitude}
+                  longitude={geoResult?.longitude}
+                  semGeolocalizacao={geoResult?.withoutGeo}
+                  accuracy={geoResult?.accuracy}
+                  knownLocations={knownLocations}
+                  isLoading={isCapturingGps}
+                  showAccuracy={true}
+                />
+              </div>
+              <p className="text-[10px] text-slate-500">
+                O cruzamento é automático e identifica clientes, unidades/obras, fornecedores e sede
+                num raio de 500m. Não impede o registro.
+              </p>
             </div>
 
             {/* Pergunta de Avarias:

@@ -20,29 +20,10 @@ export function extractFieldErrors(error: unknown): FieldErrors {
   return errors
 }
 
-function translatePocketBaseMessage(msg: string): string {
-  if (!msg) return 'Ocorreu um erro inesperado.'
-  if (
-    msg.toLowerCase().includes('failed to find all relation records with the provided ids') ||
-    msg.toLowerCase().includes('failed to find all relation records')
-  ) {
-    return 'Um ou mais vínculos selecionados (unidade de endereço ou responsável) não foram encontrados. Verifique a unidade e o técnico responsável selecionados.'
-  }
-  if (msg.toLowerCase().includes('something went wrong while processing your request')) {
-    return 'Ocorreu um erro ao processar sua solicitação no servidor.'
-  }
-  return msg
-}
-
 export function getErrorMessage(error: unknown): string {
   if (!(error instanceof ClientResponseError)) {
-    const raw = error instanceof Error ? error.message : 'Ocorreu um erro inesperado.'
-    return translatePocketBaseMessage(raw)
+    return error instanceof Error ? error.message : 'An unexpected error occurred.'
   }
-  const fieldErrors = extractFieldErrors(error)
-  const msgs = Object.values(fieldErrors).map(translatePocketBaseMessage)
-  if (msgs.length > 0) {
-    return msgs.join(' ')
-  }
-  return translatePocketBaseMessage(error.message || 'Ocorreu um erro inesperado.')
+  const msgs = Object.values(extractFieldErrors(error))
+  return msgs.length > 0 ? msgs.join(' ') : error.message || 'An unexpected error occurred.'
 }

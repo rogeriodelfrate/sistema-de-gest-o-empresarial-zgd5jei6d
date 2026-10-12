@@ -244,3 +244,203 @@ export function findClosestKnownLocation(params: {
     isUnknownOrFar: bestDistance > thresholdMeters,
   }
 }
+
+/**
+ * Busca de forma consolidada todos os locais conhecidos geocodificados:
+ * 1. Sede da Empresa (company_settings)
+ * 2. Clientes com latitude/longitude (customers)
+ * 3. Unidades/Obras de Clientes (client_addresses) formatadas como "Cliente Acme — Obra Jd. Paulista"
+ * 4. Fornecedores (suppliers)
+ * 5. Residências dos funcionários (employees)
+ */
+export async function fetchAllKnownLocations(): Promise<KnownLocation[]> {
+  try {
+    const { default: pb } = await import('@/lib/pocketbase/client')
+    const [compList, customersRes, suppliersRes, allEmployeesRes, clientAddressesRes] =
+      await Promise.all([
+        pb
+          .collection('company_settings')
+          .getList(1, 1, { filter: 'singleton_key = "only"' })
+          .catch(() => ({ items: [] as any[] })),
+        pb
+          .collection('customers')
+          .getFullList<any>({
+            filter: 'latitude != null && longitude != null',
+          })
+          .catch(() => [] as any[]),
+        pb
+          .collection('suppliers')
+          .getFullList<any>({
+            filter: 'latitude != null && longitude != null',
+          })
+          .catch(() => [] as any[]),
+        pb
+          .collection('employees')
+          .getFullList<any>({
+            filter: 'latitude != null && longitude != null',
+          })
+          .catch(() => [] as any[]),
+        pb
+          .collection('client_addresses')
+          .getFullList<any>({
+            filter: 'latitude != null && longitude != null',
+            expand: 'cliente',
+          })
+          .catch(() => [] as any[]),
+      ])
+
+    const comp = compList.items.length > 0 ? compList.items[0] : null
+    const locMap = new Map<string, KnownLocation>()
+
+    // 1. Sede da Empresa
+    if (
+      comp &&
+      typeof comp.latitude === 'number' &&
+      typeof comp.longitude === 'number' &&
+      !isNaN(comp.latitude) &&
+      !isNaN(comp.longitude)
+    ) {
+      const sedeKey = `empresa_${comp.id || 'sede'}`
+      locMap.set(sedeKey, {
+        id: sedeKey,
+        tipo: 'empresa',
+        type: 'empresa',
+        nome: comp.nome || 'Sede da Empresa',
+        label: comp.nome ? `Sede (${comp.nome})` : 'Sede da Empresa',
+        latitude: comp.latitude,
+        longitude: comp.longitude,
+        enderecoTexto: comp.endereco || '',
+        address: comp.endereco || '',
+        descricaoDetalhada: 'Sede / Escritório Central da Empresa',
+      })
+    }
+
+    // 2. Clientes com coordenadas
+    customersRes.forEach((c) => {
+      if (
+        typeof c.latitude === 'number' &&
+        typeof c.longitude === 'number' &&
+        !isNaN(c.latitude) &&
+        !isNaN(c.longitude)
+      ) {
+        const labelNome = c.nome_fantasia || c.nome_razao || 'Cliente'
+        const key = `cliente_${c.id}`
+        const fullAddr = [c.logradouro, c.numero, c.bairro, c.cidade, c.uf]
+          .filter(Boolean)
+          .join(', ')
+        locMap.set(key, {
+          id: key,
+          tipo: 'cliente',
+          type: 'cliente',
+          nome: labelNome,
+          label: `Cliente ${labelNome}`,
+          latitude: c.latitude,
+          longitude: c.longitude,
+          enderecoTexto: fullAddr,
+          address: fullAddr,
+          descricaoDetalhada: `Cliente: ${labelNome}`,
+        })
+      }
+    })
+
+    // 2.1 Unidades / Obras de Clientes (client_addresses)
+    clientAddressesRes.forEach((ca) => {
+      if (
+        typeof ca.latitude === 'number' &&
+        typeof ca.longitude === 'number' &&
+        !isNaN(ca.latitude) &&
+        !isNaN(ca.longitude)
+      ) {
+        const clienteRel = ca.expand?.cliente || customersRes.find((c) => c.id === ca.cliente)
+        const clienteNome = clienteRel?.nome_fantasia || clienteRel?.nome_razao || 'Cliente'
+        const nomeUnidade = (ca.nome_unidade || 'Unidade').trim()
+        const key = `cliente_unidade_${ca.id}`
+        const fullAddr = [ca.logradouro, ca.numero, ca.bairro, ca.cidade, ca.uf]
+          .filter(Boolean)
+          .join(', ')
+
+        const labelTexto = `${clienteNome} — ${nomeUnidade}`
+
+        locMap.set(key, {
+          id: key,
+          tipo: 'cliente',
+          type: 'cliente',
+          nome: labelTexto,
+          label: labelTexto,
+          latitude: ca.latitude,
+          longitude: ca.longitude,
+          enderecoTexto: fullAddr,
+          address: fullAddr,
+          descricaoDetalhada: `Unidade de Cliente: ${clienteNome} (${nomeUnidade})`,
+        })
+      }
+    })
+
+    // 3. Fornecedores com coordenadas
+    suppliersRes.forEach((s) => {
+      if (
+        typeof s.latitude === 'number' &&
+        typeof s.longitude === 'number' &&
+        !isNaN(s.latitude) &&
+        !isNaN(s.longitude)
+      ) {
+        const labelNome = s.nome_fantasia || s.nome_razao || 'Fornecedor'
+        const key = `fornecedor_${s.id}`
+        const fullAddr = [s.logradouro, s.numero, s.bairro, s.cidade, s.uf]
+          .filter(Boolean)
+          .join(', ')
+        locMap.set(key, {
+          id: key,
+          tipo: 'fornecedor',
+          type: 'fornecedor',
+          nome: labelNome,
+          label: `Fornecedor ${labelNome}`,
+          latitude: s.latitude,
+          longitude: s.longitude,
+          enderecoTexto: fullAddr,
+          address: fullAddr,
+          descricaoDetalhada: `Fornecedor: ${labelNome}`,
+        })
+      }
+    })
+
+    // 4. Residências dos Funcionários
+    allEmployeesRes.forEach((e) => {
+      if (
+        typeof e.latitude === 'number' &&
+        typeof e.longitude === 'number' &&
+        !isNaN(e.latitude) &&
+        !isNaN(e.longitude)
+      ) {
+        const key = `residencia_${e.id}`
+        const fullAddr = [
+          e.endereco_rua,
+          e.endereco_numero,
+          e.endereco_bairro,
+          e.endereco_cidade,
+          e.endereco_uf,
+        ]
+          .filter(Boolean)
+          .join(', ')
+        locMap.set(key, {
+          id: key,
+          tipo: 'residencia_funcionario',
+          type: 'residencia',
+          nome: `Residência de ${e.nome}`,
+          label: `Residência (${e.nome})`,
+          latitude: e.latitude,
+          longitude: e.longitude,
+          enderecoTexto: fullAddr,
+          address: fullAddr,
+          funcionarioUserId: e.user || undefined,
+          descricaoDetalhada: `Residência do Colaborador: ${e.nome}`,
+        })
+      }
+    })
+
+    return Array.from(locMap.values())
+  } catch (err) {
+    console.error('Erro ao buscar locais conhecidos:', err)
+    return []
+  }
+}

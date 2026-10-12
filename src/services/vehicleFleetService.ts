@@ -20,6 +20,11 @@ export interface CreateUsageLogInput {
   fotosAvariasFiles?: File[]
   fotosAvariasDataUrls?: string[]
   dataHora?: string
+  latitude?: number
+  longitude?: number
+  localizacaoPrecisao?: number
+  semGeolocalizacao?: boolean
+  localizacaoTexto?: string
 }
 
 export interface CreateRefuelingInput {
@@ -52,6 +57,11 @@ export interface CombinedTimelineItem {
   houve_avaria?: boolean
   observacoes_avarias?: string
   fotos_avarias?: string[]
+  latitude?: number
+  longitude?: number
+  localizacao_precisao?: number
+  sem_geolocalizacao?: boolean
+  localizacao_texto?: string
   // refueling specific
   tipo_combustivel?: VehicleFuelType
   valor_total?: number
@@ -195,6 +205,22 @@ export async function createVehicleUsageLog(
     fd.append('observacoes_avarias', sanitizeText(input.observacoesAvarias) || '')
   }
   fd.append('data_hora', dataHoraISO)
+
+  if (input.latitude != null && !isNaN(input.latitude)) {
+    fd.append('latitude', String(input.latitude))
+  }
+  if (input.longitude != null && !isNaN(input.longitude)) {
+    fd.append('longitude', String(input.longitude))
+  }
+  if (input.localizacaoPrecisao != null && !isNaN(input.localizacaoPrecisao)) {
+    fd.append('localizacao_precisao', String(input.localizacaoPrecisao))
+  }
+  if (input.semGeolocalizacao !== undefined) {
+    fd.append('sem_geolocalizacao', input.semGeolocalizacao ? 'true' : 'false')
+  }
+  if (input.localizacaoTexto) {
+    fd.append('localizacao_texto', sanitizeText(input.localizacaoTexto) || '')
+  }
 
   for (const file of filesToUpload) {
     fd.append('fotos_avarias', file)
@@ -388,6 +414,11 @@ export async function listVehicleTimeline(options?: {
       houve_avaria: u.houve_avaria,
       observacoes_avarias: u.observacoes_avarias,
       fotos_avarias: u.fotos_avarias,
+      latitude: u.latitude,
+      longitude: u.longitude,
+      localizacao_precisao: u.localizacao_precisao,
+      sem_geolocalizacao: u.sem_geolocalizacao,
+      localizacao_texto: u.localizacao_texto,
       rawRecord: u,
     })
   })

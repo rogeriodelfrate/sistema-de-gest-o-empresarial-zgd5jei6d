@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T12:35:57.342Z",
+  "generatedAt": "2026-10-12T15:48:57.489Z",
   "collections": [
     {
       "name": "users",
@@ -6473,6 +6473,36 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "latitude",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "longitude",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "localizacao_precisao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sem_geolocalizacao",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "localizacao_texto",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

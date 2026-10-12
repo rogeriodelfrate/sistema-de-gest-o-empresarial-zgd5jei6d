@@ -199,6 +199,11 @@ export interface VehicleUsageLogModel extends RecordModel {
   observacoes_avarias?: string
   fotos_avarias?: string[]
   data_hora: string
+  latitude?: number
+  longitude?: number
+  localizacao_precisao?: number
+  sem_geolocalizacao?: boolean
+  localizacao_texto?: string
   expand?: {
     veiculo?: VehicleModel
     usuario?: { id: string; name?: string; email: string; avatar?: string }

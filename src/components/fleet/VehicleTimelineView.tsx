@@ -36,6 +36,8 @@ import {
 } from '@/services/vehicleFleetService'
 import { VehicleModel } from '@/types/erp'
 import { formatCurrency, formatDateTime } from '@/lib/formatters'
+import { KnownLocation, fetchAllKnownLocations } from '@/services/geolocationService'
+import LocationChip from '@/components/common/LocationChip'
 import { useToast } from '@/hooks/use-toast'
 
 interface VehicleTimelineViewProps {
@@ -67,6 +69,19 @@ export default function VehicleTimelineView({
   const [photoViewerOpen, setPhotoViewerOpen] = useState(false)
   const [activePhotoUrl, setActivePhotoUrl] = useState<string>('')
   const [activePhotoTitle, setActivePhotoTitle] = useState<string>('')
+
+  // Locais conhecidos para cruzamento na timeline
+  const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])
+
+  useEffect(() => {
+    let isMounted = true
+    fetchAllKnownLocations().then((locs) => {
+      if (isMounted) setKnownLocations(locs)
+    })
+    return () => {
+      isMounted = false
+    }
+  }, [])
 
   const handleOpenPhoto = (url: string, title: string) => {
     setActivePhotoUrl(url)
@@ -291,6 +306,19 @@ export default function VehicleTimelineView({
                         {item.veiculoModelo && (
                           <span className="text-xs text-slate-500 hidden sm:inline">
                             ({item.veiculoModelo})
+                          </span>
+                        )}
+
+                        {/* Localização Geocodificada Cruzada no Início ou Fim de Trajeto */}
+                        {isUsage && (
+                          <span className="inline-flex items-center">
+                            <LocationChip
+                              latitude={item.latitude}
+                              longitude={item.longitude}
+                              semGeolocalizacao={item.sem_geolocalizacao}
+                              accuracy={item.localizacao_precisao}
+                              knownLocations={knownLocations}
+                            />
                           </span>
                         )}
                       </div>
