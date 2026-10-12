@@ -21,6 +21,8 @@ import { useToast } from '@/hooks/use-toast'
 import { ArrowLeft, Save, Loader2, Search, MapPin, Navigation } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
+import { CepSmartInput } from '@/components/common/CepSmartInput'
+import { CepAddressResult } from '@/services/cepService'
 
 const UFS = [
   'AC',
@@ -154,23 +156,40 @@ export default function CustomerForm() {
 
       if (result.success && result.data) {
         const d = result.data
+        const resolvedCep = d.cep ? formatCEP(d.cep) : formData.cep
+        const resolvedLogr = d.logradouro || formData.logradouro
+        const resolvedNum = d.numero || formData.numero
+        const resolvedBairro = d.bairro || formData.bairro
+        const resolvedCid = d.municipio || formData.cidade
+        const resolvedUf = d.uf || formData.uf
+
         setFormData((prev) => ({
           ...prev,
           nome_razao: d.razao_social || prev.nome_razao,
           nome_fantasia: d.nome_fantasia || prev.nome_fantasia,
-          logradouro: d.logradouro || prev.logradouro,
-          numero: d.numero || prev.numero,
+          logradouro: resolvedLogr,
+          numero: resolvedNum,
           complemento: d.complemento || prev.complemento,
-          bairro: d.bairro || prev.bairro,
-          cidade: d.municipio || prev.cidade,
-          uf: d.uf || prev.uf,
-          cep: d.cep ? formatCEP(d.cep) : prev.cep,
+          bairro: resolvedBairro,
+          cidade: resolvedCid,
+          uf: resolvedUf,
+          cep: resolvedCep,
           codigo_municipio_ibge: d.codigo_municipio_ibge || prev.codigo_municipio_ibge,
           email: d.email || prev.email,
           telefone: d.telefone ? formatPhone(d.telefone) : prev.telefone,
           contato_nome: d.contato_nome || prev.contato_nome,
           inscricao_estadual: d.inscricao_estadual || prev.inscricao_estadual,
         }))
+
+        // Dispara geocodificação automática das coordenadas ao obter dados por CNPJ
+        triggerGeocoding({
+          logradouro: resolvedLogr,
+          numero: resolvedNum,
+          bairro: resolvedBairro,
+          cidade: resolvedCid,
+          uf: resolvedUf,
+          cep: resolvedCep,
+        })
 
         toast({
           title: `CNPJ localizado (${result.provider})`,
@@ -668,19 +687,32 @@ export default function CustomerForm() {
           </CardHeader>
           <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-slate-700">CEP</Label>
-                {fetchingCEP && <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />}
-              </div>
-              <div className="relative">
-                <Input
-                  value={formData.cep}
-                  onChange={(e) => setFormData({ ...formData, cep: formatCEP(e.target.value) })}
-                  onBlur={handleCEPBlur}
-                  placeholder="00000-000"
-                  className="h-9 text-xs"
-                />
-              </div>
+              <CepSmartInput
+                value={formData.cep}
+                onChange={(cep) => setFormData((prev) => ({ ...prev, cep }))}
+                currentAddress={{
+                  logradouro: formData.logradouro,
+                  numero: formData.numero,
+                  bairro: formData.bairro,
+                  cidade: formData.cidade,
+                  uf: formData.uf,
+                }}
+                onAddressResolved={(resolved: CepAddressResult) => {
+                  setFormData((prev) => ({
+                    ...prev,
+                    cep: resolved.cep || prev.cep,
+                    logradouro: resolved.logradouro || prev.logradouro,
+                    bairro: resolved.bairro || prev.bairro,
+                    cidade: resolved.cidade || prev.cidade,
+                    uf: resolved.uf || prev.uf,
+                    codigo_municipio_ibge:
+                      resolved.codigo_municipio_ibge || prev.codigo_municipio_ibge,
+                    latitude: resolved.latitude ?? prev.latitude,
+                    longitude: resolved.longitude ?? prev.longitude,
+                  }))
+                }}
+                showStatusBanner={false}
+              />
             </div>
 
             <div className="md:col-span-2 space-y-1.5">

@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-158',
+    version: 'v0.0.158',
+    title: 'Busca Automática de Endereço por CEP e Geocodificação de Coordenadas em Todo o Sistema',
+    conclusion:
+      'Ativação consistente e centralizada da busca automática de endereço por CEP com obtenção simultânea de coordenadas geográficas (latitude/longitude) em todos os cadastros com endereço do sistema: 1) Criação do componente e utilitário reutilizável CepSmartInput e cepService integrado com BrasilAPI e fallback ViaCEP, seguido de geocodificação via OpenStreetMap/Nominatim; 2) Preenchimento de rua, bairro, cidade, UF, código IBGE e coordenadas sem sobrescrever dados preenchidos manualmente pelo usuário e com feedback de status visual em tempo real; 3) Aplicação em Clientes (CustomerForm), Fornecedores (SuppliersList), Residência de Funcionários (EmployeesModule) e Sede da Empresa (SettingsPage); 4) Conexão da busca por CNPJ de clientes com geocodificação automática das coordenadas; 5) Sincronização rigorosa da versão v0.0.158 em todos os pontos PWA e artefatos de cache.',
+    date: '2026-03-09',
+    category: 'Cadastros & Geolocalização',
+  },
+  {
     id: 'v0-0-156',
     version: 'v0.0.156',
     title:
@@ -625,4 +634,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '09 de março de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.156'
+export const CURRENT_BUILD_VERSION = 'v0.0.158'

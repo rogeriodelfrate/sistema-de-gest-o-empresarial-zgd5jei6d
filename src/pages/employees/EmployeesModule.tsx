@@ -90,6 +90,8 @@ import {
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { formatCEP } from '@/lib/formatters'
+import { CepSmartInput } from '@/components/common/CepSmartInput'
+import { CepAddressResult } from '@/services/cepService'
 
 // Tipos exatos de Sanção conforme Requisito 8:
 const SANCOES_OPCOES: SancaoTipo[] = [
@@ -2469,65 +2471,29 @@ export default function EmployeesModule() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-slate-700">CEP</Label>
-                  <Input
+                  <CepSmartInput
                     value={empForm.endereco_cep}
-                    onChange={(e) =>
-                      setEmpForm({ ...empForm, endereco_cep: formatCEP(e.target.value) })
-                    }
-                    onBlur={async () => {
-                      const clean = empForm.endereco_cep.replace(/\D/g, '')
-                      if (clean.length === 8) {
-                        try {
-                          let got = false
-                          try {
-                            const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${clean}`)
-                            if (r.ok) {
-                              const data = await r.json()
-                              setEmpForm((prev) => ({
-                                ...prev,
-                                endereco_rua: data.street || prev.endereco_rua,
-                                endereco_bairro: data.neighborhood || prev.endereco_bairro,
-                                endereco_cidade: data.city || prev.endereco_cidade,
-                                endereco_uf: data.state || prev.endereco_uf,
-                              }))
-                              got = true
-                            }
-                          } catch {
-                            /* fallback */
-                          }
-
-                          if (!got) {
-                            const r = await fetch(`https://viacep.com.br/ws/${clean}/json/`)
-                            if (r.ok) {
-                              const data = await r.json()
-                              if (!data.erro) {
-                                setEmpForm((prev) => ({
-                                  ...prev,
-                                  endereco_rua: data.logradouro || prev.endereco_rua,
-                                  endereco_bairro: data.bairro || prev.endereco_bairro,
-                                  endereco_cidade: data.localidade || prev.endereco_cidade,
-                                  endereco_uf: data.uf || prev.endereco_uf,
-                                }))
-                              }
-                            }
-                          }
-
-                          triggerEmpGeocoding({
-                            logradouro: empForm.endereco_rua,
-                            numero: empForm.endereco_numero,
-                            bairro: empForm.endereco_bairro,
-                            cidade: empForm.endereco_cidade,
-                            uf: empForm.endereco_uf,
-                            cep: clean,
-                          })
-                        } catch (err) {
-                          console.error(err)
-                        }
-                      }
+                    onChange={(cep) => setEmpForm((prev) => ({ ...prev, endereco_cep: cep }))}
+                    currentAddress={{
+                      logradouro: empForm.endereco_rua,
+                      numero: empForm.endereco_numero,
+                      bairro: empForm.endereco_bairro,
+                      cidade: empForm.endereco_cidade,
+                      uf: empForm.endereco_uf,
                     }}
-                    placeholder="00000-000"
-                    className="h-9 text-xs"
+                    onAddressResolved={(resolved: CepAddressResult) => {
+                      setEmpForm((prev) => ({
+                        ...prev,
+                        endereco_cep: resolved.cep || prev.endereco_cep,
+                        endereco_rua: resolved.logradouro || prev.endereco_rua,
+                        endereco_bairro: resolved.bairro || prev.endereco_bairro,
+                        endereco_cidade: resolved.cidade || prev.endereco_cidade,
+                        endereco_uf: resolved.uf || prev.endereco_uf,
+                        latitude: resolved.latitude ?? prev.latitude,
+                        longitude: resolved.longitude ?? prev.longitude,
+                      }))
+                    }}
+                    showStatusBanner={false}
                   />
                 </div>
 

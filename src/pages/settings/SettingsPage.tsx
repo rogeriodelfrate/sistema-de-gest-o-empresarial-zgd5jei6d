@@ -52,6 +52,8 @@ import {
 } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
+import { CepSmartInput } from '@/components/common/CepSmartInput'
+import { CepAddressResult } from '@/services/cepService'
 
 import {
   AccessLevel,
@@ -90,6 +92,7 @@ export default function SettingsPage() {
 
   // Company Settings
   const [companySettings, setCompanySettings] = useState<CompanySettingsModel | null>(null)
+  const [companyCep, setCompanyCep] = useState('')
   const [companyForm, setCompanyForm] = useState({
     nome: 'RD ENGENHARIA E SEGURANÇA',
     cnpj: '34.324.237/0001-40',
@@ -157,11 +160,20 @@ export default function SettingsPage() {
       })
       if (res.length > 0) {
         setCompanySettings(res[0])
+        const rawEnd = res[0].endereco || 'São Paulo - SP'
+        const cepMatch = rawEnd.match(/\b\d{5}-?\d{3}\b/)
+        if (cepMatch) {
+          setCompanyCep(
+            cepMatch[0].length === 8
+              ? `${cepMatch[0].slice(0, 5)}-${cepMatch[0].slice(5)}`
+              : cepMatch[0],
+          )
+        }
         setCompanyForm({
           nome: res[0].nome || 'RD ENGENHARIA E SEGURANÇA',
           cnpj: formatCPFCNPJ(res[0].cnpj || '34.324.237/0001-40'),
           ie: res[0].ie || '126.453.909.116',
-          endereco: res[0].endereco || 'São Paulo - SP',
+          endereco: rawEnd,
           latitude: typeof res[0].latitude === 'number' ? res[0].latitude : undefined,
           longitude: typeof res[0].longitude === 'number' ? res[0].longitude : undefined,
           email_contato: res[0].email_contato || 'contato@rd-engseg.com',
@@ -650,16 +662,47 @@ export default function SettingsPage() {
                   />
                 </div>
 
-                <div className="md:col-span-2 space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Endereço Comercial Completo
-                  </Label>
-                  <Input
-                    value={companyForm.endereco}
-                    onChange={(e) => setCompanyForm({ ...companyForm, endereco: e.target.value })}
-                    placeholder="Rua, número, bairro, cidade, estado e CEP"
-                    className="h-9 text-xs"
-                  />
+                <div className="md:col-span-2 space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <CepSmartInput
+                        value={companyCep}
+                        onChange={setCompanyCep}
+                        onAddressResolved={(resolved: CepAddressResult) => {
+                          const parts: string[] = []
+                          if (resolved.logradouro) parts.push(resolved.logradouro)
+                          if (resolved.bairro) parts.push(resolved.bairro)
+                          if (resolved.cidade)
+                            parts.push(
+                              `${resolved.cidade}${resolved.uf ? ` - ${resolved.uf}` : ''}`,
+                            )
+                          if (resolved.cep) parts.push(`CEP ${resolved.cep}`)
+
+                          const novoEnd = parts.join(', ')
+                          setCompanyForm((prev) => ({
+                            ...prev,
+                            endereco: novoEnd || prev.endereco,
+                            latitude: resolved.latitude ?? prev.latitude,
+                            longitude: resolved.longitude ?? prev.longitude,
+                          }))
+                        }}
+                        showStatusBanner={false}
+                      />
+                    </div>
+                    <div className="sm:col-span-2 space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Endereço Comercial Completo
+                      </Label>
+                      <Input
+                        value={companyForm.endereco}
+                        onChange={(e) =>
+                          setCompanyForm({ ...companyForm, endereco: e.target.value })
+                        }
+                        placeholder="Rua, número, bairro, cidade, estado e CEP"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 {/* Bloco de Coordenadas da Sede (Apuração de Ponto) */}

@@ -39,6 +39,8 @@ import {
 import { lookupCnpj } from '@/services/cnpjService'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
+import { CepSmartInput } from '@/components/common/CepSmartInput'
+import { CepAddressResult } from '@/services/cepService'
 
 export default function SuppliersList() {
   const [suppliers, setSuppliers] = useState<SupplierModel[]>([])
@@ -587,93 +589,29 @@ export default function SuppliersList() {
               </div>
 
               <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold text-slate-700">CEP</Label>
-                </div>
-                <Input
+                <CepSmartInput
                   value={formData.cep}
-                  onChange={(e) => setFormData({ ...formData, cep: formatCEP(e.target.value) })}
-                  onBlur={async () => {
-                    const clean = formData.cep.replace(/\D/g, '')
-                    if (clean.length === 8) {
-                      let resolvedLogradouro = formData.logradouro
-                      let resolvedBairro = formData.bairro
-                      let resolvedCidade = formData.cidade
-                      let resolvedUf = formData.uf
-
-                      try {
-                        let got = false
-                        try {
-                          const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${clean}`)
-                          if (r.ok) {
-                            const data = await r.json()
-                            const ibge =
-                              data.ibge?.city ||
-                              data.city_ibge_code ||
-                              (typeof data.ibge === 'string' ? data.ibge : '') ||
-                              ''
-                            resolvedLogradouro = data.street || resolvedLogradouro
-                            resolvedBairro = data.neighborhood || resolvedBairro
-                            resolvedCidade = data.city || resolvedCidade
-                            resolvedUf = data.state || resolvedUf
-
-                            setFormData((prev) => ({
-                              ...prev,
-                              logradouro: resolvedLogradouro,
-                              bairro: resolvedBairro,
-                              cidade: resolvedCidade,
-                              uf: resolvedUf,
-                            }))
-                            got = true
-                            toast({
-                              title: 'CEP localizado',
-                              description: `${data.city} - ${data.state}${ibge ? ` (IBGE: ${ibge})` : ''}`,
-                            })
-                          }
-                        } catch {
-                          /* intentionally ignored */
-                        }
-
-                        if (!got) {
-                          const r = await fetch(`https://viacep.com.br/ws/${clean}/json/`)
-                          if (r.ok) {
-                            const data = await r.json()
-                            if (!data.erro) {
-                              resolvedLogradouro = data.logradouro || resolvedLogradouro
-                              resolvedBairro = data.bairro || resolvedBairro
-                              resolvedCidade = data.localidade || resolvedCidade
-                              resolvedUf = data.uf || resolvedUf
-
-                              setFormData((prev) => ({
-                                ...prev,
-                                logradouro: resolvedLogradouro,
-                                bairro: resolvedBairro,
-                                cidade: resolvedCidade,
-                                uf: resolvedUf,
-                              }))
-                              toast({
-                                title: 'CEP localizado',
-                                description: `${data.localidade} - ${data.uf}${data.ibge ? ` (IBGE: ${data.ibge})` : ''}`,
-                              })
-                            }
-                          }
-                        }
-
-                        triggerGeocoding({
-                          logradouro: resolvedLogradouro,
-                          numero: formData.numero,
-                          bairro: resolvedBairro,
-                          cidade: resolvedCidade,
-                          uf: resolvedUf,
-                          cep: clean,
-                        })
-                      } catch (err) {
-                        console.error(err)
-                      }
-                    }
+                  onChange={(cep) => setFormData((prev) => ({ ...prev, cep }))}
+                  currentAddress={{
+                    logradouro: formData.logradouro,
+                    numero: formData.numero,
+                    bairro: formData.bairro,
+                    cidade: formData.cidade,
+                    uf: formData.uf,
                   }}
-                  placeholder="00000-000"
-                  className="h-9 text-xs"
+                  onAddressResolved={(resolved: CepAddressResult) => {
+                    setFormData((prev) => ({
+                      ...prev,
+                      cep: resolved.cep || prev.cep,
+                      logradouro: resolved.logradouro || prev.logradouro,
+                      bairro: resolved.bairro || prev.bairro,
+                      cidade: resolved.cidade || prev.cidade,
+                      uf: resolved.uf || prev.uf,
+                      latitude: resolved.latitude ?? prev.latitude,
+                      longitude: resolved.longitude ?? prev.longitude,
+                    }))
+                  }}
+                  showStatusBanner={false}
                 />
               </div>
 
