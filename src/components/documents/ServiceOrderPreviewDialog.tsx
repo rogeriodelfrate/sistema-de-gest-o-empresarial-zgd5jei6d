@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button'
 import { Loader2, Printer, Eye } from 'lucide-react'
 
-interface ServiceOrderPreviewDialogProps {
+export interface ServiceOrderPreviewDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   order: Partial<ServiceOrderModel>
@@ -20,6 +20,7 @@ interface ServiceOrderPreviewDialogProps {
   notes?: ServiceOrderNoteModel[]
   responsavelNome?: string
   canSeePrices?: boolean
+  executionAddress?: any
 }
 
 export default function ServiceOrderPreviewDialog({
@@ -31,6 +32,7 @@ export default function ServiceOrderPreviewDialog({
   notes = [],
   responsavelNome,
   canSeePrices = true,
+  executionAddress,
 }: ServiceOrderPreviewDialogProps) {
   const [loading, setLoading] = useState(false)
   const [company, setCompany] = useState<CompanySettingsModel | null>(null)
@@ -98,6 +100,7 @@ export default function ServiceOrderPreviewDialog({
               company={company}
               responsavelNome={responsavelNome}
               canSeePrices={canSeePrices}
+              executionAddress={executionAddress}
             />
           )}
         </div>

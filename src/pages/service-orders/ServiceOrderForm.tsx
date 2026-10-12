@@ -13,6 +13,7 @@ import {
   getNextSequence,
   OSPausaMotivo,
   OSPausaRegistro,
+  ClientAddressModel,
   OSMotivoAbertura,
   OSMovimentoSerieTipo,
   OSItemNumeroSerie,
@@ -21,6 +22,7 @@ import {
   EmployeeModel,
 } from '@/types/erp'
 import { formatCurrency, formatDateTime } from '@/lib/formatters'
+import { listClientAddresses, formatAddressDisplay } from '@/services/clientAddressService'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -151,6 +153,9 @@ export default function ServiceOrderForm() {
   // 1. Identificação Geral da OS
   const [numero, setNumero] = useState('')
   const [cliente, setCliente] = useState('')
+  const [clientAddresses, setClientAddresses] = useState<ClientAddressModel[]>([])
+  const [enderecoExecucao, setEnderecoExecucao] = useState('')
+  const [loadingAddresses, setLoadingAddresses] = useState(false)
   const [descricao, setDescricao] = useState('')
   const [responsavel, setResponsavel] = useState('')
   const [custoAtendimento, setCustoAtendimento] = useState<string>('')
@@ -297,6 +302,7 @@ export default function ServiceOrderForm() {
           const rec = await pb.collection('service_orders').getOne(id)
           setNumero(rec.numero)
           setCliente(rec.cliente || '')
+          setEnderecoExecucao(rec.endereco_execucao || '')
           setDescricao(rec.descricao || '')
           setResponsavel(rec.responsavel || '')
           setCustoAtendimento(
@@ -469,6 +475,43 @@ export default function ServiceOrderForm() {
     }
     init()
   }, [id])
+
+  // Carregar endereços e unidades vinculadas ao cliente selecionado
+  useEffect(() => {
+    if (!cliente) {
+      setClientAddresses([])
+      setEnderecoExecucao('')
+      return
+    }
+
+    let isCancelled = false
+    setLoadingAddresses(true)
+    listClientAddresses(cliente)
+      .then((addrs) => {
+        if (isCancelled) return
+        setClientAddresses(addrs)
+        // Se já tinha selecionado e o endereço existe na lista, mantém
+        // Senão pré-seleciona o principal (ou o primeiro da lista)
+        if (enderecoExecucao && addrs.some((a) => a.id === enderecoExecucao)) {
+          // mantém
+        } else if (addrs.length > 0) {
+          const principal = addrs.find((a) => a.e_principal) || addrs[0]
+          setEnderecoExecucao(principal.id)
+        } else {
+          setEnderecoExecucao('')
+        }
+      })
+      .catch((err) => {
+        console.error('Erro ao carregar endereços do cliente na OS:', err)
+      })
+      .finally(() => {
+        if (!isCancelled) setLoadingAddresses(false)
+      })
+
+    return () => {
+      isCancelled = true
+    }
+  }, [cliente])
 
   // Botão INÍCIO da atividade: registra data e hora automaticamente no momento do clique
   const handleRegistrarInicioAutomatico = () => {
@@ -1034,6 +1077,7 @@ export default function ServiceOrderForm() {
       const payload: Record<string, any> = {
         numero: numero.trim(),
         cliente: sanitizeRelation(cliente),
+        endereco_execucao: sanitizeRelation(enderecoExecucao),
         descricao: sanitizeText(descricao) || '',
         responsavel: sanitizeRelation(responsavel),
         custo_atendimento: custoNum > 0 ? custoNum : null,
@@ -1550,6 +1594,91 @@ export default function ServiceOrderForm() {
                 </SelectContent>
               </Select>
             </div>
+
+            {/* Seletor de Unidade / Local de Execução da OS */}
+            {cliente && (
+              <div className="md:col-span-3 p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <MapPin className="h-3.5 w-3.5 text-teal-700" />
+                    Unidade / Local de Execução da Atividade
+                    {clientAddresses.length > 1 && (
+                      <Badge className="bg-teal-100 text-teal-800 text-[10px] font-semibold border-teal-200">
+                        {clientAddresses.length} Unidades cadastradas
+                      </Badge>
+                    )}
+                  </Label>
+                  <span className="text-[11px] text-slate-500">
+                    O documento impresso da OS e o cruzamento de ponto do técnico usam esta unidade.
+                  </span>
+                </div>
+
+                {loadingAddresses ? (
+                  <div className="text-xs text-slate-500 py-1">
+                    Carregando unidades do cliente...
+                  </div>
+                ) : clientAddresses.length === 0 ? (
+                  <div className="text-xs text-amber-800 bg-amber-50 p-2 rounded border border-amber-200">
+                    Nenhuma unidade específica cadastrada separadamente. O endereço padrão
+                    cadastrado no cliente será utilizado.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <Select
+                      value={enderecoExecucao}
+                      onValueChange={(val) => setEnderecoExecucao(val)}
+                    >
+                      <SelectTrigger className="h-9 text-xs bg-white font-medium border-teal-300 focus:border-teal-500">
+                        <SelectValue placeholder="Selecione a unidade / obra onde o serviço acontece..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {clientAddresses.map((addr) => (
+                          <SelectItem key={addr.id} value={addr.id}>
+                            <span className="font-semibold text-slate-900">
+                              {addr.nome_unidade}
+                            </span>
+                            {addr.e_principal && (
+                              <span className="ml-1.5 text-[10px] bg-teal-100 text-teal-800 font-bold px-1.5 py-0.2 rounded">
+                                Sede / Principal
+                              </span>
+                            )}
+                            {addr.cidade && (
+                              <span className="text-slate-500 ml-1.5">
+                                — {addr.cidade}
+                                {addr.uf ? `/${addr.uf}` : ''} (
+                                {addr.bairro || addr.logradouro || 'Endereço'})
+                              </span>
+                            )}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+
+                    {/* Exibe detalhe do endereço selecionado */}
+                    {(() => {
+                      const selAddr = clientAddresses.find((a) => a.id === enderecoExecucao)
+                      if (!selAddr) return null
+                      const formatted = formatAddressDisplay(selAddr)
+                      return (
+                        <div className="text-[11px] text-slate-600 bg-white p-2 rounded border border-slate-200 flex flex-wrap items-center justify-between gap-1">
+                          <div>
+                            <span className="font-semibold text-slate-800">
+                              {selAddr.nome_unidade}:{' '}
+                            </span>
+                            <span>{formatted || 'Sem logradouro detalhado'}</span>
+                          </div>
+                          {selAddr.latitude != null && selAddr.longitude != null && (
+                            <span className="text-teal-700 font-mono text-[10px] bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200">
+                              GPS: {selAddr.latitude.toFixed(5)}, {selAddr.longitude.toFixed(5)}
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })()}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="md:col-span-3 space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">
@@ -3111,6 +3240,7 @@ export default function ServiceOrderForm() {
         order={{
           numero,
           cliente,
+          endereco_execucao: enderecoExecucao,
           descricao,
           responsavel,
           prioridade,
@@ -3149,6 +3279,7 @@ export default function ServiceOrderForm() {
           pausas_json: pausas,
         }}
         client={customers.find((c) => c.id === cliente) || null}
+        executionAddress={clientAddresses.find((a) => a.id === enderecoExecucao) || null}
         items={items.map((it) => {
           const p = products.find((prod) => prod.id === it.produtoId)
           return {

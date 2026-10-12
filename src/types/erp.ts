@@ -7,6 +7,28 @@ export interface UserModel extends RecordModel {
   role?: string
 }
 
+export interface ClientAddressModel extends RecordModel {
+  cliente: string
+  nome_unidade: string
+  cep?: string
+  logradouro?: string
+  numero?: string
+  complemento?: string
+  bairro?: string
+  cidade?: string
+  uf?: string
+  codigo_municipio_ibge?: string
+  latitude?: number
+  longitude?: number
+  e_principal?: boolean
+  observacoes?: string
+  contato_nome?: string
+  contato_telefone?: string
+  expand?: {
+    cliente?: CustomerModel
+  }
+}
+
 export interface CustomerModel extends RecordModel {
   nome_razao: string
   nome_fantasia?: string
@@ -34,6 +56,7 @@ export interface CustomerModel extends RecordModel {
   codigo_municipio_ibge?: string // Item 5
   latitude?: number
   longitude?: number
+  enderecos?: ClientAddressModel[]
 }
 
 export interface ProductGroupModel extends RecordModel {
@@ -1162,6 +1185,7 @@ export interface ServiceOrderModel extends RecordModel {
   assinatura_cliente_arquivo?: string
   assinatura_cliente_nome?: string
   assinatura_cliente_data?: string
+  endereco_execucao?: string
   fotos_galeria_json?: Array<{
     url: string
     arquivo?: string
@@ -1172,6 +1196,7 @@ export interface ServiceOrderModel extends RecordModel {
   }>
   expand?: {
     cliente?: CustomerModel
+    endereco_execucao?: ClientAddressModel
     responsavel?: { name?: string; email?: string }
     proposta_origem?: ProposalModel
   }

@@ -72,7 +72,7 @@ export default function ServiceOrdersList() {
       const [soRes, custRes, usersRes, rolesRes, invRes] = await Promise.all([
         pb.collection('service_orders').getFullList<ServiceOrderModel>({
           sort: '-created',
-          expand: 'cliente,responsavel',
+          expand: 'cliente,responsavel,endereco_execucao',
         }),
         pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
         pb.collection('users').getFullList(),
@@ -599,6 +599,7 @@ export default function ServiceOrdersList() {
               selectedOrderForPreview.horario_conclusao_previsto,
           }}
           client={selectedOrderForPreview.expand?.cliente || null}
+          executionAddress={selectedOrderForPreview.expand?.endereco_execucao || null}
           items={previewItems}
           responsavelNome={
             selectedOrderForPreview.expand?.responsavel?.name ||

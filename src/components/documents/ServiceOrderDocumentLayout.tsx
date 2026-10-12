@@ -58,6 +58,7 @@ export interface ServiceOrderDocumentLayoutProps {
   company: CompanySettingsModel | null
   responsavelNome?: string
   canSeePrices?: boolean
+  executionAddress?: any
 }
 
 export default function ServiceOrderDocumentLayout({
@@ -68,6 +69,7 @@ export default function ServiceOrderDocumentLayout({
   company,
   responsavelNome,
   canSeePrices = true,
+  executionAddress,
 }: ServiceOrderDocumentLayoutProps) {
   const printRef = useRef<HTMLDivElement>(null)
 
@@ -225,6 +227,7 @@ export default function ServiceOrderDocumentLayout({
             )}
           </div>
 
+          {/* Dados do Cliente e Endereço de Execução da Unidade */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div className="space-y-1">
               <div className="text-sm font-black text-slate-900 leading-tight">
@@ -235,36 +238,62 @@ export default function ServiceOrderDocumentLayout({
                   Nome Fantasia: {client.nome_fantasia}
                 </div>
               )}
-              <div className="text-slate-600 leading-relaxed text-[11px] pt-1">
-                {client?.logradouro ? (
-                  <div>
-                    {client.logradouro}
-                    {client.numero ? `, ${client.numero}` : ''}
-                    {client.complemento ? ` - ${client.complemento}` : ''}
-                  </div>
-                ) : null}
-                {(client?.bairro || client?.cidade || client?.uf) && (
-                  <div>
-                    {client.bairro ? `${client.bairro}, ` : ''}
-                    {client.cidade || ''}
-                    {client.uf ? ` - ${client.uf}` : ''}
-                  </div>
-                )}
-                {client?.cep && <div>CEP: {formatCEP(client.cep)}</div>}
+
+              {/* Local de Execução da Atividade (Unidade Selecionada ou Sede) */}
+              <div className="mt-2 p-2.5 rounded bg-amber-50/50 border border-amber-200">
+                <div className="text-[10px] font-bold uppercase text-amber-900 flex items-center gap-1">
+                  <MapPin className="h-3 w-3 text-amber-600" />
+                  Local de Execução:{' '}
+                  <span className="text-slate-900">
+                    {executionAddress?.nome_unidade || 'Unidade Principal / Matriz'}
+                  </span>
+                </div>
+                <div className="text-slate-700 text-[11px] pt-1 leading-relaxed">
+                  {(() => {
+                    const addrToUse = executionAddress || client
+                    if (!addrToUse) return <span>Endereço não informado</span>
+                    return (
+                      <>
+                        {addrToUse.logradouro ? (
+                          <div>
+                            {addrToUse.logradouro}
+                            {addrToUse.numero ? `, ${addrToUse.numero}` : ''}
+                            {addrToUse.complemento ? ` - ${addrToUse.complemento}` : ''}
+                          </div>
+                        ) : null}
+                        {(addrToUse.bairro || addrToUse.cidade || addrToUse.uf) && (
+                          <div>
+                            {addrToUse.bairro ? `${addrToUse.bairro}, ` : ''}
+                            {addrToUse.cidade || ''}
+                            {addrToUse.uf ? ` - ${addrToUse.uf}` : ''}
+                          </div>
+                        )}
+                        {addrToUse.cep && <div>CEP: {formatCEP(addrToUse.cep)}</div>}
+                      </>
+                    )
+                  })()}
+                </div>
               </div>
             </div>
 
             <div className="space-y-1.5 md:border-l md:border-slate-200 md:pl-4 text-slate-700">
-              {client?.contato_nome && (
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                Contato no Local
+              </div>
+              {(executionAddress?.contato_nome || client?.contato_nome) && (
                 <div className="flex items-center gap-2">
-                  <span className="text-slate-500">Contato:</span>
-                  <span className="font-semibold text-slate-900">{client.contato_nome}</span>
+                  <span className="text-slate-500">Responsável:</span>
+                  <span className="font-semibold text-slate-900">
+                    {executionAddress?.contato_nome || client?.contato_nome}
+                  </span>
                 </div>
               )}
-              {client?.telefone && (
+              {(executionAddress?.contato_telefone || client?.telefone) && (
                 <div className="flex items-center gap-2">
                   <Phone className="h-3.5 w-3.5 text-blue-900 shrink-0" />
-                  <span className="font-medium">{formatPhone(client.telefone)}</span>
+                  <span className="font-medium">
+                    {formatPhone(executionAddress?.contato_telefone || client?.telefone || '')}
+                  </span>
                 </div>
               )}
               {client?.email && (
@@ -273,6 +302,14 @@ export default function ServiceOrderDocumentLayout({
                   <span className="font-medium">{client.email}</span>
                 </div>
               )}
+              {client?.logradouro &&
+                executionAddress?.nome_unidade &&
+                executionAddress.nome_unidade !== 'Matriz / Principal' && (
+                  <div className="pt-2 text-[10px] text-slate-400 border-t border-slate-100">
+                    <span className="font-semibold">Sede / Faturamento:</span> {client.cidade}/
+                    {client.uf}
+                  </div>
+                )}
             </div>
           </div>
         </div>
