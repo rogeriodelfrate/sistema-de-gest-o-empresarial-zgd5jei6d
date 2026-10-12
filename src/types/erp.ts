@@ -1118,6 +1118,14 @@ export interface ServiceOrderModel extends RecordModel {
   assinatura_cliente_arquivo?: string
   assinatura_cliente_nome?: string
   assinatura_cliente_data?: string
+  fotos_galeria_json?: Array<{
+    url: string
+    arquivo?: string
+    timestamp?: string
+    gps_texto?: string
+    latitude?: number
+    longitude?: number
+  }>
   expand?: {
     cliente?: CustomerModel
     responsavel?: { name?: string; email?: string }

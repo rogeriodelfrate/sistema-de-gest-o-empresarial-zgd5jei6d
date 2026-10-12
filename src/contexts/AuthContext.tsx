@@ -840,6 +840,7 @@ export interface AuthContextType {
   canMoveStock: boolean
   canManagePonto: boolean
   canManageDpRh: boolean
+  canGenerateInvoiceFromOS: boolean
   login: (email: string, pass: string) => Promise<void>
   logout: () => void
   refreshUser: () => Promise<void>
@@ -969,6 +970,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isSupervisor ||
     isCoordenador ||
     !!permissionsMatrix?.estoque?.movimentar_estoque
+
+  // Requisito 3: Opção de gerar fatura não aparece para técnico comum, apenas gestores/admin/supervisores/coordenadores
+  // ou quem tem permissão explícita de inclusão no financeiro
+  const canGenerateInvoiceFromOS =
+    isAdmin ||
+    isGestor ||
+    isSupervisor ||
+    isCoordenador ||
+    (permissionsMatrix?.financeiro ? !!permissionsMatrix.financeiro.incluir : false)
 
   // Permissão "Gerenciar Ponto": Admin e Gestor por padrão, ou permissão explícita
   const canManagePonto =
@@ -1112,6 +1122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         canMoveStock,
         canManagePonto,
         canManageDpRh,
+        canGenerateInvoiceFromOS,
         login,
         logout,
         refreshUser,

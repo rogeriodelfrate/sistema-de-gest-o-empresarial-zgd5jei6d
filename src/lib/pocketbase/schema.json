@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T00:40:46.575Z",
+  "generatedAt": "2026-10-12T01:10:52.407Z",
   "collections": [
     {
       "name": "users",
@@ -1609,6 +1609,12 @@
         {
           "name": "assinatura_cliente_arquivo",
           "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fotos_galeria_json",
+          "type": "json",
           "required": false,
           "system": false
         }

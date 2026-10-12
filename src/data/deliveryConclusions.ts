@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-151',
+    version: 'v0.0.151',
+    title:
+      'Geração de Fatura pela OS, Galeria com até 5 Fotos, Permissões de Faturamento e Indicadores de Prazo no Dashboard',
+    conclusion:
+      'Entrega oficial da versão v0.0.151 com quatro melhorias essenciais da Ordem de Serviço e Gestão: 1) Faturamento na OS — Opção imediata de gerar fatura em status Rascunho vinculada à OS (link_os) ao concluir o atendimento ou a qualquer momento pela listagem de OSs concluídas, com numeração sequencial NFS, cópia de itens e registro auditável em histórico; 2) Galeria Fotográfica de até 5 fotos — Novo campo fotos_galeria_json com limite de 5 fotos com GPS, hora de captura, suporte a câmera traseira ao vivo e upload da galeria com exclusão individual, e exibição em grid responsivo de 2 colunas com break-inside-avoid no documento timbrado/PDF (com retrocompatibilidade total com OSs antigas); 3) Proteção de Permissões de Faturamento — Geração de fatura da OS restrita a Administradores, Gestores, Supervisores, Coordenadores ou usuários com permissão de inclusão no Financeiro (canGenerateInvoiceFromOS), ocultando os diálogos de faturamento do técnico operacional de campo; 4) Indicadores de SLA no Dashboard — Percentual de OSs concluídas no prazo vs com atraso com comparação de data real vs data prevista (e horário real vs previsto no mesmo dia) e barra de progresso visual.',
+    date: '2026-10-23',
+    category: 'Ordens de Serviço & Financeiro',
+  },
+  {
     id: 'v0-0-150',
     version: 'v0.0.150',
     title: 'Fidelidade do Horário de Término Real da OS na Listagem, Prévia e Impressão',
@@ -595,4 +605,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '23 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.150'
+export const CURRENT_BUILD_VERSION = 'v0.0.151'

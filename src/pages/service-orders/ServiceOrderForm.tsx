@@ -119,8 +119,16 @@ export default function ServiceOrderForm() {
   const { id } = useParams<{ id: string }>()
   const isEditing = Boolean(id)
   const navigate = useNavigate()
-  const { user, isAdmin, isGestor, isSupervisor, isCoordenador, isFuncionarioOnly, nivelAcesso } =
-    useAuth()
+  const {
+    user,
+    isAdmin,
+    isGestor,
+    isSupervisor,
+    isCoordenador,
+    isFuncionarioOnly,
+    nivelAcesso,
+    canGenerateInvoiceFromOS,
+  } = useAuth()
   const { toast } = useToast()
 
   // Determinar se o usuário tem permissão para visualizar valores de materiais
@@ -211,6 +219,19 @@ export default function ServiceOrderForm() {
   const [fotoUrl, setFotoUrl] = useState('')
   const [fotoGpsTexto, setFotoGpsTexto] = useState('')
   const [fotoTimestamp, setFotoTimestamp] = useState('')
+
+  // Requisito 2: Galeria de até 5 fotos
+  interface OSFotoGaleriaItem {
+    id: string
+    url: string
+    arquivo?: string
+    timestamp?: string
+    gps_texto?: string
+    latitude?: number
+    longitude?: number
+    fileObj?: File
+  }
+  const [fotosGaleria, setFotosGaleria] = useState<OSFotoGaleriaItem[]>([])
 
   // Assinaturas na tela
   const [assinaturaTecnico, setAssinaturaTecnico] = useState('')
@@ -347,6 +368,31 @@ export default function ServiceOrderForm() {
           setFotoGpsTexto(rec.foto_gps_texto || '')
           setFotoTimestamp(rec.foto_timestamp || '')
           setVeiculoUtilizado(rec.veiculo_utilizado || '')
+
+          // Galeria de até 5 fotos (fotos_galeria_json) com fallback retrocompatível para foto única
+          if (Array.isArray(rec.fotos_galeria_json) && rec.fotos_galeria_json.length > 0) {
+            setFotosGaleria(
+              rec.fotos_galeria_json.map((f: any, idx: number) => ({
+                id: f.id || String(Date.now() + idx),
+                url: f.url || '',
+                arquivo: f.arquivo,
+                timestamp: f.timestamp || '',
+                gps_texto: f.gps_texto || '',
+                latitude: f.latitude,
+                longitude: f.longitude,
+              })),
+            )
+          } else if (resolvedFoto) {
+            // Retrocompatibilidade: se só havia foto única legada, popula na galeria
+            setFotosGaleria([
+              {
+                id: 'legado-foto-1',
+                url: resolvedFoto,
+                timestamp: rec.foto_timestamp || '',
+                gps_texto: rec.foto_gps_texto || '',
+              },
+            ])
+          }
 
           // Assinaturas salvas (suporta campos legados base64 e arquivos novos via FileField)
           const resolvedAssinaturaTecnico = resolveServiceOrderFileUrl(
@@ -632,26 +678,62 @@ export default function ServiceOrderForm() {
   const materiaisList = items.filter((it) => it.tipo === 'produto')
   const servicosList = items.filter((it) => it.tipo === 'servico')
 
-  // Manipulação de fotos (Câmera ao vivo OU Galeria de fotos)
+  // Manipulação de fotos (Câmera ao vivo OU Galeria de fotos) - Limite de até 5 fotos
   const handleCaptureLivePhoto = (
     dataUrl: string,
     gps?: { latitude?: number; longitude?: number; addressText?: string; withoutGeo?: boolean },
     capturedTime?: string,
   ) => {
-    setFotoUrl(dataUrl)
-    setFotoTimestamp(capturedTime || new Date().toLocaleString('pt-BR'))
-    if (gps && !gps.withoutGeo && (gps.latitude || gps.addressText)) {
-      setFotoGpsTexto(
-        gps.addressText || `${gps.latitude?.toFixed(5)}, ${gps.longitude?.toFixed(5)}`,
-      )
+    if (fotosGaleria.length >= 5) {
+      toast({
+        title: 'Limite atingido',
+        description: 'Você pode incluir no máximo 5 fotos nesta Ordem de Serviço.',
+        variant: 'destructive',
+      })
+      return
     }
+
+    const timeStr = capturedTime || new Date().toLocaleString('pt-BR')
+    const gpsTxt =
+      gps && !gps.withoutGeo && (gps.latitude || gps.addressText)
+        ? gps.addressText || `${gps.latitude?.toFixed(5)}, ${gps.longitude?.toFixed(5)}`
+        : ''
+
+    const novoItem: OSFotoGaleriaItem = {
+      id: String(Date.now()),
+      url: dataUrl,
+      timestamp: timeStr,
+      gps_texto: gpsTxt,
+      latitude: gps?.latitude,
+      longitude: gps?.longitude,
+    }
+
+    setFotosGaleria((prev) => {
+      const updated = [...prev, novoItem].slice(0, 5)
+      // Preservar primeira foto nos campos legados para retrocompatibilidade
+      if (updated[0]) {
+        setFotoUrl(updated[0].url)
+        setFotoTimestamp(updated[0].timestamp || '')
+        setFotoGpsTexto(updated[0].gps_texto || '')
+      }
+      return updated
+    })
+
     toast({
-      title: 'Foto capturada com sucesso!',
-      description: 'Registro com câmera ao vivo e geolocalização adicionado à OS.',
+      title: 'Foto adicionada à galeria!',
+      description: `Registro ${fotosGaleria.length + 1}/5 capturado com sucesso.`,
     })
   }
 
   const handleOpenGalleryPicker = () => {
+    if (fotosGaleria.length >= 5) {
+      toast({
+        title: 'Limite atingido',
+        description: 'Você já incluiu o limite máximo de 5 fotos.',
+        variant: 'destructive',
+      })
+      return
+    }
     if (galleryInputRef.current) {
       galleryInputRef.current.click()
     }
@@ -661,20 +743,25 @@ export default function ServiceOrderForm() {
     const file = e.target.files?.[0]
     if (!file) return
 
-    // Tentar obter geolocalização em segundo plano para foto da galeria
+    if (fotosGaleria.length >= 5) {
+      toast({
+        title: 'Limite atingido',
+        description: 'Você já incluiu o limite máximo de 5 fotos.',
+        variant: 'destructive',
+      })
+      e.target.value = ''
+      return
+    }
+
+    let gpsTxt = ''
+    let coordsObj: any = null
     try {
-      captureCurrentCoordinates()
-        .then((coords) => {
-          if (coords && !coords.withoutGeo) {
-            setFotoGpsTexto(
-              coords.addressText ||
-                `${coords.latitude?.toFixed(5)}, ${coords.longitude?.toFixed(5)}`,
-            )
-          }
-        })
-        .catch(() => {
-          /* ignore */
-        })
+      coordsObj = await captureCurrentCoordinates().catch(() => null)
+      if (coordsObj && !coordsObj.withoutGeo) {
+        gpsTxt =
+          coordsObj.addressText ||
+          `${coordsObj.latitude?.toFixed(5)}, ${coordsObj.longitude?.toFixed(5)}`
+      }
     } catch {
       /* ignore */
     }
@@ -710,11 +797,26 @@ export default function ServiceOrderForm() {
         if (ctx) {
           ctx.drawImage(img, 0, 0, width, height)
           const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
-          setFotoUrl(dataUrl)
-          setFotoTimestamp(new Date().toLocaleString('pt-BR'))
+          const novoItem: OSFotoGaleriaItem = {
+            id: String(Date.now()),
+            url: dataUrl,
+            timestamp: new Date().toLocaleString('pt-BR'),
+            gps_texto: gpsTxt,
+            latitude: coordsObj?.latitude,
+            longitude: coordsObj?.longitude,
+          }
+          setFotosGaleria((prev) => {
+            const updated = [...prev, novoItem].slice(0, 5)
+            if (updated[0]) {
+              setFotoUrl(updated[0].url)
+              setFotoTimestamp(updated[0].timestamp || '')
+              setFotoGpsTexto(updated[0].gps_texto || '')
+            }
+            return updated
+          })
           toast({
-            title: 'Foto da Galeria carregada',
-            description: 'Imagem importada com sucesso para a Ordem de Serviço.',
+            title: 'Foto da Galeria adicionada',
+            description: `Foto adicionada (${fotosGaleria.length + 1}/5).`,
           })
         }
       }
@@ -722,6 +824,23 @@ export default function ServiceOrderForm() {
     }
     reader.readAsDataURL(file)
     e.target.value = ''
+  }
+
+  const handleRemoverFotoGaleria = (index: number) => {
+    setFotosGaleria((prev) => {
+      const updated = prev.filter((_, idx) => idx !== index)
+      if (updated.length > 0) {
+        setFotoUrl(updated[0].url)
+        setFotoTimestamp(updated[0].timestamp || '')
+        setFotoGpsTexto(updated[0].gps_texto || '')
+      } else {
+        setFotoUrl('')
+        setFotoTimestamp('')
+        setFotoGpsTexto('')
+      }
+      return updated
+    })
+    toast({ title: 'Foto removida da galeria.' })
   }
 
   // Manipulação de Assinaturas (Técnico e Cliente)
@@ -867,10 +986,12 @@ export default function ServiceOrderForm() {
       let assinaturaTecnicoFile: File | null = null
       let assinaturaClienteFile: File | null = null
 
-      if (fotoUrl && fotoUrl.startsWith('data:')) {
+      // Se houver fotos na galeria, a primeira foto também pode ir para foto_arquivo legada
+      const primeiraFoto = fotosGaleria[0]?.url || fotoUrl
+      if (primeiraFoto && primeiraFoto.startsWith('data:')) {
         try {
           fotoArquivoFile = await compressImageToJpegFile(
-            fotoUrl,
+            primeiraFoto,
             `foto_${numero.trim() || 'os'}_${Date.now()}.jpg`,
           )
         } catch (errFoto) {
@@ -979,6 +1100,16 @@ export default function ServiceOrderForm() {
         status_conclusao: statusConclusao || null,
         pendencias_descricao:
           statusConclusao === 'Concluído com pendências' ? sanitizeText(pendenciasDescricao) : null,
+
+        // Requisito 2: Galeria de até 5 fotos em fotos_galeria_json
+        fotos_galeria_json: fotosGaleria.map((fg) => ({
+          url: fg.url,
+          arquivo: fg.arquivo,
+          timestamp: fg.timestamp,
+          gps_texto: fg.gps_texto,
+          latitude: fg.latitude,
+          longitude: fg.longitude,
+        })),
       }
 
       // Função auxiliar para construir FormData quando há arquivos para upload
@@ -1238,8 +1369,8 @@ export default function ServiceOrderForm() {
 
       toast({ title: 'Ordem de Serviço salva com sucesso!' })
 
-      // Se concluída, oferecer gerar fatura (somente para quem tem perfil de gestão)
-      if (status === 'Concluida' && canSeePrices) {
+      // Se concluída, oferecer gerar fatura (somente para quem tem perfil de gestão/permissão explícita)
+      if (status === 'Concluida' && canGenerateInvoiceFromOS) {
         setInvoicePromptOpen(true)
       } else {
         navigate('/ordens-servico')
@@ -1255,19 +1386,39 @@ export default function ServiceOrderForm() {
   const handleGenerateInvoiceFromOS = async () => {
     try {
       const invNum = await getNextSequence('invoices', 'NFS')
+      const targetOsId =
+        id ||
+        (numero
+          ? (
+              await pb
+                .collection('service_orders')
+                .getFirstListItem(`numero="${numero}"`)
+                .catch(() => null)
+            )?.id
+          : null)
       const inv = await pb.collection('invoices').create({
         numero: invNum,
         cliente,
         tipo: 'servico',
-        data_emissao: new Date().toISOString().slice(0, 10),
+        data_emissao: getLocalDateYMD(),
         data_vencimento: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
         status: 'Rascunho',
         valor: totalOS,
         custo_total: 0,
         margem: 100,
         provedor: 'manual',
-        link_os: id,
+        link_os: targetOsId || null,
         observacoes: `Fatura gerada a partir da conclusão da OS ${numero}`,
+        historico_status: [
+          {
+            data: new Date().toISOString(),
+            usuario: user?.id,
+            usuario_nome: user?.name || user?.email || 'Sistema',
+            status_anterior: 'Nenhum',
+            novo_status: 'Rascunho',
+            motivo: `Geração a partir da OS ${numero}`,
+          },
+        ],
       })
 
       // Inserir itens na fatura
@@ -1284,11 +1435,15 @@ export default function ServiceOrderForm() {
 
       toast({
         title: 'Fatura gerada com sucesso!',
-        description: `Fatura ${invNum} criada em Rascunho.`,
+        description: `Fatura ${invNum} criada em Rascunho vinculada à OS ${numero}.`,
       })
       navigate('/financeiro/faturas')
     } catch (err: any) {
-      toast({ title: 'Erro ao gerar fatura', description: err?.message, variant: 'destructive' })
+      toast({
+        title: 'Erro ao gerar fatura',
+        description: getErrorMessage(err) || err?.message,
+        variant: 'destructive',
+      })
       navigate('/ordens-servico')
     }
   }
@@ -1856,56 +2011,73 @@ export default function ServiceOrderForm() {
                 </div>
               </div>
 
-              {/* Pré-visualização da foto selecionada/capturada */}
-              {fotoUrl ? (
-                <div className="flex flex-col sm:flex-row items-center gap-3 p-2.5 bg-white border border-slate-200 rounded-md">
-                  <div className="h-24 w-32 rounded overflow-hidden bg-slate-900 border border-slate-300 shrink-0 flex items-center justify-center">
-                    <img
-                      src={fotoUrl}
-                      alt="Foto da Ordem de Serviço"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="flex-1 space-y-1 text-xs text-slate-600">
-                    <div className="flex items-center gap-2">
-                      <Badge className="bg-emerald-600 text-white text-[10px]">Foto Anexada</Badge>
-                      {fotoTimestamp && (
-                        <span className="font-mono text-[11px] text-slate-500">
-                          {fotoTimestamp}
-                        </span>
-                      )}
-                    </div>
-                    {fotoGpsTexto ? (
-                      <div className="text-[11px] text-teal-800 flex items-center gap-1 font-mono">
-                        <MapPin className="h-3 w-3 text-teal-600 shrink-0" />
-                        <span className="truncate max-w-sm">{fotoGpsTexto}</span>
-                      </div>
-                    ) : (
-                      <span className="text-[11px] text-slate-400 italic">
-                        Localização não registrada ou sem permissão de GPS
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setFotoUrl('')
-                        setFotoGpsTexto('')
-                        setFotoTimestamp('')
-                      }}
-                      className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 h-8"
+              {/* Contador de fotos (X/5) */}
+              <div className="flex items-center justify-between text-xs px-1">
+                <span className="text-slate-600 font-medium">
+                  Fotos adicionadas:{' '}
+                  <strong className="text-teal-900">{fotosGaleria.length} de 5</strong>
+                </span>
+                {fotosGaleria.length >= 5 && (
+                  <Badge
+                    variant="outline"
+                    className="bg-amber-50 text-amber-800 border-amber-300 text-[10px]"
+                  >
+                    Limite máximo atingido (5 fotos)
+                  </Badge>
+                )}
+              </div>
+
+              {/* Grid de miniaturas da galeria (até 5 fotos) com coordenadas e exclusão individual */}
+              {fotosGaleria.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {fotosGaleria.map((foto, idx) => (
+                    <div
+                      key={foto.id || idx}
+                      className="flex flex-col bg-white border border-slate-200 rounded-md overflow-hidden p-2 gap-2 shadow-xs"
                     >
-                      <Trash2 className="mr-1 h-3.5 w-3.5" /> Remover Foto
-                    </Button>
-                  </div>
+                      <div className="relative h-32 w-full rounded bg-slate-900 overflow-hidden flex items-center justify-center">
+                        <img
+                          src={foto.url}
+                          alt={`Foto ${idx + 1} da OS`}
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute top-1.5 left-1.5 bg-black/70 text-white font-mono text-[10px] px-1.5 py-0.5 rounded">
+                          #{idx + 1}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleRemoverFotoGaleria(idx)}
+                          className="absolute top-1 right-1 h-7 w-7 rounded-full bg-rose-600/90 text-white hover:bg-rose-700"
+                          title="Remover esta foto"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+
+                      <div className="space-y-1 text-[11px] text-slate-600">
+                        {foto.timestamp ? (
+                          <div className="flex items-center gap-1 font-mono text-slate-500">
+                            <span>{foto.timestamp}</span>
+                          </div>
+                        ) : null}
+                        {foto.gps_texto ? (
+                          <div className="text-teal-800 flex items-center gap-1 font-mono">
+                            <MapPin className="h-3 w-3 text-teal-600 shrink-0" />
+                            <span className="truncate">{foto.gps_texto}</span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 italic text-[10px]">Sem GPS</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="p-3 text-center text-xs text-slate-400 bg-white border border-dashed rounded-md">
                   Nenhuma foto anexada ainda. Utilize "Tirar Foto" com a câmera traseira do celular
-                  ou "Enviar da Galeria".
+                  ou "Enviar da Galeria" (limite de até 5 fotos).
                 </div>
               )}
             </div>
@@ -2948,9 +3120,10 @@ export default function ServiceOrderForm() {
           total: totalOS,
           hora_inicio: horaInicioReal || horarioInicioPrevisto,
           hora_fim: horaFimReal || horarioConclusaoPrevisto,
-          foto_url: fotoUrl,
-          foto_gps_texto: fotoGpsTexto,
-          foto_timestamp: fotoTimestamp,
+          foto_url: fotosGaleria[0]?.url || fotoUrl,
+          foto_gps_texto: fotosGaleria[0]?.gps_texto || fotoGpsTexto,
+          foto_timestamp: fotosGaleria[0]?.timestamp || fotoTimestamp,
+          fotos_galeria_json: fotosGaleria,
           assinatura_tecnico: assinaturaTecnico,
           assinatura_tecnico_data: assinaturaTecnicoData,
           assinatura_cliente: assinaturaCliente,

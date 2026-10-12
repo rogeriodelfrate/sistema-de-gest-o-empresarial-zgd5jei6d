@@ -695,14 +695,41 @@ export default function ServiceOrderDocumentLayout({
         )}
 
         {/* ======================================================== */}
-        {/* FOTOS AO VIVO DA OS (SE REGISTRADAS EM CAMPO)            */}
+        {/* FOTOS DA OS (GALERIA ATÉ 5 FOTOS COM FALLBACK LEGADO)     */}
         {/* ======================================================== */}
         {(() => {
-          const resolvedFoto = resolveServiceOrderFileUrl(
+          // Extrair galeria de fotos ou criar fallback a partir da foto única legada
+          const galeria =
+            Array.isArray(order.fotos_galeria_json) && order.fotos_galeria_json.length > 0
+              ? order.fotos_galeria_json
+              : []
+
+          const resolvedFotoLegada = resolveServiceOrderFileUrl(
             order,
             order.foto_arquivo || order.foto_url || '',
           )
-          if (!resolvedFoto) return null
+
+          const fotosParaExibir =
+            galeria.length > 0
+              ? galeria
+                  .map((g: any) => ({
+                    url: resolveServiceOrderFileUrl(order, g.arquivo || g.url || ''),
+                    timestamp: g.timestamp,
+                    gps_texto: g.gps_texto,
+                  }))
+                  .filter((g) => Boolean(g.url))
+              : resolvedFotoLegada
+                ? [
+                    {
+                      url: resolvedFotoLegada,
+                      timestamp: order.foto_timestamp,
+                      gps_texto: order.foto_gps_texto,
+                    },
+                  ]
+                : []
+
+          if (fotosParaExibir.length === 0) return null
+
           return (
             <div
               className="mb-6 rounded-lg border border-slate-200 bg-white p-4 shadow-2xs page-break-inside-avoid print:block print:border-slate-300"
@@ -713,51 +740,64 @@ export default function ServiceOrderDocumentLayout({
                 printColorAdjust: 'exact',
               }}
             >
-              <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
+              <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-100">
                 <div className="flex items-center gap-1.5">
                   <Camera className="h-4 w-4 text-blue-900" />
                   <h2 className="text-xs font-black uppercase tracking-wider text-blue-950">
-                    Registro Fotográfico em Tempo Real da Instalação / Atendimento
+                    Registro Fotográfico da Instalação / Atendimento ({fotosParaExibir.length}{' '}
+                    {fotosParaExibir.length === 1 ? 'foto' : 'fotos'})
                   </h2>
                 </div>
-                {order.foto_timestamp && (
-                  <span className="text-[10px] font-mono font-medium text-slate-500">
-                    Capturada em: {order.foto_timestamp}
-                  </span>
-                )}
               </div>
-              <div className="flex flex-col sm:flex-row items-center gap-4">
-                <div className="max-w-[280px] max-h-[220px] rounded border border-slate-200 overflow-hidden bg-slate-900 shrink-0 print:border-slate-400 print:bg-white print:max-w-[240px] print:max-h-[180px]">
-                  <img
-                    src={resolvedFoto}
-                    alt="Registro fotográfico ao vivo"
-                    className="w-full h-full object-contain max-h-[220px] print:block print:max-h-[180px] print:object-contain"
+
+              {/* Grid responsivo 2 colunas com breakInside avoid para documento e impressão */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 print:grid-cols-2 print:gap-3">
+                {fotosParaExibir.map((f, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-col rounded border border-slate-200 bg-slate-50/50 p-2.5 space-y-2 print:border-slate-300 print:bg-white print:p-2"
                     style={{
+                      breakInside: 'avoid',
+                      pageBreakInside: 'avoid',
                       WebkitPrintColorAdjust: 'exact',
                       printColorAdjust: 'exact',
                     }}
-                  />
-                </div>
-                <div className="text-xs space-y-1.5 text-slate-600">
-                  <p className="font-semibold text-slate-800">
-                    Registro fotográfico da execução dos serviços e materiais aplicados em campo.
-                  </p>
-                  {order.foto_gps_texto && (
-                    <div
-                      className="flex items-start gap-1.5 text-[11px] text-teal-800 bg-teal-50/70 p-2 rounded border border-teal-200 print:bg-teal-50 print:border-teal-300"
-                      style={{
-                        WebkitPrintColorAdjust: 'exact',
-                        printColorAdjust: 'exact',
-                      }}
-                    >
-                      <MapPin className="h-3.5 w-3.5 text-teal-600 shrink-0 mt-0.5" />
-                      <div>
-                        <span className="font-bold">Coordenadas de Execução:</span>
-                        <div className="font-mono text-[10px]">{order.foto_gps_texto}</div>
-                      </div>
+                  >
+                    <div className="w-full h-44 rounded overflow-hidden bg-slate-900 border border-slate-200 flex items-center justify-center print:h-40 print:border-slate-300 print:bg-white">
+                      <img
+                        src={f.url}
+                        alt={`Foto ${idx + 1} da execução`}
+                        className="w-full h-full object-contain max-h-44 print:max-h-40 print:object-contain print:block"
+                        style={{
+                          WebkitPrintColorAdjust: 'exact',
+                          printColorAdjust: 'exact',
+                        }}
+                      />
                     </div>
-                  )}
-                </div>
+                    <div className="text-[11px] text-slate-600 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-800">Foto #{idx + 1}</span>
+                        {f.timestamp && (
+                          <span className="font-mono text-[10px] text-slate-500">
+                            {f.timestamp}
+                          </span>
+                        )}
+                      </div>
+                      {f.gps_texto && (
+                        <div
+                          className="flex items-start gap-1 text-[10px] text-teal-800 bg-teal-50/80 p-1.5 rounded border border-teal-200 print:bg-teal-50 print:border-teal-300"
+                          style={{
+                            WebkitPrintColorAdjust: 'exact',
+                            printColorAdjust: 'exact',
+                          }}
+                        >
+                          <MapPin className="h-3 w-3 text-teal-600 shrink-0 mt-0.5" />
+                          <span className="font-mono break-all">{f.gps_texto}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )

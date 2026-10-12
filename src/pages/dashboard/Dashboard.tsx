@@ -32,6 +32,7 @@ export default function Dashboard() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
   const [quotes, setQuotes] = useState<QuoteModel[]>([])
   const [serviceOrders, setServiceOrders] = useState<ServiceOrderModel[]>([])
+  const [completedOrders, setCompletedOrders] = useState<ServiceOrderModel[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
   const [stockMovements, setStockMovements] = useState<StockMovementModel[]>([])
   const [loading, setLoading] = useState(true)
@@ -55,7 +56,7 @@ export default function Dashboard() {
 
   const loadData = async () => {
     try {
-      const [invRes, quoRes, soRes, prodRes, movRes] = await Promise.all([
+      const [invRes, quoRes, soRes, completedSoRes, prodRes, movRes] = await Promise.all([
         pb.collection('invoices').getList<InvoiceModel>(1, 10, {
           sort: '-created',
           expand: 'cliente',
@@ -67,6 +68,12 @@ export default function Dashboard() {
         pb.collection('service_orders').getList<ServiceOrderModel>(1, 100, {
           filter: 'status != "Concluida" && status != "Cancelada"',
         }),
+        pb
+          .collection('service_orders')
+          .getFullList<ServiceOrderModel>({
+            filter: 'status = "Concluida" && data_conclusao_prevista != ""',
+          })
+          .catch(() => [] as ServiceOrderModel[]),
         pb.collection('products').getFullList<ProductModel>({
           sort: 'nome',
           filter: 'tipo = "Produto"',
@@ -79,6 +86,7 @@ export default function Dashboard() {
       setInvoices(invRes.items)
       setQuotes(quoRes.items)
       setServiceOrders(soRes.items)
+      setCompletedOrders(completedSoRes)
       setProducts(prodRes)
       setStockMovements(movRes)
     } catch (err) {
@@ -116,6 +124,50 @@ export default function Dashboard() {
   const ordensEmAberto = useMemo(() => {
     return serviceOrders.length
   }, [serviceOrders])
+
+  // Requisito 4: Percentual de OSs concluídas no prazo e com atraso
+  const slaConclusaoOS = useMemo(() => {
+    let noPrazo = 0
+    let comAtraso = 0
+
+    completedOrders.forEach((os) => {
+      const dataPrevista = os.data_conclusao_prevista ? os.data_conclusao_prevista.slice(0, 10) : ''
+      if (!dataPrevista) return
+
+      const dataFim = (os.data_fim_real || os.data_conclusao || '').slice(0, 10)
+      if (!dataFim) {
+        noPrazo += 1
+        return
+      }
+
+      if (dataFim < dataPrevista) {
+        noPrazo += 1
+      } else if (dataFim > dataPrevista) {
+        comAtraso += 1
+      } else {
+        // Mesmo dia: comparar hora se disponível
+        const horaFim = (os.hora_fim_real || os.hora_fim || '').trim()
+        const horaPrevista = (os.horario_conclusao_previsto || '').trim()
+        if (horaFim && horaPrevista && horaFim > horaPrevista) {
+          comAtraso += 1
+        } else {
+          noPrazo += 1
+        }
+      }
+    })
+
+    const totalAvaliadas = noPrazo + comAtraso
+    const percNoPrazo = totalAvaliadas > 0 ? Math.round((noPrazo / totalAvaliadas) * 100) : 0
+    const percComAtraso = totalAvaliadas > 0 ? 100 - percNoPrazo : 0
+
+    return {
+      totalAvaliadas,
+      noPrazo,
+      comAtraso,
+      percNoPrazo,
+      percComAtraso,
+    }
+  }, [completedOrders])
 
   // 4. Cálculo de estoque atual por produto (soma entradas - saídas) e alertas
   // Regra de estoque: considerar apenas itens que possuem histórico real de entrada (via NF ou manual)
@@ -257,23 +309,63 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        {/* Card 3: Ordens em Aberto */}
+        {/* Card 3: Ordens de Serviço & SLA de Prazo */}
         <Card className="border-slate-200 shadow-sm hover:shadow-md transition-all">
           <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
             <CardTitle className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Ordens em Aberto
+              Ordens de Serviço
             </CardTitle>
             <div className="h-8 w-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center">
               <Wrench className="h-4 w-4" />
             </div>
           </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-slate-900">
-              <CountUp end={ordensEmAberto} />
+          <CardContent className="space-y-2">
+            <div className="flex items-baseline justify-between">
+              <div className="text-2xl font-bold text-slate-900">
+                <CountUp end={ordensEmAberto} />
+                <span className="text-xs font-normal text-slate-500 ml-1">em aberto</span>
+              </div>
+              {slaConclusaoOS.totalAvaliadas > 0 ? (
+                <div className="flex items-center gap-1">
+                  <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] px-1.5 py-0.2">
+                    {slaConclusaoOS.percNoPrazo}% no prazo
+                  </Badge>
+                  {slaConclusaoOS.percComAtraso > 0 && (
+                    <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[10px] px-1.5 py-0.2">
+                      {slaConclusaoOS.percComAtraso}% atraso
+                    </Badge>
+                  )}
+                </div>
+              ) : null}
             </div>
-            <div className="flex items-center gap-1.5 mt-2 text-xs text-blue-600 font-medium">
-              <span>Em execução ou aguardando peças</span>
-            </div>
+
+            {slaConclusaoOS.totalAvaliadas > 0 ? (
+              <div className="space-y-1">
+                <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
+                  <div
+                    className="bg-emerald-500 transition-all"
+                    style={{ width: `${slaConclusaoOS.percNoPrazo}%` }}
+                    title={`No prazo: ${slaConclusaoOS.noPrazo} de ${slaConclusaoOS.totalAvaliadas}`}
+                  />
+                  <div
+                    className="bg-amber-500 transition-all"
+                    style={{ width: `${slaConclusaoOS.percComAtraso}%` }}
+                    title={`Com atraso: ${slaConclusaoOS.comAtraso} de ${slaConclusaoOS.totalAvaliadas}`}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-slate-500 font-medium">
+                  <span className="text-emerald-700">{slaConclusaoOS.noPrazo} no prazo</span>
+                  <span className="text-amber-700">{slaConclusaoOS.comAtraso} com atraso</span>
+                  <span className="text-slate-400">
+                    ({slaConclusaoOS.totalAvaliadas} concluídas)
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="text-xs text-blue-600 font-medium flex items-center gap-1">
+                <span>Em execução ou aguardando peças</span>
+              </div>
+            )}
           </CardContent>
         </Card>
 

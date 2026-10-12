@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { ServiceOrderModel, CustomerModel } from '@/types/erp'
+import { ServiceOrderModel, CustomerModel, getNextSequence } from '@/types/erp'
 import { formatDate } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, Search, Edit2, Trash2, Wrench, Eye, UserCheck, Loader2 } from 'lucide-react'
+import { Plus, Search, Edit2, Trash2, Wrench, Eye, UserCheck, Loader2, Receipt } from 'lucide-react'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
 
 export default function ServiceOrdersList() {
@@ -46,13 +46,30 @@ export default function ServiceOrdersList() {
   )
   const [previewItems, setPreviewItems] = useState<any[]>([])
 
-  const { user, isAdmin, isGestor, isSupervisor, isTecnico, hasPermission } = useAuth()
+  // Modal e estado para geração rápida de fatura da lista
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false)
+  const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState<ServiceOrderModel | null>(
+    null,
+  )
+  const [generatingInvoiceId, setGeneratingInvoiceId] = useState<string | null>(null)
+  const [invoicesLinkedMap, setInvoicesLinkedMap] = useState<Record<string, string>>({})
+
+  const {
+    user,
+    isAdmin,
+    isGestor,
+    isSupervisor,
+    isTecnico,
+    hasPermission,
+    canGenerateInvoiceFromOS,
+  } = useAuth()
   const { toast } = useToast()
+  const navigate = useNavigate()
 
   const loadData = async () => {
     setLoading(true)
     try {
-      const [soRes, custRes, usersRes, rolesRes] = await Promise.all([
+      const [soRes, custRes, usersRes, rolesRes, invRes] = await Promise.all([
         pb.collection('service_orders').getFullList<ServiceOrderModel>({
           sort: '-created',
           expand: 'cliente,responsavel',
@@ -60,9 +77,24 @@ export default function ServiceOrdersList() {
         pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
         pb.collection('users').getFullList(),
         pb.collection('user_roles').getFullList(),
+        pb
+          .collection('invoices')
+          .getFullList<{ id: string; numero: string; link_os?: string }>({
+            filter: 'link_os != ""',
+            fields: 'id,numero,link_os',
+          })
+          .catch(() => []),
       ])
       setOrders(soRes)
       setCustomers(custRes)
+
+      const linkMap: Record<string, string> = {}
+      invRes.forEach((inv) => {
+        if (inv.link_os) {
+          linkMap[inv.link_os] = inv.numero
+        }
+      })
+      setInvoicesLinkedMap(linkMap)
 
       // Filtrar usuários técnicos
       const tecnicos = usersRes.filter((u: any) => {
@@ -117,6 +149,90 @@ export default function ServiceOrdersList() {
   useEffect(() => {
     loadData()
   }, [])
+
+  const handleGenerateInvoiceForOrder = async (order: ServiceOrderModel) => {
+    if (!order.cliente) {
+      toast({
+        title: 'Atenção',
+        description: 'Esta OS não possui cliente vinculado para faturamento.',
+        variant: 'destructive',
+      })
+      return
+    }
+    setGeneratingInvoiceId(order.id)
+    try {
+      const invNum = await getNextSequence('invoices', 'NFS')
+
+      // Carregar itens da OS
+      const itemsRes = await pb
+        .collection('service_order_items')
+        .getFullList({
+          filter: `os = "${order.id}"`,
+        })
+        .catch(() => [])
+
+      let totalVal = order.total || 0
+      if (!totalVal && itemsRes.length > 0) {
+        for (const it of itemsRes) {
+          totalVal += Number(it.subtotal) || 0
+        }
+      }
+
+      const inv = await pb.collection('invoices').create({
+        numero: invNum,
+        cliente: order.cliente,
+        tipo: 'servico',
+        data_emissao: new Date().toISOString().slice(0, 10),
+        data_vencimento: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        status: 'Rascunho',
+        valor: totalVal,
+        custo_total: 0,
+        margem: 100,
+        provedor: 'manual',
+        link_os: order.id,
+        observacoes: `Fatura gerada a partir da OS ${order.numero} (${order.descricao || 'Serviço prestado'})`,
+        historico_status: [
+          {
+            data: new Date().toISOString(),
+            usuario: user?.id,
+            usuario_nome: user?.name || user?.email || 'Sistema',
+            status_anterior: 'Nenhum',
+            novo_status: 'Rascunho',
+            motivo: `Geração a partir da OS ${order.numero}`,
+          },
+        ],
+      })
+
+      for (const it of itemsRes) {
+        await pb.collection('invoice_items').create({
+          fatura: inv.id,
+          produto: it.produto || null,
+          nome_item: it.nome_item || 'Item de OS',
+          quantidade: it.quantidade || 1,
+          preco_unitario: it.preco_unitario || 0,
+          subtotal: it.subtotal || 0,
+        })
+      }
+
+      setInvoicesLinkedMap((prev) => ({ ...prev, [order.id]: invNum }))
+
+      toast({
+        title: 'Fatura gerada com sucesso!',
+        description: `Fatura ${invNum} criada em Rascunho vinculada à OS ${order.numero}.`,
+      })
+      navigate('/financeiro/faturas')
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao gerar fatura',
+        description: err?.message || 'Falha ao criar registro da fatura.',
+        variant: 'destructive',
+      })
+    } finally {
+      setGeneratingInvoiceId(null)
+      setInvoiceModalOpen(false)
+      setSelectedOrderForInvoice(null)
+    }
+  }
 
   const handleDelete = async () => {
     if (!deleteId) return
@@ -360,6 +476,36 @@ export default function ServiceOrdersList() {
                     <td className="px-4 py-3.5 text-slate-500">{formatDate(o.data_abertura)}</td>
                     <td className="px-4 py-3.5 text-center">{getStatusBadge(o.status)}</td>
                     <td className="px-4 py-3.5 text-right space-x-1">
+                      {/* Requisito 1: Gerar Fatura para OSs Concluídas sem fatura vinculada (somente gestores/admin) */}
+                      {canGenerateInvoiceFromOS &&
+                        o.status === 'Concluida' &&
+                        !invoicesLinkedMap[o.id] && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Gerar Fatura Financeira da OS"
+                            disabled={generatingInvoiceId === o.id}
+                            className="h-8 w-8 text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
+                            onClick={() => {
+                              setSelectedOrderForInvoice(o)
+                              setInvoiceModalOpen(true)
+                            }}
+                          >
+                            {generatingInvoiceId === o.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Receipt className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                        )}
+                      {invoicesLinkedMap[o.id] && (
+                        <span
+                          title={`Fatura ${invoicesLinkedMap[o.id]} já vinculada`}
+                          className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        >
+                          {invoicesLinkedMap[o.id]}
+                        </span>
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
@@ -508,6 +654,57 @@ export default function ServiceOrdersList() {
             >
               {savingAssign ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
               Confirmar Atribuição
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Confirmação: Gerar Fatura da OS Concluída */}
+      <Dialog open={invoiceModalOpen} onOpenChange={setInvoiceModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <Receipt className="h-5 w-5 text-emerald-600" />
+              Gerar Fatura da OS {selectedOrderForInvoice?.numero}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Esta ação criará uma fatura em status Rascunho no módulo Financeiro com os itens e o
+              valor da ordem de serviço concluída.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="py-2 text-xs space-y-2 text-slate-600">
+            <div className="p-3 bg-slate-50 rounded border border-slate-200 space-y-1">
+              <div>
+                <strong>Cliente:</strong>{' '}
+                {selectedOrderForInvoice?.expand?.cliente?.nome_razao || '-'}
+              </div>
+              <div>
+                <strong>Descrição:</strong> {selectedOrderForInvoice?.descricao || '-'}
+              </div>
+              {selectedOrderForInvoice?.total ? (
+                <div>
+                  <strong>Valor Total:</strong> R$ {selectedOrderForInvoice.total.toFixed(2)}
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setInvoiceModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              className="bg-teal-700 hover:bg-teal-800 text-white font-semibold"
+              disabled={Boolean(generatingInvoiceId)}
+              onClick={() => {
+                if (selectedOrderForInvoice) {
+                  handleGenerateInvoiceForOrder(selectedOrderForInvoice)
+                }
+              }}
+            >
+              {generatingInvoiceId ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
+              Gerar Fatura Agora
             </Button>
           </DialogFooter>
         </DialogContent>
