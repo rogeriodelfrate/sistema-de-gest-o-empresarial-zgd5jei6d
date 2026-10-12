@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-168',
+    version: 'v0.0.168',
+    title:
+      'Controle de Frota: Média km/l, Seleção de Endereços Cadastrados e Apropriação de Custo de Deslocamento em OSs',
+    conclusion:
+      'Incrementado o módulo de Controle de Frota (Diário de Bordo): cálculo e exibição automática da média de consumo km/l por veículo no painel de frota a partir do histórico de abastecimentos consecutivos; seleção inteligente de endereços cadastrados no registro de chegada (sede, clientes, obras, fornecedores e residências de colaboradores) com opção para digitação livre; indicação opcional de visita vinculada a Ordem de Serviço com busca rápida; apropriação e rateio automático do custo de deslocamento do segmento no projeto da respectiva OS ou como custo operacional da frota; exibição das informações declaradas e custos na linha do tempo.',
+    date: '2026-03-09',
+    category: 'Frota & Projetos',
+  },
+  {
     id: 'v0-0-167',
     version: 'v0.0.167',
     title: 'Sessão Ativa de Trajeto no Diário de Bordo da Frota e Liberação só no Fim',
@@ -625,16 +635,6 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
       'Solucionada a inconsistência que impedia o logotipo cadastrado da empresa de aparecer no Espelho de Ponto Eletrônico (Portaria MTE 671/2021) e no Termo de Recebimento de Estoque. Implementado o utilitário central de resolução de logotipo (src/lib/companyLogo.ts) com suporte a normalização de hashes do Vite gerados em builds anteriores, resolução de caminhos de assets locais, URLs absolutas e fallbacks inteligentes com onError. Aplicada migration para normalizar company_settings.logo_url e garantir alinhamento de singleton_key ("only"). Atualizados o espelho MTE, termo de recebimento de materiais, propostas públicas e o layout corporativo.',
     date: '2026-10-14',
     category: 'Recursos Humanos & Estoque',
-  },
-  {
-    id: 'v0-0-168',
-    version: 'v0.0.168',
-    title:
-      'Controle de Frota: Média km/l, Seleção de Endereços Cadastrados e Apropriação de Custo de Deslocamento em OSs',
-    conclusion:
-      'Incrementado o módulo de Controle de Frota (Diário de Bordo): cálculo e exibição automática da média de consumo km/l por veículo no painel de frota a partir do histórico de abastecimentos consecutivos; seleção inteligente de endereços cadastrados no registro de chegada (sede, clientes, obras, fornecedores e residências de colaboradores) com opção para digitação livre; indicação opcional de visita vinculada a Ordem de Serviço com busca rápida; apropriação e rateio automático do custo de deslocamento do segmento no projeto da respectiva OS ou como custo operacional da frota; exibição das informações declaradas e custos na linha do tempo.',
-    date: '2026-10-15',
-    category: 'Frota & Projetos',
   },
   {
     id: 'v0-0-122',
