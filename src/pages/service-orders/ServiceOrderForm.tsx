@@ -992,11 +992,16 @@ export default function ServiceOrderForm() {
     }
 
     // Validação de colaborador Contratado: campo Custo do Atendimento é OBRIGATÓRIO
+    const cleanRespVal = responsavel.startsWith('emp:')
+      ? responsavel.replace('emp:', '')
+      : responsavel
     const responsavelEmp = employeesList.find(
       (e) =>
-        e.user === responsavel ||
-        e.id === responsavel ||
-        (responsavel && e.email && e.email === usersList.find((u) => u.id === responsavel)?.email),
+        e.user === cleanRespVal ||
+        e.id === cleanRespVal ||
+        (cleanRespVal &&
+          e.email &&
+          e.email === usersList.find((u) => u.id === cleanRespVal)?.email),
     )
     const isTecnicoContratado = responsavelEmp?.tipo_contrato === 'Contratado'
     const custoNum = custoAtendimento ? parseFloat(custoAtendimento.replace(',', '.')) : 0
@@ -1074,12 +1079,65 @@ export default function ServiceOrderForm() {
           ? sanitizeText(assinaturaCliente)
           : null
 
+      // 1. Normalização de responsavel: PocketBase exige relação estrita com `users`.
+      // Colaboradores sem login em `users` (ou com prefixo "emp:") NUNCA devem ter o id de employee
+      // enviado em `responsavel`. Se não houver id válido em users, envia null e preserva o nome.
+      let safeResponsavelUserId: string | null = null
+      let tecnicoNomeFallback: string | null = null
+
+      if (responsavel) {
+        const cleanRespId = responsavel.startsWith('emp:')
+          ? responsavel.replace('emp:', '')
+          : responsavel
+
+        // Verificar se esse ID pertence diretamente à collection `users`
+        const matchedUser = usersList.find((u) => u.id === cleanRespId)
+        if (matchedUser) {
+          safeResponsavelUserId = matchedUser.id
+          tecnicoNomeFallback = matchedUser.name || matchedUser.email || null
+        } else {
+          // Pode ser id de `employees` que tenha conta vinculada via `e.user`
+          const emp = employeesList.find((e) => e.id === cleanRespId || e.user === cleanRespId)
+          if (emp) {
+            tecnicoNomeFallback = emp.nome
+            if (emp.user && usersList.some((u) => u.id === emp.user)) {
+              safeResponsavelUserId = emp.user
+            } else if (emp.email) {
+              const uByEmail = usersList.find((u) => u.email === emp.email)
+              if (uByEmail) safeResponsavelUserId = uByEmail.id
+            }
+          }
+        }
+      }
+
+      // Se o técnico selecionado não possui usuário PocketBase, registrar nota no relatório/observações
+      // para não perder o registro de quem executou a atividade
+      let safeRelatorioAtividade = sanitizeText(relatorioAtividade)
+      if (tecnicoNomeFallback && !safeResponsavelUserId) {
+        const tagTecnico = `[Técnico Responsável: ${tecnicoNomeFallback}]`
+        if (!safeRelatorioAtividade) {
+          safeRelatorioAtividade = tagTecnico
+        } else if (!safeRelatorioAtividade.includes(tecnicoNomeFallback)) {
+          safeRelatorioAtividade = `${tagTecnico}\n${safeRelatorioAtividade}`
+        }
+      }
+
+      // 2. Validação e saneamento de endereco_execucao:
+      // Validar se o id selecionado pertence à lista atual de endereços do cliente
+      let safeEnderecoExecucao: string | null = null
+      if (enderecoExecucao && clientAddresses.some((a) => a.id === enderecoExecucao)) {
+        safeEnderecoExecucao = enderecoExecucao
+      } else if (clientAddresses.length > 0) {
+        const principal = clientAddresses.find((a) => a.e_principal) || clientAddresses[0]
+        safeEnderecoExecucao = principal?.id || null
+      }
+
       const payload: Record<string, any> = {
         numero: numero.trim(),
         cliente: sanitizeRelation(cliente),
-        endereco_execucao: sanitizeRelation(enderecoExecucao),
+        endereco_execucao: sanitizeRelation(safeEnderecoExecucao),
         descricao: sanitizeText(descricao) || '',
-        responsavel: sanitizeRelation(responsavel),
+        responsavel: sanitizeRelation(safeResponsavelUserId),
         custo_atendimento: custoNum > 0 ? custoNum : null,
         prioridade: prioridade || 'Media',
         status: status || 'Aberta',
@@ -1126,7 +1184,7 @@ export default function ServiceOrderForm() {
         motivo_abertura_outro:
           motivoAbertura === 'Outro' ? sanitizeText(motivoAberturaOutro) : null,
         observacoes_motivo: sanitizeText(observacoesMotivo),
-        relatorio_atividade: sanitizeText(relatorioAtividade),
+        relatorio_atividade: safeRelatorioAtividade,
 
         // 4. Retirada e instalação de itens com número de série
         itens_serie_json: itensSerie,
@@ -1187,86 +1245,120 @@ export default function ServiceOrderForm() {
 
       let osId = id
 
-      if (isEditing && id) {
-        const updateData = buildFormDataOrObject(payload)
-        const updatedRec = await pb.collection('service_orders').update(id, updateData)
-        // Atualiza estado local com as URLs resolvidas pelo backend PocketBase
-        if (updatedRec.foto_arquivo) {
-          setFotoUrl(resolveServiceOrderFileUrl(updatedRec, updatedRec.foto_arquivo))
+      // Função de execução do salvamento com auto-retry caso haja erro relacional residual:
+      // se falhar por "Failed to find all relation records", zera endereco_execucao e garante responsavel null
+      // e tenta novamente sem abortar a conclusão da OS.
+      const executeSaveWithFallback = async (): Promise<any> => {
+        const isRelationError = (e: any) => {
+          const m = (e?.message || '') + JSON.stringify(e?.data || {})
+          return m.toLowerCase().includes('failed to find all relation records')
         }
-        if (updatedRec.assinatura_tecnico_arquivo) {
-          setAssinaturaTecnico(
-            resolveServiceOrderFileUrl(updatedRec, updatedRec.assinatura_tecnico_arquivo),
-          )
+
+        const isUniqueNumeroError = (e: any) => {
+          const m = (e?.message || '') + JSON.stringify(e?.data || {})
+          return m.includes('numero') || m.includes('idx_so_numero')
         }
-        if (updatedRec.assinatura_cliente_arquivo) {
-          setAssinaturaCliente(
-            resolveServiceOrderFileUrl(updatedRec, updatedRec.assinatura_cliente_arquivo),
-          )
-        }
-      } else {
-        // Se houver conflito de índice único no número da OS, tentar próximo sequencial
-        try {
-          const createData = buildFormDataOrObject(payload)
-          const created = await pb.collection('service_orders').create(createData)
-          osId = created.id
-          if (created.foto_arquivo) {
-            setFotoUrl(resolveServiceOrderFileUrl(created, created.foto_arquivo))
-          }
-          if (created.assinatura_tecnico_arquivo) {
-            setAssinaturaTecnico(
-              resolveServiceOrderFileUrl(created, created.assinatura_tecnico_arquivo),
-            )
-          }
-          if (created.assinatura_cliente_arquivo) {
-            setAssinaturaCliente(
-              resolveServiceOrderFileUrl(created, created.assinatura_cliente_arquivo),
-            )
-          }
-        } catch (createErr: any) {
-          const errMsg = getErrorMessage(createErr)
-          if (
-            errMsg.includes('numero') ||
-            errMsg.includes('idx_so_numero') ||
-            createErr?.status === 400
-          ) {
-            // Tentar recalcular sequencial único
-            const allOs = await pb
-              .collection('service_orders')
-              .getFullList<{ numero?: string }>({
-                fields: 'numero',
+
+        if (isEditing && id) {
+          try {
+            const updateData = buildFormDataOrObject(payload)
+            return await pb.collection('service_orders').update(id, updateData)
+          } catch (updateErr: any) {
+            if (isRelationError(updateErr)) {
+              console.warn(
+                '[ServiceOrderForm] Erro relacional detectado. Aplicando fallback automático sem endereço/responsável relacional:',
+                updateErr,
+              )
+              payload.endereco_execucao = null
+              payload.responsavel = null
+              const retryData = buildFormDataOrObject(payload)
+              const rec = await pb.collection('service_orders').update(id, retryData)
+              toast({
+                title: 'Aviso de Vínculo',
+                description:
+                  'A OS foi salva, mas o vínculo de unidade/responsável anterior não existe mais no banco e foi desmarcado.',
+                variant: 'default',
               })
-              .catch(() => [])
-            let maxSo = 0
-            allOs.forEach((o) => {
-              const m = o.numero?.match(/^OS-(\d+)/i)
-              if (m && m[1]) {
-                const val = parseInt(m[1], 10)
-                if (!isNaN(val) && val > maxSo) maxSo = val
-              }
-            })
-            const nextSafeNum = `OS-${String(maxSo + 1).padStart(3, '0')}`
-            payload.numero = nextSafeNum
-            setNumero(nextSafeNum)
-            const retryData = buildFormDataOrObject(payload)
-            const retryCreated = await pb.collection('service_orders').create(retryData)
-            osId = retryCreated.id
-            if (retryCreated.foto_arquivo) {
-              setFotoUrl(resolveServiceOrderFileUrl(retryCreated, retryCreated.foto_arquivo))
+              return rec
             }
-            if (retryCreated.assinatura_tecnico_arquivo) {
-              setAssinaturaTecnico(
-                resolveServiceOrderFileUrl(retryCreated, retryCreated.assinatura_tecnico_arquivo),
-              )
-            }
-            if (retryCreated.assinatura_cliente_arquivo) {
-              setAssinaturaCliente(
-                resolveServiceOrderFileUrl(retryCreated, retryCreated.assinatura_cliente_arquivo),
-              )
-            }
-          } else {
-            throw createErr
+            throw updateErr
           }
+        } else {
+          try {
+            const createData = buildFormDataOrObject(payload)
+            return await pb.collection('service_orders').create(createData)
+          } catch (createErr: any) {
+            if (isRelationError(createErr)) {
+              console.warn(
+                '[ServiceOrderForm] Erro relacional detectado no create. Aplicando fallback automático:',
+                createErr,
+              )
+              payload.endereco_execucao = null
+              payload.responsavel = null
+              const retryData = buildFormDataOrObject(payload)
+              const rec = await pb.collection('service_orders').create(retryData)
+              toast({
+                title: 'Aviso de Vínculo',
+                description:
+                  'A OS foi salva, mas a unidade de endereço ou responsável selecionado não estava mais disponível.',
+                variant: 'default',
+              })
+              return rec
+            }
+
+            if (isUniqueNumeroError(createErr) || createErr?.status === 400) {
+              // Tentar recalcular sequencial único
+              const allOs = await pb
+                .collection('service_orders')
+                .getFullList<{ numero?: string }>({
+                  fields: 'numero',
+                })
+                .catch(() => [])
+              let maxSo = 0
+              allOs.forEach((o) => {
+                const m = o.numero?.match(/^OS-(\d+)/i)
+                if (m && m[1]) {
+                  const val = parseInt(m[1], 10)
+                  if (!isNaN(val) && val > maxSo) maxSo = val
+                }
+              })
+              const nextSafeNum = `OS-${String(maxSo + 1).padStart(3, '0')}`
+              payload.numero = nextSafeNum
+              setNumero(nextSafeNum)
+              try {
+                const retryData = buildFormDataOrObject(payload)
+                return await pb.collection('service_orders').create(retryData)
+              } catch (numRetryErr: any) {
+                if (isRelationError(numRetryErr)) {
+                  payload.endereco_execucao = null
+                  payload.responsavel = null
+                  const relRetryData = buildFormDataOrObject(payload)
+                  return await pb.collection('service_orders').create(relRetryData)
+                }
+                throw numRetryErr
+              }
+            } else {
+              throw createErr
+            }
+          }
+        }
+      }
+
+      const savedRec = await executeSaveWithFallback()
+      if (savedRec?.id) {
+        osId = savedRec.id
+        if (savedRec.foto_arquivo) {
+          setFotoUrl(resolveServiceOrderFileUrl(savedRec, savedRec.foto_arquivo))
+        }
+        if (savedRec.assinatura_tecnico_arquivo) {
+          setAssinaturaTecnico(
+            resolveServiceOrderFileUrl(savedRec, savedRec.assinatura_tecnico_arquivo),
+          )
+        }
+        if (savedRec.assinatura_cliente_arquivo) {
+          setAssinaturaCliente(
+            resolveServiceOrderFileUrl(savedRec, savedRec.assinatura_cliente_arquivo),
+          )
         }
       }
 
@@ -1581,7 +1673,15 @@ export default function ServiceOrderForm() {
 
             <div className="md:col-span-2 space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Cliente *</Label>
-              <Select value={cliente} onValueChange={(val) => setCliente(val)}>
+              <Select
+                value={cliente}
+                onValueChange={(val) => {
+                  setCliente(val)
+                  // Ao trocar de cliente, limpa imediatamente o endereço de execução anterior
+                  // para evitar que um id órfão permaneça no estado e quebre o salvamento
+                  setEnderecoExecucao('')
+                }}
+              >
                 <SelectTrigger className="h-9 text-xs">
                   <SelectValue placeholder="Selecione o cliente atendido..." />
                 </SelectTrigger>
@@ -1691,14 +1791,18 @@ export default function ServiceOrderForm() {
                 <Label className="text-xs font-semibold text-slate-700">Técnico Responsável</Label>
                 <div className="flex items-center gap-1">
                   {responsavel &&
-                    employeesList.find(
-                      (e) =>
-                        e.user === responsavel ||
-                        e.id === responsavel ||
-                        (responsavel &&
+                    employeesList.find((e) => {
+                      const cleanResp = responsavel.startsWith('emp:')
+                        ? responsavel.replace('emp:', '')
+                        : responsavel
+                      return (
+                        e.user === cleanResp ||
+                        e.id === cleanResp ||
+                        (cleanResp &&
                           e.email &&
-                          e.email === usersList.find((u) => u.id === responsavel)?.email),
-                    )?.tipo_contrato === 'Contratado' && (
+                          e.email === usersList.find((u) => u.id === cleanResp)?.email)
+                      )
+                    })?.tipo_contrato === 'Contratado' && (
                       <span className="text-[10px] text-purple-700 font-bold bg-purple-50 px-1.5 py-0.2 rounded border border-purple-200">
                         Contratado (Empreitada)
                       </span>
@@ -1713,15 +1817,18 @@ export default function ServiceOrderForm() {
               <div className="flex gap-1.5">
                 {(() => {
                   // Montar lista unificada e inclusiva: Usuários do sistema + Employees ativos
+                  // Chave de valor: SEMPRE o id do usuário do sistema se vinculado, ou o id do employee prefixado por "emp:"
+                  // se não tiver usuário cadastrado no PocketBase. Na submissão, convertemos com segurança para users válidos.
                   type RespOption = {
-                    value: string // user.id se houver, senão employee.id
+                    value: string
                     label: string
                     isContratado: boolean
                     cargo?: string
+                    hasUserAccount: boolean
                   }
                   const optionsMap = new Map<string, RespOption>()
 
-                  // 1. Inserir usuários filtrados
+                  // 1. Inserir usuários filtrados (sempre IDs válidos de `users`)
                   usersList.forEach((u) => {
                     const empMatch = employeesList.find(
                       (e) => e.user === u.id || (e.email && e.email === u.email),
@@ -1733,30 +1840,47 @@ export default function ServiceOrderForm() {
                       label,
                       isContratado: !!isContr,
                       cargo: empMatch?.cargo,
+                      hasUserAccount: true,
                     })
                   })
 
-                  // 2. Inserir todos os employees ativos (inclusive sem usuário ou com usuário já inserido)
+                  // 2. Inserir todos os employees ativos
                   employeesList
                     .filter((e) => !e.status || e.status === 'Ativo')
                     .forEach((e) => {
-                      const userKey = e.user || e.id
                       const isContr = e.tipo_contrato === 'Contratado'
-                      const label = `${e.nome}${e.cargo ? ` (${e.cargo})` : ''}${isContr ? ' [Contratado / Empreitada]' : ''}`
+                      const userAccount = usersList.find(
+                        (u) => u.id === e.user || (e.email && u.email === e.email),
+                      )
 
-                      if (!optionsMap.has(userKey)) {
-                        optionsMap.set(userKey, {
-                          value: userKey,
-                          label,
-                          isContratado: isContr,
-                          cargo: e.cargo,
-                        })
+                      if (userAccount) {
+                        // Colaborador já tem conta de usuário vinculada em users
+                        const existing = optionsMap.get(userAccount.id)
+                        if (existing) {
+                          if (isContr && !existing.label.includes('[Contratado / Empreitada]')) {
+                            existing.label = `${e.nome} [Contratado / Empreitada]`
+                            existing.isContratado = true
+                          }
+                        } else {
+                          optionsMap.set(userAccount.id, {
+                            value: userAccount.id,
+                            label: `${e.nome}${e.cargo ? ` (${e.cargo})` : ''}${isContr ? ' [Contratado / Empreitada]' : ''}`,
+                            isContratado: isContr,
+                            cargo: e.cargo,
+                            hasUserAccount: true,
+                          })
+                        }
                       } else {
-                        // Atualiza label caso o usuário original não contivesse o nome completo do employee
-                        const existing = optionsMap.get(userKey)!
-                        if (isContr && !existing.label.includes('[Contratado / Empreitada]')) {
-                          existing.label = `${e.nome} [Contratado / Empreitada]`
-                          existing.isContratado = true
+                        // Colaborador SEM usuário no PocketBase: prefixar com "emp:" para diferenciar
+                        const empVal = `emp:${e.id}`
+                        if (!optionsMap.has(empVal)) {
+                          optionsMap.set(empVal, {
+                            value: empVal,
+                            label: `${e.nome}${e.cargo ? ` (${e.cargo})` : ''} [Sem login]${isContr ? ' [Contratado]' : ''}`,
+                            isContratado: isContr,
+                            cargo: e.cargo,
+                            hasUserAccount: false,
+                          })
                         }
                       }
                     })
@@ -1765,10 +1889,25 @@ export default function ServiceOrderForm() {
                     a.label.localeCompare(b.label),
                   )
 
+                  // Valor selecionado exibido: se o estado `responsavel` for um id de employee puro sem login,
+                  // mapeia para a opção "emp:<id>" correspondente
+                  let selectValue = responsavel || 'none'
+                  if (responsavel && !optionsMap.has(responsavel)) {
+                    if (optionsMap.has(`emp:${responsavel}`)) {
+                      selectValue = `emp:${responsavel}`
+                    }
+                  }
+
                   return (
                     <Select
-                      value={responsavel || 'none'}
-                      onValueChange={(val) => setResponsavel(val === 'none' ? '' : val)}
+                      value={selectValue}
+                      onValueChange={(val) => {
+                        if (val === 'none') {
+                          setResponsavel('')
+                        } else {
+                          setResponsavel(val)
+                        }
+                      }}
                     >
                       <SelectTrigger className="h-9 text-xs flex-1">
                         <SelectValue placeholder="Selecione o técnico responsável..." />
@@ -1801,14 +1940,18 @@ export default function ServiceOrderForm() {
 
             {/* CAMPO CONDICIONAL E OBRIGATÓRIO PARA TÉCNICO CONTRATADO */}
             {responsavel &&
-              employeesList.find(
-                (e) =>
-                  e.user === responsavel ||
-                  e.id === responsavel ||
-                  (responsavel &&
+              employeesList.find((e) => {
+                const cleanResp = responsavel.startsWith('emp:')
+                  ? responsavel.replace('emp:', '')
+                  : responsavel
+                return (
+                  e.user === cleanResp ||
+                  e.id === cleanResp ||
+                  (cleanResp &&
                     e.email &&
-                    e.email === usersList.find((u) => u.id === responsavel)?.email),
-              )?.tipo_contrato === 'Contratado' && (
+                    e.email === usersList.find((u) => u.id === cleanResp)?.email)
+                )
+              })?.tipo_contrato === 'Contratado' && (
                 <div className="md:col-span-3 p-3.5 bg-purple-50/60 border border-purple-200 rounded-lg space-y-2">
                   <div className="flex items-center gap-2">
                     <Badge className="bg-purple-700 text-white text-[10px] font-bold">
@@ -3287,11 +3430,16 @@ export default function ServiceOrderForm() {
           }
         })}
         notes={notes}
-        responsavelNome={
-          usersList.find((u) => u.id === responsavel)?.name ||
-          employeesList.find((e) => e.user === responsavel || e.id === responsavel)?.nome ||
-          undefined
-        }
+        responsavelNome={(() => {
+          const cleanResp = responsavel?.startsWith('emp:')
+            ? responsavel.replace('emp:', '')
+            : responsavel
+          return (
+            usersList.find((u) => u.id === cleanResp)?.name ||
+            employeesList.find((e) => e.user === cleanResp || e.id === cleanResp)?.nome ||
+            undefined
+          )
+        })()}
         canSeePrices={canSeePrices}
       />
 
@@ -3339,8 +3487,17 @@ export default function ServiceOrderForm() {
         initialSignerName={
           activeSignerRole === 'cliente'
             ? assinaturaClienteNome || customers.find((c) => c.id === cliente)?.nome_razao || ''
-            : usersList.find((u) => u.id === responsavel)?.name ||
-              employeesList.find((e) => e.user === responsavel || e.id === responsavel)?.nome ||
+            : usersList.find(
+                (u) =>
+                  u.id ===
+                  (responsavel?.startsWith('emp:') ? responsavel.replace('emp:', '') : responsavel),
+              )?.name ||
+              employeesList.find((e) => {
+                const clean = responsavel?.startsWith('emp:')
+                  ? responsavel.replace('emp:', '')
+                  : responsavel
+                return e.user === clean || e.id === clean
+              })?.nome ||
               user?.name ||
               ''
         }
