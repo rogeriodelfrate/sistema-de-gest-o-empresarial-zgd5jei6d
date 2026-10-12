@@ -1,0 +1,464 @@
+import pb from '@/lib/pocketbase/client'
+import {
+  VehicleModel,
+  VehicleUsageLogModel,
+  VehicleRefuelingModel,
+  VehicleUsageLogType,
+  VehicleFuelType,
+} from '@/types/erp'
+import { sanitizeText } from '@/lib/pocketbase/payload'
+import { compressImageToJpegFile, dataURLtoFile } from '@/services/serviceOrderFiles'
+
+export interface CreateUsageLogInput {
+  veiculoId: string
+  usuarioId: string
+  tipoRegistro: VehicleUsageLogType
+  km: number
+  destino?: string
+  houveAvaria?: boolean
+  observacoesAvarias?: string
+  fotosAvariasFiles?: File[]
+  fotosAvariasDataUrls?: string[]
+  dataHora?: string
+}
+
+export interface CreateRefuelingInput {
+  veiculoId: string
+  usuarioId: string
+  km: number
+  tipoCombustivel: VehicleFuelType
+  valorTotal: number
+  litros: number
+  postoCombustivel?: string
+  observacoes?: string
+  fotoReciboFile?: File | null
+  fotoReciboDataUrl?: string | null
+  dataHora?: string
+}
+
+export interface CombinedTimelineItem {
+  id: string
+  source: 'usage' | 'refueling'
+  data_hora: string
+  veiculoId: string
+  veiculoPlaca: string
+  veiculoModelo: string
+  usuarioId: string
+  usuarioNome: string
+  km: number
+  // usage specific
+  tipo_registro?: VehicleUsageLogType
+  destino?: string
+  houve_avaria?: boolean
+  observacoes_avarias?: string
+  fotos_avarias?: string[]
+  // refueling specific
+  tipo_combustivel?: VehicleFuelType
+  valor_total?: number
+  litros?: number
+  posto_combustivel?: string
+  foto_recibo?: string
+  observacoes?: string
+  rawRecord: VehicleUsageLogModel | VehicleRefuelingModel
+}
+
+/**
+ * Retorna os veículos cadastrados
+ */
+export async function listVehicles(): Promise<VehicleModel[]> {
+  return pb.collection('vehicles').getFullList<VehicleModel>({
+    sort: 'placa',
+  })
+}
+
+/**
+ * Retorna os dados de um veículo
+ */
+export async function getVehicleById(vehicleId: string): Promise<VehicleModel> {
+  return pb.collection('vehicles').getOne<VehicleModel>(vehicleId)
+}
+
+/**
+ * Retorna o último km registrado de um veículo (seja no cadastro, nos trajetos ou nos abastecimentos)
+ */
+export async function getLatestVehicleKm(vehicleId: string): Promise<number> {
+  let highestKm = 0
+
+  try {
+    const v = await getVehicleById(vehicleId)
+    if (v.km_atual && v.km_atual > highestKm) {
+      highestKm = v.km_atual
+    }
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    const latestUsage = await pb
+      .collection('vehicle_usage_logs')
+      .getList<VehicleUsageLogModel>(1, 1, {
+        filter: `veiculo = "${vehicleId}"`,
+        sort: '-km',
+      })
+    if (latestUsage.items.length > 0 && latestUsage.items[0].km > highestKm) {
+      highestKm = latestUsage.items[0].km
+    }
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    const latestRefuel = await pb
+      .collection('vehicle_refuelings')
+      .getList<VehicleRefuelingModel>(1, 1, {
+        filter: `veiculo = "${vehicleId}"`,
+        sort: '-km',
+      })
+    if (latestRefuel.items.length > 0 && latestRefuel.items[0].km > highestKm) {
+      highestKm = latestRefuel.items[0].km
+    }
+  } catch {
+    /* ignore */
+  }
+
+  return highestKm
+}
+
+/**
+ * Cria um registro no diário de bordo (início, destino ou fim de trajeto)
+ * Valida se km >= km atual do veículo e atualiza o km_atual do veículo
+ */
+export async function createVehicleUsageLog(
+  input: CreateUsageLogInput,
+): Promise<VehicleUsageLogModel> {
+  if (!input.veiculoId) {
+    throw new Error('Veículo é obrigatório.')
+  }
+  if (!input.usuarioId) {
+    throw new Error('Usuário/funcionário responsável não identificado.')
+  }
+  if (input.km === undefined || input.km === null || isNaN(input.km)) {
+    throw new Error('Quilometragem (km) é obrigatória.')
+  }
+
+  // Validação: km informado deve ser >= km anterior registrado do veículo
+  const latestKm = await getLatestVehicleKm(input.veiculoId)
+  if (input.km < latestKm) {
+    throw new Error(
+      `O Km informado (${input.km} km) não pode ser menor que o último Km registrado do veículo (${latestKm} km).`,
+    )
+  }
+
+  // Prepara fotos como Files (se veio dataUrl, converte com compressão JPEG)
+  const filesToUpload: File[] = []
+  if (input.fotosAvariasFiles && input.fotosAvariasFiles.length > 0) {
+    for (const f of input.fotosAvariasFiles) {
+      try {
+        const compressed = await compressImageToJpegFile(f, f.name || `avaria_${Date.now()}.jpg`)
+        filesToUpload.push(compressed)
+      } catch {
+        filesToUpload.push(f)
+      }
+    }
+  }
+
+  if (input.fotosAvariasDataUrls && input.fotosAvariasDataUrls.length > 0) {
+    for (let i = 0; i < input.fotosAvariasDataUrls.length; i++) {
+      const du = input.fotosAvariasDataUrls[i]
+      if (du.startsWith('data:')) {
+        try {
+          const compressed = await compressImageToJpegFile(du, `avaria_${Date.now()}_${i + 1}.jpg`)
+          filesToUpload.push(compressed)
+        } catch {
+          const directFile = dataURLtoFile(du, `avaria_${Date.now()}_${i + 1}.jpg`)
+          if (directFile) filesToUpload.push(directFile)
+        }
+      }
+    }
+  }
+
+  const dataHoraISO = input.dataHora
+    ? new Date(input.dataHora).toISOString()
+    : new Date().toISOString()
+
+  // Constrói FormData para envio com arquivos reais
+  const fd = new FormData()
+  fd.append('veiculo', input.veiculoId)
+  fd.append('usuario', input.usuarioId)
+  fd.append('tipo_registro', input.tipoRegistro)
+  fd.append('km', String(input.km))
+  if (input.destino) {
+    fd.append('destino', sanitizeText(input.destino) || '')
+  }
+  fd.append('houve_avaria', input.houveAvaria ? 'true' : 'false')
+  if (input.observacoesAvarias) {
+    fd.append('observacoes_avarias', sanitizeText(input.observacoesAvarias) || '')
+  }
+  fd.append('data_hora', dataHoraISO)
+
+  for (const file of filesToUpload) {
+    fd.append('fotos_avarias', file)
+  }
+
+  const created = await pb.collection('vehicle_usage_logs').create<VehicleUsageLogModel>(fd, {
+    expand: 'veiculo,usuario',
+  })
+
+  // Atualiza km_atual do veículo e altera status se início ou fim
+  try {
+    const updatePayload: Record<string, any> = {
+      km_atual: input.km,
+    }
+    if (input.tipoRegistro === 'Início de Trajeto') {
+      updatePayload.status = 'Em Uso'
+    } else if (input.tipoRegistro === 'Fim de Trajeto') {
+      updatePayload.status = 'Disponível'
+    }
+    await pb.collection('vehicles').update(input.veiculoId, updatePayload)
+  } catch (updErr) {
+    console.warn('Falha ao atualizar km/status do veículo (não-bloqueante):', updErr)
+  }
+
+  return created
+}
+
+/**
+ * Cria um registro de abastecimento
+ * Valida km >= km anterior do veículo, faz upload da foto do recibo comprimida e atualiza km do veículo
+ */
+export async function createVehicleRefueling(
+  input: CreateRefuelingInput,
+): Promise<VehicleRefuelingModel> {
+  if (!input.veiculoId) {
+    throw new Error('Veículo é obrigatório.')
+  }
+  if (!input.usuarioId) {
+    throw new Error('Usuário/funcionário responsável não identificado.')
+  }
+  if (input.km === undefined || input.km === null || isNaN(input.km)) {
+    throw new Error('Km no abastecimento é obrigatório.')
+  }
+  if (!input.tipoCombustivel) {
+    throw new Error('Tipo de combustível é obrigatório.')
+  }
+  if (!input.valorTotal || input.valorTotal <= 0) {
+    throw new Error('Valor total do abastecimento (R$) é obrigatório e deve ser maior que zero.')
+  }
+  if (!input.litros || input.litros <= 0) {
+    throw new Error('Quantidade de litros abastecidos é obrigatória e deve ser maior que zero.')
+  }
+
+  // Validação: km informado deve ser >= km anterior registrado do veículo
+  const latestKm = await getLatestVehicleKm(input.veiculoId)
+  if (input.km < latestKm) {
+    throw new Error(
+      `O Km informado (${input.km} km) não pode ser menor que o último Km registrado do veículo (${latestKm} km).`,
+    )
+  }
+
+  // Prepara foto do recibo
+  let reciboFile: File | null = null
+  if (input.fotoReciboFile) {
+    try {
+      reciboFile = await compressImageToJpegFile(
+        input.fotoReciboFile,
+        input.fotoReciboFile.name || `recibo_${Date.now()}.jpg`,
+      )
+    } catch {
+      reciboFile = input.fotoReciboFile
+    }
+  } else if (input.fotoReciboDataUrl && input.fotoReciboDataUrl.startsWith('data:')) {
+    try {
+      reciboFile = await compressImageToJpegFile(
+        input.fotoReciboDataUrl,
+        `recibo_${Date.now()}.jpg`,
+      )
+    } catch {
+      reciboFile = dataURLtoFile(input.fotoReciboDataUrl, `recibo_${Date.now()}.jpg`)
+    }
+  }
+
+  const dataHoraISO = input.dataHora
+    ? new Date(input.dataHora).toISOString()
+    : new Date().toISOString()
+
+  const fd = new FormData()
+  fd.append('veiculo', input.veiculoId)
+  fd.append('usuario', input.usuarioId)
+  fd.append('km', String(input.km))
+  fd.append('tipo_combustivel', input.tipoCombustivel)
+  fd.append('valor_total', String(input.valorTotal))
+  fd.append('litros', String(input.litros))
+  fd.append('data_hora', dataHoraISO)
+  if (input.postoCombustivel) {
+    fd.append('posto_combustivel', sanitizeText(input.postoCombustivel) || '')
+  }
+  if (input.observacoes) {
+    fd.append('observacoes', sanitizeText(input.observacoes) || '')
+  }
+  if (reciboFile) {
+    fd.append('foto_recibo', reciboFile)
+  }
+
+  const created = await pb.collection('vehicle_refuelings').create<VehicleRefuelingModel>(fd, {
+    expand: 'veiculo,usuario',
+  })
+
+  // Atualiza km_atual do veículo
+  try {
+    await pb.collection('vehicles').update(input.veiculoId, {
+      km_atual: input.km,
+    })
+  } catch (updErr) {
+    console.warn('Falha ao atualizar km do veículo após abastecimento:', updErr)
+  }
+
+  // Opcional integrado: também registra uma entrada em vehicle_expenses para manter relatórios financeiros alinhados
+  try {
+    const v = await getVehicleById(input.veiculoId)
+    await pb.collection('vehicle_expenses').create({
+      veiculo: input.veiculoId,
+      tipo: 'Combustível',
+      data: dataHoraISO.split('T')[0],
+      valor: input.valorTotal,
+      km_registro: input.km,
+      litros: input.litros,
+      descricao: `Abastecimento ${input.tipoCombustivel} (${input.litros}L) - ${v.placa}`,
+      fornecedor: input.postoCombustivel || 'Posto de Combustível',
+      motorista_responsavel: '',
+      observacoes: input.observacoes || '',
+    })
+  } catch (expErr) {
+    console.warn(
+      'Não foi possível espelhar abastecimento em vehicle_expenses (não-bloqueante):',
+      expErr,
+    )
+  }
+
+  return created
+}
+
+/**
+ * Busca histórico combinado de uso e abastecimento ordenado por data decrescente
+ */
+export async function listVehicleTimeline(options?: {
+  veiculoId?: string
+  usuarioId?: string
+}): Promise<CombinedTimelineItem[]> {
+  const usageFilters: string[] = []
+  const refuelFilters: string[] = []
+
+  if (options?.veiculoId) {
+    usageFilters.push(`veiculo = "${options.veiculoId}"`)
+    refuelFilters.push(`veiculo = "${options.veiculoId}"`)
+  }
+  if (options?.usuarioId) {
+    usageFilters.push(`usuario = "${options.usuarioId}"`)
+    refuelFilters.push(`usuario = "${options.usuarioId}"`)
+  }
+
+  const [usageList, refuelList] = await Promise.all([
+    pb.collection('vehicle_usage_logs').getFullList<VehicleUsageLogModel>({
+      filter: usageFilters.length > 0 ? usageFilters.join(' && ') : undefined,
+      sort: '-data_hora,-created',
+      expand: 'veiculo,usuario',
+    }),
+    pb.collection('vehicle_refuelings').getFullList<VehicleRefuelingModel>({
+      filter: refuelFilters.length > 0 ? refuelFilters.join(' && ') : undefined,
+      sort: '-data_hora,-created',
+      expand: 'veiculo,usuario',
+    }),
+  ])
+
+  const combined: CombinedTimelineItem[] = []
+
+  usageList.forEach((u) => {
+    combined.push({
+      id: u.id,
+      source: 'usage',
+      data_hora: u.data_hora || u.created,
+      veiculoId: u.veiculo,
+      veiculoPlaca: u.expand?.veiculo?.placa || '-',
+      veiculoModelo: u.expand?.veiculo?.marca_modelo || '',
+      usuarioId: u.usuario,
+      usuarioNome: u.expand?.usuario?.name || u.expand?.usuario?.email || 'Funcionário',
+      km: u.km,
+      tipo_registro: u.tipo_registro,
+      destino: u.destino,
+      houve_avaria: u.houve_avaria,
+      observacoes_avarias: u.observacoes_avarias,
+      fotos_avarias: u.fotos_avarias,
+      rawRecord: u,
+    })
+  })
+
+  refuelList.forEach((r) => {
+    combined.push({
+      id: r.id,
+      source: 'refueling',
+      data_hora: r.data_hora || r.created,
+      veiculoId: r.veiculo,
+      veiculoPlaca: r.expand?.veiculo?.placa || '-',
+      veiculoModelo: r.expand?.veiculo?.marca_modelo || '',
+      usuarioId: r.usuario,
+      usuarioNome: r.expand?.usuario?.name || r.expand?.usuario?.email || 'Funcionário',
+      km: r.km,
+      tipo_combustivel: r.tipo_combustivel,
+      valor_total: r.valor_total,
+      litros: r.litros,
+      posto_combustivel: r.posto_combustivel,
+      foto_recibo: r.foto_recibo,
+      observacoes: r.observacoes,
+      rawRecord: r,
+    })
+  })
+
+  // Ordena por data_hora decrescente
+  combined.sort((a, b) => new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime())
+
+  return combined
+}
+
+/**
+ * Exclui registro de uso do veículo (permitido apenas para Admin/Gestor)
+ */
+export async function deleteVehicleUsageLog(id: string): Promise<void> {
+  await pb.collection('vehicle_usage_logs').delete(id)
+}
+
+/**
+ * Exclui registro de abastecimento (permitido apenas para Admin/Gestor)
+ */
+export async function deleteVehicleRefueling(id: string): Promise<void> {
+  await pb.collection('vehicle_refuelings').delete(id)
+}
+
+/**
+ * Atualiza anotações de avarias ou km em caso de correção por Gestor/Admin
+ */
+export async function updateVehicleUsageLog(
+  id: string,
+  payload: Partial<VehicleUsageLogModel>,
+): Promise<VehicleUsageLogModel> {
+  return pb.collection('vehicle_usage_logs').update<VehicleUsageLogModel>(id, payload)
+}
+
+/**
+ * Resolve a URL exibível para fotos salvas nas coleções de frota
+ */
+export function resolveFleetFileUrl(
+  collectionName: 'vehicle_usage_logs' | 'vehicle_refuelings',
+  recordId: string,
+  filename: string,
+): string {
+  if (!filename) return ''
+  if (
+    filename.startsWith('http://') ||
+    filename.startsWith('https://') ||
+    filename.startsWith('data:')
+  ) {
+    return filename
+  }
+  const pbBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(/\/$/, '')
+  return `${pbBase}/api/files/${collectionName}/${recordId}/${filename}`
+}

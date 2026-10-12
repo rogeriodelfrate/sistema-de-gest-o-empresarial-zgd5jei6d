@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-153',
+    version: 'v0.0.153',
+    title:
+      'Controle de Frota Mobile: Diário de Bordo por Funcionário, Avarias com Fotos e Abastecimento com Recibo',
+    conclusion:
+      'Entrega oficial da versão v0.0.153 com o fluxo completo de Diário de Bordo e Controle de Uso da Frota RD para celular (PWA): 1) Migração PocketBase das coleções vehicle_usage_logs (trajetos, tipo de registro Início/Destino/Fim, km, destino, relato de avarias e fotos de avarias) e vehicle_refuelings (abastecimentos com km, combustível, valor, litros, posto e foto do recibo/cupom); 2) Fluxo mobile do condutor: botões de ação rápida para "Iniciar Trajeto" com km inicial e relato de avarias ao assumir o veículo; "Registrar Chegada/Destino" com atualização de km em paradas; "Finalizar Trajeto" com pergunta "Alguma nova avaria?" (se não, pede apenas km final; se sim, abre descrição e fotos com câmera ao vivo ou galeria); e "Abastecer" com km, litros, valor R$ e foto obrigatória do recibo; 3) Validações rigorosas de odômetro (km >= km anterior registrado do veículo) com mensagens claras de erro; 4) Linha do tempo cronológica com visualizador de imagens e permissões granulares de exclusão restritas à gestão.',
+    date: '2026-10-23',
+    category: 'Controle de Frota & Mobile',
+  },
+  {
     id: 'v0-0-151',
     version: 'v0.0.151',
     title:
@@ -605,4 +615,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '23 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.151'
+export const CURRENT_BUILD_VERSION = 'v0.0.153'

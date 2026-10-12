@@ -159,6 +159,43 @@ export interface VehicleModel extends RecordModel {
   observacoes?: string
 }
 
+export type VehicleUsageLogType = 'Início de Trajeto' | 'Chegada a Destino' | 'Fim de Trajeto'
+
+export interface VehicleUsageLogModel extends RecordModel {
+  veiculo: string
+  usuario: string
+  tipo_registro: VehicleUsageLogType
+  km: number
+  destino?: string
+  houve_avaria?: boolean
+  observacoes_avarias?: string
+  fotos_avarias?: string[]
+  data_hora: string
+  expand?: {
+    veiculo?: VehicleModel
+    usuario?: { id: string; name?: string; email: string; avatar?: string }
+  }
+}
+
+export type VehicleFuelType = 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Outro'
+
+export interface VehicleRefuelingModel extends RecordModel {
+  veiculo: string
+  usuario: string
+  km: number
+  tipo_combustivel: VehicleFuelType
+  valor_total: number
+  litros: number
+  foto_recibo?: string
+  data_hora: string
+  posto_combustivel?: string
+  observacoes?: string
+  expand?: {
+    veiculo?: VehicleModel
+    usuario?: { id: string; name?: string; email: string; avatar?: string }
+  }
+}
+
 export interface VehicleExpenseModel extends RecordModel {
   veiculo: string
   tipo:

@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react'
 import pb from '@/lib/pocketbase/client'
-import { VehicleModel, VehicleExpenseModel } from '@/types/erp'
+import { VehicleModel, VehicleExpenseModel, VehicleUsageLogType } from '@/types/erp'
 import { formatCurrency, formatDate } from '@/lib/formatters'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -22,21 +22,57 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, Car, Fuel, Wrench, AlertTriangle, Gauge, DollarSign } from 'lucide-react'
+import {
+  Plus,
+  Car,
+  Fuel,
+  Wrench,
+  AlertTriangle,
+  Play,
+  Navigation,
+  CheckCircle2,
+  History,
+  RotateCcw,
+} from 'lucide-react'
+import { useAuth } from '@/contexts/AuthContext'
+import {
+  listVehicles,
+  listVehicleTimeline,
+  CombinedTimelineItem,
+} from '@/services/vehicleFleetService'
+import VehicleUsageLogDialog from '@/components/fleet/VehicleUsageLogDialog'
+import VehicleRefuelingDialog from '@/components/fleet/VehicleRefuelingDialog'
+import VehicleTimelineView from '@/components/fleet/VehicleTimelineView'
 
 export default function FleetModule() {
+  const { user, role, isAdmin, isGestor, hasRole } = useAuth()
+  const { toast } = useToast()
+
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
   const [expenses, setExpenses] = useState<VehicleExpenseModel[]>([])
+  const [timeline, setTimeline] = useState<CombinedTimelineItem[]>([])
   const [loading, setLoading] = useState(true)
 
-  // Dialogs
+  // Filtros
+  const [activeTab, setActiveTab] = useState<'diario' | 'veiculos' | 'despesas'>('diario')
+  const [selectedVehicleFilter, setSelectedVehicleFilter] = useState<string>('todos')
+
+  // Modais do Diário de Bordo (fluxo do funcionário)
+  const [usageDialogOpen, setUsageDialogOpen] = useState(false)
+  const [usageDialogType, setUsageDialogType] = useState<VehicleUsageLogType>('Início de Trajeto')
+  const [targetVehicleId, setTargetVehicleId] = useState<string>('')
+
+  // Modal de Abastecimento
+  const [refuelDialogOpen, setRefuelDialogOpen] = useState(false)
+
+  // Dialogs de Cadastro de Veículo e Despesas (gestão)
   const [vehicleDialogOpen, setVehicleDialogOpen] = useState(false)
   const [editingVehicle, setEditingVehicle] = useState<VehicleModel | null>(null)
-
   const [expenseDialogOpen, setExpenseDialogOpen] = useState(false)
-  const { toast } = useToast()
+
+  // Permissão de gestão (Admin, Gestor, Supervisor)
+  const canManage = isAdmin || isGestor || role === 'Admin' || hasRole('Supervisor')
 
   const [vehicleForm, setVehicleForm] = useState({
     placa: '',
@@ -65,15 +101,19 @@ export default function FleetModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [vRes, eRes] = await Promise.all([
-        pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa' }),
+      const [vRes, eRes, tRes] = await Promise.all([
+        listVehicles(),
         pb.collection('vehicle_expenses').getFullList<VehicleExpenseModel>({
           sort: '-data',
           expand: 'veiculo',
         }),
+        listVehicleTimeline(),
       ])
+
       setVehicles(vRes)
       setExpenses(eRes)
+      setTimeline(tRes)
+
       if (vRes.length > 0 && !expenseForm.veiculo) {
         setExpenseForm((prev) => ({ ...prev, veiculo: vRes[0].id }))
       }
@@ -88,6 +128,23 @@ export default function FleetModule() {
   useEffect(() => {
     loadData()
   }, [])
+
+  // Abertura rápida do formulário de Trajeto para o funcionário
+  const handleOpenUsageDialog = (tipo: VehicleUsageLogType, vehicleId?: string) => {
+    setUsageDialogType(tipo)
+    setTargetVehicleId(
+      vehicleId || (selectedVehicleFilter !== 'todos' ? selectedVehicleFilter : ''),
+    )
+    setUsageDialogOpen(true)
+  }
+
+  // Abertura do formulário de Abastecimento para o funcionário
+  const handleOpenRefuelDialog = (vehicleId?: string) => {
+    setTargetVehicleId(
+      vehicleId || (selectedVehicleFilter !== 'todos' ? selectedVehicleFilter : ''),
+    )
+    setRefuelDialogOpen(true)
+  }
 
   const handleOpenVehicleDialog = (v?: VehicleModel) => {
     if (v) {
@@ -108,7 +165,7 @@ export default function FleetModule() {
         placa: '',
         marca_modelo: '',
         tipo: 'Utilitário',
-        ano: 2023,
+        ano: new Date().getFullYear(),
         combustivel_padrao: 'Flex',
         km_atual: 0,
         status: 'Disponível',
@@ -157,7 +214,6 @@ export default function FleetModule() {
 
     try {
       await pb.collection('vehicle_expenses').create(expenseForm)
-      // Atualizar km do veículo se for maior
       if (expenseForm.km_registro > 0) {
         const currentV = vehicles.find((v) => v.id === expenseForm.veiculo)
         if (currentV && expenseForm.km_registro > (currentV.km_atual || 0)) {
@@ -181,102 +237,221 @@ export default function FleetModule() {
   const gastosManutencao = expenses
     .filter((e) => e.tipo?.includes('Manutenção'))
     .reduce((acc, it) => acc + it.valor, 0)
-  const gastosSinistros = expenses
-    .filter((e) => e.tipo?.includes('Sinistro'))
-    .reduce((acc, it) => acc + it.valor, 0)
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="space-y-5 max-w-7xl mx-auto pb-16">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <Car className="h-5 w-5 text-blue-900" /> Controle de Frota & Veículos (Item 19)
+            <Car className="h-6 w-6 text-blue-900" /> Diário de Bordo & Controle de Frota
           </h2>
           <p className="text-xs text-slate-500">
-            Cadastro de veículos da empresa, abastecimentos, manutenções preventivas/corretivas e
-            sinistros.
+            Registro de uso por funcionário, conferência de km inicial/final, relato de avarias com
+            fotos e comprovantes de abastecimento.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setExpenseDialogOpen(true)}
-            className="text-xs font-medium border-blue-900 text-blue-900 hover:bg-blue-50"
+            onClick={loadData}
+            className="text-xs h-9 border-slate-300"
+            title="Atualizar dados"
           >
-            <Fuel className="mr-1.5 h-3.5 w-3.5 text-blue-900" /> Registrar Despesa / Sinistro
+            <RotateCcw className="h-3.5 w-3.5 mr-1" /> Atualizar
           </Button>
-          <Button
-            size="sm"
-            onClick={() => handleOpenVehicleDialog()}
-            className="bg-blue-900 hover:bg-blue-950 text-white font-medium text-xs"
-          >
-            <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Veículo
-          </Button>
+
+          {canManage && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setExpenseDialogOpen(true)}
+                className="text-xs h-9 border-slate-300 hover:bg-slate-50"
+              >
+                <Wrench className="mr-1.5 h-3.5 w-3.5 text-blue-900" /> Manutenção / Outro
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => handleOpenVehicleDialog()}
+                className="bg-slate-900 hover:bg-slate-950 text-white font-medium text-xs h-9"
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Veículo
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="border-slate-200">
-          <CardContent className="p-4 flex items-center justify-between">
+      {/* PAINEL DE AÇÕES MOBILE-FIRST DO FUNCIONÁRIO (EXATAMENTE O FLUXO PEDIDO) */}
+      <Card className="border-blue-900/30 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white shadow-md overflow-hidden">
+        <CardContent className="p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Veículos na Frota</div>
-              <div className="text-2xl font-black text-slate-900">{vehicles.length}</div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-teal-300 block">
+                Operação em Campo • Mobile
+              </span>
+              <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                Diário de Bordo do Condutor
+              </h3>
+              <p className="text-xs text-blue-100/90 mt-0.5">
+                Olá, <strong>{user?.name || user?.email}</strong>. Registre suas ações ao assumir,
+                parar, abastecer ou devolver o veículo.
+              </p>
             </div>
-            <Car className="h-8 w-8 text-blue-900/30" />
+            <div className="flex items-center gap-2">
+              <Badge className="bg-teal-500/20 text-teal-300 border-teal-500/40 text-xs py-1 px-2.5">
+                {vehicles.filter((v) => v.status === 'Disponível').length} Veículos Disponíveis
+              </Badge>
+            </div>
+          </div>
+
+          {/* 4 Botões Principais de Ação — Grandes e Fáceis de tocar no celular */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 pt-1">
+            {/* 1. Iniciar Trajeto */}
+            <Button
+              type="button"
+              onClick={() => handleOpenUsageDialog('Início de Trajeto')}
+              className="h-auto py-3 px-3 sm:px-4 bg-blue-600 hover:bg-blue-500 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95"
+            >
+              <div className="p-2 rounded-lg bg-white/20 text-white">
+                <Play className="h-5 w-5 fill-white" />
+              </div>
+              <span className="text-xs sm:text-sm font-bold leading-tight">Iniciar Trajeto</span>
+              <span className="text-[10px] text-blue-100 font-normal leading-tight hidden sm:block">
+                Km inicial + avarias
+              </span>
+            </Button>
+
+            {/* 2. Registrar Chegada/Destino */}
+            <Button
+              type="button"
+              onClick={() => handleOpenUsageDialog('Chegada a Destino')}
+              className="h-auto py-3 px-3 sm:px-4 bg-amber-600 hover:bg-amber-500 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95"
+            >
+              <div className="p-2 rounded-lg bg-white/20 text-white">
+                <Navigation className="h-5 w-5" />
+              </div>
+              <span className="text-xs sm:text-sm font-bold leading-tight">Registrar Chegada</span>
+              <span className="text-[10px] text-amber-100 font-normal leading-tight hidden sm:block">
+                Atualizar km no destino
+              </span>
+            </Button>
+
+            {/* 3. Finalizar Trajeto */}
+            <Button
+              type="button"
+              onClick={() => handleOpenUsageDialog('Fim de Trajeto')}
+              className="h-auto py-3 px-3 sm:px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95"
+            >
+              <div className="p-2 rounded-lg bg-white/20 text-white">
+                <CheckCircle2 className="h-5 w-5" />
+              </div>
+              <span className="text-xs sm:text-sm font-bold leading-tight">Finalizar Trajeto</span>
+              <span className="text-[10px] text-emerald-100 font-normal leading-tight hidden sm:block">
+                Km final + novas avarias?
+              </span>
+            </Button>
+
+            {/* 4. Abastecer */}
+            <Button
+              type="button"
+              onClick={() => handleOpenRefuelDialog()}
+              className="h-auto py-3 px-3 sm:px-4 bg-gradient-to-r from-orange-600 to-amber-700 hover:from-orange-500 hover:to-amber-600 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95"
+            >
+              <div className="p-2 rounded-lg bg-white/20 text-white">
+                <Fuel className="h-5 w-5" />
+              </div>
+              <span className="text-xs sm:text-sm font-bold leading-tight">Abastecer</span>
+              <span className="text-[10px] text-orange-100 font-normal leading-tight hidden sm:block">
+                Km, R$, L e foto recibo
+              </span>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* KPI Cards Rápidos */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <Card className="border-slate-200">
+          <CardContent className="p-3.5 flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Frota Ativa</div>
+              <div className="text-xl font-black text-slate-900">{vehicles.length} veículos</div>
+            </div>
+            <Car className="h-7 w-7 text-blue-900/30" />
           </CardContent>
         </Card>
 
         <Card className="border-slate-200">
-          <CardContent className="p-4 flex items-center justify-between">
+          <CardContent className="p-3.5 flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Registros no Diário</div>
+              <div className="text-xl font-black text-slate-900">{timeline.length}</div>
+            </div>
+            <History className="h-7 w-7 text-indigo-600/30" />
+          </CardContent>
+        </Card>
+
+        <Card className="border-slate-200">
+          <CardContent className="p-3.5 flex items-center justify-between">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Gasto Combustível</div>
-              <div className="text-xl font-bold text-slate-900">
+              <div className="text-lg font-bold text-slate-900">
                 {formatCurrency(gastosCombustivel)}
               </div>
             </div>
-            <Fuel className="h-8 w-8 text-amber-600/30" />
+            <Fuel className="h-7 w-7 text-amber-600/30" />
           </CardContent>
         </Card>
 
         <Card className="border-slate-200">
-          <CardContent className="p-4 flex items-center justify-between">
+          <CardContent className="p-3.5 flex items-center justify-between">
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Manutenções</div>
-              <div className="text-xl font-bold text-slate-900">
-                {formatCurrency(gastosManutencao)}
-              </div>
+              <div className="text-[11px] font-medium text-slate-500">Manutenções / Total</div>
+              <div className="text-lg font-bold text-slate-900">{formatCurrency(totalGastos)}</div>
             </div>
-            <Wrench className="h-8 w-8 text-blue-600/30" />
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-200">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Sinistros / Total Frota</div>
-              <div className="text-xl font-bold text-slate-900">{formatCurrency(totalGastos)}</div>
-            </div>
-            <DollarSign className="h-8 w-8 text-emerald-600/30" />
+            <Wrench className="h-7 w-7 text-slate-600/30" />
           </CardContent>
         </Card>
       </div>
 
-      <Tabs defaultValue="veiculos" className="w-full">
-        <TabsList className="bg-slate-100 p-1">
-          <TabsTrigger value="veiculos" className="text-xs">
-            Veículos ({vehicles.length})
+      {/* Abas de Navegação */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(val: any) => setActiveTab(val)}
+        className="w-full space-y-4"
+      >
+        <TabsList className="bg-slate-100 p-1 w-full sm:w-auto flex">
+          <TabsTrigger value="diario" className="text-xs flex-1 sm:flex-none">
+            <History className="h-3.5 w-3.5 mr-1" /> Diário de Bordo ({timeline.length})
           </TabsTrigger>
-          <TabsTrigger value="despesas" className="text-xs">
-            Despesas & Sinistros ({expenses.length})
+          <TabsTrigger value="veiculos" className="text-xs flex-1 sm:flex-none">
+            <Car className="h-3.5 w-3.5 mr-1" /> Veículos da Frota ({vehicles.length})
+          </TabsTrigger>
+          <TabsTrigger value="despesas" className="text-xs flex-1 sm:flex-none">
+            <Fuel className="h-3.5 w-3.5 mr-1" /> Gastos Gerais ({expenses.length})
           </TabsTrigger>
         </TabsList>
 
-        {/* TAB VEÍCULOS */}
-        <TabsContent value="veiculos" className="pt-4">
-          <Card className="border-slate-200 shadow-sm">
+        {/* TAB 1: DIÁRIO DE BORDO & HISTÓRICO DE USO */}
+        <TabsContent value="diario">
+          <VehicleTimelineView
+            timeline={timeline}
+            vehicles={vehicles}
+            selectedVehicleId={selectedVehicleFilter}
+            onSelectVehicleId={setSelectedVehicleFilter}
+            onRefresh={loadData}
+            canManage={canManage}
+            currentUserId={user?.id}
+          />
+        </TabsContent>
+
+        {/* TAB 2: VEÍCULOS */}
+        <TabsContent value="veiculos" className="pt-1">
+          <Card className="border-slate-200 shadow-xs">
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
@@ -288,7 +463,7 @@ export default function FleetModule() {
                       <th className="px-4 py-3 text-right">Km Atual</th>
                       <th className="px-4 py-3 text-center">Combustível</th>
                       <th className="px-4 py-3 text-center">Status</th>
-                      <th className="px-4 py-3 text-right">Ações</th>
+                      <th className="px-4 py-3 text-right">Ações Rápidas</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -323,14 +498,36 @@ export default function FleetModule() {
                           </Badge>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleOpenVehicleDialog(v)}
-                            className="text-xs text-blue-900 hover:text-blue-950 font-medium"
-                          >
-                            Editar
-                          </Button>
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleOpenUsageDialog('Início de Trajeto', v.id)}
+                              className="text-[11px] h-7 px-2 border-blue-200 text-blue-900 hover:bg-blue-50"
+                              title="Iniciar Trajeto com este veículo"
+                            >
+                              <Play className="h-3 w-3 mr-1" /> Usar
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleOpenRefuelDialog(v.id)}
+                              className="text-[11px] h-7 px-2 border-amber-200 text-amber-900 hover:bg-amber-50"
+                              title="Abastecer este veículo"
+                            >
+                              <Fuel className="h-3 w-3 mr-1" /> Abastecer
+                            </Button>
+                            {canManage && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleOpenVehicleDialog(v)}
+                                className="text-xs text-slate-600 hover:text-slate-900 h-7 px-2 font-medium"
+                              >
+                                Editar
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -341,9 +538,9 @@ export default function FleetModule() {
           </Card>
         </TabsContent>
 
-        {/* TAB DESPESAS */}
-        <TabsContent value="despesas" className="pt-4">
-          <Card className="border-slate-200 shadow-sm">
+        {/* TAB 3: GASTOS GERAIS */}
+        <TabsContent value="despesas" className="pt-1">
+          <Card className="border-slate-200 shadow-xs">
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
@@ -396,7 +593,7 @@ export default function FleetModule() {
                     {expenses.length === 0 && (
                       <tr>
                         <td colSpan={6} className="py-8 text-center text-slate-400">
-                          Nenhum registro de abastecimento ou manutenção ainda.
+                          Nenhum registro de gasto registrado ainda.
                         </td>
                       </tr>
                     )}
@@ -408,7 +605,32 @@ export default function FleetModule() {
         </TabsContent>
       </Tabs>
 
-      {/* Dialog Cadastro de Veículo */}
+      {/* DIALOG DE TRAJETO / DIÁRIO DE BORDO */}
+      {user?.id && (
+        <VehicleUsageLogDialog
+          open={usageDialogOpen}
+          onClose={() => setUsageDialogOpen(false)}
+          onSuccess={loadData}
+          defaultType={usageDialogType}
+          vehicles={vehicles}
+          userId={user.id}
+          selectedVehicleId={targetVehicleId}
+        />
+      )}
+
+      {/* DIALOG DE ABASTECIMENTO COM RECIBO */}
+      {user?.id && (
+        <VehicleRefuelingDialog
+          open={refuelDialogOpen}
+          onClose={() => setRefuelDialogOpen(false)}
+          onSuccess={loadData}
+          vehicles={vehicles}
+          userId={user.id}
+          selectedVehicleId={targetVehicleId}
+        />
+      )}
+
+      {/* DIALOG CADASTRO DE VEÍCULO (GESTOR) */}
       <Dialog open={vehicleDialogOpen} onOpenChange={setVehicleDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -470,7 +692,10 @@ export default function FleetModule() {
                   type="number"
                   value={vehicleForm.ano}
                   onChange={(e) =>
-                    setVehicleForm({ ...vehicleForm, ano: parseInt(e.target.value) || 2023 })
+                    setVehicleForm({
+                      ...vehicleForm,
+                      ano: parseInt(e.target.value, 10) || new Date().getFullYear(),
+                    })
                   }
                   className="h-9 text-xs"
                 />
@@ -482,7 +707,10 @@ export default function FleetModule() {
                   type="number"
                   value={vehicleForm.km_atual}
                   onChange={(e) =>
-                    setVehicleForm({ ...vehicleForm, km_atual: parseInt(e.target.value) || 0 })
+                    setVehicleForm({
+                      ...vehicleForm,
+                      km_atual: parseInt(e.target.value, 10) || 0,
+                    })
                   }
                   className="h-9 text-xs font-mono"
                 />
@@ -505,6 +733,7 @@ export default function FleetModule() {
                     <SelectItem value="Etanol">Etanol</SelectItem>
                     <SelectItem value="Diesel">Diesel</SelectItem>
                     <SelectItem value="Elétrico">Elétrico</SelectItem>
+                    <SelectItem value="GNV">GNV</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -527,7 +756,7 @@ export default function FleetModule() {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Registrar Despesa / Manutenção / Sinistro */}
+      {/* DIALOG REGISTRAR DESPESA / MANUTENÇÃO (GESTOR) */}
       <Dialog open={expenseDialogOpen} onOpenChange={setExpenseDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
@@ -595,7 +824,7 @@ export default function FleetModule() {
               <Input
                 value={expenseForm.descricao}
                 onChange={(e) => setExpenseForm({ ...expenseForm, descricao: e.target.value })}
-                placeholder="Ex: Troca de pastilhas de freio e óleo 5W30"
+                placeholder="Ex: Troca de óleo e filtro 5W30"
                 required
                 className="h-9 text-xs"
               />
@@ -610,7 +839,10 @@ export default function FleetModule() {
                   min="0.01"
                   value={expenseForm.valor || ''}
                   onChange={(e) =>
-                    setExpenseForm({ ...expenseForm, valor: parseFloat(e.target.value) || 0 })
+                    setExpenseForm({
+                      ...expenseForm,
+                      valor: parseFloat(e.target.value) || 0,
+                    })
                   }
                   placeholder="0,00"
                   required
@@ -624,7 +856,10 @@ export default function FleetModule() {
                   type="number"
                   value={expenseForm.km_registro || ''}
                   onChange={(e) =>
-                    setExpenseForm({ ...expenseForm, km_registro: parseInt(e.target.value) || 0 })
+                    setExpenseForm({
+                      ...expenseForm,
+                      km_registro: parseInt(e.target.value, 10) || 0,
+                    })
                   }
                   placeholder="Ex: 48500"
                   className="h-9 text-xs font-mono"
@@ -632,13 +867,16 @@ export default function FleetModule() {
               </div>
 
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">Litros (se fuel)</Label>
+                <Label className="text-xs font-semibold text-slate-700">Litros</Label>
                 <Input
                   type="number"
                   step="0.1"
                   value={expenseForm.litros || ''}
                   onChange={(e) =>
-                    setExpenseForm({ ...expenseForm, litros: parseFloat(e.target.value) || 0 })
+                    setExpenseForm({
+                      ...expenseForm,
+                      litros: parseFloat(e.target.value) || 0,
+                    })
                   }
                   placeholder="Litros"
                   className="h-9 text-xs"
@@ -653,7 +891,7 @@ export default function FleetModule() {
               <Input
                 value={expenseForm.fornecedor}
                 onChange={(e) => setExpenseForm({ ...expenseForm, fornecedor: e.target.value })}
-                placeholder="Ex: Posto Ipiranga Radial Leste"
+                placeholder="Ex: Oficina Mecânica Express"
                 className="h-9 text-xs"
               />
             </div>

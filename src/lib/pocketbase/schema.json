@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T01:10:52.407Z",
+  "generatedAt": "2026-10-12T01:48:27.232Z",
   "collections": [
     {
       "name": "users",
@@ -6329,6 +6329,190 @@
         "CREATE INDEX idx_pce_data ON project_cost_entries (data DESC)",
         "CREATE INDEX idx_pce_nf ON project_cost_entries (nota_fiscal)",
         "CREATE INDEX idx_pce_func ON project_cost_entries (funcionario)"
+      ]
+    },
+    {
+      "name": "vehicle_usage_logs",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "veiculo",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "vehicles"
+        },
+        {
+          "name": "usuario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "tipo_registro",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["Início de Trajeto", "Chegada a Destino", "Fim de Trajeto"]
+        },
+        {
+          "name": "km",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "destino",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "houve_avaria",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes_avarias",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fotos_avarias",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_hora",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_usage_veiculo ON vehicle_usage_logs (veiculo)",
+        "CREATE INDEX idx_usage_usuario ON vehicle_usage_logs (usuario)",
+        "CREATE INDEX idx_usage_data ON vehicle_usage_logs (data_hora)"
+      ]
+    },
+    {
+      "name": "vehicle_refuelings",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "veiculo",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "vehicles"
+        },
+        {
+          "name": "usuario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "km",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo_combustivel",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["Gasolina", "Etanol", "Diesel", "GNV", "Outro"]
+        },
+        {
+          "name": "valor_total",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "litros",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "foto_recibo",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_hora",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "posto_combustivel",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_refuel_veiculo ON vehicle_refuelings (veiculo)",
+        "CREATE INDEX idx_refuel_usuario ON vehicle_refuelings (usuario)",
+        "CREATE INDEX idx_refuel_data ON vehicle_refuelings (data_hora)"
       ]
     }
   ]
