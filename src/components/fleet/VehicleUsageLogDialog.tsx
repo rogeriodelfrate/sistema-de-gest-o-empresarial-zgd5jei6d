@@ -31,7 +31,9 @@ import {
   Gauge,
   Loader2,
 } from 'lucide-react'
-import { VehicleModel, VehicleUsageLogType } from '@/types/erp'
+import pb from '@/lib/pocketbase/client'
+import { VehicleModel, VehicleUsageLogType, ServiceOrderModel } from '@/types/erp'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   createVehicleUsageLog,
   getLatestVehicleKm,
@@ -92,12 +94,41 @@ export default function VehicleUsageLogDialog({
   const [cameraModalOpen, setCameraModalOpen] = useState(false)
   const galleryInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Carrega locais conhecidos ao montar
+  // Destino conhecido selecionado vs outro local
+  const [selectedLocationKey, setSelectedLocationKey] = useState<string>('outro')
+  const [destinoTextoLivre, setDestinoTextoLivre] = useState<string>('')
+
+  // Vínculo com Ordem de Serviço
+  const [vinculadaOs, setVinculadaOs] = useState<boolean>(false)
+  const [serviceOrders, setServiceOrders] = useState<ServiceOrderModel[]>([])
+  const [selectedOsId, setSelectedOsId] = useState<string>('')
+  const [loadingOs, setLoadingOs] = useState<boolean>(false)
+  const [osSearchQuery, setOsSearchQuery] = useState<string>('')
+
+  // Carrega locais conhecidos e Ordens de Serviço abertas/em andamento ao montar
   useEffect(() => {
     let isMounted = true
     fetchAllKnownLocations().then((locs) => {
       if (isMounted) setKnownLocations(locs)
     })
+
+    setLoadingOs(true)
+    pb.collection('service_orders')
+      .getFullList<ServiceOrderModel>({
+        filter: 'status != "Concluida" && status != "Cancelada"',
+        sort: '-numero',
+        expand: 'cliente',
+      })
+      .then((osList) => {
+        if (isMounted) setServiceOrders(osList)
+      })
+      .catch((err) => {
+        console.warn('Erro ao carregar Ordens de Serviço:', err)
+      })
+      .finally(() => {
+        if (isMounted) setLoadingOs(false)
+      })
+
     return () => {
       isMounted = false
     }
@@ -126,6 +157,11 @@ export default function VehicleUsageLogDialog({
 
       setVeiculoId(initialVehicle)
       setDestino('')
+      setSelectedLocationKey('outro')
+      setDestinoTextoLivre('')
+      setVinculadaOs(false)
+      setSelectedOsId('')
+      setOsSearchQuery('')
       setHouveAvaria(false)
       setObservacoesAvarias('')
       setFotosAvarias([])
@@ -266,6 +302,47 @@ export default function VehicleUsageLogDialog({
       return
     }
 
+    // Resolução do Destino (se selecionou endereço conhecido ou texto livre)
+    let finalDestinoNome = ''
+    let destinoTipo = ''
+    let destinoId = ''
+
+    if (selectedLocationKey && selectedLocationKey !== 'outro') {
+      const matchedLoc = knownLocations.find((l) => l.id === selectedLocationKey)
+      if (matchedLoc) {
+        finalDestinoNome = matchedLoc.label || matchedLoc.nome || 'Local Conhecido'
+        destinoTipo = matchedLoc.tipo || 'outro'
+        destinoId = matchedLoc.id
+      }
+    } else {
+      finalDestinoNome = destinoTextoLivre.trim() || destino.trim()
+      destinoTipo = 'outro'
+    }
+
+    // Se for Chegada a Destino, destino é obrigatório
+    if (tipoRegistro === 'Chegada a Destino' && !finalDestinoNome) {
+      toast({
+        title: 'Informe o destino',
+        description: 'Selecione um endereço cadastrado ou digite o local de chegada.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    // Se marcou vinculação com OS, valida seleção
+    if (vinculadaOs && !selectedOsId) {
+      toast({
+        title: 'Selecione a Ordem de Serviço',
+        description: 'Você indicou que a visita está vinculada a uma OS. Selecione o número da OS.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    const selectedOsObj = vinculadaOs
+      ? serviceOrders.find((so) => so.id === selectedOsId)
+      : undefined
+
     if (houveAvaria && !observacoesAvarias.trim()) {
       toast({
         title: 'Descreva a avaria',
@@ -293,7 +370,7 @@ export default function VehicleUsageLogDialog({
         usuarioId: userId,
         tipoRegistro,
         km: kmNumber,
-        destino: destino.trim() || undefined,
+        destino: finalDestinoNome || undefined,
         houveAvaria,
         observacoesAvarias: observacoesAvarias.trim() || undefined,
         fotosAvariasDataUrls: fotosAvarias,
@@ -302,6 +379,11 @@ export default function VehicleUsageLogDialog({
         localizacaoPrecisao: finalGeo?.accuracy,
         semGeolocalizacao: finalGeo?.withoutGeo ?? true,
         localizacaoTexto: finalGeo?.addressText,
+        destinoConhecidoTipo: destinoTipo,
+        destinoConhecidoId: destinoId,
+        destinoTexto: destinoTextoLivre.trim() || undefined,
+        osVinculadaId: vinculadaOs ? selectedOsId || undefined : undefined,
+        osNumero: selectedOsObj?.numero || undefined,
       })
 
       toast({
@@ -550,20 +632,207 @@ export default function VehicleUsageLogDialog({
               )}
             </div>
 
-            {/* Destino / Cliente / Local (especialmente útil para Chegada ou Início) */}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">
-                {tipoRegistro === 'Chegada a Destino'
-                  ? 'Local / Destino Atual (Obrigatório)'
-                  : 'Destino Previsto / Cliente (Opcional)'}
-              </Label>
-              <Input
-                value={destino}
-                onChange={(e) => setDestino(e.target.value)}
-                placeholder="Ex: Cliente Alpha, Av. Paulista 1000 ou Base Operacional"
-                className="h-10 text-xs"
-                required={tipoRegistro === 'Chegada a Destino'}
-              />
+            {/* Destino / Endereços Cadastrados (Clientes, Obras, Fornecedores, Residências de Funcionários, Sede da Empresa) */}
+            <div className="space-y-2 p-3 bg-amber-50/50 border border-amber-200/80 rounded-xl">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                  <Navigation className="h-3.5 w-3.5 text-amber-700" />
+                  {tipoRegistro === 'Chegada a Destino'
+                    ? 'Destino / Endereço da Visita *'
+                    : 'Destino Previsto (Opcional)'}
+                </Label>
+                <span className="text-[10px] text-amber-900/70 font-medium">
+                  {knownLocations.length} locais cadastrados
+                </span>
+              </div>
+
+              {/* Seletor de Endereço Conhecido */}
+              <div className="space-y-1">
+                <Select
+                  value={selectedLocationKey}
+                  onValueChange={(val) => {
+                    setSelectedLocationKey(val)
+                    if (val !== 'outro') {
+                      const found = knownLocations.find((l) => l.id === val)
+                      if (found) {
+                        setDestino(found.label || found.nome || '')
+                      }
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-10 text-xs bg-white border-amber-300">
+                    <SelectValue placeholder="Selecione um endereço cadastrado..." />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-64">
+                    <SelectItem value="outro" className="text-xs font-semibold text-amber-900">
+                      ✍️ Outro local (digitar endereço manualmente)
+                    </SelectItem>
+
+                    {/* Agrupamento: Sede da Empresa */}
+                    {knownLocations
+                      .filter((l) => l.tipo === 'empresa')
+                      .map((l) => (
+                        <SelectItem key={l.id} value={l.id} className="text-xs">
+                          🏢 {l.label}
+                        </SelectItem>
+                      ))}
+
+                    {/* Agrupamento: Clientes e Obras/Unidades */}
+                    {knownLocations
+                      .filter((l) => l.tipo === 'cliente')
+                      .map((l) => (
+                        <SelectItem key={l.id} value={l.id} className="text-xs">
+                          🏪 {l.label}
+                        </SelectItem>
+                      ))}
+
+                    {/* Agrupamento: Fornecedores */}
+                    {knownLocations
+                      .filter((l) => l.tipo === 'fornecedor')
+                      .map((l) => (
+                        <SelectItem key={l.id} value={l.id} className="text-xs">
+                          🏭 {l.label}
+                        </SelectItem>
+                      ))}
+
+                    {/* Agrupamento: Residência de Colaboradores */}
+                    {knownLocations
+                      .filter((l) => l.tipo === 'residencia_funcionario' || l.tipo === 'residencia')
+                      .map((l) => (
+                        <SelectItem key={l.id} value={l.id} className="text-xs">
+                          🏠 {l.label}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Campo livre exibido quando "Outro local" for a opção ou se o usuário quiser detalhar */}
+              {selectedLocationKey === 'outro' && (
+                <div className="space-y-1 animate-in fade-in">
+                  <Label className="text-[11px] font-semibold text-slate-700">
+                    Digite o nome do local ou endereço livre *
+                  </Label>
+                  <Input
+                    value={destinoTextoLivre}
+                    onChange={(e) => {
+                      setDestinoTextoLivre(e.target.value)
+                      setDestino(e.target.value)
+                    }}
+                    placeholder="Ex: Av. Paulista 1000, Obra do Metrô, Cartório central..."
+                    className="h-10 text-xs bg-white"
+                    required={tipoRegistro === 'Chegada a Destino'}
+                  />
+                </div>
+              )}
+
+              {/* Se selecionou um endereço conhecido, exibe detalhe do logradouro */}
+              {selectedLocationKey !== 'outro' && (
+                <div className="text-[11px] text-slate-600 bg-white/80 p-2 rounded-md border border-amber-200">
+                  <span className="font-semibold text-slate-800">Endereço: </span>
+                  {knownLocations.find((l) => l.id === selectedLocationKey)?.enderecoTexto ||
+                    'Coordenadas cadastradas no sistema'}
+                </div>
+              )}
+            </div>
+
+            {/* Vínculo com Ordem de Serviço (OS) & Custo de Deslocamento */}
+            <div className="p-3 bg-indigo-50/60 border border-indigo-200/80 rounded-xl space-y-2.5">
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="vinculo-os-check"
+                  checked={vinculadaOs}
+                  onCheckedChange={(checked) => {
+                    const val = Boolean(checked)
+                    setVinculadaOs(val)
+                    if (!val) {
+                      setSelectedOsId('')
+                      setOsSearchQuery('')
+                    }
+                  }}
+                  className="data-[state=checked]:bg-indigo-700 border-indigo-400"
+                />
+                <Label
+                  htmlFor="vinculo-os-check"
+                  className="text-xs font-bold text-indigo-950 cursor-pointer flex items-center gap-1.5"
+                >
+                  Esta visita / chegada está vinculada a uma Ordem de Serviço (OS)?
+                </Label>
+              </div>
+
+              {vinculadaOs && (
+                <div className="space-y-2 pt-1 border-t border-indigo-200/70 animate-in fade-in">
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold text-indigo-900">
+                      Selecione o Número da OS *
+                    </Label>
+
+                    {/* Filtro rápido / busca da OS se houver muitas */}
+                    {serviceOrders.length > 5 && (
+                      <Input
+                        type="text"
+                        placeholder="Buscar por número, cliente ou serviço..."
+                        value={osSearchQuery}
+                        onChange={(e) => setOsSearchQuery(e.target.value)}
+                        className="h-8 text-[11px] bg-white mb-1.5"
+                      />
+                    )}
+
+                    <Select value={selectedOsId} onValueChange={setSelectedOsId}>
+                      <SelectTrigger className="h-10 text-xs bg-white border-indigo-300">
+                        <SelectValue placeholder="Selecione a Ordem de Serviço..." />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-56">
+                        {serviceOrders
+                          .filter((so) => {
+                            if (!osSearchQuery.trim()) return true
+                            const q = osSearchQuery.toLowerCase()
+                            const num = (so.numero || '').toLowerCase()
+                            const desc = (so.descricao || '').toLowerCase()
+                            const cli = (
+                              so.expand?.cliente?.nome_fantasia ||
+                              so.expand?.cliente?.nome_razao ||
+                              ''
+                            ).toLowerCase()
+                            return num.includes(q) || desc.includes(q) || cli.includes(q)
+                          })
+                          .map((so) => (
+                            <SelectItem key={so.id} value={so.id} className="text-xs">
+                              <span className="font-mono font-bold text-indigo-900">
+                                {so.numero}
+                              </span>
+                              {' — '}
+                              <span className="font-medium text-slate-800">
+                                {so.expand?.cliente?.nome_fantasia ||
+                                  so.expand?.cliente?.nome_razao ||
+                                  'Cliente'}
+                              </span>
+                              {so.descricao && (
+                                <span className="text-slate-500">
+                                  {' '}
+                                  ({so.descricao.slice(0, 30)})
+                                </span>
+                              )}
+                            </SelectItem>
+                          ))}
+                        {serviceOrders.length === 0 && (
+                          <div className="p-2 text-xs text-slate-500 text-center">
+                            {loadingOs
+                              ? 'Carregando OSs...'
+                              : 'Nenhuma OS aberta ou em andamento encontrada.'}
+                          </div>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <p className="text-[10px] text-indigo-900/80 leading-relaxed bg-white/70 p-2 rounded-md border border-indigo-100">
+                    💡 <strong>Custo de Deslocamento:</strong> Ao vincular a OS, o deslocamento será
+                    computado automaticamente no custo do projeto correspondente. Trajetos sem OS
+                    vinculada são contabilizados como custo operacional da frota.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Feedback Visual Imediato de Geolocalização (Cruzamento em Tempo Real) */}

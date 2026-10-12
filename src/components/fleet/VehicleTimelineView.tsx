@@ -27,6 +27,8 @@ import {
   Receipt,
   Eye,
   Filter,
+  Briefcase,
+  Layers,
 } from 'lucide-react'
 import {
   CombinedTimelineItem,
@@ -358,13 +360,73 @@ export default function VehicleTimelineView({
                       )}
                     </div>
 
-                    {/* Detalhes de Destino (se houver) */}
-                    {item.destino && (
-                      <div className="text-xs text-slate-700 flex items-start gap-1.5 bg-slate-50 p-2 rounded-md">
-                        <Navigation className="h-3.5 w-3.5 text-slate-500 shrink-0 mt-0.5" />
-                        <div>
-                          <span className="font-semibold text-slate-800">Destino/Local:</span>{' '}
-                          {item.destino}
+                    {/* Detalhes de Destino Declarado e Vínculo com OS */}
+                    {isUsage && (item.destino || item.os_numero || item.os_vinculada) && (
+                      <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200/80 p-2.5 rounded-lg space-y-1.5">
+                        {item.destino && (
+                          <div className="flex items-start gap-1.5">
+                            <Navigation className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+                            <div>
+                              <span className="font-semibold text-slate-800">
+                                Destino Declarado:
+                              </span>{' '}
+                              <span className="text-slate-900 font-medium">{item.destino}</span>
+                              {item.destino_conhecido_tipo &&
+                                item.destino_conhecido_tipo !== 'outro' && (
+                                  <Badge
+                                    variant="outline"
+                                    className="ml-1.5 text-[10px] py-0 px-1 bg-amber-50 text-amber-800 border-amber-300"
+                                  >
+                                    {item.destino_conhecido_tipo === 'empresa'
+                                      ? 'Sede'
+                                      : item.destino_conhecido_tipo === 'cliente'
+                                        ? 'Cliente / Obra'
+                                        : item.destino_conhecido_tipo === 'fornecedor'
+                                          ? 'Fornecedor'
+                                          : 'Residência'}
+                                  </Badge>
+                                )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Vínculo com Ordem de Serviço e Custo de Deslocamento */}
+                        <div className="flex items-center justify-between flex-wrap gap-2 pt-1 border-t border-slate-200/60 text-[11px]">
+                          {item.os_numero || item.os_vinculada ? (
+                            <div className="flex items-center gap-1.5 text-indigo-900 font-medium">
+                              <Briefcase className="h-3.5 w-3.5 text-indigo-700" />
+                              <span>Vinculada à OS:</span>
+                              <strong className="font-mono bg-indigo-100 text-indigo-950 px-1.5 py-0.5 rounded">
+                                {item.os_numero || 'OS Vinculada'}
+                              </strong>
+                              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px]">
+                                Custo de Projeto
+                              </Badge>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1 text-slate-500">
+                              <Layers className="h-3.5 w-3.5 text-slate-400" />
+                              <span>Sem OS vinculada •</span>
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] bg-slate-100 text-slate-700"
+                              >
+                                Custo Operacional
+                              </Badge>
+                            </div>
+                          )}
+
+                          {item.km_rodado_segmento && item.km_rodado_segmento > 0 ? (
+                            <div className="font-mono text-slate-700">
+                              <span>Segmento: </span>
+                              <strong>{item.km_rodado_segmento} km</strong>
+                              {item.custo_deslocamento && item.custo_deslocamento > 0 ? (
+                                <span className="text-emerald-700 font-bold ml-1.5">
+                                  ({formatCurrency(item.custo_deslocamento)})
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
                         </div>
                       </div>
                     )}

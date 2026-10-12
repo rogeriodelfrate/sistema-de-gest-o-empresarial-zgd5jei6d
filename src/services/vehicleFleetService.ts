@@ -25,6 +25,11 @@ export interface CreateUsageLogInput {
   localizacaoPrecisao?: number
   semGeolocalizacao?: boolean
   localizacaoTexto?: string
+  destinoConhecidoTipo?: string
+  destinoConhecidoId?: string
+  destinoTexto?: string
+  osVinculadaId?: string
+  osNumero?: string
 }
 
 export interface CreateRefuelingInput {
@@ -69,7 +74,26 @@ export interface CombinedTimelineItem {
   posto_combustivel?: string
   foto_recibo?: string
   observacoes?: string
+  destino_conhecido_tipo?: string
+  destino_conhecido_id?: string
+  destino_texto?: string
+  os_vinculada?: string
+  os_numero?: string
+  km_rodado_segmento?: number
+  custo_deslocamento?: number
+  tipo_custo_deslocamento?: 'projeto' | 'operacional'
   rawRecord: VehicleUsageLogModel | VehicleRefuelingModel
+}
+
+export interface VehicleConsumptionStats {
+  veiculoId: string
+  mediaKmL: number | null // null se não houver dados suficientes
+  totalLitros: number
+  totalKmRodados: number
+  abastecimentosCount: number
+  custoTotalCombustivel: number
+  custoMedioPorLitro: number | null
+  custoEstimadoPorKm: number | null // R$/km baseado em (litros * precoMedio / km) ou custoTotal / totalKm
 }
 
 /**
@@ -400,14 +424,55 @@ export async function createVehicleUsageLog(
   if (input.localizacaoTexto) {
     fd.append('localizacao_texto', sanitizeText(input.localizacaoTexto) || '')
   }
+  if (input.destinoConhecidoTipo) {
+    fd.append('destino_conhecido_tipo', sanitizeText(input.destinoConhecidoTipo) || '')
+  }
+  if (input.destinoConhecidoId) {
+    fd.append('destino_conhecido_id', sanitizeText(input.destinoConhecidoId) || '')
+  }
+  if (input.destinoTexto) {
+    fd.append('destino_texto', sanitizeText(input.destinoTexto) || '')
+  }
+  if (input.osVinculadaId) {
+    fd.append('os_vinculada', sanitizeText(input.osVinculadaId) || '')
+  }
+  if (input.osNumero) {
+    fd.append('os_numero', sanitizeText(input.osNumero) || '')
+  }
+
+  // Segmento de deslocamento (km rodado desde o log imediatamente anterior deste veículo ou partida)
+  let kmSegmento = 0
+  if (latestKm > 0 && input.km > latestKm) {
+    kmSegmento = input.km - latestKm
+  }
+  if (kmSegmento > 0) {
+    fd.append('km_rodado_segmento', String(kmSegmento))
+  }
 
   for (const file of filesToUpload) {
     fd.append('fotos_avarias', file)
   }
 
   const created = await pb.collection('vehicle_usage_logs').create<VehicleUsageLogModel>(fd, {
-    expand: 'veiculo,usuario',
+    expand: 'veiculo,usuario,os_vinculada',
   })
+
+  // Computação e lançamento de custos de deslocamento (projeto vs operacional)
+  // Não bloqueia o salvamento em hipótese alguma
+  try {
+    await processMileageCostAllocation({
+      logRecord: created,
+      veiculoId: input.veiculoId,
+      usuarioId: input.usuarioId,
+      kmSegmento,
+      osVinculadaId: input.osVinculadaId,
+      osNumero: input.osNumero,
+      destinoNome: input.destino || input.destinoTexto || 'Destino',
+      dataHoraISO,
+    })
+  } catch (costErr) {
+    console.warn('Falha informativa ao processar alocação de custo de deslocamento:', costErr)
+  }
 
   // Atualiza km_atual do veículo e vincula/libera a sessão do usuário
   try {
@@ -607,6 +672,14 @@ export async function listVehicleTimeline(options?: {
       localizacao_precisao: u.localizacao_precisao,
       sem_geolocalizacao: u.sem_geolocalizacao,
       localizacao_texto: u.localizacao_texto,
+      destino_conhecido_tipo: u.destino_conhecido_tipo,
+      destino_conhecido_id: u.destino_conhecido_id,
+      destino_texto: u.destino_texto,
+      os_vinculada: u.os_vinculada,
+      os_numero: u.os_numero,
+      km_rodado_segmento: u.km_rodado_segmento,
+      custo_deslocamento: u.custo_deslocamento,
+      tipo_custo_deslocamento: u.tipo_custo_deslocamento,
       rawRecord: u,
     })
   })
@@ -680,4 +753,237 @@ export function resolveFleetFileUrl(
   }
   const pbBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(/\/$/, '')
   return `${pbBase}/api/files/${collectionName}/${recordId}/${filename}`
+}
+
+/**
+ * Calcula a média de consumo km/l e estatísticas de abastecimento para cada veículo.
+ * Critério:
+ * - Para cada abastecimento consecutivo (ordenado por km crescente):
+ *   deltaKm = km_atual - km_anterior
+ *   consumo = deltaKm / litros_do_abastecimento_atual
+ * - Veículos com menos de 2 abastecimentos válidos ou deltaKm <= 0 não têm histórico suficiente (retorna mediaKmL: null).
+ */
+export async function calculateVehiclesConsumption(
+  vehicleIds?: string[],
+): Promise<Map<string, VehicleConsumptionStats>> {
+  const statsMap = new Map<string, VehicleConsumptionStats>()
+
+  try {
+    const filter =
+      vehicleIds && vehicleIds.length > 0
+        ? vehicleIds.map((id) => `veiculo = "${id}"`).join(' || ')
+        : undefined
+
+    const refuelings = await pb
+      .collection('vehicle_refuelings')
+      .getFullList<VehicleRefuelingModel>({
+        filter,
+        sort: 'veiculo,km,data_hora',
+      })
+
+    // Agrupa por veículo
+    const byVehicle: Record<string, VehicleRefuelingModel[]> = {}
+    refuelings.forEach((r) => {
+      if (!byVehicle[r.veiculo]) byVehicle[r.veiculo] = []
+      byVehicle[r.veiculo].push(r)
+    })
+
+    // Para veículos especificados ou agrupados
+    const allIds = vehicleIds && vehicleIds.length > 0 ? vehicleIds : Object.keys(byVehicle)
+
+    for (const vId of allIds) {
+      const list = (byVehicle[vId] || []).filter((r) => r.litros > 0 && r.km > 0)
+      // Ordena por km ascendente
+      list.sort((a, b) => a.km - b.km)
+
+      let totalLitros = 0
+      let totalValor = 0
+      let totalKmRodados = 0
+      let kmLSum = 0
+      let pairsCount = 0
+
+      list.forEach((r) => {
+        totalLitros += r.litros || 0
+        totalValor += r.valor_total || 0
+      })
+
+      for (let i = 1; i < list.length; i++) {
+        const prev = list[i - 1]
+        const curr = list[i]
+        const deltaKm = curr.km - prev.km
+        if (deltaKm > 0 && curr.litros > 0) {
+          totalKmRodados += deltaKm
+          const kmL = deltaKm / curr.litros
+          // Proteção contra outliers/erros de digitação absurdos (ex: > 45 km/l ou < 1 km/l)
+          if (kmL >= 2 && kmL <= 40) {
+            kmLSum += kmL
+            pairsCount++
+          }
+        }
+      }
+
+      const mediaKmL = pairsCount > 0 ? Math.round((kmLSum / pairsCount) * 10) / 10 : null
+      const custoMedioPorLitro =
+        totalLitros > 0 ? Math.round((totalValor / totalLitros) * 100) / 100 : null
+
+      let custoEstimadoPorKm: number | null = null
+      if (mediaKmL && custoMedioPorLitro && mediaKmL > 0) {
+        custoEstimadoPorKm = Math.round((custoMedioPorLitro / mediaKmL) * 100) / 100
+      } else if (totalKmRodados > 0 && totalValor > 0) {
+        custoEstimadoPorKm = Math.round((totalValor / totalKmRodados) * 100) / 100
+      }
+
+      statsMap.set(vId, {
+        veiculoId: vId,
+        mediaKmL,
+        totalLitros: Math.round(totalLitros * 10) / 10,
+        totalKmRodados,
+        abastecimentosCount: list.length,
+        custoTotalCombustivel: totalValor,
+        custoMedioPorLitro,
+        custoEstimadoPorKm,
+      })
+    }
+  } catch (err) {
+    console.warn('Erro ao calcular média de consumo dos veículos:', err)
+  }
+
+  return statsMap
+}
+
+/**
+ * Computa o custo de deslocamento de um segmento de trajeto e lança no projeto ou como despesa operacional:
+ * - Se vinculado à OS:
+ *   Procura projeto vinculado à OS (ou à sua proposta).
+ *   Se encontrar projeto, lança em `project_cost_entries` com tipo 'outro_direto', categoria 'Deslocamento / Combustível'.
+ *   Grava no log de uso a referência para idempotência.
+ * - Se NÃO vinculado à OS:
+ *   Classificado como custo operacional (registrado no log com tipo_custo_deslocamento = 'operacional' e pode espelhar em despesas operacionais).
+ */
+export async function processMileageCostAllocation(params: {
+  logRecord: VehicleUsageLogModel
+  veiculoId: string
+  usuarioId: string
+  kmSegmento: number
+  osVinculadaId?: string
+  osNumero?: string
+  destinoNome: string
+  dataHoraISO: string
+}): Promise<{
+  custoCalculado: number
+  tipo: 'projeto' | 'operacional'
+  entryCreatedId?: string
+}> {
+  const {
+    logRecord,
+    veiculoId,
+    usuarioId,
+    kmSegmento,
+    osVinculadaId,
+    osNumero,
+    destinoNome,
+    dataHoraISO,
+  } = params
+
+  // Se já tiver lançamento registrado, evita duplicidade
+  if (logRecord.custo_lancamento_id) {
+    return {
+      custoCalculado: logRecord.custo_deslocamento || 0,
+      tipo: logRecord.tipo_custo_deslocamento || 'operacional',
+      entryCreatedId: logRecord.custo_lancamento_id,
+    }
+  }
+
+  // 1. Obter custo estimado por km do veículo
+  const statsMap = await calculateVehiclesConsumption([veiculoId])
+  const vStats = statsMap.get(veiculoId)
+
+  // Custo por km: se houver custoEstimadoPorKm calculável;
+  // senão fallback padrão defensável de mercado (R$ 0,75/km)
+  const custoPorKm =
+    vStats?.custoEstimadoPorKm && vStats.custoEstimadoPorKm > 0 ? vStats.custoEstimadoPorKm : 0.75
+
+  const valorCusto = kmSegmento > 0 ? Math.round(kmSegmento * custoPorKm * 100) / 100 : 0
+  const tipoCusto: 'projeto' | 'operacional' = osVinculadaId ? 'projeto' : 'operacional'
+
+  let createdEntryId = ''
+
+  // 2. Se for vinculado a OS, localiza o projeto correspondente
+  if (osVinculadaId) {
+    try {
+      let targetProjectId = ''
+      // (a) Busca projeto diretamente com ordem_servico = osVinculadaId
+      const directProjects = await pb.collection('projects').getList(1, 1, {
+        filter: `ordem_servico = "${osVinculadaId}"`,
+      })
+      if (directProjects.items.length > 0) {
+        targetProjectId = directProjects.items[0].id
+      } else {
+        // (b) Busca pela proposta da OS
+        const so = await pb.collection('service_orders').getOne(osVinculadaId)
+        if (so.proposta_origem) {
+          const propProjects = await pb.collection('projects').getList(1, 1, {
+            filter: `proposta = "${so.proposta_origem}"`,
+          })
+          if (propProjects.items.length > 0) {
+            targetProjectId = propProjects.items[0].id
+          }
+        }
+      }
+
+      // Se encontrou projeto, cria lançamento de custo do projeto
+      if (targetProjectId) {
+        // Idempotência: verifica se já existe lançamento idêntico
+        const existing = await pb.collection('project_cost_entries').getList(1, 1, {
+          filter: `projeto = "${targetProjectId}" && tipo = "outro_direto" && observacoes ~ "${logRecord.id}"`,
+        })
+
+        if (existing.items.length === 0) {
+          const soLabel = osNumero ? `OS ${osNumero}` : `OS`
+          const v = await pb
+            .collection('vehicles')
+            .getOne(veiculoId)
+            .catch(() => null)
+          const placaVeic = v?.placa || 'Veículo'
+
+          const entry = await pb.collection('project_cost_entries').create({
+            projeto: targetProjectId,
+            tipo: 'outro_direto',
+            descricao: `Deslocamento ${soLabel} — ${destinoNome} (${kmSegmento} km • ${placaVeic})`,
+            data: dataHoraISO.split('T')[0],
+            valor: valorCusto,
+            categoria: 'Deslocamento / Combustível',
+            registrado_por: usuarioId,
+            observacoes: `Origem: Diário de Bordo Frota (Log ID: ${logRecord.id}). Trajeto até ${destinoNome}. Quilometragem do segmento: ${kmSegmento} km. Custo estimado: R$ ${custoPorKm.toFixed(2)}/km.`,
+          })
+          createdEntryId = entry.id
+        } else {
+          createdEntryId = existing.items[0].id
+        }
+      }
+    } catch (projErr) {
+      console.warn(
+        'Não foi possível lançar custo de deslocamento no projeto (não-bloqueante):',
+        projErr,
+      )
+    }
+  }
+
+  // 3. Atualiza o log com o custo calculado e id do lançamento
+  try {
+    await pb.collection('vehicle_usage_logs').update(logRecord.id, {
+      km_rodado_segmento: kmSegmento,
+      custo_deslocamento: valorCusto,
+      tipo_custo_deslocamento: tipoCusto,
+      custo_lancamento_id: createdEntryId || '',
+    })
+  } catch (updErr) {
+    console.warn('Erro ao atualizar custo no vehicle_usage_logs:', updErr)
+  }
+
+  return {
+    custoCalculado: valorCusto,
+    tipo: tipoCusto,
+    entryCreatedId: createdEntryId,
+  }
 }

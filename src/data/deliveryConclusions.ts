@@ -627,6 +627,16 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
     category: 'Recursos Humanos & Estoque',
   },
   {
+    id: 'v0-0-168',
+    version: 'v0.0.168',
+    title:
+      'Controle de Frota: Média km/l, Seleção de Endereços Cadastrados e Apropriação de Custo de Deslocamento em OSs',
+    conclusion:
+      'Incrementado o módulo de Controle de Frota (Diário de Bordo): cálculo e exibição automática da média de consumo km/l por veículo no painel de frota a partir do histórico de abastecimentos consecutivos; seleção inteligente de endereços cadastrados no registro de chegada (sede, clientes, obras, fornecedores e residências de colaboradores) com opção para digitação livre; indicação opcional de visita vinculada a Ordem de Serviço com busca rápida; apropriação e rateio automático do custo de deslocamento do segmento no projeto da respectiva OS ou como custo operacional da frota; exibição das informações declaradas e custos na linha do tempo.',
+    date: '2026-10-15',
+    category: 'Frota & Projetos',
+  },
+  {
     id: 'v0-0-122',
     version: 'v0.0.122',
     title: 'Logotipo da Empresa no Cabeçalho do Espelho MTE da Marcação de Ponto',
@@ -692,4 +702,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '09 de março de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.167'
+export const CURRENT_BUILD_VERSION = 'v0.0.168'

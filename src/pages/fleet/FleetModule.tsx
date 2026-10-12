@@ -40,6 +40,8 @@ import {
   listVehicles,
   listVehicleTimeline,
   getUserActiveVehicleSession,
+  calculateVehiclesConsumption,
+  VehicleConsumptionStats,
   ActiveVehicleSession,
   CombinedTimelineItem,
 } from '@/services/vehicleFleetService'
@@ -55,6 +57,9 @@ export default function FleetModule() {
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
   const [expenses, setExpenses] = useState<VehicleExpenseModel[]>([])
   const [timeline, setTimeline] = useState<CombinedTimelineItem[]>([])
+  const [consumptionStats, setConsumptionStats] = useState<Map<string, VehicleConsumptionStats>>(
+    new Map(),
+  )
   const [activeSession, setActiveSession] = useState<ActiveVehicleSession | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -105,7 +110,7 @@ export default function FleetModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [vRes, eRes, tRes, sRes] = await Promise.all([
+      const [vRes, eRes, tRes, sRes, statsRes] = await Promise.all([
         listVehicles(),
         pb.collection('vehicle_expenses').getFullList<VehicleExpenseModel>({
           sort: '-data',
@@ -113,12 +118,14 @@ export default function FleetModule() {
         }),
         listVehicleTimeline(),
         user?.id ? getUserActiveVehicleSession(user.id) : Promise.resolve(null),
+        calculateVehiclesConsumption(),
       ])
 
       setVehicles(vRes)
       setExpenses(eRes)
       setTimeline(tRes)
       setActiveSession(sRes)
+      setConsumptionStats(statsRes)
 
       if (vRes.length > 0 && !expenseForm.veiculo) {
         setExpenseForm((prev) => ({ ...prev, veiculo: vRes[0].id }))
@@ -259,10 +266,22 @@ export default function FleetModule() {
   const totalGastos = expenses.reduce((acc, it) => acc + (it.valor || 0), 0)
   const gastosCombustivel = expenses
     .filter((e) => e.tipo === 'Combustível')
-    .reduce((acc, it) => acc + it.valor, 0)
+    .reduce((acc, it) => acc + (it.valor || 0), 0)
   const gastosManutencao = expenses
     .filter((e) => e.tipo?.includes('Manutenção'))
-    .reduce((acc, it) => acc + it.valor, 0)
+    .reduce((acc, it) => acc + (it.valor || 0), 0)
+
+  // Totalizadores de Deslocamento do Diário de Bordo
+  const logsComCusto = timeline.filter(
+    (i) => i.source === 'usage' && (i.km_rodado_segmento || i.custo_deslocamento),
+  )
+  const custoDeslocamentoProjetos = logsComCusto
+    .filter((i) => i.tipo_custo_deslocamento === 'projeto' || Boolean(i.os_vinculada))
+    .reduce((acc, it) => acc + (it.custo_deslocamento || 0), 0)
+  const custoDeslocamentoOperacional = logsComCusto
+    .filter((i) => i.tipo_custo_deslocamento !== 'projeto' && !i.os_vinculada)
+    .reduce((acc, it) => acc + (it.custo_deslocamento || 0), 0)
+  const totalKmSegmentos = logsComCusto.reduce((acc, it) => acc + (it.km_rodado_segmento || 0), 0)
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-16">
@@ -510,6 +529,9 @@ export default function FleetModule() {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Frota Ativa</div>
               <div className="text-xl font-black text-slate-900">{vehicles.length} veículos</div>
+              <div className="text-[10px] text-slate-500 mt-0.5">
+                {timeline.length} logs registrados
+              </div>
             </div>
             <Car className="h-7 w-7 text-blue-900/30" />
           </CardContent>
@@ -518,8 +540,15 @@ export default function FleetModule() {
         <Card className="border-slate-200">
           <CardContent className="p-3.5 flex items-center justify-between">
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Registros no Diário</div>
-              <div className="text-xl font-black text-slate-900">{timeline.length}</div>
+              <div className="text-[11px] font-medium text-slate-500">
+                Custo Desloc. Projetos (OS)
+              </div>
+              <div className="text-lg font-black text-indigo-900">
+                {formatCurrency(custoDeslocamentoProjetos)}
+              </div>
+              <div className="text-[10px] text-indigo-700 mt-0.5 font-medium">
+                Alocado em projetos de OS
+              </div>
             </div>
             <History className="h-7 w-7 text-indigo-600/30" />
           </CardContent>
@@ -528,9 +557,12 @@ export default function FleetModule() {
         <Card className="border-slate-200">
           <CardContent className="p-3.5 flex items-center justify-between">
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Gasto Combustível</div>
-              <div className="text-lg font-bold text-slate-900">
-                {formatCurrency(gastosCombustivel)}
+              <div className="text-[11px] font-medium text-slate-500">Deslocamento Operacional</div>
+              <div className="text-lg font-bold text-amber-900">
+                {formatCurrency(custoDeslocamentoOperacional)}
+              </div>
+              <div className="text-[10px] text-slate-500 mt-0.5">
+                {totalKmSegmentos} km apontados
               </div>
             </div>
             <Fuel className="h-7 w-7 text-amber-600/30" />
@@ -540,8 +572,13 @@ export default function FleetModule() {
         <Card className="border-slate-200">
           <CardContent className="p-3.5 flex items-center justify-between">
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Manutenções / Total</div>
-              <div className="text-lg font-bold text-slate-900">{formatCurrency(totalGastos)}</div>
+              <div className="text-[11px] font-medium text-slate-500">Combustível Total</div>
+              <div className="text-lg font-bold text-slate-900">
+                {formatCurrency(gastosCombustivel)}
+              </div>
+              <div className="text-[10px] text-slate-500 mt-0.5">
+                Geral despesas: {formatCurrency(totalGastos)}
+              </div>
             </div>
             <Wrench className="h-7 w-7 text-slate-600/30" />
           </CardContent>
@@ -592,6 +629,7 @@ export default function FleetModule() {
                       <th className="px-4 py-3">Tipo</th>
                       <th className="px-4 py-3 text-right">Km Atual</th>
                       <th className="px-4 py-3 text-center">Combustível</th>
+                      <th className="px-4 py-3 text-center">Média Consumo</th>
                       <th className="px-4 py-3 text-center">Status</th>
                       <th className="px-4 py-3 text-right">Ações Rápidas</th>
                     </tr>
@@ -613,6 +651,31 @@ export default function FleetModule() {
                         </td>
                         <td className="px-4 py-3 text-center text-slate-600">
                           {v.combustivel_padrao}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          {(() => {
+                            const stat = consumptionStats.get(v.id)
+                            if (stat && stat.mediaKmL !== null) {
+                              return (
+                                <div className="inline-flex flex-col items-center">
+                                  <Badge className="bg-emerald-100 text-emerald-900 border-emerald-300 font-mono font-bold text-[11px] px-2 py-0.5">
+                                    {stat.mediaKmL} km/l
+                                  </Badge>
+                                  <span className="text-[10px] text-slate-500 mt-0.5">
+                                    {stat.totalLitros}L acum. ({stat.abastecimentosCount} abst.)
+                                  </span>
+                                </div>
+                              )
+                            }
+                            return (
+                              <span
+                                className="text-slate-400 font-mono font-medium text-xs"
+                                title="Necessário ao menos 2 abastecimentos consecutivos para calcular km/l"
+                              >
+                                —
+                              </span>
+                            )
+                          })()}
                         </td>
                         <td className="px-4 py-3 text-center">
                           <div className="flex flex-col items-center gap-0.5">

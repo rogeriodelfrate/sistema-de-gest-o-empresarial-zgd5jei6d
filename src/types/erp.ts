@@ -212,9 +212,19 @@ export interface VehicleUsageLogModel extends RecordModel {
   localizacao_precisao?: number
   sem_geolocalizacao?: boolean
   localizacao_texto?: string
+  destino_conhecido_tipo?: string
+  destino_conhecido_id?: string
+  destino_texto?: string
+  os_vinculada?: string
+  os_numero?: string
+  km_rodado_segmento?: number
+  custo_deslocamento?: number
+  tipo_custo_deslocamento?: 'projeto' | 'operacional'
+  custo_lancamento_id?: string
   expand?: {
     veiculo?: VehicleModel
     usuario?: { id: string; name?: string; email: string; avatar?: string }
+    os_vinculada?: ServiceOrderModel
   }
 }
 
