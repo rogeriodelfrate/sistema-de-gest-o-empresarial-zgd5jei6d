@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-149',
+    version: 'v0.0.149',
+    title: 'Recomposição do Build e Sincronização Integral da Versão no Preview',
+    conclusion:
+      'Recomposição completa do build de produção e sincronização de todos os pontos de versão da aplicação (package.json, version.json, sw.js, sw-0.0.149.js, index.html, pwa-register e deliveryConclusions). Garante a entrega efetiva do bundle mais recente no servidor de preview (--preview.goskip.app) para acesso móvel via PWA com auto-recuperação de cache.',
+    date: '2026-10-23',
+    category: 'Infraestrutura & PWA',
+  },
+  {
     id: 'v0-0-148',
     version: 'v0.0.148',
     title: 'Upload de Arquivos na OS (Foto e Assinaturas) e Fim do Limite de 5000 Caracteres',
@@ -576,5 +585,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '19 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.148'
+export const LAST_DELIVERY_UPDATE = '23 de outubro de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.149'
