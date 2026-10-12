@@ -481,14 +481,18 @@ export const PublicLgpdChannelPage: React.FC = () => {
                       </span>
                     </div>
 
-                    {/* Aviso de Confidencialidade */}
+                    {/* Aviso de Confidencialidade e Encarregado */}
                     <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-start gap-2.5 text-xs text-slate-600">
                       <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      <div>
-                        <strong>Compromisso de Sigilo:</strong> As informações enviadas neste
-                        formulário serão utilizadas única e exclusivamente para o processamento e
-                        resposta à sua solicitação LGPD, sob a responsabilidade do Encarregado (DPO)
-                        da RD Engenharia e Segurança.
+                      <div className="space-y-1">
+                        <div>
+                          <strong>Compromisso de Sigilo:</strong> As informações enviadas neste
+                          formulário serão utilizadas única e exclusivamente para o processamento e
+                          resposta à sua solicitação LGPD, sob a responsabilidade do Encarregado
+                          (DPO) da RD Engenharia e Segurança:{' '}
+                          <strong>Rogério Delfrate Estevão de Almeida</strong> (
+                          <em>rogerio.delfrate@rd-engseg.com</em>).
+                        </div>
                       </div>
                     </div>
                   </CardContent>
@@ -642,10 +646,21 @@ export const PublicLgpdChannelPage: React.FC = () => {
       {/* Rodapé com DPO info */}
       <footer className="bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-500">
         <div className="max-w-4xl mx-auto px-4 space-y-2">
-          <p className="font-medium text-slate-700">
-            RD Engenharia e Segurança • Encarregado pelo Tratamento de Dados Pessoais (DPO):{' '}
-            <strong className="text-blue-700">dpo@rdseguranca.eng.br</strong>
-          </p>
+          <div className="inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 text-slate-700 font-medium">
+            <span>RD Engenharia e Segurança</span>
+            <span className="hidden sm:inline text-slate-300">•</span>
+            <span>
+              Encarregado pelo Tratamento de Dados Pessoais (DPO):{' '}
+              <strong className="text-slate-900">Rogério Delfrate Estevão de Almeida</strong>
+            </span>
+            <span className="hidden sm:inline text-slate-300">•</span>
+            <a
+              href="mailto:rogerio.delfrate@rd-engseg.com"
+              className="font-semibold text-blue-700 hover:text-blue-800 underline underline-offset-2"
+            >
+              rogerio.delfrate@rd-engseg.com
+            </a>
+          </div>
           <p className="text-[11px] text-slate-400">
             Atendimento em estrita observância à Lei Geral de Proteção de Dados Pessoais (Lei nº
             13.709/2018).

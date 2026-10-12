@@ -621,7 +621,7 @@ export default function SettingsPage() {
               </div>
             </CardHeader>
             <CardContent className="pt-5 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
                   <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                     <FileText className="h-4 w-4 text-blue-600" />
@@ -666,6 +666,27 @@ export default function SettingsPage() {
                         Acessar Gestão LGPD
                       </Button>
                     </Link>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 space-y-2">
+                  <h4 className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                    <ShieldCheck className="h-4 w-4 text-blue-700" />
+                    Encarregado de Dados (DPO)
+                  </h4>
+                  <div className="space-y-1 text-xs text-slate-700">
+                    <div className="font-semibold text-slate-900">
+                      Rogério Delfrate Estevão de Almeida
+                    </div>
+                    <a
+                      href="mailto:rogerio.delfrate@rd-engseg.com"
+                      className="text-blue-700 hover:underline block truncate font-mono text-[11px]"
+                    >
+                      rogerio.delfrate@rd-engseg.com
+                    </a>
+                    <span className="text-[11px] text-slate-500 block pt-1">
+                      Nomeado formalmente conforme Art. 41 da Lei nº 13.709/2018 (LGPD).
+                    </span>
                   </div>
                 </div>
               </div>

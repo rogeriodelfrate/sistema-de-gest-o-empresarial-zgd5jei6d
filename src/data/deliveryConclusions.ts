@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-181',
+    version: 'v0.0.181',
+    title:
+      'Identificação Oficial do Encarregado LGPD (DPO) e Publicação da Política de Privacidade v1.1',
+    conclusion:
+      'Entrega oficial da v0.0.181 atualizando a identificação formal do Encarregado de Dados (DPO) nomeado da RD Engenharia e Segurança em todo o sistema: 1) Migração 1741500020_seed_privacy_policy_v1_1.js: publicação da Política de Privacidade v1.1 vigente com desativação graciosa da v1.0 e preservação integral do histórico de aceites anteriores dos colaboradores; 2) Nomeação formal do Encarregado Rogério Delfrate Estevão de Almeida e e-mail institucional oficial rogerio.delfrate@rd-engseg.com inseridos na cláusula 7 do termo, contato_dpo da collection privacy_policies, rodapé do canal público (/lgpd), cabeçalho da esteira de gestão (/lgpd-gestao) e card dedicado em Configurações > LGPD & Privacidade; 3) Reativação automática da exigência de novo consentimento formal (PrivacyAcceptanceModal) no próximo login de cada funcionário, conforme regras de compliance LGPD (Art. 8º e 41 da Lei 13.709/2018); 4) Sincronização completa de versão v0.0.181 em todo o ecossistema PWA, Service Worker, auto-cura e recomposição de cache.',
+    date: '2026-10-12',
+    category: 'LGPD & Governança',
+  },
+  {
     id: 'v0-0-180',
     version: 'v0.0.180',
     title:
@@ -779,4 +789,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '12 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.180'
+export const CURRENT_BUILD_VERSION = 'v0.0.181'

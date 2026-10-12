@@ -246,7 +246,15 @@ export const LgpdManagementPage: React.FC = () => {
           </div>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
             Gestão de termos de privacidade e atendimento tempestivo às solicitações de titulares de
-            dados (clientes, colaboradores e fornecedores).
+            dados. Encarregado (DPO):{' '}
+            <strong className="text-slate-800">Rogério Delfrate Estevão de Almeida</strong> (
+            <a
+              href="mailto:rogerio.delfrate@rd-engseg.com"
+              className="text-blue-700 hover:underline"
+            >
+              rogerio.delfrate@rd-engseg.com
+            </a>
+            ).
           </p>
         </div>
 
