@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T17:59:07.810Z",
+  "generatedAt": "2026-10-12T18:26:42.826Z",
   "collections": [
     {
       "name": "users",
@@ -2903,7 +2903,22 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["Moto", "Carro", "Utilitário", "Van", "Caminhão", "Outro"]
+          "selectValues": [
+            "Hatch",
+            "Sedan",
+            "SUV",
+            "Pickup Cabine Simples",
+            "Pickup Cabine Dupla",
+            "Furgão",
+            "Mini Furgão",
+            "Van",
+            "VUC",
+            "Caminhão",
+            "Moto",
+            "Carro",
+            "Utilitário",
+            "Outro"
+          ]
         },
         {
           "name": "ano",

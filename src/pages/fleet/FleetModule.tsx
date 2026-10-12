@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from 'react'
 import pb from '@/lib/pocketbase/client'
-import { VehicleModel, VehicleExpenseModel, VehicleUsageLogType } from '@/types/erp'
+import {
+  VehicleModel,
+  VehicleExpenseModel,
+  VehicleUsageLogType,
+  VehicleType,
+  VEHICLE_TYPE_OPTIONS,
+} from '@/types/erp'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -86,7 +92,7 @@ export default function FleetModule() {
   const [vehicleForm, setVehicleForm] = useState({
     placa: '',
     marca_modelo: '',
-    tipo: 'Utilitário' as 'Moto' | 'Carro' | 'Utilitário' | 'Van' | 'Caminhão' | 'Outro',
+    tipo: 'Hatch' as VehicleType,
     ano: new Date().getFullYear(),
     combustivel_padrao: 'Flex' as any,
     km_atual: 0,
@@ -185,7 +191,7 @@ export default function FleetModule() {
       setVehicleForm({
         placa: v.placa,
         marca_modelo: v.marca_modelo,
-        tipo: v.tipo || 'Utilitário',
+        tipo: (v.tipo as VehicleType) || 'Hatch',
         ano: v.ano || 2022,
         combustivel_padrao: v.combustivel_padrao || 'Flex',
         km_atual: v.km_atual || 0,
@@ -197,7 +203,7 @@ export default function FleetModule() {
       setVehicleForm({
         placa: '',
         marca_modelo: '',
-        tipo: 'Utilitário',
+        tipo: 'Hatch',
         ano: new Date().getFullYear(),
         combustivel_padrao: 'Flex',
         km_atual: 0,
@@ -642,8 +648,31 @@ export default function FleetModule() {
                           {v.marca_modelo} ({v.ano})
                         </td>
                         <td className="px-4 py-3">
-                          <Badge variant="outline" className="border-slate-300">
-                            {v.tipo}
+                          <Badge
+                            variant="outline"
+                            className={`font-medium ${
+                              v.tipo === 'Hatch'
+                                ? 'bg-sky-50 text-sky-800 border-sky-300'
+                                : v.tipo === 'Sedan'
+                                  ? 'bg-blue-50 text-blue-800 border-blue-300'
+                                  : v.tipo === 'SUV'
+                                    ? 'bg-indigo-50 text-indigo-800 border-indigo-300'
+                                    : v.tipo === 'Mini Furgão'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                      : v.tipo === 'Furgão'
+                                        ? 'bg-orange-50 text-orange-800 border-orange-300'
+                                        : v.tipo === 'Van'
+                                          ? 'bg-purple-50 text-purple-800 border-purple-300'
+                                          : v.tipo?.includes('Pickup')
+                                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                            : v.tipo === 'Caminhão' || v.tipo === 'VUC'
+                                              ? 'bg-stone-100 text-stone-800 border-stone-300'
+                                              : v.tipo === 'Moto'
+                                                ? 'bg-rose-50 text-rose-800 border-rose-300'
+                                                : 'border-slate-300 text-slate-700 bg-slate-50'
+                            }`}
+                          >
+                            {v.tipo || 'Hatch'}
                           </Badge>
                         </td>
                         <td className="px-4 py-3 text-right font-mono font-medium text-slate-800">
@@ -885,21 +914,23 @@ export default function FleetModule() {
               </div>
 
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">Tipo de Veículo</Label>
+                <Label className="text-xs font-semibold text-slate-700">Tipo de Veículo *</Label>
                 <Select
                   value={vehicleForm.tipo}
-                  onValueChange={(val: any) => setVehicleForm({ ...vehicleForm, tipo: val })}
+                  onValueChange={(val: VehicleType) =>
+                    setVehicleForm({ ...vehicleForm, tipo: val })
+                  }
+                  required
                 >
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue />
+                  <SelectTrigger className="h-9 text-xs font-medium">
+                    <SelectValue placeholder="Selecione o tipo..." />
                   </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Moto">Moto</SelectItem>
-                    <SelectItem value="Carro">Carro de Passeio</SelectItem>
-                    <SelectItem value="Utilitário">Utilitário / Pick-up</SelectItem>
-                    <SelectItem value="Van">Van / Furgão</SelectItem>
-                    <SelectItem value="Caminhão">Caminhão</SelectItem>
-                    <SelectItem value="Outro">Outro</SelectItem>
+                  <SelectContent className="max-h-72">
+                    {VEHICLE_TYPE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                        {opt.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

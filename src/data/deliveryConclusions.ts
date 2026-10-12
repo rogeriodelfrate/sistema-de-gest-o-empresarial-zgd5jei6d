@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-171',
+    version: 'v0.0.171',
+    title:
+      'Controle de Frota: Diagramas de Avarias Top-Down por Tipo de Veículo e Cadastro Detalhado (Sandero Hatch, Kangoo Mini Furgão, Vans, Pickups, Caminhões e Motos)',
+    conclusion:
+      'Entrega oficial da v0.0.171: 1) Campo "Tipo de Veículo" no cadastro da frota com os 11 tipos requisitados (Hatch, Sedan, SUV, Pickup Cabine Simples, Pickup Cabine Dupla, Furgão, Mini Furgão, Van, VUC, Caminhão, Moto); 2) Migração com inferência automática para os veículos existentes (Sandero classificado como Hatch e Kangoo como Mini Furgão); 3) Diagramas top-down SVG específicos e realistas desenhados sob medida para cada tipo: silhueta fiel de hatchback com capô e traseira reta curta (Sandero), mini furgão com baú integrado alto e portas traseiras verticais (Kangoo), pickups com caçamba aberta longa ou média, vans envidraçadas, caminhões e VUCs com cabine destacada e baú de carga, motos com guidão, tanque em gota e baú; 4) Detecção inteligente de zona adaptada por tipo (ex: caçamba em pickups, baú em caminhões/furgões, guidão/tanque em motos); 5) Interatividade preservada com pins numerados em coordenadas percentuais e suporte a múltiplos pontos; 6) Retrocompatibilidade com registros anteriores e renderização fiel na linha do tempo do veículo; 7) Sincronização completa de versão v0.0.171 em todo o ecossistema PWA mobile.',
+    date: '2026-03-09',
+    category: 'Controle de Frota & Mobile',
+  },
+  {
     id: 'v0-0-170',
     version: 'v0.0.170',
     title:
@@ -722,4 +732,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '09 de março de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.170'
+export const CURRENT_BUILD_VERSION = 'v0.0.171'

@@ -57,6 +57,7 @@ export interface CombinedTimelineItem {
   veiculoId: string
   veiculoPlaca: string
   veiculoModelo: string
+  veiculoTipo?: string
   usuarioId: string
   usuarioNome: string
   km: number
@@ -673,6 +674,7 @@ export async function listVehicleTimeline(options?: {
       veiculoId: u.veiculo,
       veiculoPlaca: u.expand?.veiculo?.placa || '-',
       veiculoModelo: u.expand?.veiculo?.marca_modelo || '',
+      veiculoTipo: u.expand?.veiculo?.tipo,
       usuarioId: u.usuario,
       usuarioNome: u.expand?.usuario?.name || u.expand?.usuario?.email || 'Funcionário',
       km: u.km,
@@ -708,6 +710,7 @@ export async function listVehicleTimeline(options?: {
       veiculoId: r.veiculo,
       veiculoPlaca: r.expand?.veiculo?.placa || '-',
       veiculoModelo: r.expand?.veiculo?.marca_modelo || '',
+      veiculoTipo: r.expand?.veiculo?.tipo,
       usuarioId: r.usuario,
       usuarioNome: r.expand?.usuario?.name || r.expand?.usuario?.email || 'Funcionário',
       km: r.km,

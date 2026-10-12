@@ -1012,6 +1012,8 @@ export default function VehicleUsageLogDialog({
                       <VehicleDamageDiagram
                         pontos={avariasPontos}
                         onChangePontos={setAvariasPontos}
+                        vehicleType={selectedVehicleObj?.tipo || 'Hatch'}
+                        vehicleModel={selectedVehicleObj?.marca_modelo}
                       />
 
                       {/* Campo opcional de observação geral complementar */}

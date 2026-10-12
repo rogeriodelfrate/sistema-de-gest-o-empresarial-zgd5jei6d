@@ -176,10 +176,41 @@ export interface CostCenterModel extends RecordModel {
   status?: 'Ativo' | 'Inativo'
 }
 
+export type VehicleType =
+  | 'Hatch'
+  | 'Sedan'
+  | 'SUV'
+  | 'Pickup Cabine Simples'
+  | 'Pickup Cabine Dupla'
+  | 'Furgão'
+  | 'Mini Furgão'
+  | 'Van'
+  | 'VUC'
+  | 'Caminhão'
+  | 'Moto'
+  // compatibilidade com registros legados
+  | 'Carro'
+  | 'Utilitário'
+  | 'Outro'
+
+export const VEHICLE_TYPE_OPTIONS: Array<{ value: VehicleType; label: string; icon?: string }> = [
+  { value: 'Hatch', label: 'Hatch (ex: Sandero, Gol, Onix)' },
+  { value: 'Sedan', label: 'Sedan (ex: Logan, Prisma, Corolla)' },
+  { value: 'SUV', label: 'SUV / Utilitário Esportivo (ex: Duster, Tracker)' },
+  { value: 'Pickup Cabine Simples', label: 'Pickup Cabine Simples (ex: Strada CS, Saveiro)' },
+  { value: 'Pickup Cabine Dupla', label: 'Pickup Cabine Dupla (ex: Toro, Hilux, Strada CD)' },
+  { value: 'Furgão', label: 'Furgão (ex: Master, Ducato, Boxer)' },
+  { value: 'Mini Furgão', label: 'Mini Furgão (ex: Kangoo, Fiorino, Partner)' },
+  { value: 'Van', label: 'Van de Passageiros / Mista' },
+  { value: 'VUC', label: 'VUC (Veículo Urbano de Carga / Baú Leve)' },
+  { value: 'Caminhão', label: 'Caminhão (Toco, Truck, Cavalo Mecânico)' },
+  { value: 'Moto', label: 'Moto / Motocicleta' },
+]
+
 export interface VehicleModel extends RecordModel {
   placa: string
   marca_modelo: string
-  tipo?: 'Moto' | 'Carro' | 'Utilitário' | 'Van' | 'Caminhão' | 'Outro'
+  tipo?: VehicleType
   ano?: number
   combustivel_padrao?: 'Gasolina' | 'Etanol' | 'Diesel' | 'Flex' | 'Elétrico' | 'GNV'
   km_atual?: number

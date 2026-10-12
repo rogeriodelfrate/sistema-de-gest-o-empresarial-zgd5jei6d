@@ -558,6 +558,13 @@ export default function VehicleTimelineView({
                                     pontos={pontosList}
                                     readOnly={true}
                                     compact={true}
+                                    vehicleType={
+                                      item.veiculoTipo ||
+                                      (selectedVehicleId && selectedVehicleId !== 'todos'
+                                        ? vehicles.find((v) => v.id === selectedVehicleId)?.tipo
+                                        : vehicles.find((v) => v.id === item.veiculoId)?.tipo)
+                                    }
+                                    vehicleModel={item.veiculoModelo}
                                   />
                                 </div>
                               </div>

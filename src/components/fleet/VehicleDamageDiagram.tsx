@@ -1,10 +1,22 @@
 import React, { useRef, useState } from 'react'
-import { VehicleAvariaPonto } from '@/types/erp'
+import { VehicleAvariaPonto, VehicleType } from '@/types/erp'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
-import { MapPin, Trash2, Plus, Edit2, Check, AlertCircle, Info } from 'lucide-react'
+import { MapPin, Trash2, Edit2, Check, AlertCircle, Info } from 'lucide-react'
+import {
+  HatchSvg,
+  SedanSvg,
+  SuvSvg,
+  PickupCabineSimplesSvg,
+  PickupCabineDuplaSvg,
+  FurgaoSvg,
+  MiniFurgaoSvg,
+  VanSvg,
+  VucSvg,
+  CaminhaoSvg,
+  MotoSvg,
+} from './vehicle-diagram-svgs'
 
 export interface VehicleDamageDiagramProps {
   pontos: VehicleAvariaPonto[]
@@ -13,14 +25,145 @@ export interface VehicleDamageDiagramProps {
   compact?: boolean
   selectedPontoId?: string | null
   onSelectPonto?: (id: string | null) => void
+  vehicleType?: VehicleType | string
+  vehicleModel?: string
 }
 
 /**
- * Função utilitária para estimar o nome amigável da zona do veículo com base na coordenada percentual (x, y).
- * Top-down: Frente (y: 0%..22%), Meio/Cabine (y: 22%..65%), Traseira/Caçamba (y: 65%..100%).
- * Esquerda (x < 40%), Centro (x 40%..60%), Direita (x > 60%).
+ * Função utilitária para estimar o nome amigável da zona do veículo com base na coordenada percentual (x, y)
+ * e adaptada ao TIPO do veículo (Moto, Pickup, Caminhão, Furgão, Hatch/Sedan).
  */
-export function getZoneNameFromCoords(x: number, y: number): string {
+export function getZoneNameFromCoords(
+  x: number,
+  y: number,
+  vehicleType?: VehicleType | string,
+): string {
+  const normType = (vehicleType || '').toLowerCase()
+
+  // 1. MOTO / MOTOCICLETA
+  if (normType.includes('moto')) {
+    if (y < 22) return 'Roda / Para-lama Dianteiro'
+    if (y < 30) return 'Farol / Carenagem Frontal'
+    if (y < 42) {
+      if (x < 35) return 'Manete / Retrovisor Esquerdo'
+      if (x > 65) return 'Manete / Retrovisor Direito'
+      return 'Guidão / Painel de Instrumentos'
+    }
+    if (y < 58) {
+      if (x < 35) return 'Lateral Esquerda do Tanque'
+      if (x > 65) return 'Lateral Direita do Tanque'
+      return 'Tanque de Combustível'
+    }
+    if (y < 78) {
+      if (x < 30) return 'Pedaleira / Lateral Esquerda'
+      if (x > 70) return 'Escapamento / Lateral Direita'
+      return 'Assento / Banco (Piloto/Garupa)'
+    }
+    // Traseira
+    if (x < 30) return 'Pisca / Suporte Esquerdo'
+    if (x > 70) return 'Pisca / Suporte Direito'
+    return 'Baú / Bagageiro / Lanterna Traseira'
+  }
+
+  // 2. PICKUP CABINE SIMPLES OU DUPLA
+  if (normType.includes('pickup') || normType.includes('pick-up') || normType.includes('cabine')) {
+    const isCabineSimples = normType.includes('simples')
+    if (y < 12) {
+      if (x < 35) return 'Para-choque Dianteiro Esquerdo'
+      if (x > 65) return 'Para-choque Dianteiro Direito'
+      return 'Para-choque Dianteiro / Grade'
+    }
+    if (y < 25) {
+      if (x < 30) return 'Farol / Para-lama Dianteiro Esquerdo'
+      if (x > 70) return 'Farol / Para-lama Dianteiro Direito'
+      return 'Capô Dianteiro'
+    }
+    if (y < 36) {
+      if (x < 25) return 'Retrovisor Esquerdo'
+      if (x > 75) return 'Retrovisor Direito'
+      return 'Para-brisa Dianteiro'
+    }
+    // Cabine
+    const limiteCabine = isCabineSimples ? 52 : 66
+    if (y < limiteCabine) {
+      if (x < 30) return 'Porta / Lateral Cabine Esquerda'
+      if (x > 70) return 'Porta / Lateral Cabine Direita'
+      return 'Teto da Cabine'
+    }
+    // Caçamba
+    if (y < 86) {
+      if (x < 28) return 'Lateral Caçamba Esquerda'
+      if (x > 72) return 'Lateral Caçamba Direita'
+      return 'Caçamba / Assoalho'
+    }
+    // Tampa da Caçamba / Traseira
+    if (x < 30) return 'Lanterna Traseira Esquerda'
+    if (x > 70) return 'Lanterna Traseira Direita'
+    return 'Tampa Traseira da Caçamba / Para-choque'
+  }
+
+  // 3. CAMINHÃO / VUC
+  if (normType.includes('caminhão') || normType.includes('caminhao') || normType.includes('vuc')) {
+    if (y < 12) {
+      if (x < 32) return 'Para-choque Dianteiro Esquerdo'
+      if (x > 68) return 'Para-choque Dianteiro Direito'
+      return 'Grade Frontal / Para-choque'
+    }
+    if (y < 26) {
+      return 'Para-brisa Panorâmico'
+    }
+    if (y < 38) {
+      if (x < 25) return 'Porta / Retrovisor Cabine Esquerdo'
+      if (x > 75) return 'Porta / Retrovisor Cabine Direito'
+      return 'Teto da Cabine / Defletor'
+    }
+    // Baú / Carroceria de carga
+    if (y < 85) {
+      if (x < 25) return 'Lateral Baú Esquerdo'
+      if (x > 75) return 'Lateral Baú Direito'
+      return 'Teto / Assoalho do Baú'
+    }
+    // Portas traseiras do baú
+    if (x < 28) return 'Lanterna / Canto Traseiro Esquerdo'
+    if (x > 72) return 'Lanterna / Canto Traseiro Direito'
+    return 'Portas Traseiras do Baú / Para-choque Homologado'
+  }
+
+  // 4. FURGÃO / MINI FURGÃO (Kangoo, Fiorino, Master)
+  if (normType.includes('furgão') || normType.includes('furgao') || normType.includes('van')) {
+    if (y < 12) {
+      if (x < 35) return 'Para-choque Dianteiro Esquerdo'
+      if (x > 65) return 'Para-choque Dianteiro Direito'
+      return 'Para-choque Dianteiro'
+    }
+    if (y < 25) {
+      if (x < 30) return 'Farol / Para-lama Dianteiro Esquerdo'
+      if (x > 70) return 'Farol / Para-lama Dianteiro Direito'
+      return 'Capô Dianteiro'
+    }
+    if (y < 36) {
+      if (x < 25) return 'Retrovisor Esquerdo'
+      if (x > 75) return 'Retrovisor Direito'
+      return 'Para-brisa Dianteiro'
+    }
+    if (y < 48) {
+      if (x < 30) return 'Porta Cabine Esquerda'
+      if (x > 70) return 'Porta Cabine Direita'
+      return 'Teto da Cabine'
+    }
+    // Compartimento de Carga Fechado
+    if (y < 85) {
+      if (x < 28) return 'Lateral Baú Integrado Esquerda'
+      if (x > 72) return 'Porta Lateral de Correr / Direita'
+      return 'Teto do Compartimento de Carga'
+    }
+    // Portas Traseiras
+    if (x < 30) return 'Lanterna / Canto Traseiro Esquerdo'
+    if (x > 70) return 'Lanterna / Canto Traseiro Direito'
+    return 'Portas Traseiras Duplas / Para-choque'
+  }
+
+  // 5. PADRÃO HATCH / SEDAN / SUV
   // Frente
   if (y < 12) {
     if (x < 35) return 'Para-choque Dianteiro Esquerdo'
@@ -42,27 +185,67 @@ export function getZoneNameFromCoords(x: number, y: number): string {
   if (y >= 35 && y < 52) {
     if (x < 32) return 'Porta Dianteira Esquerda'
     if (x > 68) return 'Porta Dianteira Direita'
-    return 'Teto da Cabine (Frente)'
+    return 'Teto (Frente)'
   }
   // Cabine / Portas traseiras ou Meio
   if (y >= 52 && y < 68) {
-    if (x < 32) return 'Porta Traseira / Lateral Esquerda'
-    if (x > 68) return 'Porta Traseira / Lateral Direita'
-    return 'Teto / Janela Traseira Cabine'
+    if (x < 32) return 'Porta Traseira Esquerda'
+    if (x > 68) return 'Porta Traseira Direita'
+    return 'Teto (Traseira)'
   }
-  // Vidro Traseiro ou Início do Baú / Caçamba
+  // Vidro Traseiro ou Terceiro volume
   if (y >= 68 && y < 85) {
-    if (x < 30) return 'Lateral Caçamba/Baú Esquerda'
-    if (x > 70) return 'Lateral Caçamba/Baú Direita'
-    return 'Caçamba / Baú / Vidro Traseiro'
+    if (x < 30) return 'Lateral Traseira Esquerda'
+    if (x > 70) return 'Lateral Traseira Direita'
+    if (normType.includes('sedan')) return 'Vidro Traseiro / Tampa do Porta-Malas'
+    if (normType.includes('suv')) return 'Vidro Traseiro / Teto Traseiro'
+    return 'Vidro Traseiro / Porta-Malas'
   }
   // Traseira extrema
   if (y >= 85) {
-    if (x < 32) return 'Lanterna / Canto Traseiro Esquerdo'
-    if (x > 68) return 'Lanterna / Canto Traseiro Direito'
+    if (x < 32) return 'Lanterna Traseira Esquerda'
+    if (x > 68) return 'Lanterna Traseira Direita'
     return 'Tampa Traseira / Para-choque Traseiro'
   }
   return 'Carroceria Externa'
+}
+
+/**
+ * Renderiza o SVG correto de acordo com o tipo do veículo informado.
+ */
+function renderVehicleSvg(vehicleType?: VehicleType | string) {
+  const norm = (vehicleType || '').trim().toLowerCase()
+
+  if (norm.includes('moto')) return <MotoSvg />
+  if (norm.includes('simples')) return <PickupCabineSimplesSvg />
+  if (norm.includes('dupla') || (norm.includes('pickup') && !norm.includes('simples'))) {
+    return <PickupCabineDuplaSvg />
+  }
+  if (
+    norm === 'mini furgão' ||
+    norm === 'mini furgao' ||
+    norm.includes('kangoo') ||
+    norm.includes('fiorino')
+  ) {
+    return <MiniFurgaoSvg />
+  }
+  if (
+    norm === 'furgão' ||
+    norm === 'furgao' ||
+    norm.includes('master') ||
+    norm.includes('ducato')
+  ) {
+    return <FurgaoSvg />
+  }
+  if (norm.includes('van')) return <VanSvg />
+  if (norm.includes('vuc')) return <VucSvg />
+  if (norm.includes('caminhão') || norm.includes('caminhao')) return <CaminhaoSvg />
+  if (norm.includes('suv')) return <SuvSvg />
+  if (norm.includes('sedan') || norm.includes('logan') || norm.includes('prisma'))
+    return <SedanSvg />
+
+  // Padrão: Hatch (Sandero, Gol, Onix) ou se tipo for 'Hatch' / 'Carro'
+  return <HatchSvg />
 }
 
 export default function VehicleDamageDiagram({
@@ -72,6 +255,8 @@ export default function VehicleDamageDiagram({
   compact = false,
   selectedPontoId = null,
   onSelectPonto,
+  vehicleType = 'Hatch',
+  vehicleModel,
 }: VehicleDamageDiagramProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [activeId, setActiveId] = useState<string | null>(selectedPontoId)
@@ -109,7 +294,7 @@ export default function VehicleDamageDiagram({
     const x = Math.max(3, Math.min(97, Math.round(rawX * 10) / 10))
     const y = Math.max(3, Math.min(97, Math.round(rawY * 10) / 10))
 
-    // Se clicou muito perto de um ponto existente (< 5%), seleciona ele em vez de criar um novo
+    // Se clicou muito perto de um ponto existente (< 6%), seleciona ele em vez de criar um novo
     const existing = pontos.find((p) => {
       const dist = Math.sqrt(Math.pow(p.x - x, 2) + Math.pow(p.y - y, 2))
       return dist < 6
@@ -121,7 +306,7 @@ export default function VehicleDamageDiagram({
     }
 
     const newId = `pt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`
-    const calculatedZone = getZoneNameFromCoords(x, y)
+    const calculatedZone = getZoneNameFromCoords(x, y, vehicleType)
     const newPonto: VehicleAvariaPonto = {
       id: newId,
       x,
@@ -174,6 +359,22 @@ export default function VehicleDamageDiagram({
 
   return (
     <div className={`space-y-3 ${compact ? 'text-xs' : ''}`}>
+      {/* Cabeçalho do Tipo de Veículo */}
+      {(vehicleType || vehicleModel) && (
+        <div className="flex items-center justify-between px-1 text-xs text-slate-600">
+          <span className="font-medium flex items-center gap-1.5">
+            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500" />
+            Diagrama: <strong className="text-slate-800">{vehicleType || 'Padrão'}</strong>
+            {vehicleModel && <span className="text-slate-500 font-normal">({vehicleModel})</span>}
+          </span>
+          {!readOnly && (
+            <span className="text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+              Silhueta adaptada
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Container Principal: Diagrama do Veículo */}
       <div className="flex flex-col sm:flex-row gap-3 items-center sm:items-start justify-center">
         {/* Diagrama SVG interativo */}
@@ -192,361 +393,12 @@ export default function VehicleDamageDiagram({
             }}
             title={
               readOnly
-                ? 'Diagrama de avarias'
-                : 'Toque ou clique em qualquer ponto do veículo para apontar uma avaria'
+                ? `Diagrama de avarias (${vehicleType || 'Veículo'})`
+                : `Toque ou clique em qualquer ponto do ${vehicleType || 'veículo'} para apontar uma avaria`
             }
           >
-            {/* SVG top-down do veículo utilitário/leve desenhado sob medida */}
-            <svg
-              viewBox="0 0 200 360"
-              className="w-full h-full pointer-events-none drop-shadow-lg"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <defs>
-                {/* Gradiente da carroceria */}
-                <linearGradient id="bodyGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#334155" />
-                  <stop offset="25%" stopColor="#64748B" />
-                  <stop offset="50%" stopColor="#94A3B8" />
-                  <stop offset="75%" stopColor="#64748B" />
-                  <stop offset="100%" stopColor="#334155" />
-                </linearGradient>
-
-                {/* Gradiente dos vidros */}
-                <linearGradient id="glassGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.85" />
-                  <stop offset="100%" stopColor="#0284C7" stopOpacity="0.5" />
-                </linearGradient>
-
-                {/* Gradiente teto / caçamba */}
-                <linearGradient id="roofGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#475569" />
-                  <stop offset="100%" stopColor="#334155" />
-                </linearGradient>
-
-                {/* Sombra suave das rodas */}
-                <filter id="shadowFilter" x="-10%" y="-10%" width="120%" height="120%">
-                  <feDropShadow
-                    dx="0"
-                    dy="2"
-                    stdDeviation="2"
-                    floodColor="#000"
-                    floodOpacity="0.5"
-                  />
-                </filter>
-              </defs>
-              {/* RODAS (Pneus pretos com detalhes dos aros) */}
-              {/* Roda Dianteira Esquerda */}
-              <rect
-                x="14"
-                y="55"
-                width="16"
-                height="42"
-                rx="5"
-                fill="#0F172A"
-                stroke="#475569"
-                strokeWidth="2"
-              />
-              <rect x="18" y="65" width="8" height="22" rx="2" fill="#64748B" />
-              {/* Roda Dianteira Direita */}
-              <rect
-                x="170"
-                y="55"
-                width="16"
-                height="42"
-                rx="5"
-                fill="#0F172A"
-                stroke="#475569"
-                strokeWidth="2"
-              />
-              <rect x="174" y="65" width="8" height="22" rx="2" fill="#64748B" />
-              {/* Roda Traseira Esquerda */}
-              <rect
-                x="14"
-                y="255"
-                width="16"
-                height="42"
-                rx="5"
-                fill="#0F172A"
-                stroke="#475569"
-                strokeWidth="2"
-              />
-              <rect x="18" y="265" width="8" height="22" rx="2" fill="#64748B" />
-              {/* Roda Traseira Direita */}
-              <rect
-                x="170"
-                y="255"
-                width="16"
-                height="42"
-                rx="5"
-                fill="#0F172A"
-                stroke="#475569"
-                strokeWidth="2"
-              />
-              <rect x="174" y="265" width="8" height="22" rx="2" fill="#64748B" />
-              {/* RETROVISORES */}
-              {/* Retrovisor Esquerdo */}
-              <path
-                d="M 24 105 Q 12 110 14 122 Q 22 120 28 112 Z"
-                fill="#1E293B"
-                stroke="#64748B"
-                strokeWidth="1.5"
-              />
-              <ellipse cx="20" cy="115" rx="3.5" ry="4" fill="#38BDF8" opacity="0.6" />
-              {/* Retrovisor Direito */}
-              <path
-                d="M 176 105 Q 188 110 186 122 Q 178 120 172 112 Z"
-                fill="#1E293B"
-                stroke="#64748B"
-                strokeWidth="1.5"
-              />
-              <ellipse cx="180" cy="115" rx="3.5" ry="4" fill="#38BDF8" opacity="0.6" />
-              {/* CORPO PRINCIPAL DO VEÍCULO (Silhueta aerodinâmica) */}
-              <path
-                d="M 50 18
-                   C 65 14, 135 14, 150 18
-                   C 168 22, 174 38, 174 58
-                   L 174 95
-                   C 174 110, 172 140, 172 170
-                   L 172 245
-                   C 174 275, 174 315, 168 335
-                   C 162 348, 142 352, 100 352
-                   C 58 352, 38 348, 32 335
-                   C 26 315, 26 275, 28 245
-                   L 28 170
-                   C 28 140, 26 110, 26 95
-                   L 26 58
-                   C 26 38, 32 22, 50 18 Z"
-                fill="url(#bodyGrad)"
-                stroke="#1E293B"
-                strokeWidth="2.5"
-              />
-              {/* PARA-CHOQUE DIANTEIRO */}
-              <path
-                d="M 44 22 C 60 16, 140 16, 156 22 C 165 25, 168 32, 168 38 L 32 38 C 32 32, 35 25, 44 22 Z"
-                fill="#1E293B"
-                stroke="#475569"
-                strokeWidth="1.2"
-              />
-              {/* Grade / Entrada de ar dianteira */}
-              <rect
-                x="75"
-                y="20"
-                width="50"
-                height="8"
-                rx="3"
-                fill="#0F172A"
-                stroke="#64748B"
-                strokeWidth="0.8"
-              />
-              <line
-                x1="85"
-                y1="24"
-                x2="115"
-                y2="24"
-                stroke="#94A3B8"
-                strokeWidth="1"
-                strokeDasharray="3 2"
-              />
-              {/* FARÓIS DIANTEIROS */}
-              {/* Esquerdo */}
-              <path
-                d="M 36 32 Q 46 26 54 36 L 40 42 Z"
-                fill="#FEF08A"
-                stroke="#EAB308"
-                strokeWidth="1.2"
-              />
-              {/* Direito */}
-              <path
-                d="M 164 32 Q 154 26 146 36 L 160 42 Z"
-                fill="#FEF08A"
-                stroke="#EAB308"
-                strokeWidth="1.2"
-              />
-              {/* CAPÔ DIANTEIRO */}
-              <path
-                d="M 42 42 L 158 42 L 152 82 L 48 82 Z"
-                fill="#475569"
-                stroke="#334155"
-                strokeWidth="1.2"
-              />
-              {/* Nervuras centrais do capô */}
-              <line x1="75" y1="45" x2="78" y2="78" stroke="#64748B" strokeWidth="1" />
-              <line x1="125" y1="45" x2="122" y2="78" stroke="#64748B" strokeWidth="1" />
-              {/* PARA-BRISA DIANTEIRO */}
-              <path
-                d="M 48 84 L 152 84 L 145 125 L 55 125 Z"
-                fill="url(#glassGrad)"
-                stroke="#0369A1"
-                strokeWidth="1.5"
-              />
-              {/* Palhetas limpador */}
-              <line
-                x1="68"
-                y1="120"
-                x2="98"
-                y2="98"
-                stroke="#0F172A"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-              <line
-                x1="110"
-                y1="120"
-                x2="140"
-                y2="98"
-                stroke="#0F172A"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-              {/* TETO DA CABINE */}
-              <path
-                d="M 54 126 L 146 126 L 144 200 L 56 200 Z"
-                fill="url(#roofGrad)"
-                stroke="#1E293B"
-                strokeWidth="1.2"
-              />
-              {/* Frisos longitudinais do teto / rack */}
-              <line
-                x1="66"
-                y1="130"
-                x2="66"
-                y2="195"
-                stroke="#1E293B"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-              <line
-                x1="134"
-                y1="130"
-                x2="134"
-                y2="195"
-                stroke="#1E293B"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-              {/* LINHAS DAS PORTAS (Dianteiras e Traseiras) */}
-              {/* Porta dianteira esquerda */}
-              <path
-                d="M 28 88 L 52 88 L 54 148 L 28 148"
-                fill="none"
-                stroke="#1E293B"
-                strokeWidth="1.5"
-              />
-              <rect x="29" y="132" width="2" height="8" rx="1" fill="#0F172A" /> {/* Maçaneta */}
-              {/* Porta dianteira direita */}
-              <path
-                d="M 172 88 L 148 88 L 146 148 L 172 148"
-                fill="none"
-                stroke="#1E293B"
-                strokeWidth="1.5"
-              />
-              <rect x="169" y="132" width="2" height="8" rx="1" fill="#0F172A" /> {/* Maçaneta */}
-              {/* Porta traseira / Lateral traseira esquerda */}
-              <path
-                d="M 28 150 L 54 150 L 55 208 L 28 208"
-                fill="none"
-                stroke="#1E293B"
-                strokeWidth="1.5"
-              />
-              <rect x="29" y="162" width="2" height="8" rx="1" fill="#0F172A" /> {/* Maçaneta */}
-              {/* Porta traseira / Lateral traseira direita */}
-              <path
-                d="M 172 150 L 146 150 L 145 208 L 172 208"
-                fill="none"
-                stroke="#1E293B"
-                strokeWidth="1.5"
-              />
-              <rect x="169" y="162" width="2" height="8" rx="1" fill="#0F172A" /> {/* Maçaneta */}
-              {/* VIDRO TRASEIRO OU DIVISÓRIA DA CAÇAMBA */}
-              <path
-                d="M 56 202 L 144 202 L 142 225 L 58 225 Z"
-                fill="url(#glassGrad)"
-                stroke="#0369A1"
-                strokeWidth="1.2"
-                opacity="0.8"
-              />
-              {/* CAÇAMBA / COMPARTIMENTO DE CARGA / PORTA-MALAS */}
-              <path
-                d="M 54 228 L 146 228 L 146 320 L 54 320 Z"
-                fill="#334155"
-                stroke="#1E293B"
-                strokeWidth="1.5"
-              />
-              {/* Frisos internos da caçamba / baú */}
-              <line x1="72" y1="235" x2="72" y2="315" stroke="#1E293B" strokeWidth="1.5" />
-              <line x1="90" y1="235" x2="90" y2="315" stroke="#1E293B" strokeWidth="1.5" />
-              <line x1="110" y1="235" x2="110" y2="315" stroke="#1E293B" strokeWidth="1.5" />
-              <line x1="128" y1="235" x2="128" y2="315" stroke="#1E293B" strokeWidth="1.5" />
-              {/* TAMPA TRASEIRA E PARA-CHOQUE TRASEIRO */}
-              <path
-                d="M 38 330 C 58 342, 142 342, 162 330 C 166 335, 158 350, 100 350 C 42 350, 34 335, 38 330 Z"
-                fill="#1E293B"
-                stroke="#475569"
-                strokeWidth="1.2"
-              />
-              {/* LANTERNAS TRASEIRAS */}
-              {/* Esquerda */}
-              <path
-                d="M 32 322 L 46 322 L 44 336 L 30 334 Z"
-                fill="#EF4444"
-                stroke="#991B1B"
-                strokeWidth="1.2"
-              />
-              {/* Direita */}
-              <path
-                d="M 168 322 L 154 322 L 156 336 L 170 334 Z"
-                fill="#EF4444"
-                stroke="#991B1B"
-                strokeWidth="1.2"
-              />
-              {/* Identificadores sutis Frente / Traseira */}
-              <text
-                x="100"
-                y="32"
-                textAnchor="middle"
-                fill="#94A3B8"
-                fontSize="7"
-                fontWeight="bold"
-                letterSpacing="1"
-              >
-                FRENTE
-              </text>
-              <text
-                x="100"
-                y="342"
-                textAnchor="middle"
-                fill="#94A3B8"
-                fontSize="7"
-                fontWeight="bold"
-                letterSpacing="1"
-              >
-                TRASEIRA
-              </text>
-              <text
-                x="12"
-                y="185"
-                textAnchor="middle"
-                fill="#64748B"
-                fontSize="6"
-                fontWeight="bold"
-                transform="rotate(-90 12 185)"
-              >
-                ESQUERDA
-              </text>
-              <text
-                x="188"
-                y="185"
-                textAnchor="middle"
-                fill="#64748B"
-                fontSize="6"
-                fontWeight="bold"
-                transform="rotate(90 188 185)"
-              >
-                DIREITA
-              </text>
-            </svg>
+            {/* SVG top-down do veículo específico desenhado sob medida */}
+            {renderVehicleSvg(vehicleType)}
 
             {/* MARCADORES / PINS DAS AVARIAS (% SOBRE O CONTAINER) */}
             {pontos.map((ponto, index) => {
@@ -617,7 +469,7 @@ export default function VehicleDamageDiagram({
               <p className="text-[11px] text-slate-500">
                 {readOnly
                   ? 'Nenhum ponto registrado no diagrama para este trajeto.'
-                  : 'Toque em qualquer região do desenho do veículo acima (ex: capô, porta, para-choque) para apontar onde está a avaria.'}
+                  : 'Toque em qualquer região do desenho do veículo acima (ex: capô, porta, caçamba, para-choque) para apontar onde está a avaria.'}
               </p>
             </div>
           ) : (
@@ -647,7 +499,7 @@ export default function VehicleDamageDiagram({
                         </span>
                         <div>
                           <strong className="text-xs text-slate-900 block leading-tight">
-                            {p.zona || getZoneNameFromCoords(p.x, p.y)}
+                            {p.zona || getZoneNameFromCoords(p.x, p.y, vehicleType)}
                           </strong>
                           <span className="text-[10px] text-slate-500 font-mono">
                             Posição: X:{Math.round(p.x)}% Y:{Math.round(p.y)}%
@@ -692,7 +544,7 @@ export default function VehicleDamageDiagram({
                             autoFocus
                             value={tempDesc}
                             onChange={(e) => setTempDesc(e.target.value)}
-                            placeholder="Ex: Riscado profundo, amassado de ~10cm, lanterna trincada..."
+                            placeholder="Ex: Riscado profundo, amassado, lanterna trincada..."
                             className="h-8 text-xs bg-white"
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') {
