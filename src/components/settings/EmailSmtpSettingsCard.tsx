@@ -48,6 +48,7 @@ export function EmailSmtpSettingsCard({ isAdminOrGestor }: EmailSmtpSettingsCard
   const [showPassword, setShowPassword] = useState(false)
   const [senderName, setSenderName] = useState('RD ENGENHARIA E SEGURANÇA')
   const [senderEmail, setSenderEmail] = useState('')
+  const [notificationEmails, setNotificationEmails] = useState('')
   const [security, setSecurity] = useState<EmailSecurityType>('TLS')
 
   // Status info from backend
@@ -77,6 +78,7 @@ export function EmailSmtpSettingsCard({ isAdminOrGestor }: EmailSmtpSettingsCard
         setHasStoredPassword(Boolean(data.has_password))
         setSenderName(data.sender_name || 'RD ENGENHARIA E SEGURANÇA')
         setSenderEmail(data.sender_email || '')
+        setNotificationEmails(data.notification_emails || '')
         setSecurity(data.security || 'TLS')
         setLastTestAt(data.last_test_at || '')
         setLastTestStatus((data.last_test_status as any) || '')
@@ -135,6 +137,7 @@ export function EmailSmtpSettingsCard({ isAdminOrGestor }: EmailSmtpSettingsCard
         username: username.trim(),
         sender_name: senderName.trim(),
         sender_email: senderEmail.trim() || username.trim(),
+        notification_emails: notificationEmails.trim(),
         security,
         active,
       }
@@ -520,6 +523,29 @@ export function EmailSmtpSettingsCard({ isAdminOrGestor }: EmailSmtpSettingsCard
                       O Google Workspace aceita TLS (587) e SSL (465).
                     </p>
                   </div>
+                </div>
+
+                {/* Destinatários dos Avisos e Alertas do Sistema */}
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                  <div className="flex items-center gap-2">
+                    <Mail className="h-4 w-4 text-teal-700 shrink-0" />
+                    <Label className="text-xs font-bold text-slate-900">
+                      Destinatários dos Avisos Automáticos (CNH e Seguros da Frota)
+                    </Label>
+                  </div>
+                  <Input
+                    value={notificationEmails}
+                    onChange={(e) => setNotificationEmails(e.target.value)}
+                    placeholder="rogerio.delfrate@rd-engseg.com, frotas@rd-engseg.com"
+                    className="h-9 text-xs bg-white"
+                  />
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Informe os e-mails que receberão diariamente os alertas de{' '}
+                    <strong>vencimento de CNH de motoristas</strong> e{' '}
+                    <strong>apólices de seguro da frota</strong> (separe múltiplos e-mails por
+                    vírgula). Se deixado em branco, o sistema usará o e-mail do Admin/DPO (
+                    <code>rogerio.delfrate@rd-engseg.com</code>).
+                  </p>
                 </div>
 
                 {/* Histórico do Último Teste */}

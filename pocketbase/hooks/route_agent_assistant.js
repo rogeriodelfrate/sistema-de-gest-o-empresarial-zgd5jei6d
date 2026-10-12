@@ -156,37 +156,61 @@ routerAdd(
       const valorTotal = proposal.getFloat('valor') || 0
       const valorFmt = 'R$ ' + valorTotal.toFixed(2).replace('.', ',')
 
-      const subject = `Proposta Comercial ${proposalNum} - ${companyName}`
+      const customSubject = (body.subject || '').trim()
+      const customMessage = (body.message || '').trim()
+
+      const subject = customSubject || `Proposta Comercial ${proposalNum} - ${companyName}`
+      const clientGreetingName = customer
+        ? customer.getString('nome_razao') || customer.getString('nome_fantasia') || 'Cliente'
+        : 'Prezado(a)'
+
+      let customMessageBlock = ''
+      if (customMessage) {
+        const safeMsg = customMessage.replace(/\n/g, '<br/>')
+        customMessageBlock = `
+          <div style="background-color: #f1f5f9; border-left: 4px solid #0284c7; padding: 12px 14px; margin: 16px 0; border-radius: 4px; font-size: 13px; line-height: 1.6; color: #334155;">
+            ${safeMsg}
+          </div>
+        `
+      }
+
       const htmlContent = `
-        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; padding: 20px; border: 1px solid #e2e8f0; rounded: 8px;">
-          <h2 style="color: #0f172a; margin-bottom: 8px;">${companyName}</h2>
-          <p style="font-size: 14px; color: #64748b; margin-top: 0;">Proposta Comercial Oficial: <strong>${proposalNum}</strong></p>
-          <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px; background-color: #ffffff;">
+          <div style="border-bottom: 2px solid #0d9488; padding-bottom: 12px; margin-bottom: 18px;">
+            <h2 style="color: #0f172a; margin: 0; font-size: 18px;">${companyName}</h2>
+            <p style="font-size: 13px; color: #64748b; margin: 4px 0 0;">Proposta Comercial Oficial: <strong>${proposalNum}</strong></p>
+          </div>
           
-          <p>Olá <strong>${customer ? customer.getString('nome_razao') || customer.getString('nome_fantasia') || 'Cliente' : 'Prezado(a)'}</strong>,</p>
-          <p>Apresentamos nossa proposta técnica e comercial referente aos sistemas solicitados.</p>
+          <p style="font-size: 14px; margin: 0 0 12px;">Olá <strong>${clientGreetingName}</strong>,</p>
+          <p style="font-size: 13px; line-height: 1.6; color: #475569; margin: 0 0 16px;">
+            Apresentamos nossa proposta técnica e comercial referente aos serviços e sistemas solicitados.
+          </p>
+
+          ${customMessageBlock}
           
-          <div style="background-color: #f8fafc; border-left: 4px solid #0d9488; padding: 15px; margin: 20px 0; border-radius: 4px;">
-            <p style="margin: 0; font-size: 13px; color: #475569;">Valor Total:</p>
-            <p style="margin: 4px 0 0; font-size: 20px; font-weight: bold; color: #0f172a;">${valorFmt}</p>
+          <div style="background-color: #f8fafc; border-left: 4px solid #0d9488; padding: 14px 16px; margin: 18px 0; border-radius: 4px;">
+            <p style="margin: 0; font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;">Valor Total da Proposta:</p>
+            <p style="margin: 4px 0 0; font-size: 22px; font-weight: bold; color: #0f172a;">${valorFmt}</p>
           </div>
 
-          <p>Você pode analisar todos os detalhes, itens discriminados, condições comerciais e <strong>Aprovar ou Recusar online</strong> através do link seguro abaixo:</p>
+          <p style="font-size: 13px; line-height: 1.6; color: #475569; margin: 18px 0;">
+            Você pode analisar todos os detalhes, escopo completo, itens discriminados, condições comerciais e <strong>Aprovar ou Recusar online com validade jurídica</strong> através do link interativo seguro abaixo:
+          </p>
           
-          <div style="text-align: center; margin: 30px 0;">
-            <a href="${publicUrl}" style="background-color: #0d9488; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">
+          <div style="text-align: center; margin: 26px 0;">
+            <a href="${publicUrl}" style="background-color: #0d9488; color: #ffffff; padding: 13px 26px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px; display: inline-block;">
               Acessar e Responder Proposta Online
             </a>
           </div>
 
-          <p style="font-size: 12px; color: #64748b; line-height: 1.5;">
+          <p style="font-size: 12px; color: #64748b; line-height: 1.5; margin: 20px 0 0;">
             Se o botão acima não funcionar, copie e cole este link no seu navegador:<br/>
-            <a href="${publicUrl}" style="color: #0d9488;">${publicUrl}</a>
+            <a href="${publicUrl}" style="color: #0d9488; word-break: break-all;">${publicUrl}</a>
           </p>
 
-          <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 25px 0;" />
-          <p style="font-size: 11px; color: #94a3b8; margin: 0;">
-            Esta mensagem é gerada automaticamente pelo sistema da ${companyName}.
+          <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0 16px;" />
+          <p style="font-size: 11px; color: #94a3b8; margin: 0; line-height: 1.5;">
+            Esta mensagem foi gerada automaticamente pelo sistema da ${companyName}.
           </p>
         </div>
       `
@@ -200,7 +224,6 @@ routerAdd(
         const emailRec = $app.findFirstRecordByData('email_settings', 'singleton_key', 'only')
         if (
           emailRec &&
-          emailRec.getBool('active') &&
           emailRec.getString('host') &&
           emailRec.getString('username') &&
           emailRec.getString('password')
@@ -262,10 +285,44 @@ routerAdd(
         }
       }
 
-      // Se solicitado, também atualiza o status da proposta para "Enviada"
-      if (body.update_status && proposal.getString('status') === 'Rascunho') {
+      // Registrar no histórico de envios de e-mail da proposta
+      let historyList = []
+      try {
+        historyList = proposal.get('historico_envios_email') || []
+        if (typeof historyList === 'string') {
+          historyList = JSON.parse(historyList)
+        }
+      } catch (_) {
+        historyList = []
+      }
+      if (!Array.isArray(historyList)) {
+        historyList = []
+      }
+
+      const senderUser = e.auth
+      const senderUserName = senderUser
+        ? senderUser.getString('name') || senderUser.getString('email')
+        : 'Usuário do Sistema'
+
+      historyList.push({
+        data_envio: new Date().toISOString(),
+        destinatario: targetEmail,
+        assunto: subject,
+        enviado_por: senderUserName,
+        sucesso: mailSent,
+        erro: mailError || null,
+      })
+      proposal.set('historico_envios_email', JSON.stringify(historyList))
+
+      // Se solicitado e envio teve sucesso, também atualiza o status da proposta para "Enviada"
+      if (mailSent && body.update_status && proposal.getString('status') === 'Rascunho') {
         proposal.set('status', 'Enviada')
+      }
+
+      try {
         $app.save(proposal)
+      } catch (saveErr) {
+        console.warn('[send-proposal-email] Erro ao salvar histórico da proposta:', saveErr)
       }
 
       return e.json(200, {
@@ -275,6 +332,7 @@ routerAdd(
         public_url: publicUrl,
         error: mailError || null,
         proposal_status: proposal.getString('status'),
+        historico_envios: historyList,
         message: mailSent
           ? `E-mail enviado com sucesso para ${targetEmail} com o link de aprovação da Proposta ${proposalNum}!`
           : `O link público foi gerado (${publicUrl}), mas o envio de e-mail encontrou instabilidade: ${mailError}.`,

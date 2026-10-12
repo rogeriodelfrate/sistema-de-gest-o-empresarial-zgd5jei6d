@@ -41,6 +41,7 @@ routerAdd(
         has_password: pass.length > 0,
         sender_name: rec.getString('sender_name') || 'RD ENGENHARIA E SEGURANÇA',
         sender_email: rec.getString('sender_email') || '',
+        notification_emails: rec.getString('notification_emails') || '',
         security: rec.getString('security') || 'TLS',
         last_test_at: rec.getString('last_test_at') || '',
         last_test_status: rec.getString('last_test_status') || '',
@@ -90,6 +91,8 @@ routerAdd(
         rec.set('sender_name', String(body.sender_name || '').trim())
       if (body.sender_email !== undefined)
         rec.set('sender_email', String(body.sender_email || '').trim())
+      if (body.notification_emails !== undefined)
+        rec.set('notification_emails', String(body.notification_emails || '').trim())
 
       if (body.security !== undefined) {
         const sec = String(body.security || 'TLS').toUpperCase()
@@ -118,6 +121,7 @@ routerAdd(
           has_password: pass.length > 0,
           sender_name: rec.getString('sender_name'),
           sender_email: rec.getString('sender_email'),
+          notification_emails: rec.getString('notification_emails'),
           security: rec.getString('security'),
         },
       })

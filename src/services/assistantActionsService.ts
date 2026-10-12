@@ -428,6 +428,8 @@ export async function createProposalFromAssistant(
 export async function sendProposalEmailFromAssistant(params: {
   proposalId: string
   recipientEmail?: string
+  subject?: string
+  message?: string
   updateStatusToEnviada?: boolean
 }): Promise<AssistantActionResult> {
   try {
@@ -436,6 +438,8 @@ export async function sendProposalEmailFromAssistant(params: {
       body: {
         proposal_id: params.proposalId,
         recipient_email: params.recipientEmail,
+        subject: params.subject,
+        message: params.message,
         update_status: params.updateStatusToEnviada ?? true,
       },
     })

@@ -22,7 +22,8 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
-import { Loader2, Printer, Eye, Layers } from 'lucide-react'
+import { Loader2, Printer, Eye, Layers, Mail } from 'lucide-react'
+import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
 
 interface DocumentPreviewDialogProps {
   open: boolean
@@ -73,6 +74,7 @@ export default function DocumentPreviewDialog({
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('')
   const [includeCover, setIncludeCover] = useState(false)
   const [selectedCoverModel, setSelectedCoverModel] = useState<string>('Sem Capa')
+  const [emailModalOpen, setEmailModalOpen] = useState(false)
 
   useEffect(() => {
     if (open) {
@@ -130,7 +132,18 @@ export default function DocumentPreviewDialog({
             </DialogTitle>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2">
+            {proposal && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setEmailModalOpen(true)}
+                className="border-teal-300 text-teal-800 hover:bg-teal-50 text-xs font-semibold h-8"
+                title="Enviar esta proposta por e-mail para o cliente"
+              >
+                <Mail className="mr-1.5 h-3.5 w-3.5 text-teal-600" /> Enviar por E-mail
+              </Button>
+            )}
             <Button
               size="sm"
               onClick={() => window.print()}
@@ -174,6 +187,15 @@ export default function DocumentPreviewDialog({
           )}
         </div>
       </DialogContent>
+
+      {/* Diálogo de Envio por E-mail integrado */}
+      {proposal && (
+        <ProposalEmailDialog
+          open={emailModalOpen}
+          onOpenChange={setEmailModalOpen}
+          proposal={proposal}
+        />
+      )}
     </Dialog>
   )
 }

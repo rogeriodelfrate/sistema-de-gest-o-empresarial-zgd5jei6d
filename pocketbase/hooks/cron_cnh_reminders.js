@@ -1,8 +1,370 @@
 // pocketbase/hooks/cron_cnh_reminders.js
-// Lembrete mensal para Admin/Gestor conferir a pontuação das CNHs no Detran
-// Como o Detran não possui API pública nem permite scraping (exige gov.br),
-// o sistema gera no dia 1º de cada mês um lembrete e sumário de pontos dos colaboradores.
+// Automações de e-mail e rotinas agendadas no PocketBase JSVM (Goja)
+// 1) Lembrete mensal de CNH (dia 1º de cada mês às 06:00 UTC)
+// 2) Automação diária de alertas por e-mail (às 07:00 UTC):
+//    - Alerta de Vencimento de CNH dos Motoristas (vencidas ou vencendo nos próximos 30 dias)
+//    - Alerta de Apólices de Seguro da Frota (vencidas ou vencendo nos próximos 30 dias)
+// 3) Rota manual POST /backend/v1/automations/run para execução/teste imediato
 
+// ============================================================================
+// AGENDAMENTO DIÁRIO: Executa todos os dias às 07:00 UTC (~04:00 BRT)
+// ============================================================================
+cronAdd('daily_email_alerts_job', '0 7 * * *', () => {
+  try {
+    const todayStr = new Date().toISOString().slice(0, 10)
+    console.log(`[daily_alerts] Iniciando execução diária de alertas para ${todayStr}...`)
+
+    // Helper interno de SMTP
+    const getActiveSmtp = () => {
+      try {
+        const rec = $app.findFirstRecordByData('email_settings', 'singleton_key', 'only')
+        if (
+          rec &&
+          rec.getString('host') &&
+          rec.getString('username') &&
+          rec.getString('password')
+        ) {
+          return {
+            host: (rec.getString('host') || 'smtp.gmail.com').trim(),
+            port: rec.getInt('port') || 587,
+            username: (rec.getString('username') || '').trim(),
+            password: rec.getString('password') || '',
+            security: (rec.getString('security') || 'TLS').toUpperCase(),
+            senderName: (rec.getString('sender_name') || 'RD ENGENHARIA E SEGURANÇA').trim(),
+            senderEmail: (rec.getString('sender_email') || rec.getString('username') || '').trim(),
+            notificationEmails: (rec.getString('notification_emails') || '').trim(),
+            active: rec.getBool('active'),
+          }
+        }
+      } catch (_) {}
+      return null
+    }
+
+    const smtpConfig = getActiveSmtp()
+
+    // Resolver destinatários
+    const resolveRecipients = (cfg) => {
+      const list = []
+      const adminDefault = 'rogerio.delfrate@rd-engseg.com'
+      if (cfg && cfg.notificationEmails) {
+        const parts = cfg.notificationEmails.split(/[,;\n]+/)
+        for (let i = 0; i < parts.length; i++) {
+          const email = parts[i].trim()
+          if (email && email.includes('@') && !list.includes(email)) {
+            list.push(email)
+          }
+        }
+      }
+      if (list.length === 0) {
+        list.push(adminDefault)
+      }
+      return list
+    }
+
+    const recipients = resolveRecipients(smtpConfig)
+
+    // Envio de email helper
+    const sendMail = (sub, html) => {
+      if (!smtpConfig) {
+        console.warn('[daily_alerts] SMTP não configurado. Não foi possível enviar:', sub)
+        return false
+      }
+      const orig = $app.settings().clone()
+      try {
+        const appSet = $app.settings()
+        appSet.smtp.enabled = true
+        appSet.smtp.host = smtpConfig.host
+        appSet.smtp.port = smtpConfig.port
+        appSet.smtp.username = smtpConfig.username
+        appSet.smtp.password = smtpConfig.password
+        appSet.smtp.authMethod = 'PLAIN'
+        appSet.smtp.tls = smtpConfig.security === 'SSL' || smtpConfig.port === 465
+        if (smtpConfig.senderEmail) appSet.meta.senderAddress = smtpConfig.senderEmail
+        if (smtpConfig.senderName) appSet.meta.senderName = smtpConfig.senderName
+
+        const mailClient = $app.newMailClient()
+        const msg = new MailerMessage({
+          from: {
+            address: smtpConfig.senderEmail || smtpConfig.username,
+            name: smtpConfig.senderName || 'RD ENGENHARIA E SEGURANÇA',
+          },
+          to: recipients.map((r) => ({ address: r })),
+          subject: sub,
+          html: html,
+        })
+        mailClient.send(msg)
+        return true
+      } catch (err) {
+        console.error(`[daily_alerts] Erro ao enviar "${sub}":`, err)
+        return false
+      } finally {
+        $app.settings().merge(orig)
+      }
+    }
+
+    const maskCnh = (cnh) => {
+      if (!cnh) return 'Não informada'
+      const clean = String(cnh).trim()
+      if (clean.length <= 4) return clean
+      return `${clean.substring(0, 3)}•••••${clean.substring(clean.length - 2)}`
+    }
+
+    const formatDateBR = (dateStr) => {
+      if (!dateStr) return '-'
+      const d = dateStr.split('T')[0].split(' ')[0]
+      const parts = d.split('-')
+      if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`
+      return dateStr
+    }
+
+    const siteUrl =
+      $os.getenv('SITE_URL') || 'https://sistema-de-gestao-empresarial-54858.goskip.app'
+    const today = new Date(todayStr + 'T00:00:00Z')
+    const limitDate = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000)
+    const limitDateStr = limitDate.toISOString().slice(0, 10)
+
+    // 1. Processar CNHs
+    try {
+      const emps = $app.findRecordsByFilter(
+        'employees',
+        `status = "Ativo" && cnh_validade != "" && cnh_validade <= "${limitDateStr}"`,
+        'cnh_validade',
+        500,
+        0,
+      )
+
+      for (let i = 0; i < emps.length; i++) {
+        const emp = emps[i]
+        const cnhVal = (emp.getString('cnh_validade') || '').slice(0, 10)
+        if (!cnhVal) continue
+
+        const ultimoAviso = (emp.getString('ultimo_aviso_cnh_em') || '').slice(0, 10)
+        if (ultimoAviso === todayStr) continue
+
+        const valDate = new Date(cnhVal + 'T00:00:00Z')
+        const diffDays = Math.round((valDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+
+        let situacao = ''
+        let situacaoCor = '#b45309'
+        let situacaoBg = '#fef3c7'
+        let isVencida = false
+
+        if (diffDays < 0) {
+          isVencida = true
+          const dias = Math.abs(diffDays)
+          situacao = dias === 1 ? 'VENCIDA HÁ 1 DIA' : `VENCIDA HÁ ${dias} DIAS`
+          situacaoCor = '#991b1b'
+          situacaoBg = '#fee2e2'
+        } else if (diffDays === 0) {
+          situacao = 'VENCE HOJE'
+          situacaoCor = '#991b1b'
+          situacaoBg = '#fee2e2'
+        } else if (diffDays === 1) {
+          situacao = 'VENCE AMANHÃ'
+        } else {
+          situacao = `VENCE EM ${diffDays} DIAS`
+        }
+
+        const empNome = emp.getString('nome') || 'Colaborador'
+        const masked = maskCnh(emp.getString('cnh_numero'))
+        const sub = isVencida
+          ? `[ALERTA CRÍTICO] CNH Vencida — ${empNome} (${masked})`
+          : `[AVISO] Vencimento de CNH — ${empNome} (${situacao})`
+
+        const html = `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff;">
+            <div style="border-bottom: 2px solid #0d9488; padding-bottom: 12px; margin-bottom: 20px;">
+              <h2 style="color: #0f172a; margin: 0; font-size: 18px;">RD ENGENHARIA E SEGURANÇA</h2>
+              <p style="margin: 4px 0 0; font-size: 13px; color: #64748b;">Aviso Automático de Vencimento de CNH de Motorista</p>
+            </div>
+            <div style="background-color: ${situacaoBg}; border: 1px solid ${situacaoCor}; border-radius: 8px; padding: 14px 16px; margin-bottom: 20px;">
+              <p style="margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: ${situacaoCor}; font-weight: bold;">
+                Situação da CNH: ${situacao}
+              </p>
+              <p style="margin: 4px 0 0; font-size: 16px; color: #0f172a; font-weight: bold;">${empNome}</p>
+            </div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 24px;">
+              <tbody>
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                  <td style="padding: 10px 0; color: #64748b; width: 40%;">Cargo:</td>
+                  <td style="padding: 10px 0; font-weight: 600; color: #0f172a;">${emp.getString('cargo') || 'Motorista / Técnico'}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                  <td style="padding: 10px 0; color: #64748b;">Nº da CNH:</td>
+                  <td style="padding: 10px 0; font-family: monospace; font-weight: 700; color: #0f172a;">${masked}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                  <td style="padding: 10px 0; color: #64748b;">Categoria:</td>
+                  <td style="padding: 10px 0; font-weight: 600; color: #0f172a;">${emp.getString('cnh_categoria') || 'Não informada'}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                  <td style="padding: 10px 0; color: #64748b;">Data de Vencimento:</td>
+                  <td style="padding: 10px 0; font-weight: 700; color: ${situacaoCor};">${formatDateBR(cnhVal)}</td>
+                </tr>
+              </tbody>
+            </table>
+            <div style="text-align: center; margin: 28px 0 20px;">
+              <a href="${siteUrl}/funcionarios" style="background-color: #0d9488; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px; display: inline-block;">
+                Abrir Módulo de Funcionários &amp; CNH
+              </a>
+            </div>
+            <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0 16px;" />
+            <p style="font-size: 11px; color: #94a3b8; margin: 0;">
+              Mensagem automática gerada pelo Sistema de Gestão Empresarial da RD Engenharia e Segurança.<br/>
+              Destinatários: ${recipients.join(', ')}
+            </p>
+          </div>
+        `
+
+        if (sendMail(sub, html)) {
+          emp.set('ultimo_aviso_cnh_em', todayStr)
+          try {
+            $app.save(emp)
+          } catch (_) {}
+        }
+      }
+    } catch (errCnh) {
+      console.error('[daily_alerts] Erro ao verificar CNHs:', errCnh)
+    }
+
+    // 2. Processar Apólices de Seguros da Frota
+    try {
+      const veics = $app.findRecordsByFilter(
+        'vehicles',
+        `tem_seguro = true && validade_apolice != "" && validade_apolice <= "${limitDateStr}"`,
+        'validade_apolice',
+        500,
+        0,
+      )
+
+      const alertsToNotify = []
+      for (let j = 0; j < veics.length; j++) {
+        const v = veics[j]
+        const valStr = (v.getString('validade_apolice') || '').slice(0, 10)
+        if (!valStr) continue
+
+        const ultimoAviso = (v.getString('ultimo_aviso_apolice_em') || '').slice(0, 10)
+        if (ultimoAviso === todayStr) continue
+
+        const valDate = new Date(valStr + 'T00:00:00Z')
+        const diffDays = Math.round((valDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+
+        let situacao = ''
+        let isVencida = false
+        if (diffDays < 0) {
+          isVencida = true
+          const dias = Math.abs(diffDays)
+          situacao = dias === 1 ? 'Vencida há 1 dia' : `Vencida há ${dias} dias`
+        } else if (diffDays === 0) {
+          situacao = 'Vence hoje'
+        } else if (diffDays === 1) {
+          situacao = 'Vence amanhã'
+        } else {
+          situacao = `Vence em ${diffDays} dias`
+        }
+
+        alertsToNotify.push({
+          record: v,
+          placa: v.getString('placa') || 'SEM PLACA',
+          modelo: v.getString('marca_modelo') || 'Veículo',
+          seguradora: v.getString('seguradora') || 'Não informada',
+          numeroApolice: v.getString('numero_apolice') || 'Não informado',
+          validade: formatDateBR(valStr),
+          diffDays: diffDays,
+          isVencida: isVencida,
+          situacao: situacao,
+        })
+      }
+
+      if (alertsToNotify.length > 0) {
+        alertsToNotify.sort((a, b) => a.diffDays - b.diffDays)
+        const hasVencida = alertsToNotify.some((a) => a.isVencida)
+        const fleetSub = hasVencida
+          ? `[ALERTA DE SEGURO] ${alertsToNotify.length} apólice(s) da frota requerem renovação imediata`
+          : `[AVISO DE SEGURO] ${alertsToNotify.length} apólice(s) da frota vencendo nos próximos 30 dias`
+
+        let rows = ''
+        for (let k = 0; k < alertsToNotify.length; k++) {
+          const item = alertsToNotify[k]
+          const badgeBg = item.isVencida ? '#fee2e2' : '#fef3c7'
+          const badgeColor = item.isVencida ? '#991b1b' : '#b45309'
+          rows += `
+            <tr style="border-bottom: 1px solid #f1f5f9;">
+              <td style="padding: 10px; font-family: monospace; font-weight: 700; color: #1e3a8a;">
+                ${item.placa}
+                <div style="font-family: sans-serif; font-size: 11px; font-weight: normal; color: #64748b;">${item.modelo}</div>
+              </td>
+              <td style="padding: 10px; color: #0f172a; font-weight: 600;">
+                ${item.seguradora}
+                <div style="font-size: 11px; font-weight: normal; color: #64748b;">Apólice: ${item.numeroApolice}</div>
+              </td>
+              <td style="padding: 10px; color: #475569; font-weight: 600;">${item.validade}</td>
+              <td style="padding: 10px; text-align: center;">
+                <span style="display: inline-block; background-color: ${badgeBg}; color: ${badgeColor}; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;">
+                  ${item.situacao}
+                </span>
+              </td>
+            </tr>
+          `
+        }
+
+        const fleetHtml = `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 660px; margin: 0 auto; color: #1e293b; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff;">
+            <div style="border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-bottom: 20px;">
+              <h2 style="color: #0f172a; margin: 0; font-size: 18px;">RD ENGENHARIA E SEGURANÇA</h2>
+              <p style="margin: 4px 0 0; font-size: 13px; color: #64748b;">Alerta de Apólices de Seguro da Frota de Veículos</p>
+            </div>
+            <div style="background-color: ${hasVencida ? '#fee2e2' : '#fef3c7'}; border: 1px solid ${hasVencida ? '#f87171' : '#fcd34d'}; border-radius: 8px; padding: 14px 16px; margin-bottom: 20px;">
+              <p style="margin: 0; font-size: 14px; color: #0f172a; font-weight: bold;">
+                ${alertsToNotify.length} veículo(s) com apólice requerendo atenção
+              </p>
+            </div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 24px;">
+              <thead>
+                <tr style="background-color: #f8fafc; border-bottom: 2px solid #e2e8f0; text-align: left; color: #475569;">
+                  <th style="padding: 8px 10px;">Veículo / Placa</th>
+                  <th style="padding: 8px 10px;">Seguradora / Apólice</th>
+                  <th style="padding: 8px 10px;">Validade</th>
+                  <th style="padding: 8px 10px; text-align: center;">Status</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+            <div style="text-align: center; margin: 28px 0 20px;">
+              <a href="${siteUrl}/frota" style="background-color: #0284c7; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px; display: inline-block;">
+                Acessar Gestão da Frota no Sistema
+              </a>
+            </div>
+            <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0 16px;" />
+            <p style="font-size: 11px; color: #94a3b8; margin: 0;">
+              Mensagem automática gerada pelo Sistema de Gestão Empresarial da RD Engenharia e Segurança.<br/>
+              Destinatários: ${recipients.join(', ')}
+            </p>
+          </div>
+        `
+
+        if (sendMail(fleetSub, fleetHtml)) {
+          for (let m = 0; m < alertsToNotify.length; m++) {
+            alertsToNotify[m].record.set('ultimo_aviso_apolice_em', todayStr)
+            try {
+              $app.save(alertsToNotify[m].record)
+            } catch (_) {}
+          }
+        }
+      }
+    } catch (errFleet) {
+      console.error('[daily_alerts] Erro ao verificar apólices da frota:', errFleet)
+    }
+
+    console.log(`[daily_alerts] Ciclo diário concluído com sucesso para ${todayStr}.`)
+  } catch (err) {
+    console.error('[daily_alerts] Erro fatal no job diário:', err)
+  }
+})
+
+// ============================================================================
+// LEMBRETE MENSAL HISTÓRICO: mantido para o dia 1º às 06:00 UTC
+// ============================================================================
 cronAdd('cnh_monthly_reminder_job', '0 6 1 * *', () => {
   try {
     const today = new Date()
@@ -11,26 +373,19 @@ cronAdd('cnh_monthly_reminder_job', '0 6 1 * *', () => {
 
     console.log(`[cron_cnh] Iniciando verificação mensal de CNH para ${mesRef}...`)
 
-    // Verificar se já gerou o lembrete deste mês
     try {
       const existing = $app.findFirstRecordByData('cnh_monthly_reminders', 'mes_referencia', mesRef)
       if (existing) {
         console.log(`[cron_cnh] Lembrete de ${mesRef} já gerado anteriormente. Ignorando.`)
         return
       }
-    } catch (_) {
-      // Nenhum registro encontrado, pode prosseguir
-    }
+    } catch (_) {}
 
-    // Buscar funcionários ativos
     const employees = $app.findRecordsByFilter('employees', 'status = "Ativo"', 'nome', 500, 0)
-
-    // Data de corte de 12 meses atrás para cálculo da pontuação ativa da CNH
     const dozeMesesAtras = new Date(today.getTime() - 365 * 24 * 60 * 60 * 1000)
       .toISOString()
       .slice(0, 10)
 
-    // Buscar todas as multas dos últimos 12 meses não canceladas
     const multasRecentes = $app.findRecordsByFilter(
       'cnh_fines',
       `data_infracao >= "${dozeMesesAtras}" && status != "cancelada"`,
@@ -39,7 +394,6 @@ cronAdd('cnh_monthly_reminder_job', '0 6 1 * *', () => {
       0,
     )
 
-    // Mapear pontos acumulados por funcionário nos últimos 12 meses
     const pontosPorFuncionario = {}
     const gravissimasPorFuncionario = {}
 
@@ -70,10 +424,6 @@ cronAdd('cnh_monthly_reminder_job', '0 6 1 * *', () => {
       const numGrav = gravissimasPorFuncionario[emp.id] || 0
       totalPontosGeral += pts
 
-      // Limite de pontos conforme CTB Art. 261:
-      // - 40 pontos para condutor que não conste infração gravíssima
-      // - 30 pontos com 1 infração gravíssima
-      // - 20 pontos com 2 ou mais infrações gravíssimas
       let limite = 40
       if (numGrav >= 2) limite = 20
       else if (numGrav === 1) limite = 30
@@ -97,7 +447,6 @@ cronAdd('cnh_monthly_reminder_job', '0 6 1 * *', () => {
       }
     }
 
-    // Criar o registro do lembrete mensal
     const remindersCol = $app.findCollectionByNameOrId('cnh_monthly_reminders')
     const reminder = new Record(remindersCol)
     reminder.set('mes_referencia', mesRef)
@@ -113,11 +462,352 @@ cronAdd('cnh_monthly_reminder_job', '0 6 1 * *', () => {
     reminder.set('visualizado', false)
 
     $app.save(reminder)
-
-    console.log(
-      `[cron_cnh] Lembrete mensal criado com sucesso para ${mesRef}: ${alertas.length} em alerta.`,
-    )
+    console.log(`[cron_cnh] Lembrete mensal criado com sucesso para ${mesRef}.`)
   } catch (err) {
     console.error('[cron_cnh] Erro ao executar job de CNH:', err)
   }
 })
+
+// ============================================================================
+// Rota manual /backend/v1/automations/run: Permite rodar e testar os alertas diários sob demanda
+// ============================================================================
+routerAdd(
+  'POST',
+  '/backend/v1/automations/run',
+  (e) => {
+    try {
+      const todayStr = new Date().toISOString().slice(0, 10)
+      const siteUrl =
+        $os.getenv('SITE_URL') || 'https://sistema-de-gestao-empresarial-54858.goskip.app'
+      const today = new Date(todayStr + 'T00:00:00Z')
+      const limitDate = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000)
+      const limitDateStr = limitDate.toISOString().slice(0, 10)
+
+      let smtpConfig = null
+      try {
+        const rec = $app.findFirstRecordByData('email_settings', 'singleton_key', 'only')
+        if (
+          rec &&
+          rec.getString('host') &&
+          rec.getString('username') &&
+          rec.getString('password')
+        ) {
+          smtpConfig = {
+            host: (rec.getString('host') || 'smtp.gmail.com').trim(),
+            port: rec.getInt('port') || 587,
+            username: (rec.getString('username') || '').trim(),
+            password: rec.getString('password') || '',
+            security: (rec.getString('security') || 'TLS').toUpperCase(),
+            senderName: (rec.getString('sender_name') || 'RD ENGENHARIA E SEGURANÇA').trim(),
+            senderEmail: (rec.getString('sender_email') || rec.getString('username') || '').trim(),
+            notificationEmails: (rec.getString('notification_emails') || '').trim(),
+            active: rec.getBool('active'),
+          }
+        }
+      } catch (_) {}
+
+      const list = []
+      const adminDefault = 'rogerio.delfrate@rd-engseg.com'
+      if (smtpConfig && smtpConfig.notificationEmails) {
+        const parts = smtpConfig.notificationEmails.split(/[,;\n]+/)
+        for (let i = 0; i < parts.length; i++) {
+          const email = parts[i].trim()
+          if (email && email.includes('@') && !list.includes(email)) {
+            list.push(email)
+          }
+        }
+      }
+      if (list.length === 0) list.push(adminDefault)
+      const recipients = list
+
+      const sendMail = (sub, html) => {
+        if (!smtpConfig) return false
+        const orig = $app.settings().clone()
+        try {
+          const appSet = $app.settings()
+          appSet.smtp.enabled = true
+          appSet.smtp.host = smtpConfig.host
+          appSet.smtp.port = smtpConfig.port
+          appSet.smtp.username = smtpConfig.username
+          appSet.smtp.password = smtpConfig.password
+          appSet.smtp.authMethod = 'PLAIN'
+          appSet.smtp.tls = smtpConfig.security === 'SSL' || smtpConfig.port === 465
+          if (smtpConfig.senderEmail) appSet.meta.senderAddress = smtpConfig.senderEmail
+          if (smtpConfig.senderName) appSet.meta.senderName = smtpConfig.senderName
+
+          const mailClient = $app.newMailClient()
+          const msg = new MailerMessage({
+            from: {
+              address: smtpConfig.senderEmail || smtpConfig.username,
+              name: smtpConfig.senderName || 'RD ENGENHARIA E SEGURANÇA',
+            },
+            to: recipients.map((r) => ({ address: r })),
+            subject: sub,
+            html: html,
+          })
+          mailClient.send(msg)
+          return true
+        } catch (err) {
+          console.error('[automations_run] Erro ao enviar e-mail:', err)
+          return false
+        } finally {
+          $app.settings().merge(orig)
+        }
+      }
+
+      const maskCnh = (cnh) => {
+        if (!cnh) return 'Não informada'
+        const clean = String(cnh).trim()
+        if (clean.length <= 4) return clean
+        return `${clean.substring(0, 3)}•••••${clean.substring(clean.length - 2)}`
+      }
+
+      const formatDateBR = (dateStr) => {
+        if (!dateStr) return '-'
+        const d = dateStr.split('T')[0].split(' ')[0]
+        const parts = d.split('-')
+        if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`
+        return dateStr
+      }
+
+      // 1. Processar CNH
+      const cnhRes = { totalChecked: 0, alertsFound: 0, emailsSent: 0 }
+      const emps = $app.findRecordsByFilter(
+        'employees',
+        `status = "Ativo" && cnh_validade != "" && cnh_validade <= "${limitDateStr}"`,
+        'cnh_validade',
+        500,
+        0,
+      )
+      cnhRes.totalChecked = emps.length
+
+      for (let i = 0; i < emps.length; i++) {
+        const emp = emps[i]
+        const cnhVal = (emp.getString('cnh_validade') || '').slice(0, 10)
+        if (!cnhVal) continue
+
+        const valDate = new Date(cnhVal + 'T00:00:00Z')
+        const diffDays = Math.round((valDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+
+        let situacao = ''
+        let situacaoCor = '#b45309'
+        let situacaoBg = '#fef3c7'
+        let isVencida = false
+
+        if (diffDays < 0) {
+          isVencida = true
+          const dias = Math.abs(diffDays)
+          situacao = dias === 1 ? 'VENCIDA HÁ 1 DIA' : `VENCIDA HÁ ${dias} DIAS`
+          situacaoCor = '#991b1b'
+          situacaoBg = '#fee2e2'
+        } else if (diffDays === 0) {
+          situacao = 'VENCE HOJE'
+          situacaoCor = '#991b1b'
+          situacaoBg = '#fee2e2'
+        } else if (diffDays === 1) {
+          situacao = 'VENCE AMANHÃ'
+        } else {
+          situacao = `VENCE EM ${diffDays} DIAS`
+        }
+
+        cnhRes.alertsFound++
+        const empNome = emp.getString('nome') || 'Colaborador'
+        const masked = maskCnh(emp.getString('cnh_numero'))
+        const sub = isVencida
+          ? `[ALERTA CRÍTICO] CNH Vencida — ${empNome} (${masked})`
+          : `[AVISO] Vencimento de CNH — ${empNome} (${situacao})`
+
+        const html = `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff;">
+            <div style="border-bottom: 2px solid #0d9488; padding-bottom: 12px; margin-bottom: 20px;">
+              <h2 style="color: #0f172a; margin: 0; font-size: 18px;">RD ENGENHARIA E SEGURANÇA</h2>
+              <p style="margin: 4px 0 0; font-size: 13px; color: #64748b;">Aviso Automático de Vencimento de CNH de Motorista</p>
+            </div>
+            <div style="background-color: ${situacaoBg}; border: 1px solid ${situacaoCor}; border-radius: 8px; padding: 14px 16px; margin-bottom: 20px;">
+              <p style="margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: ${situacaoCor}; font-weight: bold;">
+                Situação da CNH: ${situacao}
+              </p>
+              <p style="margin: 4px 0 0; font-size: 16px; color: #0f172a; font-weight: bold;">${empNome}</p>
+            </div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 24px;">
+              <tbody>
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                  <td style="padding: 10px 0; color: #64748b; width: 40%;">Cargo:</td>
+                  <td style="padding: 10px 0; font-weight: 600; color: #0f172a;">${emp.getString('cargo') || 'Motorista / Técnico'}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                  <td style="padding: 10px 0; color: #64748b;">Nº da CNH:</td>
+                  <td style="padding: 10px 0; font-family: monospace; font-weight: 700; color: #0f172a;">${masked}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                  <td style="padding: 10px 0; color: #64748b;">Categoria:</td>
+                  <td style="padding: 10px 0; font-weight: 600; color: #0f172a;">${emp.getString('cnh_categoria') || 'Não informada'}</td>
+                </tr>
+                <tr style="border-bottom: 1px solid #f1f5f9;">
+                  <td style="padding: 10px 0; color: #64748b;">Data de Vencimento:</td>
+                  <td style="padding: 10px 0; font-weight: 700; color: ${situacaoCor};">${formatDateBR(cnhVal)}</td>
+                </tr>
+              </tbody>
+            </table>
+            <div style="text-align: center; margin: 28px 0 20px;">
+              <a href="${siteUrl}/funcionarios" style="background-color: #0d9488; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px; display: inline-block;">
+                Abrir Módulo de Funcionários &amp; CNH
+              </a>
+            </div>
+            <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0 16px;" />
+            <p style="font-size: 11px; color: #94a3b8; margin: 0;">
+              Mensagem automática gerada pelo Sistema de Gestão Empresarial da RD Engenharia e Segurança.<br/>
+              Destinatários: ${recipients.join(', ')}
+            </p>
+          </div>
+        `
+
+        if (sendMail(sub, html)) {
+          cnhRes.emailsSent++
+          emp.set('ultimo_aviso_cnh_em', todayStr)
+          try {
+            $app.save(emp)
+          } catch (_) {}
+        }
+      }
+
+      // 2. Processar Frota
+      const fleetRes = { totalChecked: 0, alertsFound: 0, emailsSent: 0 }
+      const veics = $app.findRecordsByFilter(
+        'vehicles',
+        `tem_seguro = true && validade_apolice != "" && validade_apolice <= "${limitDateStr}"`,
+        'validade_apolice',
+        500,
+        0,
+      )
+      fleetRes.totalChecked = veics.length
+
+      const alertsToNotify = []
+      for (let j = 0; j < veics.length; j++) {
+        const v = veics[j]
+        const valStr = (v.getString('validade_apolice') || '').slice(0, 10)
+        if (!valStr) continue
+
+        const valDate = new Date(valStr + 'T00:00:00Z')
+        const diffDays = Math.round((valDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+
+        let situacao = ''
+        let isVencida = false
+        if (diffDays < 0) {
+          isVencida = true
+          const dias = Math.abs(diffDays)
+          situacao = dias === 1 ? 'Vencida há 1 dia' : `Vencida há ${dias} dias`
+        } else if (diffDays === 0) {
+          situacao = 'Vence hoje'
+        } else if (diffDays === 1) {
+          situacao = 'Vence amanhã'
+        } else {
+          situacao = `Vence em ${diffDays} dias`
+        }
+
+        alertsToNotify.push({
+          record: v,
+          placa: v.getString('placa') || 'SEM PLACA',
+          modelo: v.getString('marca_modelo') || 'Veículo',
+          seguradora: v.getString('seguradora') || 'Não informada',
+          numeroApolice: v.getString('numero_apolice') || 'Não informado',
+          validade: formatDateBR(valStr),
+          diffDays: diffDays,
+          isVencida: isVencida,
+          situacao: situacao,
+        })
+      }
+
+      fleetRes.alertsFound = alertsToNotify.length
+      if (alertsToNotify.length > 0) {
+        alertsToNotify.sort((a, b) => a.diffDays - b.diffDays)
+        const hasVencida = alertsToNotify.some((a) => a.isVencida)
+        const fleetSub = hasVencida
+          ? `[ALERTA DE SEGURO] ${alertsToNotify.length} apólice(s) da frota requerem renovação imediata`
+          : `[AVISO DE SEGURO] ${alertsToNotify.length} apólice(s) da frota vencendo nos próximos 30 dias`
+
+        let rows = ''
+        for (let k = 0; k < alertsToNotify.length; k++) {
+          const item = alertsToNotify[k]
+          const badgeBg = item.isVencida ? '#fee2e2' : '#fef3c7'
+          const badgeColor = item.isVencida ? '#991b1b' : '#b45309'
+          rows += `
+            <tr style="border-bottom: 1px solid #f1f5f9;">
+              <td style="padding: 10px; font-family: monospace; font-weight: 700; color: #1e3a8a;">
+                ${item.placa}
+                <div style="font-family: sans-serif; font-size: 11px; font-weight: normal; color: #64748b;">${item.modelo}</div>
+              </td>
+              <td style="padding: 10px; color: #0f172a; font-weight: 600;">
+                ${item.seguradora}
+                <div style="font-size: 11px; font-weight: normal; color: #64748b;">Apólice: ${item.numeroApolice}</div>
+              </td>
+              <td style="padding: 10px; color: #475569; font-weight: 600;">${item.validade}</td>
+              <td style="padding: 10px; text-align: center;">
+                <span style="display: inline-block; background-color: ${badgeBg}; color: ${badgeColor}; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;">
+                  ${item.situacao}
+                </span>
+              </td>
+            </tr>
+          `
+        }
+
+        const fleetHtml = `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 660px; margin: 0 auto; color: #1e293b; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff;">
+            <div style="border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-bottom: 20px;">
+              <h2 style="color: #0f172a; margin: 0; font-size: 18px;">RD ENGENHARIA E SEGURANÇA</h2>
+              <p style="margin: 4px 0 0; font-size: 13px; color: #64748b;">Alerta de Apólices de Seguro da Frota de Veículos</p>
+            </div>
+            <div style="background-color: ${hasVencida ? '#fee2e2' : '#fef3c7'}; border: 1px solid ${hasVencida ? '#f87171' : '#fcd34d'}; border-radius: 8px; padding: 14px 16px; margin-bottom: 20px;">
+              <p style="margin: 0; font-size: 14px; color: #0f172a; font-weight: bold;">
+                ${alertsToNotify.length} veículo(s) com apólice requerendo atenção
+              </p>
+            </div>
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 24px;">
+              <thead>
+                <tr style="background-color: #f8fafc; border-bottom: 2px solid #e2e8f0; text-align: left; color: #475569;">
+                  <th style="padding: 8px 10px;">Veículo / Placa</th>
+                  <th style="padding: 8px 10px;">Seguradora / Apólice</th>
+                  <th style="padding: 8px 10px;">Validade</th>
+                  <th style="padding: 8px 10px; text-align: center;">Status</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+            <div style="text-align: center; margin: 28px 0 20px;">
+              <a href="${siteUrl}/frota" style="background-color: #0284c7; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 13px; display: inline-block;">
+                Acessar Gestão da Frota no Sistema
+              </a>
+            </div>
+            <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0 16px;" />
+            <p style="font-size: 11px; color: #94a3b8; margin: 0;">
+              Mensagem automática gerada pelo Sistema de Gestão Empresarial da RD Engenharia e Segurança.<br/>
+              Destinatários: ${recipients.join(', ')}
+            </p>
+          </div>
+        `
+
+        if (sendMail(fleetSub, fleetHtml)) {
+          fleetRes.emailsSent++
+          for (let m = 0; m < alertsToNotify.length; m++) {
+            alertsToNotify[m].record.set('ultimo_aviso_apolice_em', todayStr)
+            try {
+              $app.save(alertsToNotify[m].record)
+            } catch (_) {}
+          }
+        }
+      }
+
+      return e.json(200, {
+        ok: true,
+        executed_at: new Date().toISOString(),
+        date_reference: todayStr,
+        recipients: recipients,
+        cnh_alerts: cnhRes,
+        fleet_insurance_alerts: fleetRes,
+      })
+    } catch (err) {
+      return e.json(500, { ok: false, error: 'Erro ao executar automações: ' + String(err) })
+    }
+  },
+  $apis.requireAuth(),
+)

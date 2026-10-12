@@ -1079,10 +1079,20 @@ export interface ProposalVersionRecord extends RecordModel {
   }
 }
 
+export interface ProposalEmailHistoryItem {
+  data_envio: string
+  destinatario: string
+  assunto: string
+  enviado_por?: string
+  sucesso: boolean
+  erro?: string | null
+}
+
 export interface ProposalModel extends RecordModel {
   numero: string
   versao?: string
   historico_versoes?: ProposalVersionSnapshot[]
+  historico_envios_email?: ProposalEmailHistoryItem[]
   proposta_pai?: string
   cliente?: string
   public_token?: string
@@ -1651,6 +1661,7 @@ export interface SmtpStatusResponse {
   has_password: boolean
   sender_name: string
   sender_email: string
+  notification_emails?: string
   security: EmailSecurityType
   last_test_at?: string
   last_test_status?: string
@@ -1665,6 +1676,7 @@ export interface SmtpSavePayload {
   password?: string
   sender_name?: string
   sender_email?: string
+  notification_emails?: string
   security?: EmailSecurityType
   active?: boolean
 }

@@ -48,6 +48,7 @@ import {
   Share2,
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
+import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -313,6 +314,7 @@ export default function ProposalsList() {
   })
 
   const [whatsappShareTarget, setWhatsappShareTarget] = useState<ProposalModel | null>(null)
+  const [emailShareTarget, setEmailShareTarget] = useState<ProposalModel | null>(null)
 
   // Agrupamento por número para identificar variações do mesmo projeto e a versão mais recente
   // Mapeia numero -> lista de propostas com esse numero (ordenadas por versão asc/desc)
@@ -837,34 +839,64 @@ export default function ProposalsList() {
                             </Button>
                           )}
                         {!isDiscarded && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={async () => {
-                              let targetProposal = p
-                              if (!p.public_token) {
-                                const generatedToken =
-                                  typeof crypto !== 'undefined' && crypto.randomUUID
-                                    ? crypto.randomUUID().replace(/-/g, '')
-                                    : Math.random().toString(36).substring(2) +
-                                      Date.now().toString(36)
-                                try {
-                                  targetProposal = await pb
-                                    .collection('proposals')
-                                    .update<ProposalModel>(p.id, {
-                                      public_token: generatedToken,
-                                    })
-                                } catch (err) {
-                                  console.warn('Erro ao atualizar public_token:', err)
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={async () => {
+                                let targetProposal = p
+                                if (!p.public_token) {
+                                  const generatedToken =
+                                    typeof crypto !== 'undefined' && crypto.randomUUID
+                                      ? crypto.randomUUID().replace(/-/g, '')
+                                      : Math.random().toString(36).substring(2) +
+                                        Date.now().toString(36)
+                                  try {
+                                    targetProposal = await pb
+                                      .collection('proposals')
+                                      .update<ProposalModel>(p.id, {
+                                        public_token: generatedToken,
+                                      })
+                                  } catch (err) {
+                                    console.warn('Erro ao atualizar public_token:', err)
+                                  }
                                 }
-                              }
-                              setWhatsappShareTarget(targetProposal)
-                            }}
-                            title="Compartilhar por WhatsApp (PDF e link com aprovação online)"
-                            className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
-                          >
-                            <Share2 className="h-3.5 w-3.5" />
-                          </Button>
+                                setEmailShareTarget(targetProposal)
+                              }}
+                              title="Enviar por E-mail (com histórico e link seguro de aprovação)"
+                              className="h-8 w-8 text-teal-600 hover:text-teal-700 hover:bg-teal-50"
+                            >
+                              <Mail className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={async () => {
+                                let targetProposal = p
+                                if (!p.public_token) {
+                                  const generatedToken =
+                                    typeof crypto !== 'undefined' && crypto.randomUUID
+                                      ? crypto.randomUUID().replace(/-/g, '')
+                                      : Math.random().toString(36).substring(2) +
+                                        Date.now().toString(36)
+                                  try {
+                                    targetProposal = await pb
+                                      .collection('proposals')
+                                      .update<ProposalModel>(p.id, {
+                                        public_token: generatedToken,
+                                      })
+                                  } catch (err) {
+                                    console.warn('Erro ao atualizar public_token:', err)
+                                  }
+                                }
+                                setWhatsappShareTarget(targetProposal)
+                              }}
+                              title="Compartilhar por WhatsApp (PDF e link com aprovação online)"
+                              className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
+                            >
+                              <Share2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
                         )}
                         {hasPermission('propostas_contratos', 'editar') && (
                           <Link
@@ -958,6 +990,18 @@ export default function ProposalsList() {
           onPrintPdf={() => {
             // Abrir formulário ou janela de impressão
             window.open(`/propostas-contratos/${whatsappShareTarget.id}/editar`, '_blank')
+          }}
+        />
+      )}
+
+      {/* Email Proposal Dialog */}
+      {emailShareTarget && (
+        <ProposalEmailDialog
+          open={Boolean(emailShareTarget)}
+          onOpenChange={(open) => !open && setEmailShareTarget(null)}
+          proposal={emailShareTarget}
+          onSuccess={() => {
+            loadData()
           }}
         />
       )}
