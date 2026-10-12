@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-156',
+    version: 'v0.0.156',
+    title: 'Apuração do Ponto do Gestor com Cruzamento de Geolocalização e Locais Conhecidos',
+    conclusion:
+      'Implementado o cruzamento automático entre as coordenadas de GPS registradas nas batidas de ponto e os endereços conhecidos do sistema (clientes, fornecedores, residências cadastradas de colaboradores e sede da empresa). Exibição em tempo real de chips discretos por marcação (ex.: "Cliente Acme — 120 m", "Residência — 450 m", "Sede — 900 m"), identificação de "Local desconhecido" para batidas sem GPS ou acima de 500 m e card de resumo quantitativo de batidas não reconhecidas para apoio à gestão.',
+    date: '2026-03-09',
+    category: 'Recursos Humanos',
+  },
+  {
     id: 'v0-0-153',
     version: 'v0.0.153',
     title:
@@ -614,5 +623,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '23 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.153'
+export const LAST_DELIVERY_UPDATE = '09 de março de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.156'

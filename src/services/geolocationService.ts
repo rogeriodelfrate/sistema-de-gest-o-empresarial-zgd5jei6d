@@ -20,12 +20,15 @@ export interface GeocodeCoordinatesResult {
 
 export interface KnownLocation {
   id: string
-  tipo: 'cliente' | 'fornecedor' | 'residencia_funcionario' | 'empresa'
-  nome: string
+  tipo: 'cliente' | 'fornecedor' | 'residencia_funcionario' | 'empresa' | 'residencia' // 'residencia' aceito para flexibilidade
+  nome?: string
+  label?: string // label amigável de exibição (ex: Cliente Acme, Sede, Residência)
+  type?: 'empresa' | 'cliente' | 'fornecedor' | 'residencia'
   descricaoDetalhada?: string
   latitude: number
   longitude: number
   enderecoTexto?: string
+  address?: string
   funcionarioUserId?: string // Se for residência de funcionário vinculado
 }
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -21,6 +21,11 @@ import {
   MapPin,
   Lock,
   CalendarCheck,
+  Building2,
+  Home,
+  Truck,
+  Building,
+  HelpCircle,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -55,8 +60,15 @@ import {
   UserModel,
   EmployeeModel,
   CompanySettingsModel,
+  CustomerModel,
+  SupplierModel,
   EscalaSemanal,
 } from '@/types/erp'
+import {
+  KnownLocation,
+  findClosestKnownLocation,
+  ProximityMatch,
+} from '@/services/geolocationService'
 import {
   calculateMonthMirror,
   formatMinutesToHHMM,
@@ -129,25 +141,167 @@ export function ManagerTimeMirrorView() {
   // Configuração da Empresa para cabeçalho do espelho
   const [company, setCompany] = useState<CompanySettingsModel | null>(null)
 
-  // Carrega Funcionários e Empresa
+  // Locais conhecidos para cruzamento de geolocalização das batidas
+  const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])
+
+  // Carrega Funcionários, Empresa e Locais Conhecidos (Clientes, Fornecedores, Residências de Funcionários, Sede)
   useEffect(() => {
     const initData = async () => {
       try {
-        const [empList, compList] = await Promise.all([
+        const [empList, compList, customersRes, suppliersRes, allEmployeesRes] = await Promise.all([
           getEligibleEmployeesList(),
           pb
             .collection('company_settings')
             .getList<CompanySettingsModel>(1, 1, { filter: 'singleton_key = "only"' }),
+          pb
+            .collection('customers')
+            .getFullList<CustomerModel>({
+              filter: 'latitude != null && longitude != null',
+            })
+            .catch(() => [] as CustomerModel[]),
+          pb
+            .collection('suppliers')
+            .getFullList<SupplierModel>({
+              filter: 'latitude != null && longitude != null',
+            })
+            .catch(() => [] as SupplierModel[]),
+          pb
+            .collection('employees')
+            .getFullList<EmployeeModel>({
+              filter: 'latitude != null && longitude != null',
+            })
+            .catch(() => [] as EmployeeModel[]),
         ])
+
         setEmployees(empList)
         if (empList.length > 0 && !selectedEmployeeId) {
           // Seleciona o primeiro funcionário ou o próprio usuário logado
           const found = empList.find((e) => e.id === user?.id) || empList[0]
           setSelectedEmployeeId(found.id)
         }
-        if (compList.items.length > 0) {
-          setCompany(compList.items[0])
+
+        const comp = compList.items.length > 0 ? compList.items[0] : null
+        if (comp) {
+          setCompany(comp)
         }
+
+        // Monta lista unificada de locais conhecidos com deduplicação por id
+        const locMap = new Map<string, KnownLocation>()
+
+        // 1. Sede da Empresa (company_settings)
+        if (
+          comp &&
+          typeof comp.latitude === 'number' &&
+          typeof comp.longitude === 'number' &&
+          !isNaN(comp.latitude) &&
+          !isNaN(comp.longitude)
+        ) {
+          const sedeKey = `empresa_${comp.id || 'sede'}`
+          locMap.set(sedeKey, {
+            id: sedeKey,
+            tipo: 'empresa',
+            type: 'empresa',
+            nome: comp.nome || 'Sede da Empresa',
+            label: comp.nome ? `Sede (${comp.nome})` : 'Sede da Empresa',
+            latitude: comp.latitude,
+            longitude: comp.longitude,
+            enderecoTexto: comp.endereco || '',
+            address: comp.endereco || '',
+            descricaoDetalhada: 'Sede / Escritório Central da Empresa',
+          })
+        }
+
+        // 2. Clientes com coordenadas
+        customersRes.forEach((c) => {
+          if (
+            typeof c.latitude === 'number' &&
+            typeof c.longitude === 'number' &&
+            !isNaN(c.latitude) &&
+            !isNaN(c.longitude)
+          ) {
+            const labelNome = c.nome_fantasia || c.nome_razao || 'Cliente'
+            const key = `cliente_${c.id}`
+            const fullAddr = [c.logradouro, c.numero, c.bairro, c.cidade, c.uf]
+              .filter(Boolean)
+              .join(', ')
+            locMap.set(key, {
+              id: key,
+              tipo: 'cliente',
+              type: 'cliente',
+              nome: labelNome,
+              label: `Cliente ${labelNome}`,
+              latitude: c.latitude,
+              longitude: c.longitude,
+              enderecoTexto: fullAddr,
+              address: fullAddr,
+              descricaoDetalhada: `Cliente: ${labelNome}`,
+            })
+          }
+        })
+
+        // 3. Fornecedores com coordenadas
+        suppliersRes.forEach((s) => {
+          if (
+            typeof s.latitude === 'number' &&
+            typeof s.longitude === 'number' &&
+            !isNaN(s.latitude) &&
+            !isNaN(s.longitude)
+          ) {
+            const labelNome = s.nome_fantasia || s.nome_razao || 'Fornecedor'
+            const key = `fornecedor_${s.id}`
+            const fullAddr = [s.logradouro, s.numero, s.bairro, s.cidade, s.uf]
+              .filter(Boolean)
+              .join(', ')
+            locMap.set(key, {
+              id: key,
+              tipo: 'fornecedor',
+              type: 'fornecedor',
+              nome: labelNome,
+              label: `Fornecedor ${labelNome}`,
+              latitude: s.latitude,
+              longitude: s.longitude,
+              enderecoTexto: fullAddr,
+              address: fullAddr,
+              descricaoDetalhada: `Fornecedor: ${labelNome}`,
+            })
+          }
+        })
+
+        // 4. Residências dos Funcionários
+        allEmployeesRes.forEach((e) => {
+          if (
+            typeof e.latitude === 'number' &&
+            typeof e.longitude === 'number' &&
+            !isNaN(e.latitude) &&
+            !isNaN(e.longitude)
+          ) {
+            const key = `residencia_${e.id}`
+            const fullAddr = [
+              e.endereco_rua,
+              e.endereco_numero,
+              e.endereco_bairro,
+              e.endereco_cidade,
+              e.endereco_uf,
+            ]
+              .filter(Boolean)
+              .join(', ')
+            locMap.set(key, {
+              id: key,
+              tipo: 'residencia_funcionario',
+              type: 'residencia',
+              nome: `Residência de ${e.nome}`,
+              label: `Residência (${e.nome})`,
+              latitude: e.latitude,
+              longitude: e.longitude,
+              enderecoTexto: fullAddr,
+              address: fullAddr,
+              funcionarioUserId: e.user || undefined,
+              descricaoDetalhada: `Residência do Colaborador: ${e.nome}`,
+            })
+          }
+        })
+
+        setKnownLocations(Array.from(locMap.values()))
       } catch (err) {
         console.error('Erro ao inicializar dados do espelho de ponto:', err)
       }
@@ -234,6 +388,121 @@ export function ManagerTimeMirrorView() {
   })
 
   const selectedEmployee = employees.find((e) => e.id === selectedEmployeeId)
+
+  // Mapa de batidas por chave dia_tipo para rápida consulta e exibição na tabela
+  const entryByDayAndType = useMemo(() => {
+    const map = new Map<string, TimeClockEntryModel>()
+    entries.forEach((e) => {
+      // e.timestamp_servidor formato ISO "YYYY-MM-DDTHH:MM:SS" ou e.timestamp_dispositivo
+      const rawDate = e.timestamp_servidor || e.timestamp_dispositivo || ''
+      const ymd = rawDate.slice(0, 10)
+      if (ymd && e.tipo) {
+        const key = `${ymd}_${e.tipo}`
+        // se houver mais de uma, preserva a primeira ou mais relevante
+        if (!map.has(key)) {
+          map.set(key, e)
+        }
+      }
+    })
+    return map
+  }, [entries])
+
+  // Resolução de proximidade para uma batida de ponto
+  const resolvePunchProximity = (entry?: TimeClockEntryModel | null): ProximityMatch | null => {
+    if (!entry) return null
+    if (
+      entry.sem_geolocalizacao ||
+      entry.latitude == null ||
+      entry.longitude == null ||
+      isNaN(entry.latitude) ||
+      isNaN(entry.longitude) ||
+      knownLocations.length === 0
+    ) {
+      return null
+    }
+
+    return findClosestKnownLocation({
+      latitude: entry.latitude,
+      longitude: entry.longitude,
+      knownLocations,
+      thresholdMeters: 500,
+    })
+  }
+
+  // Componente discreto para renderizar o chip de proximidade da batida
+  const renderLocationChip = (entry?: TimeClockEntryModel | null) => {
+    if (!entry) return null
+
+    if (entry.sem_geolocalizacao || entry.latitude == null || entry.longitude == null) {
+      return (
+        <span
+          title="Batida realizada sem registro de coordenadas de GPS"
+          className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800 print:hidden"
+        >
+          <HelpCircle className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+          <span>Local desconhecido</span>
+        </span>
+      )
+    }
+
+    const match = resolvePunchProximity(entry)
+
+    if (!match || match.isUnknownOrFar || !match.location) {
+      return (
+        <span
+          title={
+            match
+              ? `Local desconhecido (+ de 500m do ponto mais próximo: ${match.distanceFormatted})`
+              : 'Local desconhecido'
+          }
+          className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800 print:hidden"
+        >
+          <HelpCircle className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+          <span>Local desconhecido</span>
+        </span>
+      )
+    }
+
+    const loc = match.location
+    const locType = loc.tipo || loc.type
+    const icon =
+      locType === 'empresa' ? (
+        <Building2 className="w-2.5 h-2.5 text-teal-600 shrink-0" />
+      ) : locType === 'residencia' || locType === 'residencia_funcionario' ? (
+        <Home className="w-2.5 h-2.5 text-indigo-600 shrink-0" />
+      ) : locType === 'fornecedor' ? (
+        <Truck className="w-2.5 h-2.5 text-blue-600 shrink-0" />
+      ) : (
+        <Building className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
+      )
+
+    const labelText = loc.label || loc.nome || 'Local Conhecido'
+    const fullTooltip = `${labelText} — ${match.distanceFormatted} (${loc.enderecoTexto || loc.address || 'Endereço cadastrado'})`
+
+    return (
+      <span
+        title={fullTooltip}
+        className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 max-w-[130px] truncate print:hidden"
+      >
+        {icon}
+        <span className="truncate">{labelText}</span>
+        <span className="text-[8px] text-slate-500 font-mono shrink-0">
+          • {match.distanceFormatted}
+        </span>
+      </span>
+    )
+  }
+
+  // Contagem de batidas sem geolocalização ou acima da tolerância (500m) no mês
+  const unknownLocationEntriesCount = useMemo(() => {
+    return entries.filter((entry) => {
+      if (entry.sem_geolocalizacao || entry.latitude == null || entry.longitude == null) {
+        return true
+      }
+      const match = resolvePunchProximity(entry)
+      return !match || match.isUnknownOrFar
+    }).length
+  }, [entries, knownLocations])
 
   // Sincroniza horas extras/faltas do espelho do mês para o banco de horas
   const handleSyncMirrorToBank = async () => {
@@ -660,7 +929,7 @@ export function ManagerTimeMirrorView() {
         )}
 
         {/* CARDS RESUMO DO MÊS */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
           <Card className="p-3 bg-white dark:bg-slate-900 border-slate-200">
             <span className="text-[11px] font-medium text-slate-500 block">Horas Trabalhadas</span>
             <span className="text-xl font-bold font-mono text-teal-600 mt-1 block">
@@ -703,6 +972,37 @@ export function ManagerTimeMirrorView() {
               {mirrorData.incompleteDaysCount}
             </span>
             <span className="text-[10px] text-slate-400">Sem batida de saída</span>
+          </Card>
+
+          <Card
+            className={`p-3 bg-white dark:bg-slate-900 border ${
+              unknownLocationEntriesCount > 0
+                ? 'border-amber-300 dark:border-amber-700/60 bg-amber-50/40 dark:bg-amber-950/20'
+                : 'border-slate-200'
+            }`}
+          >
+            <span className="text-[11px] font-medium text-slate-500 flex items-center justify-between">
+              <span>Local Desconhecido</span>
+              <MapPin
+                className={`w-3.5 h-3.5 ${
+                  unknownLocationEntriesCount > 0 ? 'text-amber-500' : 'text-slate-400'
+                }`}
+              />
+            </span>
+            <span
+              className={`text-xl font-bold font-mono mt-1 block ${
+                unknownLocationEntriesCount > 0
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              {unknownLocationEntriesCount}
+            </span>
+            <span className="text-[10px] text-slate-400">
+              {unknownLocationEntriesCount > 0
+                ? '> 500m ou sem coordenadas'
+                : 'Todas batidas reconhecidas'}
+            </span>
           </Card>
         </div>
       </div>
@@ -896,16 +1196,26 @@ export function ManagerTimeMirrorView() {
                       )}
                     </td>
                     <td className="p-1.5 border border-slate-200 text-center font-mono font-medium">
-                      {day.entrada || '—'}
+                      <div>{day.entrada || '—'}</div>
+                      {day.entrada &&
+                        renderLocationChip(entryByDayAndType.get(`${day.dateYMD}_entrada`))}
                     </td>
                     <td className="p-1.5 border border-slate-200 text-center font-mono text-slate-600">
-                      {day.intervaloSaida || '—'}
+                      <div>{day.intervaloSaida || '—'}</div>
+                      {day.intervaloSaida &&
+                        renderLocationChip(entryByDayAndType.get(`${day.dateYMD}_intervalo_saida`))}
                     </td>
                     <td className="p-1.5 border border-slate-200 text-center font-mono text-slate-600">
-                      {day.intervaloRetorno || '—'}
+                      <div>{day.intervaloRetorno || '—'}</div>
+                      {day.intervaloRetorno &&
+                        renderLocationChip(
+                          entryByDayAndType.get(`${day.dateYMD}_intervalo_retorno`),
+                        )}
                     </td>
                     <td className="p-1.5 border border-slate-200 text-center font-mono font-medium">
-                      {day.saida || '—'}
+                      <div>{day.saida || '—'}</div>
+                      {day.saida &&
+                        renderLocationChip(entryByDayAndType.get(`${day.dateYMD}_saida`))}
                     </td>
                     <td className="p-1.5 border border-slate-200 text-center font-mono font-bold text-slate-900">
                       {day.totalWorkedMinutes > 0
