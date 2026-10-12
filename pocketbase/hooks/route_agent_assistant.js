@@ -194,11 +194,52 @@ routerAdd(
       let mailSent = false
       let mailError = ''
 
+      // Verifica se existe configuração SMTP personalizada e ativa
+      let customSmtp = null
       try {
+        const emailRec = $app.findFirstRecordByData('email_settings', 'singleton_key', 'only')
+        if (
+          emailRec &&
+          emailRec.getBool('active') &&
+          emailRec.getString('host') &&
+          emailRec.getString('username') &&
+          emailRec.getString('password')
+        ) {
+          customSmtp = {
+            host: (emailRec.getString('host') || '').trim(),
+            port: emailRec.getInt('port') || 587,
+            username: (emailRec.getString('username') || '').trim(),
+            password: emailRec.getString('password') || '',
+            security: (emailRec.getString('security') || 'TLS').toUpperCase(),
+            senderName: (emailRec.getString('sender_name') || '').trim(),
+            senderEmail: (emailRec.getString('sender_email') || '').trim(),
+          }
+        }
+      } catch (_) {}
+
+      const originalSettings = customSmtp ? $app.settings().clone() : null
+
+      try {
+        if (customSmtp) {
+          const appSet = $app.settings()
+          appSet.smtp.enabled = true
+          appSet.smtp.host = customSmtp.host
+          appSet.smtp.port = customSmtp.port
+          appSet.smtp.username = customSmtp.username
+          appSet.smtp.password = customSmtp.password
+          appSet.smtp.authMethod = 'PLAIN'
+          appSet.smtp.tls = customSmtp.security === 'SSL' || customSmtp.port === 465
+          if (customSmtp.senderEmail) appSet.meta.senderAddress = customSmtp.senderEmail
+          if (customSmtp.senderName) appSet.meta.senderName = customSmtp.senderName
+        }
+
         const mailClient = $app.newMailClient()
         const meta = $app.settings().meta || {}
-        const senderAddress = meta.senderAddress || 'nao-responder@rd-engseg.com'
-        const senderName = meta.senderName || companyName
+        const senderAddress =
+          (customSmtp && customSmtp.senderEmail) ||
+          meta.senderAddress ||
+          'nao-responder@rd-engseg.com'
+        const senderName = (customSmtp && customSmtp.senderName) || meta.senderName || companyName
 
         const message = new MailerMessage({
           from: {
@@ -215,6 +256,10 @@ routerAdd(
       } catch (sendErr) {
         mailError = String(sendErr)
         console.warn('[assistant/send-proposal-email] Falha ao enviar via mailClient:', sendErr)
+      } finally {
+        if (originalSettings) {
+          $app.settings().merge(originalSettings)
+        }
       }
 
       // Se solicitado, também atualiza o status da proposta para "Enviada"

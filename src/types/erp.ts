@@ -1620,3 +1620,71 @@ export interface ProjectCostEntryModel extends RecordModel {
     registrado_por?: UserModel
   }
 }
+
+// -------------------------------------------------------------
+// CONFIGURAÇÕES DE E-MAIL (SMTP GOOGLE / PERSONALIZADO)
+// -------------------------------------------------------------
+export type EmailSecurityType = 'TLS' | 'SSL' | 'NONE'
+
+export interface EmailSettingsModel extends RecordModel {
+  singleton_key: string
+  host?: string
+  port?: number
+  username?: string
+  password?: string
+  sender_name?: string
+  sender_email?: string
+  security?: EmailSecurityType
+  active?: boolean
+  last_test_at?: string
+  last_test_status?: string
+  last_test_message?: string
+}
+
+export interface SmtpStatusResponse {
+  ok: boolean
+  configured: boolean
+  active: boolean
+  host: string
+  port: number
+  username: string
+  has_password: boolean
+  sender_name: string
+  sender_email: string
+  security: EmailSecurityType
+  last_test_at?: string
+  last_test_status?: string
+  last_test_message?: string
+  error?: string
+}
+
+export interface SmtpSavePayload {
+  host?: string
+  port?: number
+  username?: string
+  password?: string
+  sender_name?: string
+  sender_email?: string
+  security?: EmailSecurityType
+  active?: boolean
+}
+
+export interface SmtpTestPayload {
+  target_email: string
+  host?: string
+  port?: number
+  username?: string
+  password?: string
+  security?: EmailSecurityType
+  sender_name?: string
+  sender_email?: string
+}
+
+export interface SmtpTestResponse {
+  ok: boolean
+  message?: string
+  error?: string
+  raw_error?: string
+  target_email?: string
+  tested_at?: string
+}
