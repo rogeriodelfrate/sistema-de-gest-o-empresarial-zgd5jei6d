@@ -32,7 +32,14 @@ import {
   Loader2,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
-import { VehicleModel, VehicleUsageLogType, ServiceOrderModel } from '@/types/erp'
+import {
+  VehicleModel,
+  VehicleUsageLogType,
+  VehicleAvariaTipo,
+  VehicleAvariaPonto,
+  ServiceOrderModel,
+} from '@/types/erp'
+import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   createVehicleUsageLog,
@@ -81,6 +88,8 @@ export default function VehicleUsageLogDialog({
   const [loadingLastKm, setLoadingLastKm] = useState(false)
   const [destino, setDestino] = useState('')
   const [houveAvaria, setHouveAvaria] = useState<boolean>(false)
+  const [tipoAvaria, setTipoAvaria] = useState<VehicleAvariaTipo>('externa')
+  const [avariasPontos, setAvariasPontos] = useState<VehicleAvariaPonto[]>([])
   const [observacoesAvarias, setObservacoesAvarias] = useState('')
   const [fotosAvarias, setFotosAvarias] = useState<string[]>([]) // dataUrls
   const [saving, setSaving] = useState(false)
@@ -163,6 +172,8 @@ export default function VehicleUsageLogDialog({
       setSelectedOsId('')
       setOsSearchQuery('')
       setHouveAvaria(false)
+      setTipoAvaria('externa')
+      setAvariasPontos([])
       setObservacoesAvarias('')
       setFotosAvarias([])
       setGeoResult(null)
@@ -343,14 +354,38 @@ export default function VehicleUsageLogDialog({
       ? serviceOrders.find((so) => so.id === selectedOsId)
       : undefined
 
-    if (houveAvaria && !observacoesAvarias.trim()) {
-      toast({
-        title: 'Descreva a avaria',
-        description:
-          'Como você indicou haver avarias, preencha o relato descritivo das observações.',
-        variant: 'destructive',
-      })
-      return
+    if (houveAvaria) {
+      if (tipoAvaria === 'externa') {
+        if (avariasPontos.length === 0 && !observacoesAvarias.trim()) {
+          toast({
+            title: 'Aponte a avaria no diagrama',
+            description:
+              'Para avaria externa, toque no desenho do veículo para indicar o local ou descreva no campo de texto.',
+            variant: 'destructive',
+          })
+          return
+        }
+      } else {
+        // Interna: requer descrição
+        if (!observacoesAvarias.trim()) {
+          toast({
+            title: 'Descreva a avaria interna',
+            description: 'Preencha o relato descritivo da avaria interna.',
+            variant: 'destructive',
+          })
+          return
+        }
+      }
+    }
+
+    // Se houve avaria externa com pontos e o campo de observações está vazio, monta resumo automático das descrições dos pontos
+    let descricoesFinal = observacoesAvarias.trim()
+    if (houveAvaria && tipoAvaria === 'externa' && !descricoesFinal && avariasPontos.length > 0) {
+      descricoesFinal = avariasPontos
+        .map(
+          (p, idx) => `#${idx + 1} (${p.zona || 'Local'}): ${p.descricao || 'Marcado no diagrama'}`,
+        )
+        .join('; ')
     }
 
     setSaving(true)
@@ -372,7 +407,9 @@ export default function VehicleUsageLogDialog({
         km: kmNumber,
         destino: finalDestinoNome || undefined,
         houveAvaria,
-        observacoesAvarias: observacoesAvarias.trim() || undefined,
+        tipoAvaria: houveAvaria ? tipoAvaria : undefined,
+        avariasPontos: houveAvaria && tipoAvaria === 'externa' ? avariasPontos : [],
+        observacoesAvarias: descricoesFinal || undefined,
         fotosAvariasDataUrls: fotosAvarias,
         latitude: finalGeo?.latitude,
         longitude: finalGeo?.longitude,
@@ -915,25 +952,107 @@ export default function VehicleUsageLogDialog({
                 </div>
               </RadioGroup>
 
-              {/* Se houver avarias: abre campo de observações + fotos */}
+              {/* Se houver avarias: pergunta se é INTERNA ou EXTERNA */}
               {houveAvaria && (
-                <div className="pt-2 border-t border-slate-200 space-y-3 animate-in fade-in">
-                  <div className="space-y-1">
-                    <Label className="text-xs font-semibold text-slate-800">
-                      Relato das Avarias / Observações *
+                <div className="pt-2 border-t border-slate-200 space-y-3.5 animate-in fade-in">
+                  {/* Pergunta de Classificação: Interna ou Externa */}
+                  <div className="space-y-1.5 p-2.5 rounded-xl bg-amber-100/60 border border-amber-300/80">
+                    <Label className="text-xs font-bold text-amber-950 block">
+                      A avaria é Interna ou Externa? *
                     </Label>
-                    <Textarea
-                      rows={3}
-                      value={observacoesAvarias}
-                      onChange={(e) => setObservacoesAvarias(e.target.value)}
-                      placeholder="Descreva detalhadamente: ex: Amassado na lateral direita, lanterna traseira trincada, arranhão no para-choque dianteiro..."
-                      className="text-xs"
-                      required={houveAvaria}
-                    />
+                    <p className="text-[11px] text-amber-900/80">
+                      Externa exibe o desenho visto de cima para apontar os locais da lataria/vidro.
+                      Interna abre descrição direta.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setTipoAvaria('externa')}
+                        className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 border transition-all ${
+                          tipoAvaria === 'externa'
+                            ? 'bg-amber-600 text-white border-amber-700 shadow-xs ring-2 ring-amber-400'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        🚗 Externa (Lataria / Vidros)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTipoAvaria('interna')}
+                        className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 border transition-all ${
+                          tipoAvaria === 'interna'
+                            ? 'bg-amber-600 text-white border-amber-700 shadow-xs ring-2 ring-amber-400'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        💺 Interna (Cabine / Painel / Estofamento)
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Fotos das Avarias (câmera ao vivo ou galeria) */}
-                  <div className="space-y-2">
+                  {/* CASO EXTERNA: Mostra o Desenho Top-Down do Veículo para apontar pontos */}
+                  {tipoAvaria === 'externa' && (
+                    <div className="space-y-2 p-3 bg-white rounded-xl border border-slate-300 shadow-xs animate-in fade-in">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <Label className="text-xs font-bold text-slate-900 block">
+                            Diagrama do Veículo (Visto de Cima) *
+                          </Label>
+                          <p className="text-[11px] text-slate-500">
+                            Toque no desenho para marcar o local exato de cada avaria externa.
+                          </p>
+                        </div>
+                        {avariasPontos.length > 0 && (
+                          <Badge className="bg-rose-600 text-white border-0 text-[10px]">
+                            {avariasPontos.length} ponto(s)
+                          </Badge>
+                        )}
+                      </div>
+
+                      <VehicleDamageDiagram
+                        pontos={avariasPontos}
+                        onChangePontos={setAvariasPontos}
+                      />
+
+                      {/* Campo opcional de observação geral complementar */}
+                      <div className="space-y-1 pt-2 border-t border-slate-100">
+                        <Label className="text-[11px] font-semibold text-slate-700">
+                          Observações Gerais / Detalhes Adicionais da Avaria Externa (Opcional)
+                        </Label>
+                        <Textarea
+                          rows={2}
+                          value={observacoesAvarias}
+                          onChange={(e) => setObservacoesAvarias(e.target.value)}
+                          placeholder="Ex: Ocorrido em manobra ao estacionar no cliente; para-lama riscado..."
+                          className="text-xs bg-slate-50"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* CASO INTERNA: Somente descrição direta */}
+                  {tipoAvaria === 'interna' && (
+                    <div className="space-y-1.5 p-3 bg-white rounded-xl border border-slate-300 shadow-xs animate-in fade-in">
+                      <Label className="text-xs font-bold text-slate-900 block">
+                        Descrição da Avaria Interna *
+                      </Label>
+                      <p className="text-[11px] text-slate-500">
+                        Descreva o problema no interior do veículo (ex: rasgo no banco, saída de ar
+                        quebrada, cinto travado, painel com avaria).
+                      </p>
+                      <Textarea
+                        rows={3}
+                        value={observacoesAvarias}
+                        onChange={(e) => setObservacoesAvarias(e.target.value)}
+                        placeholder="Descreva detalhadamente a avaria interna encontrada..."
+                        className="text-xs"
+                        required={houveAvaria && tipoAvaria === 'interna'}
+                      />
+                    </div>
+                  )}
+
+                  {/* Fotos das Avarias (câmera ao vivo ou galeria) — Disponível para interna e externa */}
+                  <div className="space-y-2 p-3 bg-white rounded-xl border border-slate-200">
                     <div className="flex items-center justify-between">
                       <Label className="text-xs font-semibold text-slate-800">
                         Fotos das Avarias ({fotosAvarias.length}/10)

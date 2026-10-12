@@ -36,7 +36,8 @@ import {
   deleteVehicleUsageLog,
   deleteVehicleRefueling,
 } from '@/services/vehicleFleetService'
-import { VehicleModel } from '@/types/erp'
+import { VehicleModel, VehicleAvariaPonto } from '@/types/erp'
+import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
 import { formatCurrency, formatDateTime } from '@/lib/formatters'
 import { KnownLocation, fetchAllKnownLocations } from '@/services/geolocationService'
 import LocationChip from '@/components/common/LocationChip'
@@ -499,58 +500,122 @@ export default function VehicleTimelineView({
                     )}
 
                     {/* Detalhes de Avarias Relatadas */}
-                    {isUsage && item.houve_avaria && (
-                      <div className="bg-rose-50/70 border border-rose-200 rounded-lg p-3 space-y-2">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-rose-800">
-                          <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
-                          <span>Avaria Relatada no Trajeto:</span>
-                        </div>
-                        {item.observacoes_avarias && (
-                          <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
-                            {item.observacoes_avarias}
-                          </p>
-                        )}
+                    {isUsage &&
+                      item.houve_avaria &&
+                      (() => {
+                        // Parser tolerante dos pontos gravados em avarias_pontos_json
+                        let pontosList: VehicleAvariaPonto[] = []
+                        if (Array.isArray(item.avarias_pontos_json)) {
+                          pontosList = item.avarias_pontos_json
+                        } else if (typeof item.avarias_pontos_json === 'string') {
+                          try {
+                            pontosList = JSON.parse(item.avarias_pontos_json)
+                          } catch {
+                            pontosList = []
+                          }
+                        }
 
-                        {/* Galeria de Fotos de Avarias */}
-                        {item.fotos_avarias && item.fotos_avarias.length > 0 && (
-                          <div className="pt-1 space-y-1.5">
-                            <span className="text-[11px] font-semibold text-slate-700 block">
-                              Fotos Anexadas ({item.fotos_avarias.length}):
-                            </span>
-                            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                              {item.fotos_avarias.map((filename, fIdx) => {
-                                const photoUrl = resolveFleetFileUrl(
-                                  'vehicle_usage_logs',
-                                  item.id,
-                                  filename,
-                                )
-                                return (
-                                  <div
-                                    key={fIdx}
-                                    onClick={() =>
-                                      handleOpenPhoto(
-                                        photoUrl,
-                                        `Avaria #${fIdx + 1} - ${item.veiculoPlaca}`,
-                                      )
-                                    }
-                                    className="relative w-16 h-16 rounded-md overflow-hidden border border-rose-300 bg-black/10 shrink-0 cursor-pointer hover:opacity-90 transition-all group"
-                                  >
-                                    <img
-                                      src={photoUrl}
-                                      alt={`Avaria ${fIdx + 1}`}
-                                      className="w-full h-full object-cover"
-                                    />
-                                    <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-all">
-                                      <Eye className="h-4 w-4 text-white" />
-                                    </div>
-                                  </div>
-                                )
-                              })}
+                        const isExterna =
+                          item.tipo_avaria === 'externa' || (pontosList && pontosList.length > 0)
+                        const isInterna = item.tipo_avaria === 'interna'
+
+                        return (
+                          <div className="bg-rose-50/70 border border-rose-200 rounded-lg p-3 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-rose-800">
+                                <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                                <span>Avaria Relatada no Trajeto</span>
+                              </div>
+                              {item.tipo_avaria ? (
+                                <Badge
+                                  variant="outline"
+                                  className={`text-[10px] font-bold ${
+                                    isExterna
+                                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                      : 'bg-indigo-100 text-indigo-900 border-indigo-300'
+                                  }`}
+                                >
+                                  {isExterna ? '🚗 Avaria Externa' : '💺 Avaria Interna'}
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] bg-slate-100 text-slate-700 border-slate-300"
+                                >
+                                  Registro Geral
+                                </Badge>
+                              )}
                             </div>
+
+                            {/* Se for externa e tiver pontos: exibe diagrama em miniatura com os marcadores */}
+                            {isExterna && pontosList.length > 0 && (
+                              <div className="p-2.5 bg-white rounded-lg border border-rose-200/80 space-y-2">
+                                <span className="text-[11px] font-bold text-slate-800 block">
+                                  Localização no Veículo (Diagrama):
+                                </span>
+                                <div className="flex justify-center">
+                                  <VehicleDamageDiagram
+                                    pontos={pontosList}
+                                    readOnly={true}
+                                    compact={true}
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Observações / Descrição das avarias */}
+                            {item.observacoes_avarias && (
+                              <div className="space-y-0.5">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                  Relato das Observações:
+                                </span>
+                                <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap bg-white/70 p-2 rounded border border-rose-100">
+                                  {item.observacoes_avarias}
+                                </p>
+                              </div>
+                            )}
+
+                            {/* Galeria de Fotos de Avarias */}
+                            {item.fotos_avarias && item.fotos_avarias.length > 0 && (
+                              <div className="pt-1 space-y-1.5">
+                                <span className="text-[11px] font-semibold text-slate-700 block">
+                                  Fotos Anexadas ({item.fotos_avarias.length}):
+                                </span>
+                                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                                  {item.fotos_avarias.map((filename, fIdx) => {
+                                    const photoUrl = resolveFleetFileUrl(
+                                      'vehicle_usage_logs',
+                                      item.id,
+                                      filename,
+                                    )
+                                    return (
+                                      <div
+                                        key={fIdx}
+                                        onClick={() =>
+                                          handleOpenPhoto(
+                                            photoUrl,
+                                            `Avaria #${fIdx + 1} - ${item.veiculoPlaca}`,
+                                          )
+                                        }
+                                        className="relative w-16 h-16 rounded-md overflow-hidden border border-rose-300 bg-black/10 shrink-0 cursor-pointer hover:opacity-90 transition-all group"
+                                      >
+                                        <img
+                                          src={photoUrl}
+                                          alt={`Avaria ${fIdx + 1}`}
+                                          className="w-full h-full object-cover"
+                                        />
+                                        <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-all">
+                                          <Eye className="h-4 w-4 text-white" />
+                                        </div>
+                                      </div>
+                                    )
+                                  })}
+                                </div>
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    )}
+                        )
+                      })()}
 
                     {/* Sem avarias */}
                     {isUsage && !item.houve_avaria && (

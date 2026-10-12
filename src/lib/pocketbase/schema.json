@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T16:32:24.340Z",
+  "generatedAt": "2026-10-12T17:59:07.810Z",
   "collections": [
     {
       "name": "users",
@@ -6584,6 +6584,18 @@
         {
           "name": "custo_lancamento_id",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_avaria",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "avarias_pontos_json",
+          "type": "json",
           "required": false,
           "system": false
         }

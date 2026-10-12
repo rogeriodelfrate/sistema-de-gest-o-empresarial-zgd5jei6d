@@ -197,6 +197,17 @@ export interface VehicleModel extends RecordModel {
 
 export type VehicleUsageLogType = 'Início de Trajeto' | 'Chegada a Destino' | 'Fim de Trajeto'
 
+export type VehicleAvariaTipo = 'interna' | 'externa'
+
+export interface VehicleAvariaPonto {
+  id: string
+  x: number // percentual (0 a 100)
+  y: number // percentual (0 a 100)
+  zona?: string // label da área (ex: "Porta dianteira esquerda", "Capô")
+  descricao: string // detalhe informado pelo técnico
+  created_at?: string
+}
+
 export interface VehicleUsageLogModel extends RecordModel {
   veiculo: string
   usuario: string
@@ -204,6 +215,8 @@ export interface VehicleUsageLogModel extends RecordModel {
   km: number
   destino?: string
   houve_avaria?: boolean
+  tipo_avaria?: VehicleAvariaTipo
+  avarias_pontos_json?: VehicleAvariaPonto[]
   observacoes_avarias?: string
   fotos_avarias?: string[]
   data_hora: string

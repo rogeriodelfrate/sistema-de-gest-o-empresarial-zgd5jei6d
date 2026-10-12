@@ -5,6 +5,8 @@ import {
   VehicleRefuelingModel,
   VehicleUsageLogType,
   VehicleFuelType,
+  VehicleAvariaTipo,
+  VehicleAvariaPonto,
 } from '@/types/erp'
 import { sanitizeText } from '@/lib/pocketbase/payload'
 import { compressImageToJpegFile, dataURLtoFile } from '@/services/serviceOrderFiles'
@@ -16,6 +18,8 @@ export interface CreateUsageLogInput {
   km: number
   destino?: string
   houveAvaria?: boolean
+  tipoAvaria?: VehicleAvariaTipo
+  avariasPontos?: VehicleAvariaPonto[]
   observacoesAvarias?: string
   fotosAvariasFiles?: File[]
   fotosAvariasDataUrls?: string[]
@@ -60,6 +64,8 @@ export interface CombinedTimelineItem {
   tipo_registro?: VehicleUsageLogType
   destino?: string
   houve_avaria?: boolean
+  tipo_avaria?: VehicleAvariaTipo
+  avarias_pontos_json?: VehicleAvariaPonto[]
   observacoes_avarias?: string
   fotos_avarias?: string[]
   latitude?: number
@@ -404,6 +410,14 @@ export async function createVehicleUsageLog(
     fd.append('destino', sanitizeText(input.destino) || '')
   }
   fd.append('houve_avaria', input.houveAvaria ? 'true' : 'false')
+  if (input.tipoAvaria) {
+    fd.append('tipo_avaria', input.tipoAvaria)
+  }
+  if (input.avariasPontos && input.avariasPontos.length > 0) {
+    fd.append('avarias_pontos_json', JSON.stringify(input.avariasPontos))
+  } else if (input.houveAvaria === false) {
+    fd.append('avarias_pontos_json', '[]')
+  }
   if (input.observacoesAvarias) {
     fd.append('observacoes_avarias', sanitizeText(input.observacoesAvarias) || '')
   }
@@ -665,6 +679,8 @@ export async function listVehicleTimeline(options?: {
       tipo_registro: u.tipo_registro,
       destino: u.destino,
       houve_avaria: u.houve_avaria,
+      tipo_avaria: u.tipo_avaria,
+      avarias_pontos_json: u.avarias_pontos_json,
       observacoes_avarias: u.observacoes_avarias,
       fotos_avarias: u.fotos_avarias,
       latitude: u.latitude,
