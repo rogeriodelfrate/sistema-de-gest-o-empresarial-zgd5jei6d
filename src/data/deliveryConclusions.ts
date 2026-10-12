@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-160',
+    version: 'v0.0.160',
+    title:
+      'Recomposição do Preview e Sincronização Integral v0.0.160 (CEP Inteligente com Coordenadas)',
+    conclusion:
+      'Recomposição completa e forçada do build de preview com sincronização da versão v0.0.160 em todos os pontos do ecossistema: package.json, public/version.json, public/sw.js, public/sw-0.0.160.js, index.html com auto-recuperação de cache e pwa-register.ts. Garante a entrega do CEP inteligente integrado (com busca automática em BrasilAPI/ViaCEP e coordenadas geográficas via OpenStreetMap/Nominatim) para uso no celular (PWA) e expurgo automático de caches legados.',
+    date: '2026-03-09',
+    category: 'Infraestrutura & PWA',
+  },
+  {
     id: 'v0-0-158',
     version: 'v0.0.158',
     title: 'Busca Automática de Endereço por CEP e Geocodificação de Coordenadas em Todo o Sistema',
@@ -634,4 +644,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '09 de março de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.158'
+export const CURRENT_BUILD_VERSION = 'v0.0.160'
