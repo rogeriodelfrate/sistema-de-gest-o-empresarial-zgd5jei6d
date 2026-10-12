@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-161',
+    version: 'v0.0.161',
+    title:
+      'Correção de Sobreposição da Câmera ao Vivo no Abastecimento da Frota e Sincronização v0.0.161',
+    conclusion:
+      'Correção definitiva da abertura da câmera ao vivo no formulário de Abastecimento do Diário de Bordo da Frota: 1) O modal LiveCameraCaptureModal e SignatureCanvasModal agora são renderizados via createPortal no document.body com z-index z-[100] (9999), garantindo que a tela da câmera fique sempre sobreposta e em primeiro plano, à frente do diálogo de abastecimento no celular PWA; 2) A captura em tempo real e fallback nativo geram miniatura imediata no formulário de abastecimento com opção de visualizar e trocar ANTES de salvar; 3) Sincronização rigorosa da versão v0.0.161 em todos os pontos do ecossistema PWA mobile (package.json, public/version.json, public/sw.js, public/sw-0.0.161.js, index.html, pwa-register.ts e deliveryConclusions) com auto-cura e expurgo de caches legados.',
+    date: '2026-03-09',
+    category: 'Controle de Frota & PWA',
+  },
+  {
     id: 'v0-0-160',
     version: 'v0.0.160',
     title:
@@ -644,4 +654,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '09 de março de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.160'
+export const CURRENT_BUILD_VERSION = 'v0.0.161'

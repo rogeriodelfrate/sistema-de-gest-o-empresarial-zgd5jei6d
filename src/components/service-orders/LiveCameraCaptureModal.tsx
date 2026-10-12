@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Camera, RefreshCw, Check, X, MapPin, AlertTriangle } from 'lucide-react'
@@ -278,9 +279,12 @@ export default function LiveCameraCaptureModal({
 
   if (!open) return null
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-3 animate-in fade-in">
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[95vh]">
+  const modalContent = (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-3 animate-in fade-in"
+      style={{ zIndex: 9999 }}
+    >
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[95vh] relative z-10">
         {/* Header */}
         <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-slate-900 text-white px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -473,4 +477,10 @@ export default function LiveCameraCaptureModal({
       </div>
     </div>
   )
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(modalContent, document.body)
+  }
+
+  return modalContent
 }
