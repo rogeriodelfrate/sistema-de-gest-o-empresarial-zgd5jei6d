@@ -83,6 +83,11 @@ import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 import { getTechnicianLocation, getCentralStockLocation } from '@/services/stockLocationService'
 import { registerLaborCostFromCompletedServiceOrder } from '@/services/projectCostService'
+import {
+  compressImageToJpegFile,
+  signatureToPngFile,
+  resolveServiceOrderFileUrl,
+} from '@/services/serviceOrderFiles'
 
 interface OSItem {
   id?: string
@@ -325,16 +330,28 @@ export default function ServiceOrderForm() {
           }
           setPendenciasDescricao(rec.pendencias_descricao || '')
 
-          // Foto e veículo
-          setFotoUrl(rec.foto_url || '')
+          // Foto e veículo (suporta tanto campos legados de texto quanto arquivos novos via FileField)
+          const resolvedFoto = resolveServiceOrderFileUrl(
+            rec,
+            rec.foto_arquivo || rec.foto_url || '',
+          )
+          setFotoUrl(resolvedFoto)
           setFotoGpsTexto(rec.foto_gps_texto || '')
           setFotoTimestamp(rec.foto_timestamp || '')
           setVeiculoUtilizado(rec.veiculo_utilizado || '')
 
-          // Assinaturas salvas
-          setAssinaturaTecnico(rec.assinatura_tecnico || '')
+          // Assinaturas salvas (suporta campos legados base64 e arquivos novos via FileField)
+          const resolvedAssinaturaTecnico = resolveServiceOrderFileUrl(
+            rec,
+            rec.assinatura_tecnico_arquivo || rec.assinatura_tecnico || '',
+          )
+          const resolvedAssinaturaCliente = resolveServiceOrderFileUrl(
+            rec,
+            rec.assinatura_cliente_arquivo || rec.assinatura_cliente || '',
+          )
+          setAssinaturaTecnico(resolvedAssinaturaTecnico)
           setAssinaturaTecnicoData(rec.assinatura_tecnico_data || '')
-          setAssinaturaCliente(rec.assinatura_cliente || '')
+          setAssinaturaCliente(resolvedAssinaturaCliente)
           setAssinaturaClienteNome(rec.assinatura_cliente_nome || '')
           setAssinaturaClienteData(rec.assinatura_cliente_data || '')
 
@@ -827,6 +844,56 @@ export default function ServiceOrderForm() {
             new Date().toISOString().slice(0, 10)
           : dataConclusao?.slice(0, 10) || null
 
+      // 1. Preparar conversão de dataURL base64 para arquivos reais (File)
+      // NUNCA mais gravar base64 em foto_url, assinatura_tecnico ou assinatura_cliente
+      // pois os campos de texto têm teto de 5000 caracteres e causam erro 400 Bad Request
+      let fotoArquivoFile: File | null = null
+      let assinaturaTecnicoFile: File | null = null
+      let assinaturaClienteFile: File | null = null
+
+      if (fotoUrl && fotoUrl.startsWith('data:')) {
+        try {
+          fotoArquivoFile = await compressImageToJpegFile(
+            fotoUrl,
+            `foto_${numero.trim() || 'os'}_${Date.now()}.jpg`,
+          )
+        } catch (errFoto) {
+          console.warn('[ServiceOrderForm] Falha ao comprimir foto para JPEG:', errFoto)
+        }
+      }
+
+      if (assinaturaTecnico && assinaturaTecnico.startsWith('data:')) {
+        assinaturaTecnicoFile = signatureToPngFile(
+          assinaturaTecnico,
+          `assinatura_tecnico_${numero.trim() || 'os'}_${Date.now()}.png`,
+        )
+      }
+
+      if (assinaturaCliente && assinaturaCliente.startsWith('data:')) {
+        assinaturaClienteFile = signatureToPngFile(
+          assinaturaCliente,
+          `assinatura_cliente_${numero.trim() || 'os'}_${Date.now()}.png`,
+        )
+      }
+
+      // Se foto/assinaturas forem URLs externas (http/https) ou caminhos curtos, mantém no campo de texto legado (se < 5000 chars)
+      const safeFotoUrl =
+        fotoUrl && !fotoUrl.startsWith('data:') && fotoUrl.length < 5000
+          ? sanitizeText(fotoUrl)
+          : null
+      const safeAssinaturaTecnico =
+        assinaturaTecnico &&
+        !assinaturaTecnico.startsWith('data:') &&
+        assinaturaTecnico.length < 5000
+          ? sanitizeText(assinaturaTecnico)
+          : null
+      const safeAssinaturaCliente =
+        assinaturaCliente &&
+        !assinaturaCliente.startsWith('data:') &&
+        assinaturaCliente.length < 5000
+          ? sanitizeText(assinaturaCliente)
+          : null
+
       const payload: Record<string, any> = {
         numero: numero.trim(),
         cliente: sanitizeRelation(cliente),
@@ -841,12 +908,12 @@ export default function ServiceOrderForm() {
         // Compatibilidade legada com hora_inicio e hora_fim (prevalece indicação real do técnico)
         hora_inicio: sanitizeText(horaInicioReal || horarioInicioPrevisto),
         hora_fim: sanitizeText(horaFimReal || horarioConclusaoPrevisto),
-        foto_url: sanitizeText(fotoUrl),
+        foto_url: safeFotoUrl,
         foto_gps_texto: sanitizeText(fotoGpsTexto),
         foto_timestamp: sanitizeText(fotoTimestamp),
-        assinatura_tecnico: sanitizeText(assinaturaTecnico),
+        assinatura_tecnico: safeAssinaturaTecnico,
         assinatura_tecnico_data: sanitizeText(assinaturaTecnicoData),
-        assinatura_cliente: sanitizeText(assinaturaCliente),
+        assinatura_cliente: safeAssinaturaCliente,
         assinatura_cliente_nome: sanitizeText(assinaturaClienteNome),
         assinatura_cliente_data: sanitizeText(assinaturaClienteData),
         veiculo_utilizado: sanitizeText(veiculoUtilizado),
@@ -895,15 +962,73 @@ export default function ServiceOrderForm() {
           statusConclusao === 'Concluído com pendências' ? sanitizeText(pendenciasDescricao) : null,
       }
 
+      // Função auxiliar para construir FormData quando há arquivos para upload
+      const buildFormDataOrObject = (dataObj: Record<string, any>) => {
+        const hasFiles = Boolean(fotoArquivoFile || assinaturaTecnicoFile || assinaturaClienteFile)
+        if (!hasFiles) {
+          return dataObj
+        }
+        const fd = new FormData()
+        Object.entries(dataObj).forEach(([key, val]) => {
+          if (val === null || val === undefined) {
+            return
+          }
+          if (typeof val === 'object') {
+            fd.append(key, JSON.stringify(val))
+          } else {
+            fd.append(key, String(val))
+          }
+        })
+        if (fotoArquivoFile) {
+          fd.append('foto_arquivo', fotoArquivoFile)
+        }
+        if (assinaturaTecnicoFile) {
+          fd.append('assinatura_tecnico_arquivo', assinaturaTecnicoFile)
+        }
+        if (assinaturaClienteFile) {
+          fd.append('assinatura_cliente_arquivo', assinaturaClienteFile)
+        }
+        return fd
+      }
+
       let osId = id
 
       if (isEditing && id) {
-        await pb.collection('service_orders').update(id, payload)
+        const updateData = buildFormDataOrObject(payload)
+        const updatedRec = await pb.collection('service_orders').update(id, updateData)
+        // Atualiza estado local com as URLs resolvidas pelo backend PocketBase
+        if (updatedRec.foto_arquivo) {
+          setFotoUrl(resolveServiceOrderFileUrl(updatedRec, updatedRec.foto_arquivo))
+        }
+        if (updatedRec.assinatura_tecnico_arquivo) {
+          setAssinaturaTecnico(
+            resolveServiceOrderFileUrl(updatedRec, updatedRec.assinatura_tecnico_arquivo),
+          )
+        }
+        if (updatedRec.assinatura_cliente_arquivo) {
+          setAssinaturaCliente(
+            resolveServiceOrderFileUrl(updatedRec, updatedRec.assinatura_cliente_arquivo),
+          )
+        }
       } else {
         // Se houver conflito de índice único no número da OS, tentar próximo sequencial
         try {
-          const created = await pb.collection('service_orders').create(payload)
+          const createData = buildFormDataOrObject(payload)
+          const created = await pb.collection('service_orders').create(createData)
           osId = created.id
+          if (created.foto_arquivo) {
+            setFotoUrl(resolveServiceOrderFileUrl(created, created.foto_arquivo))
+          }
+          if (created.assinatura_tecnico_arquivo) {
+            setAssinaturaTecnico(
+              resolveServiceOrderFileUrl(created, created.assinatura_tecnico_arquivo),
+            )
+          }
+          if (created.assinatura_cliente_arquivo) {
+            setAssinaturaCliente(
+              resolveServiceOrderFileUrl(created, created.assinatura_cliente_arquivo),
+            )
+          }
         } catch (createErr: any) {
           const errMsg = getErrorMessage(createErr)
           if (
@@ -929,8 +1054,22 @@ export default function ServiceOrderForm() {
             const nextSafeNum = `OS-${String(maxSo + 1).padStart(3, '0')}`
             payload.numero = nextSafeNum
             setNumero(nextSafeNum)
-            const retryCreated = await pb.collection('service_orders').create(payload)
+            const retryData = buildFormDataOrObject(payload)
+            const retryCreated = await pb.collection('service_orders').create(retryData)
             osId = retryCreated.id
+            if (retryCreated.foto_arquivo) {
+              setFotoUrl(resolveServiceOrderFileUrl(retryCreated, retryCreated.foto_arquivo))
+            }
+            if (retryCreated.assinatura_tecnico_arquivo) {
+              setAssinaturaTecnico(
+                resolveServiceOrderFileUrl(retryCreated, retryCreated.assinatura_tecnico_arquivo),
+              )
+            }
+            if (retryCreated.assinatura_cliente_arquivo) {
+              setAssinaturaCliente(
+                resolveServiceOrderFileUrl(retryCreated, retryCreated.assinatura_cliente_arquivo),
+              )
+            }
           } else {
             throw createErr
           }

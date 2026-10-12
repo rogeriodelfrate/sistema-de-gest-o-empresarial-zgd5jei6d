@@ -1078,6 +1078,7 @@ export interface ServiceOrderModel extends RecordModel {
   hora_inicio?: string
   hora_fim?: string
   foto_url?: string
+  foto_arquivo?: string
   pausas_json?: OSPausaRegistro[]
   veiculo_utilizado?: string
   numero_serie_instalado?: string
@@ -1111,8 +1112,10 @@ export interface ServiceOrderModel extends RecordModel {
   foto_gps_texto?: string
   foto_timestamp?: string
   assinatura_tecnico?: string
+  assinatura_tecnico_arquivo?: string
   assinatura_tecnico_data?: string
   assinatura_cliente?: string
+  assinatura_cliente_arquivo?: string
   assinatura_cliente_nome?: string
   assinatura_cliente_data?: string
   expand?: {

@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-148',
+    version: 'v0.0.148',
+    title: 'Upload de Arquivos na OS (Foto e Assinaturas) e Fim do Limite de 5000 Caracteres',
+    conclusion:
+      'Correção definitiva do erro "Erro ao salvar" com mensagens "assinatura_cliente / assinatura_tecnico / foto_url: Must be no more than 5000 character(s)" ao salvar ou concluir a Ordem de Serviço pelo celular. A foto com GPS (comprimida em JPEG a 1280px) e as assinaturas em canvas do técnico e cliente (convertidas em PNG) agora são enviadas como arquivos reais (File / FormData) para os novos campos da collection service_orders (foto_arquivo, assinatura_tecnico_arquivo e assinatura_cliente_arquivo). Os campos de texto legados não recebem mais base64. O layout de impressão do documento da OS e a prévia utilizam resolveServiceOrderFileUrl, mantendo compatibilidade total com ordens de serviço antigas e novas.',
+    date: '2025-05-19',
+    category: 'Ordens de Serviço & PWA',
+  },
+  {
     id: 'v0-0-147',
     version: 'v0.0.147',
     title: 'Conclusão de OS e Sanitização PocketBase',
@@ -567,5 +576,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '18 de maio de 2025'
-export const CURRENT_BUILD_VERSION = 'v0.0.147'
+export const LAST_DELIVERY_UPDATE = '19 de maio de 2025'
+export const CURRENT_BUILD_VERSION = 'v0.0.148'

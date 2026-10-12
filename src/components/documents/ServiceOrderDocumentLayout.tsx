@@ -2,6 +2,7 @@ import React, { useRef } from 'react'
 import { rdLogoUrl } from '@/assets/logo'
 import { rdAssinaturaUrl } from '@/assets/assinatura'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
+import { resolveServiceOrderFileUrl } from '@/services/serviceOrderFiles'
 import {
   CustomerModel,
   ServiceOrderModel,
@@ -685,64 +686,71 @@ export default function ServiceOrderDocumentLayout({
         {/* ======================================================== */}
         {/* FOTOS AO VIVO DA OS (SE REGISTRADAS EM CAMPO)            */}
         {/* ======================================================== */}
-        {order.foto_url && (
-          <div
-            className="mb-6 rounded-lg border border-slate-200 bg-white p-4 shadow-2xs page-break-inside-avoid print:block print:border-slate-300"
-            style={{
-              breakInside: 'avoid',
-              pageBreakInside: 'avoid',
-              WebkitPrintColorAdjust: 'exact',
-              printColorAdjust: 'exact',
-            }}
-          >
-            <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
-              <div className="flex items-center gap-1.5">
-                <Camera className="h-4 w-4 text-blue-900" />
-                <h2 className="text-xs font-black uppercase tracking-wider text-blue-950">
-                  Registro Fotográfico em Tempo Real da Instalação / Atendimento
-                </h2>
+        {(() => {
+          const resolvedFoto = resolveServiceOrderFileUrl(
+            order,
+            order.foto_arquivo || order.foto_url || '',
+          )
+          if (!resolvedFoto) return null
+          return (
+            <div
+              className="mb-6 rounded-lg border border-slate-200 bg-white p-4 shadow-2xs page-break-inside-avoid print:block print:border-slate-300"
+              style={{
+                breakInside: 'avoid',
+                pageBreakInside: 'avoid',
+                WebkitPrintColorAdjust: 'exact',
+                printColorAdjust: 'exact',
+              }}
+            >
+              <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
+                <div className="flex items-center gap-1.5">
+                  <Camera className="h-4 w-4 text-blue-900" />
+                  <h2 className="text-xs font-black uppercase tracking-wider text-blue-950">
+                    Registro Fotográfico em Tempo Real da Instalação / Atendimento
+                  </h2>
+                </div>
+                {order.foto_timestamp && (
+                  <span className="text-[10px] font-mono font-medium text-slate-500">
+                    Capturada em: {order.foto_timestamp}
+                  </span>
+                )}
               </div>
-              {order.foto_timestamp && (
-                <span className="text-[10px] font-mono font-medium text-slate-500">
-                  Capturada em: {order.foto_timestamp}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-col sm:flex-row items-center gap-4">
-              <div className="max-w-[280px] max-h-[220px] rounded border border-slate-200 overflow-hidden bg-slate-900 shrink-0 print:border-slate-400 print:bg-white print:max-w-[240px] print:max-h-[180px]">
-                <img
-                  src={order.foto_url}
-                  alt="Registro fotográfico ao vivo"
-                  className="w-full h-full object-contain max-h-[220px] print:block print:max-h-[180px] print:object-contain"
-                  style={{
-                    WebkitPrintColorAdjust: 'exact',
-                    printColorAdjust: 'exact',
-                  }}
-                />
-              </div>
-              <div className="text-xs space-y-1.5 text-slate-600">
-                <p className="font-semibold text-slate-800">
-                  Registro fotográfico da execução dos serviços e materiais aplicados em campo.
-                </p>
-                {order.foto_gps_texto && (
-                  <div
-                    className="flex items-start gap-1.5 text-[11px] text-teal-800 bg-teal-50/70 p-2 rounded border border-teal-200 print:bg-teal-50 print:border-teal-300"
+              <div className="flex flex-col sm:flex-row items-center gap-4">
+                <div className="max-w-[280px] max-h-[220px] rounded border border-slate-200 overflow-hidden bg-slate-900 shrink-0 print:border-slate-400 print:bg-white print:max-w-[240px] print:max-h-[180px]">
+                  <img
+                    src={resolvedFoto}
+                    alt="Registro fotográfico ao vivo"
+                    className="w-full h-full object-contain max-h-[220px] print:block print:max-h-[180px] print:object-contain"
                     style={{
                       WebkitPrintColorAdjust: 'exact',
                       printColorAdjust: 'exact',
                     }}
-                  >
-                    <MapPin className="h-3.5 w-3.5 text-teal-600 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold">Coordenadas de Execução:</span>
-                      <div className="font-mono text-[10px]">{order.foto_gps_texto}</div>
+                  />
+                </div>
+                <div className="text-xs space-y-1.5 text-slate-600">
+                  <p className="font-semibold text-slate-800">
+                    Registro fotográfico da execução dos serviços e materiais aplicados em campo.
+                  </p>
+                  {order.foto_gps_texto && (
+                    <div
+                      className="flex items-start gap-1.5 text-[11px] text-teal-800 bg-teal-50/70 p-2 rounded border border-teal-200 print:bg-teal-50 print:border-teal-300"
+                      style={{
+                        WebkitPrintColorAdjust: 'exact',
+                        printColorAdjust: 'exact',
+                      }}
+                    >
+                      <MapPin className="h-3.5 w-3.5 text-teal-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold">Coordenadas de Execução:</span>
+                        <div className="font-mono text-[10px]">{order.foto_gps_texto}</div>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )
+        })()}
 
         {/* ======================================================== */}
         {/* 9. ASSINATURAS E TERMO DE ACEITE TÉCNICO                 */}
@@ -776,19 +784,26 @@ export default function ServiceOrderDocumentLayout({
                   printColorAdjust: 'exact',
                 }}
               >
-                {order.assinatura_tecnico ? (
-                  <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none pb-1 print:z-20 print:flex">
-                    <img
-                      src={order.assinatura_tecnico}
-                      alt="Assinatura na Tela do Técnico Responsável"
-                      className="max-w-[220px] max-h-[85px] object-contain select-none print:max-h-[85px] print:block print:opacity-100"
-                      style={{
-                        WebkitPrintColorAdjust: 'exact',
-                        printColorAdjust: 'exact',
-                      }}
-                    />
-                  </div>
-                ) : null}
+                {(() => {
+                  const resolvedAssinaturaTecnico = resolveServiceOrderFileUrl(
+                    order,
+                    order.assinatura_tecnico_arquivo || order.assinatura_tecnico || '',
+                  )
+                  if (!resolvedAssinaturaTecnico) return null
+                  return (
+                    <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none pb-1 print:z-20 print:flex">
+                      <img
+                        src={resolvedAssinaturaTecnico}
+                        alt="Assinatura na Tela do Técnico Responsável"
+                        className="max-w-[220px] max-h-[85px] object-contain select-none print:max-h-[85px] print:block print:opacity-100"
+                        style={{
+                          WebkitPrintColorAdjust: 'exact',
+                          printColorAdjust: 'exact',
+                        }}
+                      />
+                    </div>
+                  )
+                })()}
                 <div className="border-b-2 border-slate-400 w-full relative z-10" />
               </div>
               <div className="font-black text-blue-950 text-xs uppercase tracking-tight pt-1">
@@ -813,19 +828,26 @@ export default function ServiceOrderDocumentLayout({
                   printColorAdjust: 'exact',
                 }}
               >
-                {order.assinatura_cliente ? (
-                  <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none pb-1 print:z-20 print:flex">
-                    <img
-                      src={order.assinatura_cliente}
-                      alt="Assinatura na Tela do Aceite do Cliente"
-                      className="max-w-[220px] max-h-[85px] object-contain select-none print:max-h-[85px] print:block print:opacity-100"
-                      style={{
-                        WebkitPrintColorAdjust: 'exact',
-                        printColorAdjust: 'exact',
-                      }}
-                    />
-                  </div>
-                ) : null}
+                {(() => {
+                  const resolvedAssinaturaCliente = resolveServiceOrderFileUrl(
+                    order,
+                    order.assinatura_cliente_arquivo || order.assinatura_cliente || '',
+                  )
+                  if (!resolvedAssinaturaCliente) return null
+                  return (
+                    <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none pb-1 print:z-20 print:flex">
+                      <img
+                        src={resolvedAssinaturaCliente}
+                        alt="Assinatura na Tela do Aceite do Cliente"
+                        className="max-w-[220px] max-h-[85px] object-contain select-none print:max-h-[85px] print:block print:opacity-100"
+                        style={{
+                          WebkitPrintColorAdjust: 'exact',
+                          printColorAdjust: 'exact',
+                        }}
+                      />
+                    </div>
+                  )
+                })()}
                 <div className="border-b-2 border-slate-400 w-full relative z-10" />
               </div>
               <div className="font-black text-slate-900 text-xs pt-1">
