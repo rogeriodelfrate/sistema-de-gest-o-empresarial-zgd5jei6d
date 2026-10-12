@@ -216,6 +216,12 @@ export interface VehicleModel extends RecordModel {
   km_atual?: number
   status?: 'Disponível' | 'Em Uso' | 'Em Manutenção' | 'Inativo'
   observacoes?: string
+  // Seguro do veículo
+  tem_seguro?: boolean
+  seguradora?: string
+  contato_sinistro?: string
+  numero_apolice?: string
+  validade_apolice?: string // YYYY-MM-DD ou ISO
   // Sessão de trajeto ativa
   usuario_em_uso?: string
   uso_iniciado_em?: string

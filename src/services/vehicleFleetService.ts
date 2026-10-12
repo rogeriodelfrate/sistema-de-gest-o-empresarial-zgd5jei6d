@@ -103,6 +103,180 @@ export interface VehicleConsumptionStats {
   custoEstimadoPorKm: number | null // R$/km baseado em (litros * precoMedio / km) ou custoTotal / totalKm
 }
 
+export type VehicleInsuranceAlertLevel = 'sem_seguro' | 'valido' | 'vencendo_em_breve' | 'vencido'
+
+export interface VehicleInsuranceStatus {
+  hasInsurance: boolean
+  seguradora?: string
+  contatoSinistro?: string
+  numeroApolice?: string
+  validadeStr?: string
+  validadeDate: Date | null
+  daysRemaining: number | null
+  alertLevel: VehicleInsuranceAlertLevel
+  statusLabel: string
+  statusMessage: string
+  isAlerta30Dias: boolean
+  isVencido: boolean
+}
+
+/**
+ * Calcula o status de seguro do veículo com base na data local de hoje
+ * (evitando discrepâncias de timezone UTC)
+ */
+export function getVehicleInsuranceStatus(
+  vehicle: Partial<VehicleModel>,
+  referenceDate: Date = new Date(),
+): VehicleInsuranceStatus {
+  if (!vehicle.tem_seguro) {
+    return {
+      hasInsurance: false,
+      seguradora: vehicle.seguradora || '',
+      contatoSinistro: vehicle.contato_sinistro || '',
+      numeroApolice: vehicle.numero_apolice || '',
+      validadeStr: vehicle.validade_apolice || '',
+      validadeDate: null,
+      daysRemaining: null,
+      alertLevel: 'sem_seguro',
+      statusLabel: 'Sem Seguro',
+      statusMessage: 'Veículo não possui apólice cadastrada',
+      isAlerta30Dias: false,
+      isVencido: false,
+    }
+  }
+
+  const rawValidade = vehicle.validade_apolice
+  if (!rawValidade) {
+    return {
+      hasInsurance: true,
+      seguradora: vehicle.seguradora || '',
+      contatoSinistro: vehicle.contato_sinistro || '',
+      numeroApolice: vehicle.numero_apolice || '',
+      validadeStr: '',
+      validadeDate: null,
+      daysRemaining: null,
+      alertLevel: 'valido',
+      statusLabel: 'Seguro Ativo',
+      statusMessage: 'Sem data de validade definida',
+      isAlerta30Dias: false,
+      isVencido: false,
+    }
+  }
+
+  // Parse no fuso local: se vier "YYYY-MM-DD" ou "YYYY-MM-DDTHH:mm:ss..."
+  const dateOnlyStr = rawValidade.split('T')[0]
+  const parts = dateOnlyStr.split('-')
+  let validadeDate: Date | null = null
+
+  if (parts.length === 3) {
+    const y = parseInt(parts[0], 10)
+    const m = parseInt(parts[1], 10) - 1
+    const d = parseInt(parts[2], 10)
+    validadeDate = new Date(y, m, d, 23, 59, 59, 999) // Fim do dia da validade
+  } else {
+    const parsed = new Date(rawValidade)
+    if (!isNaN(parsed.getTime())) {
+      validadeDate = parsed
+    }
+  }
+
+  if (!validadeDate || isNaN(validadeDate.getTime())) {
+    return {
+      hasInsurance: true,
+      seguradora: vehicle.seguradora || '',
+      contatoSinistro: vehicle.contato_sinistro || '',
+      numeroApolice: vehicle.numero_apolice || '',
+      validadeStr: rawValidade,
+      validadeDate: null,
+      daysRemaining: null,
+      alertLevel: 'valido',
+      statusLabel: 'Seguro Ativo',
+      statusMessage: 'Validade não informada ou inválida',
+      isAlerta30Dias: false,
+      isVencido: false,
+    }
+  }
+
+  // Criar cópia de referenceDate no início do dia local
+  const refStartOfDay = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate(),
+    0,
+    0,
+    0,
+    0,
+  )
+
+  const valStartOfDay = new Date(
+    validadeDate.getFullYear(),
+    validadeDate.getMonth(),
+    validadeDate.getDate(),
+    0,
+    0,
+    0,
+    0,
+  )
+
+  const diffMs = valStartOfDay.getTime() - refStartOfDay.getTime()
+  const daysRemaining = Math.round(diffMs / (1000 * 60 * 60 * 24))
+
+  if (daysRemaining < 0) {
+    const diasVencida = Math.abs(daysRemaining)
+    return {
+      hasInsurance: true,
+      seguradora: vehicle.seguradora || '',
+      contatoSinistro: vehicle.contato_sinistro || '',
+      numeroApolice: vehicle.numero_apolice || '',
+      validadeStr: dateOnlyStr,
+      validadeDate,
+      daysRemaining,
+      alertLevel: 'vencido',
+      statusLabel: 'Vencida',
+      statusMessage: diasVencida === 1 ? 'Vencida há 1 dia' : `Vencida há ${diasVencida} dias`,
+      isAlerta30Dias: false,
+      isVencido: true,
+    }
+  }
+
+  if (daysRemaining <= 30) {
+    return {
+      hasInsurance: true,
+      seguradora: vehicle.seguradora || '',
+      contatoSinistro: vehicle.contato_sinistro || '',
+      numeroApolice: vehicle.numero_apolice || '',
+      validadeStr: dateOnlyStr,
+      validadeDate,
+      daysRemaining,
+      alertLevel: 'vencendo_em_breve',
+      statusLabel: 'Vence em breve',
+      statusMessage:
+        daysRemaining === 0
+          ? 'Vence hoje'
+          : daysRemaining === 1
+            ? 'Vence amanhã'
+            : `Vence em ${daysRemaining} dias`,
+      isAlerta30Dias: true,
+      isVencido: false,
+    }
+  }
+
+  return {
+    hasInsurance: true,
+    seguradora: vehicle.seguradora || '',
+    contatoSinistro: vehicle.contato_sinistro || '',
+    numeroApolice: vehicle.numero_apolice || '',
+    validadeStr: dateOnlyStr,
+    validadeDate,
+    daysRemaining,
+    alertLevel: 'valido',
+    statusLabel: 'Seguro Ativo',
+    statusMessage: `Válido por mais ${daysRemaining} dias`,
+    isAlerta30Dias: false,
+    isVencido: false,
+  }
+}
+
 /**
  * Retorna os veículos cadastrados (com expansão de usuário_em_uso)
  */

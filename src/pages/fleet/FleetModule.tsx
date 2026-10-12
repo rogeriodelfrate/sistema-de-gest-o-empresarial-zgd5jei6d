@@ -50,7 +50,10 @@ import {
   VehicleConsumptionStats,
   ActiveVehicleSession,
   CombinedTimelineItem,
+  getVehicleInsuranceStatus,
 } from '@/services/vehicleFleetService'
+import { Switch } from '@/components/ui/switch'
+import { ShieldCheck, ShieldAlert, Shield, Phone, FileText, Calendar } from 'lucide-react'
 import { formatDateTime } from '@/lib/formatters'
 import VehicleUsageLogDialog from '@/components/fleet/VehicleUsageLogDialog'
 import VehicleRefuelingDialog from '@/components/fleet/VehicleRefuelingDialog'
@@ -98,6 +101,11 @@ export default function FleetModule() {
     km_atual: 0,
     status: 'Disponível' as any,
     observacoes: '',
+    tem_seguro: false,
+    seguradora: '',
+    contato_sinistro: '',
+    numero_apolice: '',
+    validade_apolice: '',
   })
 
   const [expenseForm, setExpenseForm] = useState({
@@ -197,6 +205,11 @@ export default function FleetModule() {
         km_atual: v.km_atual || 0,
         status: v.status || 'Disponível',
         observacoes: v.observacoes || '',
+        tem_seguro: Boolean(v.tem_seguro),
+        seguradora: v.seguradora || '',
+        contato_sinistro: v.contato_sinistro || '',
+        numero_apolice: v.numero_apolice || '',
+        validade_apolice: v.validade_apolice ? v.validade_apolice.split('T')[0] : '',
       })
     } else {
       setEditingVehicle(null)
@@ -209,6 +222,11 @@ export default function FleetModule() {
         km_atual: 0,
         status: 'Disponível',
         observacoes: '',
+        tem_seguro: false,
+        seguradora: '',
+        contato_sinistro: '',
+        numero_apolice: '',
+        validade_apolice: '',
       })
     }
     setVehicleDialogOpen(true)
@@ -633,6 +651,7 @@ export default function FleetModule() {
                       <th className="px-4 py-3">Placa</th>
                       <th className="px-4 py-3">Marca / Modelo</th>
                       <th className="px-4 py-3">Tipo</th>
+                      <th className="px-4 py-3">Seguro / Apólice</th>
                       <th className="px-4 py-3 text-right">Km Atual</th>
                       <th className="px-4 py-3 text-center">Combustível</th>
                       <th className="px-4 py-3 text-center">Média Consumo</th>
@@ -675,6 +694,80 @@ export default function FleetModule() {
                             {v.tipo || 'Hatch'}
                           </Badge>
                         </td>
+                        {/* Seguro / Apólice */}
+                        <td className="px-4 py-3">
+                          {(() => {
+                            const ins = getVehicleInsuranceStatus(v)
+                            if (!ins.hasInsurance) {
+                              return (
+                                <Badge
+                                  variant="outline"
+                                  className="border-slate-200 text-slate-400 bg-slate-50 font-normal text-[11px]"
+                                >
+                                  Sem Seguro
+                                </Badge>
+                              )
+                            }
+
+                            return (
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {ins.isVencido ? (
+                                    <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[10px] font-bold px-1.5 py-0.2 flex items-center gap-1">
+                                      <ShieldAlert className="h-3 w-3 text-rose-600" />
+                                      {ins.statusMessage}
+                                    </Badge>
+                                  ) : ins.isAlerta30Dias ? (
+                                    <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] font-bold px-1.5 py-0.2 flex items-center gap-1">
+                                      <ShieldAlert className="h-3 w-3 text-amber-600" />
+                                      {ins.statusMessage}
+                                    </Badge>
+                                  ) : (
+                                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] font-medium px-1.5 py-0.2 flex items-center gap-1">
+                                      <ShieldCheck className="h-3 w-3 text-emerald-600" />
+                                      Ativo
+                                    </Badge>
+                                  )}
+                                  <span className="font-semibold text-slate-900 text-xs">
+                                    {ins.seguradora || 'Seguradora'}
+                                  </span>
+                                </div>
+
+                                <div className="text-[11px] text-slate-500 space-y-0.5 font-mono">
+                                  {ins.numeroApolice && (
+                                    <div
+                                      className="truncate max-w-[190px]"
+                                      title={`Apólice: ${ins.numeroApolice}`}
+                                    >
+                                      Apólice:{' '}
+                                      <span className="font-semibold text-slate-700">
+                                        {ins.numeroApolice}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {ins.validadeStr && (
+                                    <div className="text-[10px] text-slate-500">
+                                      Validade:{' '}
+                                      <span className="font-medium text-slate-700">
+                                        {formatDate(ins.validadeStr)}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {ins.contatoSinistro && (
+                                    <div
+                                      className="text-[10px] text-blue-900 flex items-center gap-1 truncate max-w-[190px]"
+                                      title={`Sinistro: ${ins.contatoSinistro}`}
+                                    >
+                                      <Phone className="h-2.5 w-2.5 shrink-0" />
+                                      <span>{ins.contatoSinistro}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })()}
+                        </td>
+
                         <td className="px-4 py-3 text-right font-mono font-medium text-slate-800">
                           {v.km_atual ? `${v.km_atual.toLocaleString('pt-BR')} km` : '0 km'}
                         </td>
@@ -999,6 +1092,97 @@ export default function FleetModule() {
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+
+            {/* SEÇÃO DE SEGURO DO VEÍCULO */}
+            <div className="border border-slate-200 rounded-lg p-3 bg-slate-50/70 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="space-y-0.5">
+                  <Label
+                    htmlFor="tem-seguro-switch"
+                    className="text-xs font-bold text-slate-800 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Shield className="h-4 w-4 text-blue-900" />
+                    O veículo possui seguro?
+                  </Label>
+                  <p className="text-[11px] text-slate-500">
+                    Ative para registrar dados da apólice e alertas de renovação
+                  </p>
+                </div>
+                <Switch
+                  id="tem-seguro-switch"
+                  checked={vehicleForm.tem_seguro}
+                  onCheckedChange={(checked) =>
+                    setVehicleForm({ ...vehicleForm, tem_seguro: checked })
+                  }
+                />
+              </div>
+
+              {vehicleForm.tem_seguro && (
+                <div className="pt-2 border-t border-slate-200/80 space-y-3 animate-in fade-in duration-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">Seguradora *</Label>
+                      <Input
+                        value={vehicleForm.seguradora}
+                        onChange={(e) =>
+                          setVehicleForm({ ...vehicleForm, seguradora: e.target.value })
+                        }
+                        placeholder="Ex: Porto Seguro, Tokio Marine, Allianz"
+                        required={vehicleForm.tem_seguro}
+                        className="h-9 text-xs bg-white"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Número da Apólice
+                      </Label>
+                      <Input
+                        value={vehicleForm.numero_apolice}
+                        onChange={(e) =>
+                          setVehicleForm({ ...vehicleForm, numero_apolice: e.target.value })
+                        }
+                        placeholder="Ex: 0531.02.1234567"
+                        className="h-9 text-xs font-mono bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                        <Phone className="h-3 w-3 text-slate-500" />
+                        Contato p/ Sinistros
+                      </Label>
+                      <Input
+                        value={vehicleForm.contato_sinistro}
+                        onChange={(e) =>
+                          setVehicleForm({ ...vehicleForm, contato_sinistro: e.target.value })
+                        }
+                        placeholder="Telefone e/ou nome do corretor"
+                        className="h-9 text-xs bg-white"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                        <Calendar className="h-3 w-3 text-slate-500" />
+                        Data de Validade da Apólice *
+                      </Label>
+                      <Input
+                        type="date"
+                        value={vehicleForm.validade_apolice}
+                        onChange={(e) =>
+                          setVehicleForm({ ...vehicleForm, validade_apolice: e.target.value })
+                        }
+                        required={vehicleForm.tem_seguro}
+                        className="h-9 text-xs bg-white font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <DialogFooter className="gap-2 pt-2">

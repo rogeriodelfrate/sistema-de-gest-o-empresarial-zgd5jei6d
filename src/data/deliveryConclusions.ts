@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-174',
+    version: 'v0.0.174',
+    title: 'Controle de Frota: Gestão de Seguro do Veículo e Alerta de Vencimento no Dashboard',
+    conclusion:
+      'Cadastro e edição de dados de seguro do veículo (seguradora, contato de sinistro, número da apólice e data de validade com date picker). Exibição completa das apólices e badges de status na listagem da frota. Alerta inteligente no Dashboard para apólices vencendo em até 30 dias e apólices vencidas, com contagem de dias e link de acesso rápido.',
+    date: '2026-10-12',
+    category: 'Frota & Dashboard',
+  },
+  {
     id: 'v0-0-171',
     version: 'v0.0.171',
     title:
@@ -731,5 +740,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '09 de março de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.172'
+export const LAST_DELIVERY_UPDATE = '12 de outubro de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.174'

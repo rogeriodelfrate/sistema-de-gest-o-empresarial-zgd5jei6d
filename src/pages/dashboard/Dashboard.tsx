@@ -26,7 +26,10 @@ import {
   ServiceOrderModel,
   ProductModel,
   StockMovementModel,
+  VehicleModel,
 } from '@/types/erp'
+import { getVehicleInsuranceStatus, VehicleInsuranceStatus } from '@/services/vehicleFleetService'
+import { ShieldAlert, ShieldCheck, Car } from 'lucide-react'
 
 export default function Dashboard() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
@@ -35,6 +38,7 @@ export default function Dashboard() {
   const [completedOrders, setCompletedOrders] = useState<ServiceOrderModel[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
   const [stockMovements, setStockMovements] = useState<StockMovementModel[]>([])
+  const [vehicles, setVehicles] = useState<VehicleModel[]>([])
   const [loading, setLoading] = useState(true)
 
   // Realtime hooks com callback de recarga
@@ -53,10 +57,13 @@ export default function Dashboard() {
   useRealtime('stock_movements', () => {
     loadData()
   })
+  useRealtime('vehicles', () => {
+    loadData()
+  })
 
   const loadData = async () => {
     try {
-      const [invRes, quoRes, soRes, completedSoRes, prodRes, movRes] = await Promise.all([
+      const [invRes, quoRes, soRes, completedSoRes, prodRes, movRes, vehRes] = await Promise.all([
         pb.collection('invoices').getList<InvoiceModel>(1, 10, {
           sort: '-created',
           expand: 'cliente',
@@ -81,6 +88,12 @@ export default function Dashboard() {
         pb.collection('stock_movements').getFullList<StockMovementModel>({
           sort: '-data',
         }),
+        pb
+          .collection('vehicles')
+          .getFullList<VehicleModel>({
+            sort: 'placa',
+          })
+          .catch(() => [] as VehicleModel[]),
       ])
 
       setInvoices(invRes.items)
@@ -89,6 +102,7 @@ export default function Dashboard() {
       setCompletedOrders(completedSoRes)
       setProducts(prodRes)
       setStockMovements(movRes)
+      setVehicles(vehRes)
     } catch (err) {
       console.error('Erro ao carregar dados do dashboard:', err)
     } finally {
@@ -202,6 +216,46 @@ export default function Dashboard() {
   }, [products, stockMovements])
 
   const produtosEmAlertaCount = lowStockProducts.length
+
+  // Requisito 3: Alerta de seguros de veículos (30 dias antes e vencidas)
+  const vehicleInsuranceAlerts = useMemo(() => {
+    const alerts: Array<{
+      vehicle: VehicleModel
+      insurance: VehicleInsuranceStatus
+    }> = []
+
+    vehicles.forEach((v) => {
+      if (!v.tem_seguro) return
+      const status = getVehicleInsuranceStatus(v)
+      // Inclui apólices já vencidas ou vencendo nos próximos 30 dias
+      if (status.isVencido || status.isAlerta30Dias) {
+        alerts.push({
+          vehicle: v,
+          insurance: status,
+        })
+      }
+    })
+
+    // Ordenação: primeiro as vencidas (mais urgentes), depois as mais próximas de vencer
+    return alerts.sort((a, b) => {
+      const aDays = a.insurance.daysRemaining ?? 999
+      const bDays = b.insurance.daysRemaining ?? 999
+      return aDays - bDays
+    })
+  }, [vehicles])
+
+  // Contagem discreta de veículos com seguro ativo e em dia
+  const totalVeiculosComSeguro = useMemo(() => {
+    return vehicles.filter((v) => v.tem_seguro).length
+  }, [vehicles])
+
+  const totalVeiculosSeguroEmDia = useMemo(() => {
+    return vehicles.filter((v) => {
+      if (!v.tem_seguro) return false
+      const s = getVehicleInsuranceStatus(v)
+      return s.alertLevel === 'valido'
+    }).length
+  }, [vehicles])
 
   const getInvoiceStatusBadge = (status?: string) => {
     switch (status) {
@@ -524,6 +578,129 @@ export default function Dashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Seção / Card de Alerta de Seguros de Veículos (Aparece SOMENTE se houver apólices vencendo em 30 dias ou vencidas) */}
+      {vehicleInsuranceAlerts.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50/20 shadow-sm">
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-3 gap-2 border-b border-amber-100">
+            <div className="flex items-center gap-2.5">
+              <div className="h-8 w-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                <ShieldAlert className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <CardTitle className="text-base font-bold text-slate-900">
+                    Alerta de Apólices de Seguro da Frota
+                  </CardTitle>
+                  <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-xs px-2 py-0.5">
+                    {vehicleInsuranceAlerts.length}{' '}
+                    {vehicleInsuranceAlerts.length === 1
+                      ? 'veículo requer atenção'
+                      : 'veículos requerem atenção'}
+                  </Badge>
+                </div>
+                <CardDescription className="text-xs text-slate-600">
+                  Apólices com vencimento nos próximos 30 dias ou com vigência expirada
+                </CardDescription>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {totalVeiculosComSeguro > 0 && (
+                <span className="text-[11px] text-slate-500 hidden md:inline">
+                  {totalVeiculosSeguroEmDia} de {totalVeiculosComSeguro} veículos com seguro em dia
+                </span>
+              )}
+              <Link
+                to="/frota"
+                className="text-xs font-semibold text-blue-900 hover:text-blue-950 hover:underline flex items-center gap-1"
+              >
+                Gerenciar Frota &rarr;
+              </Link>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-amber-50/70 text-slate-600 font-semibold border-b border-amber-100">
+                  <tr>
+                    <th className="px-4 py-2.5">Veículo</th>
+                    <th className="px-4 py-2.5">Seguradora</th>
+                    <th className="px-4 py-2.5">Apólice</th>
+                    <th className="px-4 py-2.5">Validade</th>
+                    <th className="px-4 py-2.5 text-center">Status / Prazo</th>
+                    <th className="px-4 py-2.5 text-right">Ação</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-amber-100/60 bg-white">
+                  {vehicleInsuranceAlerts.map(({ vehicle: v, insurance: ins }) => (
+                    <tr
+                      key={v.id}
+                      className={`transition-colors ${
+                        ins.isVencido ? 'hover:bg-rose-50/40' : 'hover:bg-amber-50/40'
+                      }`}
+                    >
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <Car className="h-4 w-4 text-slate-400 shrink-0" />
+                          <div>
+                            <span className="font-mono font-bold text-blue-900 block">
+                              {v.placa}
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              {v.marca_modelo} ({v.tipo || 'Veículo'})
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-3 font-semibold text-slate-900">
+                        {ins.seguradora || '-'}
+                      </td>
+
+                      <td className="px-4 py-3 font-mono text-slate-700">
+                        {ins.numeroApolice || '-'}
+                      </td>
+
+                      <td className="px-4 py-3 text-slate-600 font-medium">
+                        {ins.validadeStr ? formatDate(ins.validadeStr) : '-'}
+                      </td>
+
+                      <td className="px-4 py-3 text-center">
+                        {ins.isVencido ? (
+                          <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-xs font-bold px-2 py-0.5">
+                            {ins.statusMessage}
+                          </Badge>
+                        ) : (
+                          <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-xs font-bold px-2 py-0.5">
+                            {ins.statusMessage}
+                          </Badge>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 text-right">
+                        <Link to="/frota">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className={`h-7 text-xs ${
+                              ins.isVencido
+                                ? 'border-rose-300 text-rose-700 hover:bg-rose-50'
+                                : 'border-amber-300 text-amber-800 hover:bg-amber-50'
+                            }`}
+                          >
+                            Ver na Frota
+                          </Button>
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Low Stock Alerts Panel */}
       <Card className="border-slate-200 shadow-sm">
