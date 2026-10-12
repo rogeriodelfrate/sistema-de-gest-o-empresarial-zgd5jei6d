@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T01:48:27.232Z",
+  "generatedAt": "2026-10-12T10:27:42.581Z",
   "collections": [
     {
       "name": "users",
@@ -342,6 +342,18 @@
         {
           "name": "codigo_municipio_ibge",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "latitude",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "longitude",
+          "type": "number",
           "required": false,
           "system": false
         }
@@ -2482,6 +2494,18 @@
           "type": "json",
           "required": false,
           "system": false
+        },
+        {
+          "name": "latitude",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "longitude",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_company_singleton ON company_settings (singleton_key)"]
@@ -2615,6 +2639,24 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "complemento",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "latitude",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "longitude",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -3379,6 +3421,18 @@
         {
           "name": "cnh_primeira_habilitacao",
           "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "latitude",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "longitude",
+          "type": "number",
           "required": false,
           "system": false
         }

@@ -32,6 +32,8 @@ export interface CustomerModel extends RecordModel {
   status?: 'Ativo' | 'Inativo'
   contato_nome?: string // Item 3
   codigo_municipio_ibge?: string // Item 5
+  latitude?: number
+  longitude?: number
 }
 
 export interface ProductGroupModel extends RecordModel {
@@ -88,9 +90,12 @@ export interface SupplierModel extends RecordModel {
   cep?: string
   logradouro?: string
   numero?: string
+  complemento?: string
   bairro?: string
   observacoes?: string
   status?: 'Ativo' | 'Inativo'
+  latitude?: number
+  longitude?: number
 }
 
 export interface ProductModel extends RecordModel {
@@ -375,6 +380,8 @@ export interface EmployeeModel extends RecordModel {
   endereco_cidade?: string
   endereco_uf?: string
   endereco_cep?: string
+  latitude?: number
+  longitude?: number
   // Dados bancários (sensíveis)
   banco_nome?: string
   banco_agencia?: string
@@ -1408,6 +1415,8 @@ export interface CompanySettingsModel extends RecordModel {
   cnpj?: string
   ie?: string
   endereco?: string
+  latitude?: number
+  longitude?: number
   email_contato?: string
   telefone?: string
   slogan?: string

@@ -47,7 +47,11 @@ import {
   PenTool,
   Layers,
   Smartphone,
+  MapPin,
+  Navigation,
 } from 'lucide-react'
+import { geocodeAddress } from '@/services/geolocationService'
+import { captureCurrentCoordinates } from '@/services/timeClockService'
 
 import {
   AccessLevel,
@@ -91,6 +95,8 @@ export default function SettingsPage() {
     cnpj: '34.324.237/0001-40',
     ie: '126.453.909.116',
     endereco: 'São Paulo - SP',
+    latitude: undefined as number | undefined,
+    longitude: undefined as number | undefined,
     email_contato: 'contato@rdengenharia.com.br',
     telefone: '11 2638-3215',
     slogan: 'Engenharia Elétrica, CFTV e Controle de Acesso',
@@ -114,6 +120,8 @@ export default function SettingsPage() {
       'Link de Pagamento',
     ] as string[],
   })
+  const [fetchingCompanyGeo, setFetchingCompanyGeo] = useState(false)
+  const [capturingCompanyGps, setCapturingCompanyGps] = useState(false)
   const [newMeioText, setNewMeioText] = useState('')
   const [savingCompany, setSavingCompany] = useState(false)
 
@@ -154,6 +162,8 @@ export default function SettingsPage() {
           cnpj: formatCPFCNPJ(res[0].cnpj || '34.324.237/0001-40'),
           ie: res[0].ie || '126.453.909.116',
           endereco: res[0].endereco || 'São Paulo - SP',
+          latitude: typeof res[0].latitude === 'number' ? res[0].latitude : undefined,
+          longitude: typeof res[0].longitude === 'number' ? res[0].longitude : undefined,
           email_contato: res[0].email_contato || 'contato@rd-engseg.com',
           telefone: res[0].telefone || '11 2638-3215',
           slogan:
@@ -241,6 +251,78 @@ export default function SettingsPage() {
     loadCompanyData()
     loadUsersData()
   }, [])
+
+  // Geocodificação automática para sede da empresa
+  const triggerCompanyGeocoding = async () => {
+    if (!companyForm.endereco?.trim()) {
+      toast({
+        title: 'Endereço vazio',
+        description: 'Preencha o endereço comercial para obter as coordenadas.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setFetchingCompanyGeo(true)
+    try {
+      const geo = await geocodeAddress({ logradouro: companyForm.endereco })
+      if (geo) {
+        setCompanyForm((prev) => ({
+          ...prev,
+          latitude: geo.latitude,
+          longitude: geo.longitude,
+        }))
+        toast({
+          title: 'Coordenadas da sede obtidas',
+          description: `Lat: ${geo.latitude.toFixed(5)}, Lon: ${geo.longitude.toFixed(5)}`,
+        })
+      } else {
+        toast({
+          title: 'Endereço não localizado',
+          description:
+            'Não foi possível converter o endereço em coordenadas automaticamente. Use o botão GPS ou insira manualmente.',
+          variant: 'destructive',
+        })
+      }
+    } catch (err) {
+      console.warn('Geocodificação sede falhou:', err)
+    } finally {
+      setFetchingCompanyGeo(false)
+    }
+  }
+
+  // Captura do GPS na sede da empresa
+  const handleCaptureCompanyGps = async () => {
+    setCapturingCompanyGps(true)
+    try {
+      const res = await captureCurrentCoordinates()
+      if (res.withoutGeo || res.latitude == null || res.longitude == null) {
+        toast({
+          title: 'Não foi possível capturar GPS',
+          description: res.error || 'Verifique as permissões de localização no navegador.',
+          variant: 'destructive',
+        })
+      } else {
+        setCompanyForm((prev) => ({
+          ...prev,
+          latitude: res.latitude,
+          longitude: res.longitude,
+        }))
+        toast({
+          title: 'GPS da sede capturado!',
+          description: `Lat: ${res.latitude.toFixed(5)}, Lon: ${res.longitude.toFixed(5)} (±${Math.round(res.accuracy || 0)}m)`,
+        })
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao capturar GPS',
+        description: err?.message || 'Falha ao acessar sensores de localização.',
+        variant: 'destructive',
+      })
+    } finally {
+      setCapturingCompanyGps(false)
+    }
+  }
 
   const handleSaveCompany = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -575,8 +657,122 @@ export default function SettingsPage() {
                   <Input
                     value={companyForm.endereco}
                     onChange={(e) => setCompanyForm({ ...companyForm, endereco: e.target.value })}
+                    placeholder="Rua, número, bairro, cidade, estado e CEP"
                     className="h-9 text-xs"
                   />
+                </div>
+
+                {/* Bloco de Coordenadas da Sede (Apuração de Ponto) */}
+                <div className="md:col-span-2 p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4 text-teal-700" />
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900">
+                          Coordenadas da Sede / Escritório (Apuração de Ponto)
+                        </h4>
+                        <p className="text-[11px] text-slate-500">
+                          Batidas registradas na sede da empresa serão identificadas automaticamente
+                          pelo gestor.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={triggerCompanyGeocoding}
+                        disabled={fetchingCompanyGeo}
+                        className="h-8 text-xs text-slate-700 border-slate-300"
+                      >
+                        {fetchingCompanyGeo ? (
+                          <Loader2 className="h-3 w-3 animate-spin mr-1 text-teal-700" />
+                        ) : (
+                          <MapPin className="h-3 w-3 mr-1 text-teal-700" />
+                        )}
+                        Geocodificar
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleCaptureCompanyGps}
+                        disabled={capturingCompanyGps}
+                        className="h-8 text-xs text-teal-800 border-teal-300 hover:bg-teal-50 font-semibold"
+                      >
+                        {capturingCompanyGps ? (
+                          <Loader2 className="h-3 w-3 animate-spin mr-1 text-teal-700" />
+                        ) : (
+                          <Navigation className="h-3 w-3 mr-1 text-teal-700" />
+                        )}
+                        Capturar GPS Atual
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-semibold text-slate-600">
+                        Latitude da Sede
+                      </Label>
+                      <Input
+                        type="number"
+                        step="any"
+                        value={companyForm.latitude != null ? companyForm.latitude : ''}
+                        onChange={(e) =>
+                          setCompanyForm({
+                            ...companyForm,
+                            latitude:
+                              e.target.value !== '' ? parseFloat(e.target.value) : undefined,
+                          })
+                        }
+                        placeholder="Ex: -23.561684"
+                        className="h-8 text-xs font-mono bg-white"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-semibold text-slate-600">
+                        Longitude da Sede
+                      </Label>
+                      <Input
+                        type="number"
+                        step="any"
+                        value={companyForm.longitude != null ? companyForm.longitude : ''}
+                        onChange={(e) =>
+                          setCompanyForm({
+                            ...companyForm,
+                            longitude:
+                              e.target.value !== '' ? parseFloat(e.target.value) : undefined,
+                          })
+                        }
+                        placeholder="Ex: -46.655981"
+                        className="h-8 text-xs font-mono bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  {companyForm.latitude != null && companyForm.longitude != null && (
+                    <div className="text-[11px] text-teal-900 bg-teal-50 p-2 rounded border border-teal-200 flex items-center justify-between">
+                      <span>
+                        ✓ Coordenadas da sede configuradas:{' '}
+                        <strong>
+                          {companyForm.latitude.toFixed(6)}, {companyForm.longitude.toFixed(6)}
+                        </strong>
+                      </span>
+                      <a
+                        href={`https://www.google.com/maps?q=${companyForm.latitude},${companyForm.longitude}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline font-semibold hover:text-teal-950 ml-2"
+                      >
+                        Ver no Google Maps ↗
+                      </a>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">

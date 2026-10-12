@@ -83,7 +83,13 @@ import {
   Shirt,
   FileCheck,
   Car,
+  MapPin,
+  Navigation,
+  Loader2,
 } from 'lucide-react'
+import { geocodeAddress } from '@/services/geolocationService'
+import { captureCurrentCoordinates } from '@/services/timeClockService'
+import { formatCEP } from '@/lib/formatters'
 
 // Tipos exatos de Sanção conforme Requisito 8:
 const SANCOES_OPCOES: SancaoTipo[] = [
@@ -273,6 +279,15 @@ export default function EmployeesModule() {
     data_mudanca_cargo: string // Data real (retroativa) caso haja alteração de cargo
     beneficios: BeneficioItem[]
     escala_semanal: EscalaSemanal
+    endereco_rua: string
+    endereco_numero: string
+    endereco_complemento: string
+    endereco_bairro: string
+    endereco_cidade: string
+    endereco_uf: string
+    endereco_cep: string
+    latitude?: number
+    longitude?: number
   }>({
     nome: '',
     cargo: '',
@@ -297,7 +312,94 @@ export default function EmployeesModule() {
     data_mudanca_cargo: '',
     beneficios: [],
     escala_semanal: buildDefaultEscalaFromLegacy(),
+    endereco_rua: '',
+    endereco_numero: '',
+    endereco_complemento: '',
+    endereco_bairro: '',
+    endereco_cidade: '',
+    endereco_uf: 'SP',
+    endereco_cep: '',
+    latitude: undefined,
+    longitude: undefined,
   })
+  const [fetchingEmpGeo, setFetchingEmpGeo] = useState(false)
+  const [capturingEmpGps, setCapturingEmpGps] = useState(false)
+
+  // Geocodificação automática via OpenStreetMap / Nominatim para residência do funcionário
+  const triggerEmpGeocoding = async (paramsOverride?: {
+    logradouro?: string
+    numero?: string
+    bairro?: string
+    cidade?: string
+    uf?: string
+    cep?: string
+  }) => {
+    const params = paramsOverride || {
+      logradouro: empForm.endereco_rua,
+      numero: empForm.endereco_numero,
+      bairro: empForm.endereco_bairro,
+      cidade: empForm.endereco_cidade,
+      uf: empForm.endereco_uf,
+      cep: empForm.endereco_cep,
+    }
+
+    if (!params.logradouro && !params.cep && !params.cidade) {
+      return
+    }
+
+    setFetchingEmpGeo(true)
+    try {
+      const geo = await geocodeAddress(params)
+      if (geo) {
+        setEmpForm((prev) => ({
+          ...prev,
+          latitude: geo.latitude,
+          longitude: geo.longitude,
+        }))
+        toast({
+          title: 'Coordenadas da residência obtidas',
+          description: `Lat: ${geo.latitude.toFixed(5)}, Lon: ${geo.longitude.toFixed(5)}`,
+        })
+      }
+    } catch (err) {
+      console.warn('Geocodificação de funcionário falhou:', err)
+    } finally {
+      setFetchingEmpGeo(false)
+    }
+  }
+
+  // Captura manual de coordenadas pelo GPS do aparelho para o funcionário
+  const handleCaptureEmpGps = async () => {
+    setCapturingEmpGps(true)
+    try {
+      const res = await captureCurrentCoordinates()
+      if (res.withoutGeo || res.latitude == null || res.longitude == null) {
+        toast({
+          title: 'Não foi possível capturar GPS',
+          description: res.error || 'Verifique as permissões de localização no navegador.',
+          variant: 'destructive',
+        })
+      } else {
+        setEmpForm((prev) => ({
+          ...prev,
+          latitude: res.latitude,
+          longitude: res.longitude,
+        }))
+        toast({
+          title: 'GPS capturado com sucesso!',
+          description: `Lat: ${res.latitude.toFixed(5)}, Lon: ${res.longitude.toFixed(5)} (±${Math.round(res.accuracy || 0)}m)`,
+        })
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao capturar GPS',
+        description: err?.message || 'Falha ao acessar sensores de localização.',
+        variant: 'destructive',
+      })
+    } finally {
+      setCapturingEmpGps(false)
+    }
+  }
 
   // Estado para alteração de status de férias no histórico (Requisito: Alterar estado de férias passadas)
   const [feriasStatusDialogOpen, setFeriasStatusDialogOpen] = useState(false)
@@ -598,6 +700,15 @@ export default function EmployeesModule() {
             emp.jornada_saida_padrao || '17:48',
             emp.jornada_intervalo_minutos || 60,
           ),
+        endereco_rua: emp.endereco_rua || '',
+        endereco_numero: emp.endereco_numero || '',
+        endereco_complemento: emp.endereco_complemento || '',
+        endereco_bairro: emp.endereco_bairro || '',
+        endereco_cidade: emp.endereco_cidade || '',
+        endereco_uf: emp.endereco_uf || 'SP',
+        endereco_cep: emp.endereco_cep || '',
+        latitude: typeof emp.latitude === 'number' ? emp.latitude : undefined,
+        longitude: typeof emp.longitude === 'number' ? emp.longitude : undefined,
       })
     } else {
       setEditingEmp(null)
@@ -625,6 +736,15 @@ export default function EmployeesModule() {
         data_mudanca_cargo: new Date().toISOString().split('T')[0],
         beneficios: [],
         escala_semanal: buildDefaultEscalaFromLegacy(),
+        endereco_rua: '',
+        endereco_numero: '',
+        endereco_complemento: '',
+        endereco_bairro: '',
+        endereco_cidade: '',
+        endereco_uf: 'SP',
+        endereco_cep: '',
+        latitude: undefined,
+        longitude: undefined,
       })
     }
     setEmpDialogOpen(true)
@@ -706,6 +826,15 @@ export default function EmployeesModule() {
         cnh_validade: empForm.cnh_validade || null,
         beneficios: empForm.beneficios,
         escala_semanal: empForm.escala_semanal,
+        endereco_rua: empForm.endereco_rua.trim(),
+        endereco_numero: empForm.endereco_numero.trim(),
+        endereco_complemento: empForm.endereco_complemento.trim(),
+        endereco_bairro: empForm.endereco_bairro.trim(),
+        endereco_cidade: empForm.endereco_cidade.trim(),
+        endereco_uf: empForm.endereco_uf.trim().toUpperCase(),
+        endereco_cep: empForm.endereco_cep.trim(),
+        latitude: empForm.latitude,
+        longitude: empForm.longitude,
       }
 
       // Requisito 7: Mudança de cargo no formato "de > para" guardado no histórico
@@ -2287,6 +2416,245 @@ export default function EmployeesModule() {
                   visualize sua própria ficha.
                 </p>
               </div>
+            </div>
+
+            {/* Endereço Residencial do Colaborador & Coordenadas GPS */}
+            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-bold text-slate-900 block flex items-center gap-1.5">
+                    <MapPin className="h-4 w-4 text-blue-900" /> Endereço Residencial & Localização
+                    GPS
+                  </span>
+                  <p className="text-[11px] text-slate-500">
+                    Utilizado no espelho de ponto para reconhecer quando o funcionário inicia o
+                    expediente direto de casa.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => triggerEmpGeocoding()}
+                    disabled={fetchingEmpGeo}
+                    className="h-8 text-xs text-slate-700 border-slate-300"
+                  >
+                    {fetchingEmpGeo ? (
+                      <Loader2 className="h-3 w-3 animate-spin mr-1 text-blue-900" />
+                    ) : (
+                      <MapPin className="h-3 w-3 mr-1 text-blue-900" />
+                    )}
+                    Geocodificar
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCaptureEmpGps}
+                    disabled={capturingEmpGps}
+                    className="h-8 text-xs text-blue-900 border-blue-300 hover:bg-blue-50 font-semibold"
+                  >
+                    {capturingEmpGps ? (
+                      <Loader2 className="h-3 w-3 animate-spin mr-1 text-blue-900" />
+                    ) : (
+                      <Navigation className="h-3 w-3 mr-1 text-blue-900" />
+                    )}
+                    Capturar GPS do Aparelho
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">CEP</Label>
+                  <Input
+                    value={empForm.endereco_cep}
+                    onChange={(e) =>
+                      setEmpForm({ ...empForm, endereco_cep: formatCEP(e.target.value) })
+                    }
+                    onBlur={async () => {
+                      const clean = empForm.endereco_cep.replace(/\D/g, '')
+                      if (clean.length === 8) {
+                        try {
+                          let got = false
+                          try {
+                            const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${clean}`)
+                            if (r.ok) {
+                              const data = await r.json()
+                              setEmpForm((prev) => ({
+                                ...prev,
+                                endereco_rua: data.street || prev.endereco_rua,
+                                endereco_bairro: data.neighborhood || prev.endereco_bairro,
+                                endereco_cidade: data.city || prev.endereco_cidade,
+                                endereco_uf: data.state || prev.endereco_uf,
+                              }))
+                              got = true
+                            }
+                          } catch {
+                            /* fallback */
+                          }
+
+                          if (!got) {
+                            const r = await fetch(`https://viacep.com.br/ws/${clean}/json/`)
+                            if (r.ok) {
+                              const data = await r.json()
+                              if (!data.erro) {
+                                setEmpForm((prev) => ({
+                                  ...prev,
+                                  endereco_rua: data.logradouro || prev.endereco_rua,
+                                  endereco_bairro: data.bairro || prev.endereco_bairro,
+                                  endereco_cidade: data.localidade || prev.endereco_cidade,
+                                  endereco_uf: data.uf || prev.endereco_uf,
+                                }))
+                              }
+                            }
+                          }
+
+                          triggerEmpGeocoding({
+                            logradouro: empForm.endereco_rua,
+                            numero: empForm.endereco_numero,
+                            bairro: empForm.endereco_bairro,
+                            cidade: empForm.endereco_cidade,
+                            uf: empForm.endereco_uf,
+                            cep: clean,
+                          })
+                        } catch (err) {
+                          console.error(err)
+                        }
+                      }
+                    }}
+                    placeholder="00000-000"
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">Rua / Logradouro</Label>
+                  <Input
+                    value={empForm.endereco_rua}
+                    onChange={(e) => setEmpForm({ ...empForm, endereco_rua: e.target.value })}
+                    placeholder="Ex: Rua das Flores"
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">Número</Label>
+                  <Input
+                    value={empForm.endereco_numero}
+                    onChange={(e) => setEmpForm({ ...empForm, endereco_numero: e.target.value })}
+                    placeholder="123"
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">Complemento</Label>
+                  <Input
+                    value={empForm.endereco_complemento}
+                    onChange={(e) =>
+                      setEmpForm({ ...empForm, endereco_complemento: e.target.value })
+                    }
+                    placeholder="Apto 101, Bloco B"
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">Bairro</Label>
+                  <Input
+                    value={empForm.endereco_bairro}
+                    onChange={(e) => setEmpForm({ ...empForm, endereco_bairro: e.target.value })}
+                    placeholder="Jardim América"
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">Cidade</Label>
+                  <Input
+                    value={empForm.endereco_cidade}
+                    onChange={(e) => setEmpForm({ ...empForm, endereco_cidade: e.target.value })}
+                    placeholder="São Paulo"
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">Estado (UF)</Label>
+                  <Input
+                    value={empForm.endereco_uf}
+                    onChange={(e) =>
+                      setEmpForm({ ...empForm, endereco_uf: e.target.value.toUpperCase() })
+                    }
+                    maxLength={2}
+                    placeholder="SP"
+                    className="h-9 text-xs uppercase"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-200">
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-600">
+                    Latitude Residência
+                  </Label>
+                  <Input
+                    type="number"
+                    step="any"
+                    value={empForm.latitude != null ? empForm.latitude : ''}
+                    onChange={(e) =>
+                      setEmpForm({
+                        ...empForm,
+                        latitude: e.target.value !== '' ? parseFloat(e.target.value) : undefined,
+                      })
+                    }
+                    placeholder="Ex: -23.561684"
+                    className="h-8 text-xs font-mono bg-white"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-600">
+                    Longitude Residência
+                  </Label>
+                  <Input
+                    type="number"
+                    step="any"
+                    value={empForm.longitude != null ? empForm.longitude : ''}
+                    onChange={(e) =>
+                      setEmpForm({
+                        ...empForm,
+                        longitude: e.target.value !== '' ? parseFloat(e.target.value) : undefined,
+                      })
+                    }
+                    placeholder="Ex: -46.655981"
+                    className="h-8 text-xs font-mono bg-white"
+                  />
+                </div>
+              </div>
+
+              {empForm.latitude != null && empForm.longitude != null && (
+                <div className="text-[11px] text-blue-900 bg-blue-50 p-2 rounded border border-blue-200 flex items-center justify-between">
+                  <span>
+                    ✓ Coordenadas residenciais salvas:{' '}
+                    <strong>
+                      {empForm.latitude.toFixed(6)}, {empForm.longitude.toFixed(6)}
+                    </strong>
+                  </span>
+                  <a
+                    href={`https://www.google.com/maps?q=${empForm.latitude},${empForm.longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline font-semibold hover:text-blue-950 ml-2"
+                  >
+                    Ver no Google Maps ↗
+                  </a>
+                </div>
+              )}
             </div>
 
             {/* Datas do Funcionário: Admissão e Desligamento (Requisito 7) */}

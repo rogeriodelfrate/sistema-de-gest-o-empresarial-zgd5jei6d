@@ -18,7 +18,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
-import { ArrowLeft, Save, Loader2, Search } from 'lucide-react'
+import { ArrowLeft, Save, Loader2, Search, MapPin, Navigation } from 'lucide-react'
+import { geocodeAddress } from '@/services/geolocationService'
+import { captureCurrentCoordinates } from '@/services/timeClockService'
 
 const UFS = [
   'AC',
@@ -59,6 +61,8 @@ export default function CustomerForm() {
 
   const [loading, setLoading] = useState(false)
   const [fetchingCEP, setFetchingCEP] = useState(false)
+  const [fetchingGeo, setFetchingGeo] = useState(false)
+  const [capturingGps, setCapturingGps] = useState(false)
 
   const [fetchingCNPJ, setFetchingCNPJ] = useState(false)
   const [formData, setFormData] = useState({
@@ -86,6 +90,8 @@ export default function CustomerForm() {
     status: 'Ativo' as 'Ativo' | 'Inativo',
     contato_nome: '',
     codigo_municipio_ibge: '',
+    latitude: undefined as number | undefined,
+    longitude: undefined as number | undefined,
   })
 
   useEffect(() => {
@@ -118,6 +124,8 @@ export default function CustomerForm() {
             status: rec.status || 'Ativo',
             contato_nome: rec.contato_nome || '',
             codigo_municipio_ibge: rec.codigo_municipio_ibge || '',
+            latitude: typeof rec.latitude === 'number' ? rec.latitude : undefined,
+            longitude: typeof rec.longitude === 'number' ? rec.longitude : undefined,
           })
         } catch (err) {
           console.error(err)
@@ -198,6 +206,11 @@ export default function CustomerForm() {
     const cleanCep = formData.cep.replace(/\D/g, '')
     if (cleanCep.length === 8) {
       setFetchingCEP(true)
+      let resolvedLogradouro = formData.logradouro
+      let resolvedBairro = formData.bairro
+      let resolvedCidade = formData.cidade
+      let resolvedUf = formData.uf
+
       try {
         let gotData = false
         // 1. Tenta BrasilAPI v2 (traz código IBGE em data.ibge.city ou data.city_ibge_code)
@@ -210,12 +223,17 @@ export default function CustomerForm() {
               dataB.city_ibge_code ||
               (typeof dataB.ibge === 'string' ? dataB.ibge : '') ||
               ''
+            resolvedLogradouro = dataB.street || resolvedLogradouro
+            resolvedBairro = dataB.neighborhood || resolvedBairro
+            resolvedCidade = dataB.city || resolvedCidade
+            resolvedUf = dataB.state || resolvedUf
+
             setFormData((prev) => ({
               ...prev,
-              logradouro: dataB.street || prev.logradouro,
-              bairro: dataB.neighborhood || prev.bairro,
-              cidade: dataB.city || prev.cidade,
-              uf: dataB.state || prev.uf,
+              logradouro: resolvedLogradouro,
+              bairro: resolvedBairro,
+              cidade: resolvedCidade,
+              uf: resolvedUf,
               codigo_municipio_ibge: ibgeFromCep ? String(ibgeFromCep) : prev.codigo_municipio_ibge,
             }))
             gotData = true
@@ -234,12 +252,17 @@ export default function CustomerForm() {
           if (res.ok) {
             const data = await res.json()
             if (!data.erro) {
+              resolvedLogradouro = data.logradouro || resolvedLogradouro
+              resolvedBairro = data.bairro || resolvedBairro
+              resolvedCidade = data.localidade || resolvedCidade
+              resolvedUf = data.uf || resolvedUf
+
               setFormData((prev) => ({
                 ...prev,
-                logradouro: data.logradouro || prev.logradouro,
-                bairro: data.bairro || prev.bairro,
-                cidade: data.localidade || prev.cidade,
-                uf: data.uf || prev.uf,
+                logradouro: resolvedLogradouro,
+                bairro: resolvedBairro,
+                cidade: resolvedCidade,
+                uf: resolvedUf,
                 codigo_municipio_ibge: data.ibge ? String(data.ibge) : prev.codigo_municipio_ibge,
               }))
               gotData = true
@@ -250,11 +273,99 @@ export default function CustomerForm() {
             }
           }
         }
+
+        // Dispara geocodificação automática das coordenadas se tiver rua ou CEP
+        if (gotData || cleanCep) {
+          triggerGeocoding({
+            logradouro: resolvedLogradouro,
+            numero: formData.numero,
+            bairro: resolvedBairro,
+            cidade: resolvedCidade,
+            uf: resolvedUf,
+            cep: cleanCep,
+          })
+        }
       } catch (err) {
         console.error('CEP error:', err)
       } finally {
         setFetchingCEP(false)
       }
+    }
+  }
+
+  // Geocodificação automática via OpenStreetMap / Nominatim
+  const triggerGeocoding = async (paramsOverride?: {
+    logradouro?: string
+    numero?: string
+    bairro?: string
+    cidade?: string
+    uf?: string
+    cep?: string
+  }) => {
+    const params = paramsOverride || {
+      logradouro: formData.logradouro,
+      numero: formData.numero,
+      bairro: formData.bairro,
+      cidade: formData.cidade,
+      uf: formData.uf,
+      cep: formData.cep,
+    }
+
+    if (!params.logradouro && !params.cep && !params.cidade) {
+      return
+    }
+
+    setFetchingGeo(true)
+    try {
+      const geo = await geocodeAddress(params)
+      if (geo) {
+        setFormData((prev) => ({
+          ...prev,
+          latitude: geo.latitude,
+          longitude: geo.longitude,
+        }))
+        toast({
+          title: 'Coordenadas obtidas',
+          description: `Lat: ${geo.latitude.toFixed(5)}, Lon: ${geo.longitude.toFixed(5)}`,
+        })
+      }
+    } catch (err) {
+      console.warn('Geocodificação cliente falhou:', err)
+    } finally {
+      setFetchingGeo(false)
+    }
+  }
+
+  // Captura manual de coordenadas pelo GPS do aparelho
+  const handleCaptureGps = async () => {
+    setCapturingGps(true)
+    try {
+      const res = await captureCurrentCoordinates()
+      if (res.withoutGeo || res.latitude == null || res.longitude == null) {
+        toast({
+          title: 'Não foi possível capturar GPS',
+          description: res.error || 'Verifique as permissões de localização no navegador.',
+          variant: 'destructive',
+        })
+      } else {
+        setFormData((prev) => ({
+          ...prev,
+          latitude: res.latitude,
+          longitude: res.longitude,
+        }))
+        toast({
+          title: 'GPS capturado com sucesso!',
+          description: `Lat: ${res.latitude.toFixed(5)}, Lon: ${res.longitude.toFixed(5)} (±${Math.round(res.accuracy || 0)}m)`,
+        })
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao capturar GPS',
+        description: err?.message || 'Falha ao acessar sensores de localização.',
+        variant: 'destructive',
+      })
+    } finally {
+      setCapturingGps(false)
     }
   }
 
@@ -663,6 +774,113 @@ export default function CustomerForm() {
                 placeholder="Preenchido auto pelo CEP (Ex: 3550308)"
                 className="h-9 text-xs font-mono bg-slate-50"
               />
+            </div>
+
+            {/* Bloco de Coordenadas Geográficas / Apuração de Ponto */}
+            <div className="md:col-span-3 p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <MapPin className="h-4 w-4 text-teal-700" />
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900">
+                      Coordenadas Geográficas (GPS / Ponto dos Técnicos)
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Utilizadas pelo gestor no espelho de ponto para cruzar o local de batida com
+                      os clientes mais próximos.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => triggerGeocoding()}
+                    disabled={fetchingGeo}
+                    className="h-8 text-xs text-slate-700 border-slate-300"
+                  >
+                    {fetchingGeo ? (
+                      <Loader2 className="h-3 w-3 animate-spin mr-1 text-teal-600" />
+                    ) : (
+                      <MapPin className="h-3 w-3 mr-1 text-teal-600" />
+                    )}
+                    Geocodificar Endereço
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCaptureGps}
+                    disabled={capturingGps}
+                    className="h-8 text-xs text-teal-800 border-teal-300 hover:bg-teal-50 font-semibold"
+                  >
+                    {capturingGps ? (
+                      <Loader2 className="h-3 w-3 animate-spin mr-1 text-teal-700" />
+                    ) : (
+                      <Navigation className="h-3 w-3 mr-1 text-teal-700" />
+                    )}
+                    Capturar GPS do Aparelho
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-600">Latitude</Label>
+                  <Input
+                    type="number"
+                    step="any"
+                    value={formData.latitude != null ? formData.latitude : ''}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        latitude: e.target.value !== '' ? parseFloat(e.target.value) : undefined,
+                      })
+                    }
+                    placeholder="Ex: -23.561684"
+                    className="h-8 text-xs font-mono bg-white"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-600">Longitude</Label>
+                  <Input
+                    type="number"
+                    step="any"
+                    value={formData.longitude != null ? formData.longitude : ''}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        longitude: e.target.value !== '' ? parseFloat(e.target.value) : undefined,
+                      })
+                    }
+                    placeholder="Ex: -46.655981"
+                    className="h-8 text-xs font-mono bg-white"
+                  />
+                </div>
+              </div>
+
+              {formData.latitude != null && formData.longitude != null && (
+                <div className="text-[11px] text-teal-800 bg-teal-50 p-2 rounded border border-teal-200 flex items-center justify-between">
+                  <span>
+                    ✓ Coordenadas vinculadas:{' '}
+                    <strong>
+                      {formData.latitude.toFixed(6)}, {formData.longitude.toFixed(6)}
+                    </strong>
+                  </span>
+                  <a
+                    href={`https://www.google.com/maps?q=${formData.latitude},${formData.longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline font-semibold hover:text-teal-950 ml-2"
+                  >
+                    Ver no Google Maps ↗
+                  </a>
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>
