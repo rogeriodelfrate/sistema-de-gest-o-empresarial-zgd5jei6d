@@ -55,6 +55,7 @@ import {
   ShieldCheck,
   FileText,
   ExternalLink,
+  ListTodo,
 } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
@@ -690,6 +691,86 @@ export default function SettingsPage() {
                   </div>
                 </div>
               </div>
+            </CardContent>
+          </Card>
+
+          {/* Card: Conformidade LGPD — Próximos Passos (Fase 2) */}
+          <Card className="border-amber-200 shadow-sm bg-white">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                    <ListTodo className="h-4 w-4 text-amber-600" />
+                    Conformidade LGPD — Próximos Passos (Fase 2)
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500 mt-0.5">
+                    Roadmap interno de conformidade: itens pendentes de implementação no sistema.
+                  </CardDescription>
+                </div>
+                <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-xs shrink-0">
+                  3 pendentes
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-5 space-y-3">
+              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/60 flex items-start gap-3">
+                <Checkbox checked={false} disabled className="mt-0.5" aria-label="Item pendente" />
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                    <h4 className="text-xs font-bold text-slate-900">
+                      Anonimização de dados ao desligar funcionário
+                    </h4>
+                    <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] px-2 py-0 shrink-0">
+                      Pendente
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Ex-funcionário: anonimizar nome, CPF e contatos preservando integralmente os
+                    registros trabalhistas e fiscais obrigatórios.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/60 flex items-start gap-3">
+                <Checkbox checked={false} disabled className="mt-0.5" aria-label="Item pendente" />
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                    <h4 className="text-xs font-bold text-slate-900">
+                      Restrição de visualização de atestados médicos
+                    </h4>
+                    <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] px-2 py-0 shrink-0">
+                      Pendente
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Dado de saúde sensível: ocultar conteúdo e diagnóstico de gestores sem permissão
+                    específica de acesso a atestados.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/60 flex items-start gap-3">
+                <Checkbox checked={false} disabled className="mt-0.5" aria-label="Item pendente" />
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                    <h4 className="text-xs font-bold text-slate-900">
+                      Log de auditoria de acessos a dados de titulares
+                    </h4>
+                    <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] px-2 py-0 shrink-0">
+                      Pendente
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Registrar quem acessou, alterou ou exportou dados pessoais, com data e hora,
+                    para rastreabilidade completa das operações.
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-400 pt-1">
+                Lista de pendências da Fase 2 do programa de conformidade LGPD (planejamento). Os
+                itens serão implementados em entregas futuras e marcados como concluídos aqui.
+              </p>
             </CardContent>
           </Card>
         </TabsContent>

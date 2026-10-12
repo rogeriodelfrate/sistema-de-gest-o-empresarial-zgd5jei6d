@@ -788,5 +788,5 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   },
 ]
 
-export const LAST_DELIVERY_UPDATE = '12 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.181'
+export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
+export const CURRENT_BUILD_VERSION = 'v0.0.182'

@@ -42,6 +42,7 @@ import {
   Send,
   ExternalLink,
   UserCheck,
+  Globe,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/hooks/use-toast'
@@ -254,7 +255,17 @@ export const LgpdManagementPage: React.FC = () => {
             >
               rogerio.delfrate@rd-engseg.com
             </a>
-            ).
+            ) •{' '}
+            <a
+              href="https://rd-engseg.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-blue-700 hover:underline inline-flex items-center gap-1"
+            >
+              <Globe className="w-3 h-3 inline" />
+              Site institucional: rd-engseg.com
+            </a>
+            .
           </p>
         </div>
 

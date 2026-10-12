@@ -34,6 +34,7 @@ import {
   AlertTriangle,
   Loader2,
   HelpCircle,
+  ExternalLink,
 } from 'lucide-react'
 import { rdLogoUrl } from '@/assets/logo'
 import {
