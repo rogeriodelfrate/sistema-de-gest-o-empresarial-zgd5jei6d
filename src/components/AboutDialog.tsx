@@ -31,6 +31,7 @@ import {
   BUILD_INFO,
   forceAppUpdate,
   fetchRemoteVersion,
+  compareSemver,
   type RemoteVersionInfo,
 } from '@/lib/pwa-register'
 import { detectDeviceAndBrowser } from '@/lib/pwa-device'
@@ -204,20 +205,28 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
             <span className="text-2xl sm:text-3xl font-extrabold tracking-tight font-mono text-white">
               {BUILD_INFO.buildLabel}
             </span>
-            {serverVersionInfo?.version && serverVersionInfo.version !== BUILD_INFO.version && (
-              <Badge className="bg-rose-500 text-white font-mono text-[10px] px-1.5 py-0 font-bold border-0 animate-pulse">
-                v{serverVersionInfo.version} disponível
-              </Badge>
-            )}
+            {serverVersionInfo?.version &&
+              compareSemver(serverVersionInfo.version, BUILD_INFO.version) > 0 && (
+                <Badge className="bg-rose-500 text-white font-mono text-[10px] px-1.5 py-0 font-bold border-0 animate-pulse">
+                  v{serverVersionInfo.version} disponível
+                </Badge>
+              )}
           </div>
           <p className="text-[11px] text-slate-300 mt-1 leading-snug">
             Esta é a versão do aplicativo em execução no seu dispositivo.
             {serverVersionInfo?.version && (
               <span className="block text-[10px] text-slate-400 mt-0.5">
-                Servidor: v{serverVersionInfo.version}
+                Servidor:{' '}
+                <strong className="text-slate-200 font-mono">v{serverVersionInfo.version}</strong>
+                {serverVersionInfo.source ? ` [${serverVersionInfo.source}]` : ''}
                 {serverVersionInfo.buildTime
                   ? ` (${formatDateTime(serverVersionInfo.buildTime)})`
                   : ''}
+                {compareSemver(serverVersionInfo.version, BUILD_INFO.version) < 0 && (
+                  <span className="text-amber-300 ml-1">
+                    (servidor reporta versão anterior com cache em transição)
+                  </span>
+                )}
               </span>
             )}
           </p>

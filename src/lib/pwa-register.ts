@@ -2,7 +2,7 @@
  * Registro seguro e simplificado do Service Worker no navegador com detecção
  * e recarregamento automático de nova versão de build
  */
-export const APP_VERSION = '0.0.178'
+export const APP_VERSION = '0.0.180'
 
 /**
  * Metadados do build para exibição técnica, auditoria e conferência de versão
@@ -25,13 +25,40 @@ export interface RemoteVersionInfo {
   version: string
   buildTime?: string
   error?: string
+  source?: 'version.json' | 'index.html' | 'highest'
 }
 
 /**
- * Busca de forma segura o endpoint estático /version.json diretamente da rede (no-store).
+ * Utilitário de comparação de versões semver simples (ex: "0.0.180" vs "0.0.179").
+ * Retorna:
+ *  1 se v1 > v2
+ * -1 se v1 < v2
+ *  0 se v1 === v2
+ */
+export function compareSemver(v1: string, v2: string): number {
+  const clean1 = (v1 || '').replace(/^[^\d]*/, '').trim()
+  const clean2 = (v2 || '').replace(/^[^\d]*/, '').trim()
+  if (!clean1 && !clean2) return 0
+  if (!clean1) return -1
+  if (!clean2) return 1
+
+  const p1 = clean1.split('.').map((n) => parseInt(n, 10) || 0)
+  const p2 = clean2.split('.').map((n) => parseInt(n, 10) || 0)
+  const maxLen = Math.max(p1.length, p2.length)
+  for (let i = 0; i < maxLen; i++) {
+    const num1 = p1[i] ?? 0
+    const num2 = p2[i] ?? 0
+    if (num1 > num2) return 1
+    if (num1 < num2) return -1
+  }
+  return 0
+}
+
+/**
+ * Busca de forma segura o endpoint estático /version.json diretamente da rede (no-store com cache-busting).
  * Retorna null se houver falha de rede ou modo offline (não trava o app).
  */
-export async function fetchRemoteVersion(): Promise<RemoteVersionInfo | null> {
+export async function fetchVersionJson(): Promise<RemoteVersionInfo | null> {
   if (typeof window === 'undefined') return null
   try {
     const bust = Date.now()
@@ -47,13 +74,130 @@ export async function fetchRemoteVersion(): Promise<RemoteVersionInfo | null> {
       return null
     }
     const data = (await res.json()) as RemoteVersionInfo
-    if (data && typeof data.version === 'string') {
-      return data
+    if (data && typeof data.version === 'string' && data.version.trim()) {
+      return {
+        version: data.version.trim(),
+        buildTime: data.buildTime,
+        source: 'version.json',
+      }
     }
     return null
   } catch (err) {
-    // Falha silenciosa quando offline ou sem conectividade
     console.warn('[PWA] Não foi possível consultar /version.json (possível offline):', err)
+    return null
+  }
+}
+
+/**
+ * Busca secundária de verdade: lê index.html direto da rede com cache-busting e extrai a versão
+ * declarada em <meta name="app-version" content="..."> ou em CURRENT_APP_VERSION = '...'.
+ * Isso protege contra servidores de borda/edge que servem version.json defasado enquanto o index.html
+ * ou novo bundle já está ativo.
+ */
+export async function fetchIndexHtmlVersion(): Promise<RemoteVersionInfo | null> {
+  if (typeof window === 'undefined') return null
+  try {
+    const bust = Date.now()
+    const res = await fetch(`/?_html_t=${bust}`, {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache',
+      },
+    })
+    if (!res.ok) return null
+    const htmlText = await res.text()
+    if (!htmlText) return null
+
+    // 1. Tentar meta tag <meta name="app-version" content="...">
+    const metaMatch = htmlText.match(
+      /<meta[^>]*name=["']app-version["'][^>]*content=["']([^"']+)["']/i,
+    )
+    if (metaMatch && metaMatch[1]) {
+      return {
+        version: metaMatch[1].trim(),
+        source: 'index.html',
+      }
+    }
+
+    // 2. Tentar script inline CURRENT_APP_VERSION = '...'
+    const scriptMatch = htmlText.match(/CURRENT_APP_VERSION\s*=\s*['"]([^'"]+)['"]/i)
+    if (scriptMatch && scriptMatch[1]) {
+      return {
+        version: scriptMatch[1].trim(),
+        source: 'index.html',
+      }
+    }
+
+    // 3. Tentar link manifest com ?v=...
+    const manifestMatch = htmlText.match(/manifest\.webmanifest\?v=([0-9.]+)/i)
+    if (manifestMatch && manifestMatch[1]) {
+      return {
+        version: manifestMatch[1].trim(),
+        source: 'index.html',
+      }
+    }
+
+    return null
+  } catch (err) {
+    console.warn('[PWA] Não foi possível consultar index.html remoto:', err)
+    return null
+  }
+}
+
+/**
+ * Busca consolidada e resiliente da versão remota:
+ * Consulta simultaneamente /version.json e /index.html com cache-busting.
+ * Se houver divergência, prevalece SEMPRE a MAIOR versão entre as duas fontes,
+ * tornando o app totalmente imune a edge cache defasado no version.json.
+ */
+export async function fetchRemoteVersion(): Promise<RemoteVersionInfo | null> {
+  if (typeof window === 'undefined') return null
+
+  try {
+    const [jsonRes, htmlRes] = await Promise.allSettled([
+      fetchVersionJson(),
+      fetchIndexHtmlVersion(),
+    ])
+
+    const jsonInfo = jsonRes.status === 'fulfilled' ? jsonRes.value : null
+    const htmlInfo = htmlRes.status === 'fulfilled' ? htmlRes.value : null
+
+    if (!jsonInfo && !htmlInfo) {
+      return null
+    }
+
+    if (jsonInfo && !htmlInfo) {
+      return jsonInfo
+    }
+
+    if (!jsonInfo && htmlInfo) {
+      return htmlInfo
+    }
+
+    // Ambos retornaram: compara e escolhe o maior
+    const vJson = jsonInfo!.version
+    const vHtml = htmlInfo!.version
+    const comp = compareSemver(vJson, vHtml)
+
+    if (comp >= 0) {
+      return {
+        version: vJson,
+        buildTime: jsonInfo?.buildTime,
+        source: comp === 0 ? 'version.json' : 'highest',
+      }
+    } else {
+      console.warn(
+        `[PWA] Inconsistência de cache detectada no servidor: /version.json reporta v${vJson}, mas index.html reporta v${vHtml}. Prevalecendo versão mais recente v${vHtml}!`,
+      )
+      return {
+        version: vHtml,
+        buildTime: jsonInfo?.buildTime,
+        source: 'highest',
+      }
+    }
+  } catch (err) {
+    console.warn('[PWA] Erro na consulta consolidada de versão remota:', err)
     return null
   }
 }
@@ -180,13 +324,15 @@ export async function checkAndHealFromRemoteVersion(): Promise<boolean> {
     const serverVersion = remote.version.trim()
     const clientVersion = APP_VERSION.trim()
 
-    // Se as versões forem iguais, tudo em conformidade
-    if (serverVersion === clientVersion) {
+    // Verifica se a versão remota é de fato mais recente que a local usando compareSemver
+    const comp = compareSemver(serverVersion, clientVersion)
+    if (comp <= 0) {
+      // Versão remota é igual ou menor que a versão atual — nada a curar
       return false
     }
 
     console.warn(
-      `[PWA VersionCheck] Nova versão detectada no servidor: v${serverVersion} (em execução: v${clientVersion}). Disparando auto-cura...`,
+      `[PWA VersionCheck] Nova versão detectada no servidor: v${serverVersion} (em execução: v${clientVersion}, fonte: ${remote.source || 'remota'}). Disparando auto-cura...`,
     )
 
     // Proteção estrita contra loop: máximo de uma vez por versão e por sessão
@@ -258,8 +404,7 @@ export async function checkAndHealFromRemoteVersion(): Promise<boolean> {
       } catch {
         window.location.href = reloadUrl
       }
-    }, 100)
-
+    }, 120)
     return true
   } catch (err) {
     console.warn('[PWA VersionCheck] Erro não-bloqueante na verificação remota:', err)
@@ -355,7 +500,11 @@ export function registerServiceWorker() {
                 if (installingWorker.state === 'installed') {
                   if (navigator.serviceWorker.controller) {
                     console.log('[PWA] Nova versão do app disponível. Aplicando atualização...')
-                    installingWorker.postMessage({ type: 'SKIP_WAITING' })
+                    try {
+                      installingWorker.postMessage({ type: 'SKIP_WAITING' })
+                    } catch {
+                      // ignore
+                    }
                     window.dispatchEvent(
                       new CustomEvent('pwa-update-available', {
                         detail: { version: APP_VERSION },
@@ -431,16 +580,16 @@ export async function forceAppUpdate(): Promise<void> {
     console.warn('[PWA] Erro ao limpar sessionStorage guard:', e)
   }
 
-  // 0. Consultar version.json estático para logging / auditoria de versão fresca antes da limpeza
+  // 0. Consultar versão remota consolidada para logging / auditoria de versão fresca antes da limpeza
   try {
     const remoteInfo = await fetchRemoteVersion()
     if (remoteInfo) {
       console.log(
-        `[PWA] Versão detectada no servidor via /version.json: v${remoteInfo.version} (build: ${remoteInfo.buildTime || 'n/a'})`,
+        `[PWA] Versão detectada no servidor via busca consolidada: v${remoteInfo.version} (fonte: ${remoteInfo.source}, build: ${remoteInfo.buildTime || 'n/a'})`,
       )
     }
   } catch (vErr) {
-    console.warn('[PWA] Aviso ao consultar /version.json durante forceAppUpdate:', vErr)
+    console.warn('[PWA] Aviso ao consultar versão remota durante forceAppUpdate:', vErr)
   }
 
   // 1. Limpar caches do CacheStorage de forma síncrona/promissificada com timeout de segurança

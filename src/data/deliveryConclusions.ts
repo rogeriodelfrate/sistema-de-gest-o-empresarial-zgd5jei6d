@@ -9,6 +9,25 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-180',
+    version: 'v0.0.180',
+    title:
+      'PWA Resiliente a Caches Defasados: Detecção Dupla (version.json + index.html inline), Auto-Cura e Recomposição Oficial v0.0.180',
+    conclusion:
+      'Entrega oficial da v0.0.180: 1) Resolução definitiva da inconsistência de cache estático defasado no servidor de preview (--preview.goskip.app); 2) Mecanismo resiliente de verificação de atualização com fonte dupla de verdade: busca simultânea de /version.json com cache-busting e do /index.html inline (CURRENT_APP_VERSION via script/meta), prevalecendo sempre a versão mais recente via comparador semver estrito; 3) Se o version.json do servidor estiver com cache defasado mas o index.html (ou vice-versa) contiver versão mais recente, o app identifica a novidade e dispara a transição sem travar em versões antigas; 4) Auto-cura aprimorada com registration.update() forçado, ativação com SKIP_WAITING e reload controlado (protegido contra loops infinitos por sessionStorage e timestamps); 5) Banner discreto e elegante com botão "Atualizar Agora" quando nova versão é detectada, além de sincronização total no diálogo "Sobre o Sistema"; 6) Recomposição completa de todos os artefatos de build (sw.js, sw-0.0.180.js, version.json e index.html com ?v=0.0.180).',
+    date: '2026-10-12',
+    category: 'Infraestrutura & PWA',
+  },
+  {
+    id: 'v0-0-179',
+    version: 'v0.0.179',
+    title: 'Consolidação de Governança LGPD e Gestão de Privacidade Corporativa',
+    conclusion:
+      'Refinamento e consolidação das diretrizes de privacidade e conformidade LGPD da RD Engenharia & Segurança: fluxo de aceite obrigatório com auditoria de data, IP e versão, canal público do titular e esteira operacional de solicitações.',
+    date: '2026-10-12',
+    category: 'LGPD & Governança',
+  },
+  {
     id: 'v0-0-178',
     version: 'v0.0.178',
     title:
@@ -760,4 +779,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '12 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.178'
+export const CURRENT_BUILD_VERSION = 'v0.0.180'

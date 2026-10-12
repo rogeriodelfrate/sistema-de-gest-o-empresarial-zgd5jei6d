@@ -39,6 +39,7 @@ import { Input } from '@/components/ui/input'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { PwaInstallBanner } from '@/components/pwa/PwaInstallBanner'
+import { PwaUpdateNotificationBanner } from '@/components/pwa/PwaUpdateNotificationBanner'
 import { usePwaInstall } from '@/hooks/use-pwa-install'
 import { PwaInstallDialog } from '@/components/pwa/PwaInstallDialog'
 import { AboutDialog } from '@/components/AboutDialog'
@@ -625,6 +626,9 @@ export default function Layout() {
 
       {/* MAIN CONTAINER */}
       <div className="flex-1 lg:pl-64 flex flex-col min-h-screen print:pl-0 print:min-h-0 print:block">
+        {/* BANNER DE ATUALIZAÇÃO DISPONÍVEL (se o servidor tiver versão mais recente que o app em execução) */}
+        <PwaUpdateNotificationBanner />
+
         {/* PWA INSTALL BANNER DISCRETO */}
         <PwaInstallBanner />
 
