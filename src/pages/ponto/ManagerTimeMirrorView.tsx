@@ -62,6 +62,7 @@ import {
   CompanySettingsModel,
   CustomerModel,
   SupplierModel,
+  ClientAddressModel,
   EscalaSemanal,
 } from '@/types/erp'
 import {
@@ -148,30 +149,38 @@ export function ManagerTimeMirrorView() {
   useEffect(() => {
     const initData = async () => {
       try {
-        const [empList, compList, customersRes, suppliersRes, allEmployeesRes] = await Promise.all([
-          getEligibleEmployeesList(),
-          pb
-            .collection('company_settings')
-            .getList<CompanySettingsModel>(1, 1, { filter: 'singleton_key = "only"' }),
-          pb
-            .collection('customers')
-            .getFullList<CustomerModel>({
-              filter: 'latitude != null && longitude != null',
-            })
-            .catch(() => [] as CustomerModel[]),
-          pb
-            .collection('suppliers')
-            .getFullList<SupplierModel>({
-              filter: 'latitude != null && longitude != null',
-            })
-            .catch(() => [] as SupplierModel[]),
-          pb
-            .collection('employees')
-            .getFullList<EmployeeModel>({
-              filter: 'latitude != null && longitude != null',
-            })
-            .catch(() => [] as EmployeeModel[]),
-        ])
+        const [empList, compList, customersRes, suppliersRes, allEmployeesRes, clientAddressesRes] =
+          await Promise.all([
+            getEligibleEmployeesList(),
+            pb
+              .collection('company_settings')
+              .getList<CompanySettingsModel>(1, 1, { filter: 'singleton_key = "only"' }),
+            pb
+              .collection('customers')
+              .getFullList<CustomerModel>({
+                filter: 'latitude != null && longitude != null',
+              })
+              .catch(() => [] as CustomerModel[]),
+            pb
+              .collection('suppliers')
+              .getFullList<SupplierModel>({
+                filter: 'latitude != null && longitude != null',
+              })
+              .catch(() => [] as SupplierModel[]),
+            pb
+              .collection('employees')
+              .getFullList<EmployeeModel>({
+                filter: 'latitude != null && longitude != null',
+              })
+              .catch(() => [] as EmployeeModel[]),
+            pb
+              .collection('client_addresses')
+              .getFullList<ClientAddressModel>({
+                filter: 'latitude != null && longitude != null',
+                expand: 'cliente',
+              })
+              .catch(() => [] as ClientAddressModel[]),
+          ])
 
         setEmployees(empList)
         if (empList.length > 0 && !selectedEmployeeId) {
@@ -235,6 +244,41 @@ export function ManagerTimeMirrorView() {
               enderecoTexto: fullAddr,
               address: fullAddr,
               descricaoDetalhada: `Cliente: ${labelNome}`,
+            })
+          }
+        })
+
+        // 2.1 Unidades / Obras de Clientes com coordenadas (client_addresses)
+        clientAddressesRes.forEach((ca) => {
+          if (
+            typeof ca.latitude === 'number' &&
+            typeof ca.longitude === 'number' &&
+            !isNaN(ca.latitude) &&
+            !isNaN(ca.longitude)
+          ) {
+            // Tenta obter o nome do cliente pelo expand ou busca nos clientes já trazidos
+            const clienteRel = ca.expand?.cliente || customersRes.find((c) => c.id === ca.cliente)
+            const clienteNome = clienteRel?.nome_fantasia || clienteRel?.nome_razao || 'Cliente'
+            const nomeUnidade = (ca.nome_unidade || 'Unidade').trim()
+            const key = `cliente_unidade_${ca.id}`
+            const fullAddr = [ca.logradouro, ca.numero, ca.bairro, ca.cidade, ca.uf]
+              .filter(Boolean)
+              .join(', ')
+
+            // Formato claro com nome do cliente E nome da unidade: "Cliente Acme — Obra Jd. Paulista"
+            const labelTexto = `${clienteNome} — ${nomeUnidade}`
+
+            locMap.set(key, {
+              id: key,
+              tipo: 'cliente',
+              type: 'cliente',
+              nome: labelTexto,
+              label: labelTexto,
+              latitude: ca.latitude,
+              longitude: ca.longitude,
+              enderecoTexto: fullAddr,
+              address: fullAddr,
+              descricaoDetalhada: `Unidade de Cliente: ${clienteNome} (${nomeUnidade})`,
             })
           }
         })
@@ -472,6 +516,8 @@ export function ManagerTimeMirrorView() {
         <Home className="w-2.5 h-2.5 text-indigo-600 shrink-0" />
       ) : locType === 'fornecedor' ? (
         <Truck className="w-2.5 h-2.5 text-blue-600 shrink-0" />
+      ) : loc.id?.startsWith('cliente_unidade_') ? (
+        <MapPin className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
       ) : (
         <Building className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
       )
@@ -482,7 +528,7 @@ export function ManagerTimeMirrorView() {
     return (
       <span
         title={fullTooltip}
-        className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 max-w-[130px] truncate print:hidden"
+        className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 max-w-[160px] truncate print:hidden"
       >
         {icon}
         <span className="truncate">{labelText}</span>

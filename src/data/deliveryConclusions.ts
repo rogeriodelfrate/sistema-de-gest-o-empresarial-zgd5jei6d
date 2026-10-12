@@ -9,6 +9,26 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-163',
+    version: 'v0.0.163',
+    title:
+      'Cruzamento do Ponto com Unidades de Clientes, Ocultação de Dropdown de Endereço Único na OS e Sincronização v0.0.163',
+    conclusion:
+      'Fechamento e consolidação oficial da feature de múltiplos endereços e unidades por cliente: 1) Cruzamento da apuração do ponto (espelho do gestor) com a collection client_addresses geocodificada — batidas em obras e filiais agora são reconhecidas dentro de 500 m exibindo claramente o nome do cliente e da unidade (ex.: "Cliente Acme — Obra Jd. Paulista • 120 m"), com ícone de localização e tooltip com endereço completo, reduzindo as batidas marcadas como "Local desconhecido"; 2) Dropdown "Unidade / Local de Execução da Atividade" na Ordem de Serviço condicionado a exibir apenas quando o cliente possui mais de 1 unidade (quando há apenas 1 endereço, o campo continua preenchido e gravado automaticamente com a sede principal, mas o bloco visual é ocultado de forma limpa); 3) Sincronização completa e consistente de versão para v0.0.163 em todo o ecossistema PWA e mobile (package.json, public/version.json, public/sw.js, public/sw-0.0.163.js, index.html com auto-cura e cache-busting, pwa-register.ts e histórico de versões).',
+    date: '2026-03-09',
+    category: 'Ponto & Ordens de Serviço',
+  },
+  {
+    id: 'v0-0-162',
+    version: 'v0.0.162',
+    title:
+      'Múltiplos Endereços e Obras por Cliente, Unidade de Execução na OS e Fatura com Endereço Principal',
+    conclusion:
+      'Implementação da funcionalidade de múltiplos endereços por cliente: 1) Collection client_addresses com geocodificação automática por CEP, endereço principal e unidades secundárias/obras vinculadas; 2) Formulário de clientes com switch para informar mais unidades; 3) Campo endereco_execucao na Ordem de Serviço com indicação da unidade de atendimento e documento timbrado exibindo o local exato da execução; 4) Faturas e propostas comerciais preservando rigorosamente o endereço fiscal principal.',
+    date: '2026-03-09',
+    category: 'Cadastros & Ordens de Serviço',
+  },
+  {
     id: 'v0-0-161',
     version: 'v0.0.161',
     title:
@@ -654,4 +674,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '09 de março de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.161'
+export const CURRENT_BUILD_VERSION = 'v0.0.163'

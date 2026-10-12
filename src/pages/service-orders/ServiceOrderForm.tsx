@@ -1595,18 +1595,16 @@ export default function ServiceOrderForm() {
               </Select>
             </div>
 
-            {/* Seletor de Unidade / Local de Execução da OS */}
-            {cliente && (
+            {/* Seletor de Unidade / Local de Execução da OS (visível apenas quando há mais de 1 endereço cadastrado) */}
+            {cliente && clientAddresses.length > 1 && (
               <div className="md:col-span-3 p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                   <Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-teal-700" />
                     Unidade / Local de Execução da Atividade
-                    {clientAddresses.length > 1 && (
-                      <Badge className="bg-teal-100 text-teal-800 text-[10px] font-semibold border-teal-200">
-                        {clientAddresses.length} Unidades cadastradas
-                      </Badge>
-                    )}
+                    <Badge className="bg-teal-100 text-teal-800 text-[10px] font-semibold border-teal-200">
+                      {clientAddresses.length} Unidades cadastradas
+                    </Badge>
                   </Label>
                   <span className="text-[11px] text-slate-500">
                     O documento impresso da OS e o cruzamento de ponto do técnico usam esta unidade.
@@ -1616,11 +1614,6 @@ export default function ServiceOrderForm() {
                 {loadingAddresses ? (
                   <div className="text-xs text-slate-500 py-1">
                     Carregando unidades do cliente...
-                  </div>
-                ) : clientAddresses.length === 0 ? (
-                  <div className="text-xs text-amber-800 bg-amber-50 p-2 rounded border border-amber-200">
-                    Nenhuma unidade específica cadastrada separadamente. O endereço padrão
-                    cadastrado no cliente será utilizado.
                   </div>
                 ) : (
                   <div className="space-y-1.5">
