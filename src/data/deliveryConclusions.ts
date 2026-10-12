@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-178',
+    version: 'v0.0.178',
+    title:
+      'Conformidade LGPD: Política de Privacidade Obrigatória, Canal do Titular e Gestão de Solicitações',
+    conclusion:
+      'Entrega oficial da v0.0.178 implementando conformidade com a LGPD (Lei nº 13.709/2018): 1) Coleções PocketBase privacy_policies, privacy_acceptances e lgpd_requests com seed da Política de Privacidade v1.0 vigente da RD Engenharia e Segurança; 2) Modal bloqueante obrigatório pós-login (PrivacyAcceptanceModal) impedindo acesso não autorizado e registrando consentimento auditável por usuário e versão; 3) Canal do Titular público em /lgpd e /canal-do-titular com protocolo gerado automaticamente e prazo legal de 15 dias (Art. 19 da LGPD), além de consulta de status; 4) Painel de Gestão LGPD (/lgpd-gestao) restrito a Administradores e Gestores para tramitação e resposta a solicitações; 5) Aba dedicada "LGPD & Privacidade" na tela de Configurações e link público no Login; 6) Posicionamento de "LGPD & Privacidade" no menu lateral respeitando a regra do usuário de manter "Sobre o Sistema" como último item fixo; 7) Sincronização completa de versão v0.0.178 em todo o ecossistema PWA e mobile.',
+    date: '2026-10-12',
+    category: 'LGPD & Governança',
+  },
+  {
     id: 'v0-0-176',
     version: 'v0.0.176',
     title: 'Configurações de E-mail: Integração SMTP Google Workspace e Envio Transacional',
@@ -750,4 +760,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '12 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.176'
+export const CURRENT_BUILD_VERSION = 'v0.0.178'
