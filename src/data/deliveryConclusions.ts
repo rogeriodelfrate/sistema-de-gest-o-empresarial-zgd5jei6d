@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-170',
+    version: 'v0.0.170',
+    title:
+      'Controle de Frota: Classificação de Avarias com Diagrama Interativo do Veículo e Recomposição de Build v0.0.170',
+    conclusion:
+      'Entrega e recomposição oficial da v0.0.170: 1) Classificação da avaria em Interna ou Externa nas etapas de assumir veículo (Início de Trajeto) e conferência final (Fim de Trajeto); 2) Avaria EXTERNA: apresentação de diagrama SVG top-down exclusivo desenhado sob medida representando o veículo visto de cima (carroceria, vidros, capô, portas, teto, para-choques, caçamba/baú e rodas), totalmente interativo e mobile-first, permitindo ao técnico tocar/clicar em qualquer ponto da lataria ou vidros para apontar múltiplos locais de avarias com coordenadas percentuais (X/Y) e detecção automática da zona (ex: porta dianteira, capô, tampa traseira); 3) Descrição individual por ponto marcado com campo de texto e resumo estruturado, além de suporte a fotos ao vivo pela câmera e galeria; 4) Avaria INTERNA: abertura direta de campo descritivo sem diagrama para registro focado no interior do veículo; 5) Persistência retrocompatível no PocketBase (migração com campos tipo_avaria e avarias_pontos_json); 6) Linha do tempo e histórico exibindo o diagrama com pins numerados, selos visuais e relatos detalhados; 7) Sincronização rigorosa de versão v0.0.170 em todo o ecossistema PWA mobile.',
+    date: '2026-03-09',
+    category: 'Controle de Frota & Mobile',
+  },
+  {
     id: 'v0-0-169',
     version: 'v0.0.169',
     title:
@@ -712,4 +722,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '09 de março de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.169'
+export const CURRENT_BUILD_VERSION = 'v0.0.170'
