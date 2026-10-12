@@ -40,6 +40,12 @@ export interface ProximityMatch {
 }
 
 /**
+ * Re-exporta a captura de coordenadas GPS padronizada do timeClockService
+ * para conveniência e compatibilidade dos módulos de frota e geolocalização.
+ */
+export { captureCurrentCoordinates, type GeoLocationResult } from './timeClockService'
+
+/**
  * Raio da Terra em metros para a fórmula de Haversine
  */
 const EARTH_RADIUS_METERS = 6371000

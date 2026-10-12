@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-165',
+    version: 'v0.0.165',
+    title: 'Cruzamento de Geolocalização no Diário de Bordo da Frota e Sincronização v0.0.165',
+    conclusion:
+      'Entrega oficial da v0.0.165: 1) Cruzamento de geolocalização no Diário de Bordo da Frota (VehicleUsageLogDialog e VehicleTimelineView) com detecção em tempo real e exibição do local conhecido mais próximo (sede da empresa, clientes, obras/unidades, fornecedores e residências de funcionários) num raio de 500m; 2) Registro gracioso sem bloqueio caso o dispositivo esteja sem sinal GPS ou permissão (flag sem_geolocalizacao preservada); 3) Correção definitiva dos erros de compilação e exportação de captureCurrentCoordinates/GeoLocationResult e imports de hooks React (useEffect); 4) Sincronização rigorosa da versão v0.0.165 em todos os pontos do PWA (package.json, index.html, public/version.json, public/sw.js, public/sw-0.0.165.js, pwa-register.ts e deliveryConclusions).',
+    date: '2026-03-09',
+    category: 'Controle de Frota & PWA',
+  },
+  {
     id: 'v0-0-163',
     version: 'v0.0.163',
     title:
@@ -674,4 +683,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '09 de março de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.163'
+export const CURRENT_BUILD_VERSION = 'v0.0.165'
