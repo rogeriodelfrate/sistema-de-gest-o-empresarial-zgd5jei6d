@@ -32,6 +32,7 @@ import {
 import { useToast } from '@/hooks/use-toast'
 import FiscalModule from '@/pages/fiscal/FiscalModule'
 import { PwaSettingsCard } from '@/components/pwa/PwaSettingsCard'
+import { EmailSmtpSettingsCard } from '@/components/settings/EmailSmtpSettingsCard'
 import {
   Settings,
   Building,
@@ -49,6 +50,7 @@ import {
   Smartphone,
   MapPin,
   Navigation,
+  Mail,
 } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
@@ -87,7 +89,7 @@ interface UserItem {
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState('geral')
-  const { user: currentUser, role: currentRole, hasPermission } = useAuth()
+  const { user: currentUser, role: currentRole, hasPermission, isAdmin, isGestor } = useAuth()
   const { toast } = useToast()
 
   // Company Settings
@@ -577,6 +579,9 @@ export default function SettingsPage() {
           </TabsTrigger>
           <TabsTrigger value="fiscal" className="text-xs flex items-center gap-1.5">
             <Receipt className="h-3.5 w-3.5" /> Parâmetros Fiscais
+          </TabsTrigger>
+          <TabsTrigger value="smtp" className="text-xs flex items-center gap-1.5">
+            <Mail className="h-3.5 w-3.5" /> E-mail (SMTP)
           </TabsTrigger>
           <TabsTrigger value="app-pwa" className="text-xs flex items-center gap-1.5">
             <Smartphone className="h-3.5 w-3.5" /> App Celular &amp; PWA
@@ -1246,6 +1251,11 @@ export default function SettingsPage() {
         {/* TAB 3: CONFIGURAÇÃO FISCAL (REUSO DO COMPONENTE FISCAL) */}
         <TabsContent value="fiscal" className="space-y-6">
           <FiscalModule />
+        </TabsContent>
+
+        {/* TAB 4: E-MAIL (SMTP) */}
+        <TabsContent value="smtp" className="space-y-6">
+          <EmailSmtpSettingsCard isAdminOrGestor={isAdmin || isGestor} />
         </TabsContent>
       </Tabs>
 

@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-176',
+    version: 'v0.0.176',
+    title: 'Configurações de E-mail: Integração SMTP Google Workspace e Envio Transacional',
+    conclusion:
+      'Entrega oficial da v0.0.176 com infraestrutura completa de envio de e-mails transacionais utilizando SMTP corporativo do Google Workspace (Gmail): 1) Aba "E-mail (SMTP)" na tela de Configurações restrita a Administradores e Gestores; 2) Painel intuitivo com instruções passo a passo para geração de Senha de App de 16 dígitos no Google e parâmetros de porta/TLS; 3) Teste de conexão e envio de e-mail de teste em tempo real com feedback instantâneo de sucesso ou diagnóstico de erro; 4) Integração com rotas do backend PocketBase (GET/POST /backend/v1/settings/smtp e /test) e suporte ao Assistente IA; 5) Sincronização completa de versão em todo o ecossistema PWA mobile.',
+    date: '2026-10-12',
+    category: 'Configurações & SMTP',
+  },
+  {
     id: 'v0-0-174',
     version: 'v0.0.174',
     title: 'Controle de Frota: Gestão de Seguro do Veículo e Alerta de Vencimento no Dashboard',
@@ -741,4 +750,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '12 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.174'
+export const CURRENT_BUILD_VERSION = 'v0.0.176'
