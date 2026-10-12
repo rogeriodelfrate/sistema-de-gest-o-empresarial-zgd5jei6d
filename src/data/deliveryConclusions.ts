@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-167',
+    version: 'v0.0.167',
+    title: 'Sessão Ativa de Trajeto no Diário de Bordo da Frota e Liberação só no Fim',
+    conclusion:
+      'Entrega oficial da v0.0.167: 1) Sessão de trajeto ativa atrelada ao usuário logado: ao iniciar o trajeto indicando o veículo, km inicial e checagem de avarias, o veículo fica sob responsabilidade exclusiva daquele usuário até a finalização formal; 2) Sem re-pergunta nas etapas intermediárias: Registrar Chegada (km no destino), Abastecimento e Finalizar Trajeto utilizam automaticamente o veículo vinculado à sessão aberta sem exigir nova seleção; 3) Bloqueio e proteções de concorrência: alerta amigável se o usuário tentar iniciar outro trajeto enquanto já tem um aberto; outros usuários são informados com clareza quem está com o veículo e desde quando, impedindo início concorrente; 4) Card visual em destaque no Diário de Bordo informando veículo em uso, km de partida, km atual, horário de início e atalhos rápidos de chegada, abastecimento e finalização com liberação; 5) Sincronização rigorosa de versão v0.0.167 em todo o ecossistema PWA mobile.',
+    date: '2026-03-09',
+    category: 'Controle de Frota & Mobile',
+  },
+  {
     id: 'v0-0-165',
     version: 'v0.0.165',
     title: 'Cruzamento de Geolocalização no Diário de Bordo da Frota e Sincronização v0.0.165',
@@ -683,4 +692,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '09 de março de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.165'
+export const CURRENT_BUILD_VERSION = 'v0.0.167'

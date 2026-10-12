@@ -32,7 +32,13 @@ import {
   Loader2,
 } from 'lucide-react'
 import { VehicleModel, VehicleUsageLogType } from '@/types/erp'
-import { createVehicleUsageLog, getLatestVehicleKm } from '@/services/vehicleFleetService'
+import {
+  createVehicleUsageLog,
+  getLatestVehicleKm,
+  ActiveVehicleSession,
+  checkVehicleInUseByOther,
+} from '@/services/vehicleFleetService'
+import { formatDateTime } from '@/lib/formatters'
 import {
   captureCurrentCoordinates,
   GeoLocationResult,
@@ -51,6 +57,7 @@ interface VehicleUsageLogDialogProps {
   vehicles: VehicleModel[]
   userId: string
   selectedVehicleId?: string
+  activeSession?: ActiveVehicleSession | null
 }
 
 export default function VehicleUsageLogDialog({
@@ -61,6 +68,7 @@ export default function VehicleUsageLogDialog({
   vehicles,
   userId,
   selectedVehicleId,
+  activeSession,
 }: VehicleUsageLogDialogProps) {
   const { toast } = useToast()
 
@@ -99,7 +107,23 @@ export default function VehicleUsageLogDialog({
   useEffect(() => {
     if (open) {
       setTipoRegistro(defaultType)
-      const initialVehicle = selectedVehicleId || (vehicles.length > 0 ? vehicles[0].id : '')
+      // Se há sessão ativa e a etapa é 'Chegada a Destino' ou 'Fim de Trajeto', fixa automaticamente o veículo da sessão
+      let initialVehicle = ''
+      if (
+        activeSession &&
+        (defaultType === 'Chegada a Destino' || defaultType === 'Fim de Trajeto')
+      ) {
+        initialVehicle = activeSession.vehicle.id
+      } else if (selectedVehicleId) {
+        initialVehicle = selectedVehicleId
+      } else if (activeSession) {
+        initialVehicle = activeSession.vehicle.id
+      } else if (vehicles.length > 0) {
+        // Sugere preferencialmente um veículo disponível
+        const firstAvailable = vehicles.find((v) => v.status === 'Disponível')
+        initialVehicle = firstAvailable ? firstAvailable.id : vehicles[0].id
+      }
+
       setVeiculoId(initialVehicle)
       setDestino('')
       setHouveAvaria(false)
@@ -124,7 +148,7 @@ export default function VehicleUsageLogDialog({
           setIsCapturingGps(false)
         })
     }
-  }, [open, defaultType, selectedVehicleId, vehicles])
+  }, [open, defaultType, selectedVehicleId, vehicles, activeSession])
 
   const fetchLastKm = async (vId: string) => {
     setLoadingLastKm(true)
@@ -196,6 +220,31 @@ export default function VehicleUsageLogDialog({
         variant: 'destructive',
       })
       return
+    }
+
+    // Regra 1: Se o usuário já tem um trajeto ativo e está tentando iniciar OUTRO trajeto
+    if (tipoRegistro === 'Início de Trajeto' && activeSession) {
+      toast({
+        title: 'Você já possui um trajeto em andamento',
+        description: `Finalize o trajeto atual com o veículo ${activeSession.vehicle.placa} antes de iniciar outro.`,
+        variant: 'destructive',
+      })
+      return
+    }
+
+    // Regra 2: Se outro usuário estiver usando este veículo no momento
+    if (tipoRegistro === 'Início de Trajeto') {
+      const inUseCheck = await checkVehicleInUseByOther(veiculoId, userId)
+      if (inUseCheck?.inUse) {
+        toast({
+          title: 'Veículo já está em uso',
+          description: `Este veículo está com ${inUseCheck.user?.name || 'outro usuário'} ${
+            inUseCheck.startedAt ? `desde ${formatDateTime(inUseCheck.startedAt)}` : ''
+          }. Ele só pode ser utilizado após a finalização do trajeto.`,
+          variant: 'destructive',
+        })
+        return
+      }
     }
 
     if (km === '' || isNaN(Number(km)) || Number(km) < 0) {
@@ -272,7 +321,14 @@ export default function VehicleUsageLogDialog({
     }
   }
 
-  const selectedVehicleObj = vehicles.find((v) => v.id === veiculoId)
+  const selectedVehicleObj =
+    vehicles.find((v) => v.id === veiculoId) ||
+    (activeSession?.vehicle.id === veiculoId ? activeSession.vehicle : undefined)
+
+  // Determina se o veículo está fixado pela sessão ativa (para Chegada ou Fim de Trajeto)
+  const isVehicleLockedToSession =
+    Boolean(activeSession) &&
+    (tipoRegistro === 'Chegada a Destino' || tipoRegistro === 'Fim de Trajeto')
 
   // Configuração visual de título e cor conforme o tipo de registro
   const getHeaderInfo = () => {
@@ -381,30 +437,77 @@ export default function VehicleUsageLogDialog({
               </div>
             </div>
 
-            {/* Veículo Selecionado */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-slate-700">Veículo da Frota *</Label>
-                {selectedVehicleObj && (
-                  <span className="text-[11px] text-slate-500 font-mono">
-                    Atual: <strong>{selectedVehicleObj.km_atual || 0} km</strong>
+            {/* Veículo Selecionado: Se estiver na sessão ativa, exibe cartão fixo sem re-perguntar */}
+            {isVehicleLockedToSession && selectedVehicleObj ? (
+              <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-blue-800 flex items-center gap-1">
+                    <Car className="h-3.5 w-3.5" /> Veículo do Trajeto em Andamento
                   </span>
-                )}
+                  <Badge className="bg-blue-600 text-white border-0 text-[10px]">
+                    Sessão Ativa
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between pt-0.5">
+                  <div>
+                    <span className="font-mono font-black text-sm text-blue-950 block">
+                      {selectedVehicleObj.placa}
+                    </span>
+                    <span className="text-xs text-slate-700">
+                      {selectedVehicleObj.marca_modelo}
+                    </span>
+                  </div>
+                  <div className="text-right font-mono">
+                    <span className="text-[10px] text-slate-500 block">Km Atual</span>
+                    <span className="text-xs font-bold text-slate-900">
+                      {selectedVehicleObj.km_atual || 0} km
+                    </span>
+                  </div>
+                </div>
+                <p className="text-[10px] text-blue-900/80 italic pt-0.5">
+                  Vinculado automaticamente a você até a finalização do trajeto. Não é necessário
+                  selecionar novamente.
+                </p>
               </div>
-              <Select value={veiculoId} onValueChange={handleVehicleChange}>
-                <SelectTrigger className="h-10 text-xs">
-                  <SelectValue placeholder="Selecione o veículo..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {vehicles.map((v) => (
-                    <SelectItem key={v.id} value={v.id} className="text-xs">
-                      <span className="font-mono font-bold text-blue-900">{v.placa}</span> —{' '}
-                      {v.marca_modelo} ({v.km_atual || 0} km)
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">Veículo da Frota *</Label>
+                  {selectedVehicleObj && (
+                    <span className="text-[11px] text-slate-500 font-mono">
+                      Atual: <strong>{selectedVehicleObj.km_atual || 0} km</strong>
+                    </span>
+                  )}
+                </div>
+                <Select value={veiculoId} onValueChange={handleVehicleChange}>
+                  <SelectTrigger className="h-10 text-xs">
+                    <SelectValue placeholder="Selecione o veículo..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {vehicles.map((v) => {
+                      const isEmUsoPorOutro =
+                        v.status === 'Em Uso' && v.usuario_em_uso && v.usuario_em_uso !== userId
+                      return (
+                        <SelectItem
+                          key={v.id}
+                          value={v.id}
+                          className="text-xs"
+                          disabled={isEmUsoPorOutro}
+                        >
+                          <span className="font-mono font-bold text-blue-900">{v.placa}</span> —{' '}
+                          {v.marca_modelo} ({v.km_atual || 0} km)
+                          {isEmUsoPorOutro
+                            ? ' [Em uso por outro]'
+                            : v.status === 'Disponível'
+                              ? ' [Disponível]'
+                              : ''}
+                        </SelectItem>
+                      )
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             {/* Odômetro / Km com Validação */}
             <div className="space-y-1.5">

@@ -39,8 +39,11 @@ import { useAuth } from '@/contexts/AuthContext'
 import {
   listVehicles,
   listVehicleTimeline,
+  getUserActiveVehicleSession,
+  ActiveVehicleSession,
   CombinedTimelineItem,
 } from '@/services/vehicleFleetService'
+import { formatDateTime } from '@/lib/formatters'
 import VehicleUsageLogDialog from '@/components/fleet/VehicleUsageLogDialog'
 import VehicleRefuelingDialog from '@/components/fleet/VehicleRefuelingDialog'
 import VehicleTimelineView from '@/components/fleet/VehicleTimelineView'
@@ -52,6 +55,7 @@ export default function FleetModule() {
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
   const [expenses, setExpenses] = useState<VehicleExpenseModel[]>([])
   const [timeline, setTimeline] = useState<CombinedTimelineItem[]>([])
+  const [activeSession, setActiveSession] = useState<ActiveVehicleSession | null>(null)
   const [loading, setLoading] = useState(true)
 
   // Filtros
@@ -101,18 +105,20 @@ export default function FleetModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [vRes, eRes, tRes] = await Promise.all([
+      const [vRes, eRes, tRes, sRes] = await Promise.all([
         listVehicles(),
         pb.collection('vehicle_expenses').getFullList<VehicleExpenseModel>({
           sort: '-data',
           expand: 'veiculo',
         }),
         listVehicleTimeline(),
+        user?.id ? getUserActiveVehicleSession(user.id) : Promise.resolve(null),
       ])
 
       setVehicles(vRes)
       setExpenses(eRes)
       setTimeline(tRes)
+      setActiveSession(sRes)
 
       if (vRes.length > 0 && !expenseForm.veiculo) {
         setExpenseForm((prev) => ({ ...prev, veiculo: vRes[0].id }))
@@ -127,22 +133,42 @@ export default function FleetModule() {
 
   useEffect(() => {
     loadData()
-  }, [])
+  }, [user?.id])
 
   // Abertura rápida do formulário de Trajeto para o funcionário
   const handleOpenUsageDialog = (tipo: VehicleUsageLogType, vehicleId?: string) => {
+    // Se o usuário já tiver trajeto ativo e tentar Iniciar outro, orienta amigavelmente
+    if (tipo === 'Início de Trajeto' && activeSession) {
+      toast({
+        title: 'Trajeto em andamento',
+        description: `Você já está com o veículo ${activeSession.vehicle.placa} em uso. Finalize o trajeto atual antes de iniciar outro.`,
+        variant: 'destructive',
+      })
+      return
+    }
+
     setUsageDialogType(tipo)
-    setTargetVehicleId(
-      vehicleId || (selectedVehicleFilter !== 'todos' ? selectedVehicleFilter : ''),
-    )
+    // Se há sessão ativa e a ação for Chegada ou Fim, o veículo é automaticamente o da sessão
+    if (activeSession && (tipo === 'Chegada a Destino' || tipo === 'Fim de Trajeto')) {
+      setTargetVehicleId(activeSession.vehicle.id)
+    } else {
+      setTargetVehicleId(
+        vehicleId || (selectedVehicleFilter !== 'todos' ? selectedVehicleFilter : ''),
+      )
+    }
     setUsageDialogOpen(true)
   }
 
   // Abertura do formulário de Abastecimento para o funcionário
   const handleOpenRefuelDialog = (vehicleId?: string) => {
-    setTargetVehicleId(
-      vehicleId || (selectedVehicleFilter !== 'todos' ? selectedVehicleFilter : ''),
-    )
+    // Se o usuário tiver um trajeto ativo, o veículo vem automaticamente da sessão
+    if (activeSession) {
+      setTargetVehicleId(activeSession.vehicle.id)
+    } else {
+      setTargetVehicleId(
+        vehicleId || (selectedVehicleFilter !== 'todos' ? selectedVehicleFilter : ''),
+      )
+    }
     setRefuelDialogOpen(true)
   }
 
@@ -285,6 +311,95 @@ export default function FleetModule() {
         </div>
       </div>
 
+      {/* CARD DE SESSÃO ATIVA / TRAJETO EM ANDAMENTO (QUANDO HOUVER SESSÃO DO USUÁRIO ATUAL) */}
+      {activeSession && (
+        <Card className="border-emerald-500/40 bg-gradient-to-r from-emerald-950 via-teal-950 to-slate-900 text-white shadow-lg overflow-hidden animate-in fade-in">
+          <CardContent className="p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-500/30 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300">
+                  <Car className="h-6 w-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                      Trajeto em Andamento • Veículo em Uso
+                    </span>
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-black text-white flex items-center gap-2">
+                    <span className="font-mono text-emerald-200">
+                      {activeSession.vehicle.placa}
+                    </span>
+                    <span className="text-sm font-semibold text-slate-200">
+                      — {activeSession.vehicle.marca_modelo}
+                    </span>
+                  </h3>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/40 text-xs py-1 px-2.5">
+                  Atrelado a você até finalização
+                </Badge>
+              </div>
+            </div>
+
+            {/* Métricas da Sessão: Km Inicial, Km Atual e Horário de Início */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-0.5">
+              <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
+                <span className="text-[10px] text-slate-300 block">Km de Partida</span>
+                <span className="font-mono font-bold text-sm sm:text-base text-white">
+                  {activeSession.initialKm.toLocaleString('pt-BR')} km
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
+                <span className="text-[10px] text-slate-300 block">Km Atual do Veículo</span>
+                <span className="font-mono font-bold text-sm sm:text-base text-emerald-300">
+                  {activeSession.currentKm.toLocaleString('pt-BR')} km
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 col-span-2 sm:col-span-1">
+                <span className="text-[10px] text-slate-300 block">Horário de Início</span>
+                <span className="font-medium text-xs sm:text-sm text-slate-200">
+                  {activeSession.startedAt
+                    ? formatDateTime(activeSession.startedAt)
+                    : 'Em andamento'}
+                </span>
+              </div>
+            </div>
+
+            {/* Ações Rápidas Diretas para a Sessão Ativa (sem re-pergunta do veículo) */}
+            <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <Button
+                type="button"
+                onClick={() => handleOpenUsageDialog('Chegada a Destino', activeSession.vehicle.id)}
+                className="flex-1 bg-amber-600 hover:bg-amber-500 text-white font-bold h-10 text-xs sm:text-sm shadow-sm"
+              >
+                <Navigation className="h-4 w-4 mr-1.5" /> Registrar Chegada / Destino
+              </Button>
+              <Button
+                type="button"
+                onClick={() => handleOpenRefuelDialog(activeSession.vehicle.id)}
+                className="flex-1 bg-orange-600 hover:bg-orange-500 text-white font-bold h-10 text-xs sm:text-sm shadow-sm"
+              >
+                <Fuel className="h-4 w-4 mr-1.5" /> Abastecer ({activeSession.vehicle.placa})
+              </Button>
+              <Button
+                type="button"
+                onClick={() => handleOpenUsageDialog('Fim de Trajeto', activeSession.vehicle.id)}
+                className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold h-10 text-xs sm:text-sm shadow-sm"
+              >
+                <CheckCircle2 className="h-4 w-4 mr-1.5" /> Finalizar Trajeto (Liberar)
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* PAINEL DE AÇÕES MOBILE-FIRST DO FUNCIONÁRIO (EXATAMENTE O FLUXO PEDIDO) */}
       <Card className="border-blue-900/30 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white shadow-md overflow-hidden">
         <CardContent className="p-4 sm:p-5 space-y-3.5">
@@ -313,15 +428,24 @@ export default function FleetModule() {
             {/* 1. Iniciar Trajeto */}
             <Button
               type="button"
+              disabled={Boolean(activeSession)}
               onClick={() => handleOpenUsageDialog('Início de Trajeto')}
-              className="h-auto py-3 px-3 sm:px-4 bg-blue-600 hover:bg-blue-500 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95"
+              className={`h-auto py-3 px-3 sm:px-4 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95 ${
+                activeSession
+                  ? 'bg-slate-800/80 text-slate-400 border border-slate-700 cursor-not-allowed opacity-75'
+                  : 'bg-blue-600 hover:bg-blue-500'
+              }`}
             >
-              <div className="p-2 rounded-lg bg-white/20 text-white">
+              <div
+                className={`p-2 rounded-lg ${
+                  activeSession ? 'bg-white/5 text-slate-400' : 'bg-white/20 text-white'
+                }`}
+              >
                 <Play className="h-5 w-5 fill-white" />
               </div>
               <span className="text-xs sm:text-sm font-bold leading-tight">Iniciar Trajeto</span>
               <span className="text-[10px] text-blue-100 font-normal leading-tight hidden sm:block">
-                Km inicial + avarias
+                {activeSession ? 'Trajeto já ativo' : 'Km inicial + avarias'}
               </span>
             </Button>
 
@@ -336,7 +460,9 @@ export default function FleetModule() {
               </div>
               <span className="text-xs sm:text-sm font-bold leading-tight">Registrar Chegada</span>
               <span className="text-[10px] text-amber-100 font-normal leading-tight hidden sm:block">
-                Atualizar km no destino
+                {activeSession
+                  ? `Atualizar destino (${activeSession.vehicle.placa})`
+                  : 'Atualizar km no destino'}
               </span>
             </Button>
 
@@ -351,7 +477,9 @@ export default function FleetModule() {
               </div>
               <span className="text-xs sm:text-sm font-bold leading-tight">Finalizar Trajeto</span>
               <span className="text-[10px] text-emerald-100 font-normal leading-tight hidden sm:block">
-                Km final + novas avarias?
+                {activeSession
+                  ? `Liberar ${activeSession.vehicle.placa}`
+                  : 'Km final + novas avarias?'}
               </span>
             </Button>
 
@@ -366,7 +494,9 @@ export default function FleetModule() {
               </div>
               <span className="text-xs sm:text-sm font-bold leading-tight">Abastecer</span>
               <span className="text-[10px] text-orange-100 font-normal leading-tight hidden sm:block">
-                Km, R$, L e foto recibo
+                {activeSession
+                  ? `Direto p/ ${activeSession.vehicle.placa}`
+                  : 'Km, R$, L e foto recibo'}
               </span>
             </Button>
           </div>
@@ -485,29 +615,65 @@ export default function FleetModule() {
                           {v.combustivel_padrao}
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <Badge
-                            className={
-                              v.status === 'Disponível'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : v.status === 'Em Uso'
-                                  ? 'bg-blue-100 text-blue-800'
-                                  : 'bg-amber-100 text-amber-800'
-                            }
-                          >
-                            {v.status}
-                          </Badge>
+                          <div className="flex flex-col items-center gap-0.5">
+                            <Badge
+                              className={
+                                v.status === 'Disponível'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : v.status === 'Em Uso'
+                                    ? 'bg-blue-100 text-blue-800'
+                                    : 'bg-amber-100 text-amber-800'
+                              }
+                            >
+                              {v.status}
+                            </Badge>
+                            {v.status === 'Em Uso' && (
+                              <span className="text-[10px] text-slate-500 font-medium">
+                                {v.usuario_em_uso === user?.id
+                                  ? 'Com você'
+                                  : v.expand?.usuario_em_uso?.name ||
+                                    v.expand?.usuario_em_uso?.email ||
+                                    'Em uso'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-1">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => handleOpenUsageDialog('Início de Trajeto', v.id)}
-                              className="text-[11px] h-7 px-2 border-blue-200 text-blue-900 hover:bg-blue-50"
-                              title="Iniciar Trajeto com este veículo"
-                            >
-                              <Play className="h-3 w-3 mr-1" /> Usar
-                            </Button>
+                            {/* Botão Usar / Iniciar Trajeto ou Finalizar */}
+                            {v.status === 'Em Uso' && v.usuario_em_uso === user?.id ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenUsageDialog('Fim de Trajeto', v.id)}
+                                className="text-[11px] h-7 px-2 border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-bold"
+                                title="Finalizar Trajeto com este veículo"
+                              >
+                                <CheckCircle2 className="h-3 w-3 mr-1" /> Finalizar
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={
+                                  (Boolean(activeSession) && activeSession?.vehicle.id !== v.id) ||
+                                  (v.status === 'Em Uso' && v.usuario_em_uso !== user?.id)
+                                }
+                                onClick={() => handleOpenUsageDialog('Início de Trajeto', v.id)}
+                                className={`text-[11px] h-7 px-2 border-blue-200 text-blue-900 hover:bg-blue-50 ${
+                                  v.status === 'Em Uso' && v.usuario_em_uso !== user?.id
+                                    ? 'opacity-40 cursor-not-allowed'
+                                    : ''
+                                }`}
+                                title={
+                                  v.status === 'Em Uso' && v.usuario_em_uso !== user?.id
+                                    ? 'Veículo em uso por outro condutor'
+                                    : 'Iniciar Trajeto com este veículo'
+                                }
+                              >
+                                <Play className="h-3 w-3 mr-1" /> Usar
+                              </Button>
+                            )}
                             <Button
                               variant="outline"
                               size="sm"
@@ -615,6 +781,7 @@ export default function FleetModule() {
           vehicles={vehicles}
           userId={user.id}
           selectedVehicleId={targetVehicleId}
+          activeSession={activeSession}
         />
       )}
 
@@ -627,6 +794,7 @@ export default function FleetModule() {
           vehicles={vehicles}
           userId={user.id}
           selectedVehicleId={targetVehicleId}
+          activeSession={activeSession}
         />
       )}
 

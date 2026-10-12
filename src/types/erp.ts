@@ -185,6 +185,14 @@ export interface VehicleModel extends RecordModel {
   km_atual?: number
   status?: 'Disponível' | 'Em Uso' | 'Em Manutenção' | 'Inativo'
   observacoes?: string
+  // Sessão de trajeto ativa
+  usuario_em_uso?: string
+  uso_iniciado_em?: string
+  uso_km_inicial?: number
+  uso_origem_log_id?: string
+  expand?: {
+    usuario_em_uso?: { id: string; name?: string; email: string; avatar?: string }
+  }
 }
 
 export type VehicleUsageLogType = 'Início de Trajeto' | 'Chegada a Destino' | 'Fim de Trajeto'

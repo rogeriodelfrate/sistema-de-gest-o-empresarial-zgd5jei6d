@@ -29,7 +29,13 @@ import {
   Receipt,
 } from 'lucide-react'
 import { VehicleModel, VehicleFuelType } from '@/types/erp'
-import { createVehicleRefueling, getLatestVehicleKm } from '@/services/vehicleFleetService'
+import {
+  createVehicleRefueling,
+  getLatestVehicleKm,
+  ActiveVehicleSession,
+} from '@/services/vehicleFleetService'
+import { Car } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
 import { useToast } from '@/hooks/use-toast'
 
@@ -40,6 +46,7 @@ interface VehicleRefuelingDialogProps {
   vehicles: VehicleModel[]
   userId: string
   selectedVehicleId?: string
+  activeSession?: ActiveVehicleSession | null
 }
 
 export default function VehicleRefuelingDialog({
@@ -49,6 +56,7 @@ export default function VehicleRefuelingDialog({
   vehicles,
   userId,
   selectedVehicleId,
+  activeSession,
 }: VehicleRefuelingDialogProps) {
   const { toast } = useToast()
 
@@ -70,7 +78,16 @@ export default function VehicleRefuelingDialog({
 
   useEffect(() => {
     if (open) {
-      const initialVehicle = selectedVehicleId || (vehicles.length > 0 ? vehicles[0].id : '')
+      // Se o usuário tem um trajeto ativo, usa automaticamente esse veículo
+      let initialVehicle = ''
+      if (activeSession) {
+        initialVehicle = activeSession.vehicle.id
+      } else if (selectedVehicleId) {
+        initialVehicle = selectedVehicleId
+      } else if (vehicles.length > 0) {
+        initialVehicle = vehicles[0].id
+      }
+
       setVeiculoId(initialVehicle)
       setValorTotal('')
       setLitros('')
@@ -80,7 +97,9 @@ export default function VehicleRefuelingDialog({
 
       if (initialVehicle) {
         fetchLastKm(initialVehicle)
-        const vObj = vehicles.find((v) => v.id === initialVehicle)
+        const vObj =
+          vehicles.find((v) => v.id === initialVehicle) ||
+          (activeSession?.vehicle.id === initialVehicle ? activeSession.vehicle : undefined)
         if (vObj?.combustivel_padrao) {
           const mapComb: Record<string, VehicleFuelType> = {
             Gasolina: 'Gasolina',
@@ -93,7 +112,7 @@ export default function VehicleRefuelingDialog({
         }
       }
     }
-  }, [open, selectedVehicleId, vehicles])
+  }, [open, selectedVehicleId, vehicles, activeSession])
 
   const fetchLastKm = async (vId: string) => {
     setLoadingLastKm(true)
@@ -242,7 +261,11 @@ export default function VehicleRefuelingDialog({
   const precoPorLitro =
     valorTotal && litros && Number(litros) > 0 ? Number(valorTotal) / Number(litros) : null
 
-  const selectedVehicleObj = vehicles.find((v) => v.id === veiculoId)
+  const selectedVehicleObj =
+    vehicles.find((v) => v.id === veiculoId) ||
+    (activeSession?.vehicle.id === veiculoId ? activeSession.vehicle : undefined)
+
+  const isVehicleLockedToSession = Boolean(activeSession)
 
   return (
     <>
@@ -271,30 +294,64 @@ export default function VehicleRefuelingDialog({
           </div>
 
           <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 space-y-4">
-            {/* Veículo */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold text-slate-700">Veículo Abastecido *</Label>
-                {selectedVehicleObj && (
-                  <span className="text-[11px] text-slate-500 font-mono">
-                    Atual: <strong>{selectedVehicleObj.km_atual || 0} km</strong>
+            {/* Veículo: Se o usuário tiver um trajeto ativo, usa automaticamente sem re-perguntar */}
+            {isVehicleLockedToSession && selectedVehicleObj ? (
+              <div className="p-3 bg-amber-500/10 border border-amber-300 rounded-xl space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-900 flex items-center gap-1">
+                    <Car className="h-3.5 w-3.5" /> Veículo do Trajeto em Andamento
                   </span>
-                )}
+                  <Badge className="bg-amber-600 text-white border-0 text-[10px]">
+                    Sessão Ativa
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between pt-0.5">
+                  <div>
+                    <span className="font-mono font-black text-sm text-amber-950 block">
+                      {selectedVehicleObj.placa}
+                    </span>
+                    <span className="text-xs text-slate-700">
+                      {selectedVehicleObj.marca_modelo}
+                    </span>
+                  </div>
+                  <div className="text-right font-mono">
+                    <span className="text-[10px] text-slate-500 block">Km Atual</span>
+                    <span className="text-xs font-bold text-slate-900">
+                      {selectedVehicleObj.km_atual || 0} km
+                    </span>
+                  </div>
+                </div>
+                <p className="text-[10px] text-amber-900/80 italic pt-0.5">
+                  Vinculado automaticamente ao seu trajeto em andamento.
+                </p>
               </div>
-              <Select value={veiculoId} onValueChange={handleVehicleChange}>
-                <SelectTrigger className="h-10 text-xs">
-                  <SelectValue placeholder="Selecione o veículo..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {vehicles.map((v) => (
-                    <SelectItem key={v.id} value={v.id} className="text-xs">
-                      <span className="font-mono font-bold text-blue-900">{v.placa}</span> —{' '}
-                      {v.marca_modelo} ({v.km_atual || 0} km)
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Veículo Abastecido *
+                  </Label>
+                  {selectedVehicleObj && (
+                    <span className="text-[11px] text-slate-500 font-mono">
+                      Atual: <strong>{selectedVehicleObj.km_atual || 0} km</strong>
+                    </span>
+                  )}
+                </div>
+                <Select value={veiculoId} onValueChange={handleVehicleChange}>
+                  <SelectTrigger className="h-10 text-xs">
+                    <SelectValue placeholder="Selecione o veículo..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {vehicles.map((v) => (
+                      <SelectItem key={v.id} value={v.id} className="text-xs">
+                        <span className="font-mono font-bold text-blue-900">{v.placa}</span> —{' '}
+                        {v.marca_modelo} ({v.km_atual || 0} km)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             {/* Km no momento do abastecimento */}
             <div className="space-y-1.5">

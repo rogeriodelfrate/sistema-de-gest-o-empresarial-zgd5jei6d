@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-12T15:48:57.489Z",
+  "generatedAt": "2026-10-12T16:02:21.120Z",
   "collections": [
     {
       "name": "users",
@@ -2950,9 +2950,37 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "usuario_em_uso",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "uso_iniciado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "uso_km_inicial",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "uso_origem_log_id",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_vehicles_placa ON vehicles (placa)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_vehicles_placa ON vehicles (placa)",
+        "CREATE INDEX `idx_vehicles_usuario_em_uso` ON `vehicles` (usuario_em_uso)"
+      ]
     },
     {
       "name": "vehicle_expenses",

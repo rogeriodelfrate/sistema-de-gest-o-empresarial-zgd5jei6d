@@ -73,11 +73,12 @@ export interface CombinedTimelineItem {
 }
 
 /**
- * Retorna os veículos cadastrados
+ * Retorna os veículos cadastrados (com expansão de usuário_em_uso)
  */
 export async function listVehicles(): Promise<VehicleModel[]> {
   return pb.collection('vehicles').getFullList<VehicleModel>({
     sort: 'placa',
+    expand: 'usuario_em_uso',
   })
 }
 
@@ -85,7 +86,185 @@ export async function listVehicles(): Promise<VehicleModel[]> {
  * Retorna os dados de um veículo
  */
 export async function getVehicleById(vehicleId: string): Promise<VehicleModel> {
-  return pb.collection('vehicles').getOne<VehicleModel>(vehicleId)
+  return pb.collection('vehicles').getOne<VehicleModel>(vehicleId, {
+    expand: 'usuario_em_uso',
+  })
+}
+
+export interface ActiveVehicleSession {
+  vehicle: VehicleModel
+  startedAt?: string
+  initialKm?: number
+  currentKm: number
+  originLogId?: string
+  user: {
+    id: string
+    name: string
+    email: string
+  }
+}
+
+/**
+ * Busca a sessão de trajeto ativa de um usuário específico (se houver veículo em uso por ele)
+ */
+export async function getUserActiveVehicleSession(
+  userId: string,
+): Promise<ActiveVehicleSession | null> {
+  if (!userId) return null
+
+  try {
+    // 1. Tenta buscar diretamente veículo com usuario_em_uso = userId
+    const vehiclesWithUser = await pb.collection('vehicles').getList<VehicleModel>(1, 1, {
+      filter: `usuario_em_uso = "${userId}" && status = "Em Uso"`,
+      expand: 'usuario_em_uso',
+    })
+
+    if (vehiclesWithUser.items.length > 0) {
+      const v = vehiclesWithUser.items[0]
+      const userName =
+        v.expand?.usuario_em_uso?.name || v.expand?.usuario_em_uso?.email || 'Usuário Atual'
+      const userEmail = v.expand?.usuario_em_uso?.email || ''
+      return {
+        vehicle: v,
+        startedAt: v.uso_iniciado_em,
+        initialKm: v.uso_km_inicial || v.km_atual || 0,
+        currentKm: v.km_atual || 0,
+        originLogId: v.uso_origem_log_id,
+        user: {
+          id: userId,
+          name: userName,
+          email: userEmail,
+        },
+      }
+    }
+
+    // 2. Fallback resiliente: verifica se há um "Início de Trajeto" desse usuário sem "Fim de Trajeto" posterior
+    const recentLogs = await pb
+      .collection('vehicle_usage_logs')
+      .getList<VehicleUsageLogModel>(1, 1, {
+        filter: `usuario = "${userId}"`,
+        sort: '-data_hora,-created',
+        expand: 'veiculo,usuario',
+      })
+
+    if (recentLogs.items.length > 0) {
+      const lastLog = recentLogs.items[0]
+      if (
+        lastLog.tipo_registro === 'Início de Trajeto' ||
+        lastLog.tipo_registro === 'Chegada a Destino'
+      ) {
+        // Encontra o veículo e verifica se ainda está 'Em Uso'
+        try {
+          const v = await getVehicleById(lastLog.veiculo)
+          if (v && v.status === 'Em Uso' && (!v.usuario_em_uso || v.usuario_em_uso === userId)) {
+            // Sincroniza o campo usuario_em_uso se estava vazio
+            if (!v.usuario_em_uso) {
+              pb.collection('vehicles')
+                .update(v.id, {
+                  usuario_em_uso: userId,
+                  uso_iniciado_em: lastLog.data_hora || lastLog.created,
+                  uso_km_inicial: lastLog.km,
+                  uso_origem_log_id: lastLog.id,
+                })
+                .catch(() => {})
+            }
+
+            const userName =
+              lastLog.expand?.usuario?.name || lastLog.expand?.usuario?.email || 'Usuário Atual'
+            const userEmail = lastLog.expand?.usuario?.email || ''
+            return {
+              vehicle: v,
+              startedAt: v.uso_iniciado_em || lastLog.data_hora || lastLog.created,
+              initialKm: v.uso_km_inicial || lastLog.km,
+              currentKm: v.km_atual || lastLog.km,
+              originLogId: v.uso_origem_log_id || lastLog.id,
+              user: {
+                id: userId,
+                name: userName,
+                email: userEmail,
+              },
+            }
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+
+    return null
+  } catch (err) {
+    console.warn('Erro ao consultar sessão ativa de veículo do usuário:', err)
+    return null
+  }
+}
+
+/**
+ * Verifica se um veículo específico está em uso por outro usuário
+ */
+export async function checkVehicleInUseByOther(
+  vehicleId: string,
+  currentUserId: string,
+): Promise<{
+  inUse: boolean
+  user?: { id: string; name: string; email: string }
+  startedAt?: string
+} | null> {
+  try {
+    const v = await getVehicleById(vehicleId)
+    if (!v) return null
+
+    if (v.status === 'Em Uso' && v.usuario_em_uso && v.usuario_em_uso !== currentUserId) {
+      const userName =
+        v.expand?.usuario_em_uso?.name || v.expand?.usuario_em_uso?.email || 'Outro Funcionário'
+      const userEmail = v.expand?.usuario_em_uso?.email || ''
+      return {
+        inUse: true,
+        user: {
+          id: v.usuario_em_uso,
+          name: userName,
+          email: userEmail,
+        },
+        startedAt: v.uso_iniciado_em,
+      }
+    }
+
+    // Fallback: se o status é 'Em Uso' mas usuario_em_uso não foi gravado diretamente,
+    // verifica o último log de uso desse veículo
+    if (v.status === 'Em Uso' && !v.usuario_em_uso) {
+      const lastUsage = await pb
+        .collection('vehicle_usage_logs')
+        .getList<VehicleUsageLogModel>(1, 1, {
+          filter: `veiculo = "${vehicleId}"`,
+          sort: '-data_hora,-created',
+          expand: 'usuario',
+        })
+      if (lastUsage.items.length > 0) {
+        const u = lastUsage.items[0]
+        if (
+          (u.tipo_registro === 'Início de Trajeto' || u.tipo_registro === 'Chegada a Destino') &&
+          u.usuario !== currentUserId
+        ) {
+          const userName =
+            u.expand?.usuario?.name || u.expand?.usuario?.email || 'Outro Funcionário'
+          const userEmail = u.expand?.usuario?.email || ''
+          return {
+            inUse: true,
+            user: {
+              id: u.usuario,
+              name: userName,
+              email: userEmail,
+            },
+            startedAt: u.data_hora || u.created,
+          }
+        }
+      }
+    }
+
+    return { inUse: false }
+  } catch (err) {
+    console.warn('Erro ao verificar se veículo está em uso por outro:', err)
+    return { inUse: false }
+  }
 }
 
 /**
@@ -230,19 +409,28 @@ export async function createVehicleUsageLog(
     expand: 'veiculo,usuario',
   })
 
-  // Atualiza km_atual do veículo e altera status se início ou fim
+  // Atualiza km_atual do veículo e vincula/libera a sessão do usuário
   try {
     const updatePayload: Record<string, any> = {
       km_atual: input.km,
     }
     if (input.tipoRegistro === 'Início de Trajeto') {
       updatePayload.status = 'Em Uso'
+      updatePayload.usuario_em_uso = input.usuarioId
+      updatePayload.uso_iniciado_em = dataHoraISO
+      updatePayload.uso_km_inicial = input.km
+      updatePayload.uso_origem_log_id = created.id
     } else if (input.tipoRegistro === 'Fim de Trajeto') {
+      // Liberação definitiva da sessão: veículo volta a ficar disponível
       updatePayload.status = 'Disponível'
+      updatePayload.usuario_em_uso = null
+      updatePayload.uso_iniciado_em = null
+      updatePayload.uso_km_inicial = 0
+      updatePayload.uso_origem_log_id = ''
     }
     await pb.collection('vehicles').update(input.veiculoId, updatePayload)
   } catch (updErr) {
-    console.warn('Falha ao atualizar km/status do veículo (não-bloqueante):', updErr)
+    console.warn('Falha ao atualizar km/status/sessão do veículo (não-bloqueante):', updErr)
   }
 
   return created
