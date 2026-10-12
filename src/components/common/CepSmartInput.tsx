@@ -151,16 +151,21 @@ export const CepSmartInput: React.FC<CepSmartInputProps> = ({
           />
           <div className="absolute right-2 top-2.5 text-slate-400">
             {isSearching ? (
-              <Loader2 className="h-4 w-4 animate-spin text-teal-600" />
+              <span title="Buscando endereço e coordenadas...">
+                <Loader2 className="h-4 w-4 animate-spin text-teal-600" />
+              </span>
             ) : searchStatus === 'success_geo' ? (
-              <CheckCircle2
-                className="h-4 w-4 text-emerald-600"
-                title="Endereço e coordenadas obtidos"
-              />
+              <span title="Endereço e coordenadas obtidos">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              </span>
             ) : searchStatus === 'success_address' ? (
-              <CheckCircle2 className="h-4 w-4 text-teal-600" title="Endereço obtido" />
+              <span title="Endereço obtido">
+                <CheckCircle2 className="h-4 w-4 text-teal-600" />
+              </span>
             ) : searchStatus === 'not_found' ? (
-              <AlertCircle className="h-4 w-4 text-amber-500" title="CEP não encontrado na base" />
+              <span title="CEP não encontrado na base">
+                <AlertCircle className="h-4 w-4 text-amber-500" />
+              </span>
             ) : (
               <MapPin className="h-3.5 w-3.5 text-slate-400" />
             )}
