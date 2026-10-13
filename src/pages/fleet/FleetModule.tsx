@@ -65,6 +65,9 @@ import VehicleTimelineView from '@/components/fleet/VehicleTimelineView'
 import RodizioEntryAlertModal from '@/components/fleet/RodizioEntryAlertModal'
 import { useRodizioMonitor } from '@/hooks/use-rodizio-monitor'
 import { registerRodizioCienciaOnLog } from '@/services/rodizioCienciaService'
+import { FleetNavigationActions } from '@/components/fleet/FleetNavigationActions'
+import { NavigationTarget } from '@/lib/fleetNavigation'
+import { KnownLocation, fetchAllKnownLocations } from '@/services/geolocationService'
 
 export default function FleetModule() {
   const { user, role, isAdmin, isGestor, hasRole } = useAuth()
@@ -78,6 +81,7 @@ export default function FleetModule() {
   )
   const [activeSession, setActiveSession] = useState<ActiveVehicleSession | null>(null)
   const [loading, setLoading] = useState(true)
+  const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])
 
   // Filtros
   const [activeTab, setActiveTab] = useState<'diario' | 'veiculos' | 'despesas'>('diario')
@@ -175,7 +179,7 @@ export default function FleetModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [vRes, eRes, tRes, sRes, statsRes, empRes] = await Promise.all([
+      const [vRes, eRes, tRes, sRes, statsRes, empRes, locsRes] = await Promise.all([
         listVehicles(),
         pb.collection('vehicle_expenses').getFullList<VehicleExpenseModel>({
           sort: '-data',
@@ -191,6 +195,7 @@ export default function FleetModule() {
             sort: 'nome',
           })
           .catch(() => []),
+        fetchAllKnownLocations().catch(() => []),
       ])
 
       setVehicles(vRes)
@@ -198,6 +203,7 @@ export default function FleetModule() {
       setTimeline(tRes)
       setActiveSession(sRes)
       setConsumptionStats(statsRes)
+      setKnownLocations(locsRes)
       // Ordenação alfabética pt-BR (acentos/pontuação corretos) para o seletor de funcionários
       setEmployees(sortByNome(empRes, (e) => e.nome))
 
@@ -510,6 +516,94 @@ export default function FleetModule() {
               para seguir para outro destino (cada perna tem partida/chegada e Km próprios). O
               encerramento do dia continua sendo a ação "Finalizar Trajeto".
             </p>
+
+            {/* NAVEGAÇÃO GPS (GOOGLE MAPS & WAZE) DA PERNA EM CURSO DA SESSÃO ATIVA */}
+            {(() => {
+              // 1. Localiza os logs de uso do veículo da sessão ativa
+              const vehicleUsageLogs = timeline.filter(
+                (item) => item.source === 'usage' && item.veiculoId === activeSession.vehicle.id,
+              )
+
+              // 2. Tenta encontrar a última partida registrada (Início de Trajeto) para a perna em curso
+              // Em múltiplas pernas por dia: a perna em curso é a última partida ainda sem chegada posterior
+              // Busca os logs ordenados cronologicamente decrescentes (timeline já vem ordenada desc)
+              const lastOriginLog = activeSession.originLogId
+                ? vehicleUsageLogs.find((item) => item.id === activeSession.originLogId)
+                : undefined
+
+              // Último log de Início de Trajeto (partida mais recente do veículo)
+              const latestStartLog = vehicleUsageLogs.find(
+                (item) => item.tipo_registro === 'Início de Trajeto',
+              )
+
+              // Encontra se há chegada posterior à última partida
+              const latestLog = vehicleUsageLogs[0]
+
+              // Se a última partida ainda não tem chegada registrada posterior, o destino da perna em curso é o dessa partida
+              // Caso todas as pernas já tenham chegado (aguardando nova perna ou encerramento), usa o último destino apontado
+              const targetLog =
+                latestStartLog &&
+                (!latestLog ||
+                  latestLog.id === latestStartLog.id ||
+                  latestLog.tipo_registro === 'Início de Trajeto')
+                  ? latestStartLog
+                  : latestLog || lastOriginLog
+
+              if (!targetLog) return null
+
+              // Resolve local cadastrado (se houver id em destino_conhecido_id)
+              const matchedLocation = targetLog.destino_conhecido_id
+                ? knownLocations.find((l) => l.id === targetLog.destino_conhecido_id)
+                : undefined
+
+              const latitude =
+                matchedLocation?.latitude ??
+                (targetLog.latitude != null && !isNaN(targetLog.latitude)
+                  ? targetLog.latitude
+                  : null)
+
+              const longitude =
+                matchedLocation?.longitude ??
+                (targetLog.longitude != null && !isNaN(targetLog.longitude)
+                  ? targetLog.longitude
+                  : null)
+
+              const addressText =
+                matchedLocation?.enderecoTexto ||
+                targetLog.destino_texto ||
+                targetLog.localizacao_texto ||
+                targetLog.destino ||
+                undefined
+
+              const title =
+                matchedLocation?.label ||
+                matchedLocation?.nome ||
+                targetLog.destino ||
+                targetLog.destino_texto ||
+                undefined
+
+              const navTarget: NavigationTarget = {
+                latitude,
+                longitude,
+                addressText,
+                title,
+              }
+
+              if (!navTarget.latitude && !navTarget.longitude && !navTarget.addressText) {
+                return null
+              }
+
+              return (
+                <div className="pt-1">
+                  <FleetNavigationActions
+                    target={navTarget}
+                    variant="card"
+                    customTitle="Navegação da perna em curso"
+                    showAppOpenNotice={true}
+                  />
+                </div>
+              )
+            })()}
 
             {/* Ações Rápidas Diretas para a Sessão Ativa (sem re-pergunta do veículo) */}
             <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
