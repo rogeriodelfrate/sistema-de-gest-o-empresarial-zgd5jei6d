@@ -60,6 +60,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/hooks/use-toast'
 import {
@@ -172,18 +173,18 @@ function formatRoleDuration(
 }
 
 export default function EmployeesModule() {
+  const navigate = useNavigate()
   const { user, hasPermission, isAdmin, isGestor, isSupervisor, isCoordenador, isFuncionarioOnly } =
     useAuth()
 
-  // Administradores, Gestores, Coordenadores e Supervisores poderão ver e editar
-  const canEditEmployees =
-    isAdmin ||
-    isGestor ||
-    isSupervisor ||
-    isCoordenador ||
-    hasPermission('funcionarios', 'editar') ||
-    hasPermission('funcionarios', 'excluir') ||
-    hasPermission('configuracoes', 'editar')
+  // Perfil com prerrogativas de gestão
+  const isGestorOuLider = isAdmin || isGestor || isSupervisor || isCoordenador
+
+  // REGRA: A edição de cadastros foi centralizada no DP/RH.
+  // Na Área de Colaboradores, funcionários comuns ficam em modo SOMENTE CONSULTA
+  // (consultam seus dados, históricos, documentos e confirmam ciência de EPIs).
+  // A edição/criação direta nesta tela fica desativada (canEditEmployees = false).
+  const canEditEmployees = false
 
   // Se o usuário pode ver todos os históricos ou apenas o próprio
   const canViewAllHistories =
@@ -1545,6 +1546,35 @@ export default function EmployeesModule() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
+      {/* BANNER PARA GESTORES: A edição de cadastros foi movida para o DP/RH */}
+      {isGestorOuLider && (
+        <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-4 rounded-xl border border-blue-800/60 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-blue-500/20 rounded-lg border border-blue-400/30 text-blue-300">
+              <Users className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">
+                A edição de cadastros de colaboradores e parceiros foi movida para o DP/RH
+              </h3>
+              <p className="text-xs text-blue-200 mt-0.5">
+                Esta área é exclusiva para consulta e ciência dos colaboradores. Para cadastrar,
+                editar campos, inserir documentos, apontamentos, corrigir ponto e benefícios, acesse
+                o módulo DP/RH.
+              </p>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            onClick={() => navigate('/dp-rh')}
+            className="bg-white hover:bg-slate-100 text-blue-950 font-bold text-xs h-9 px-4 shrink-0 shadow-xs"
+          >
+            Acessar DP / RH &rarr;
+          </Button>
+        </div>
+      )}
+
       {/* CABEÇALHO DA ÁREA: Área de Colaboradores com Abas Mestres */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
@@ -1557,17 +1587,16 @@ export default function EmployeesModule() {
             <Users className="h-6 w-6 text-blue-900" /> Área de Colaboradores
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Gestão integrada da equipe própria (CLT / Efetivos) e empresas parceiras contratadas
-            (Terceirizados).
+            Área de consulta de documentos, fichas de EPIs, histórico e informações contratuais dos
+            colaboradores.
           </p>
-          {isFuncionarioOnly && (
-            <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-blue-50 border border-blue-200 text-xs text-blue-900 font-medium">
-              <Users className="h-3.5 w-3.5 text-blue-700" />
-              <span>
-                Acesso restrito ao seu cadastro pessoal (modo leitura com confirmação de ciências).
-              </span>
-            </div>
-          )}
+          <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 border border-slate-200 text-xs text-slate-700 font-medium">
+            <Users className="h-3.5 w-3.5 text-blue-900" />
+            <span>
+              Área em modo de consulta. Confirmação de recebimento de EPIs e ciências trabalhistas
+              ativas.
+            </span>
+          </div>
         </div>
 
         {/* Botões de Ação Principais da aba Funcionários */}

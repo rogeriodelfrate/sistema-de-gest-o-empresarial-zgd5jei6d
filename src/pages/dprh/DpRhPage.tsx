@@ -29,6 +29,19 @@ import { DpBeneficiosTab } from './DpBeneficiosTab'
 import { DpFeriasTab } from './DpFeriasTab'
 import { DpAdmissaoDemissaoTab } from './DpAdmissaoDemissaoTab'
 import { DpAcidentesTab } from './DpAcidentesTab'
+import { EmployeeManagementTab } from '@/components/dprh/EmployeeManagementTab'
+import { PartnerCompaniesTab } from '@/components/dprh/PartnerCompaniesTab'
+import {
+  listPartnerCompanies,
+  listPartnerEmployees,
+  listPartnerDocuments,
+} from '@/services/partnerService'
+import {
+  PartnerCompanyModel,
+  PartnerEmployeeModel,
+  PartnerDocumentModel,
+  UserModel,
+} from '@/types/erp'
 import { DpSancoesTab } from './DpSancoesTab'
 import { DpContratosPlaceholder } from './DpContratosPlaceholder'
 
@@ -49,8 +62,8 @@ export default function DpRhPage() {
   const isGestorOuLider = isAdmin || isGestor || isSupervisor || isCoordenador || canManageDpRh
   const canManage = isGestorOuLider
 
-  // Seção principal: DP ou RH
-  const [mainSection, setMainSection] = useState<'dp' | 'rh'>('dp')
+  // Seção principal: DP ou RH ou Cadastros de Colaboradores ou Parceiros
+  const [mainSection, setMainSection] = useState<'dp' | 'rh' | 'colaboradores' | 'parceiros'>('dp')
 
   // Sub-aba ativa em DP
   const [dpTab, setDpTab] = useState<string>('documentos')
@@ -96,16 +109,41 @@ export default function DpRhPage() {
           .collection('vehicles')
           .getFullList<VehicleModel>({ sort: 'placa' })
           .catch(() => [] as VehicleModel[]),
+        pb
+          .collection('users')
+          .getFullList<UserModel>({ sort: 'name' })
+          .catch(() => [] as UserModel[]),
       ])
 
       setEmployees(eRes)
       setEmployeeItems(itemsRes)
       setEmployeeAtestados(atestRes)
       setVehicles(vRes)
+      setSystemUsers(uRes)
+
+      // Se gestor, carrega também parceiros terceirizados
+      if (canManage) {
+        await loadPartnerData()
+      }
     } catch (err) {
       console.error('Erro ao carregar dados do DP/RH:', err)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const loadPartnerData = async () => {
+    try {
+      const [comps, emps, docs] = await Promise.all([
+        listPartnerCompanies(),
+        listPartnerEmployees(),
+        listPartnerDocuments(),
+      ])
+      setPartnerCompanies(comps)
+      setPartnerEmployees(emps)
+      setPartnerDocuments(docs)
+    } catch (err) {
+      console.error('Erro ao carregar dados de parceiras no DP/RH:', err)
     }
   }
 
@@ -209,8 +247,8 @@ export default function DpRhPage() {
         </div>
       </div>
 
-      {/* Seletor DP vs RH */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+      {/* Seletor Mestre de Seções do DP/RH: DP, RH, e (para gestores) Cadastros de Colaboradores e Parceiros */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2 flex-wrap">
         <button
           type="button"
           onClick={() => setMainSection('dp')}
@@ -254,6 +292,58 @@ export default function DpRhPage() {
             Gestão de Pessoas
           </Badge>
         </button>
+
+        {/* Seções Exclusivas de Gestão: Edição Completa de Colaboradores e Parceiros */}
+        {canManage && (
+          <>
+            <button
+              type="button"
+              onClick={() => setMainSection('colaboradores')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+                mainSection === 'colaboradores'
+                  ? 'bg-indigo-900 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-indigo-950 hover:bg-indigo-50'
+              }`}
+            >
+              <Users className="h-4 w-4 text-indigo-400" />
+              <span>Cadastros de Colaboradores</span>
+              <Badge
+                className={`text-[10px] px-1.5 py-0 ${
+                  mainSection === 'colaboradores'
+                    ? 'bg-indigo-400 text-slate-950 font-black'
+                    : 'bg-indigo-100 text-indigo-800'
+                }`}
+              >
+                Edição / Ponto
+              </Badge>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMainSection('parceiros')
+                loadPartnerData()
+              }}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+                mainSection === 'parceiros'
+                  ? 'bg-teal-900 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-teal-950 hover:bg-teal-50'
+              }`}
+            >
+              <Building2 className="h-4 w-4 text-teal-400" />
+              <span>Cadastros de Parceiros (Terceirizados)</span>
+              <Badge
+                className={`text-[10px] px-1.5 py-0 ${
+                  mainSection === 'parceiros'
+                    ? 'bg-teal-400 text-slate-950 font-black'
+                    : 'bg-teal-100 text-teal-800'
+                }`}
+              >
+                {partnerCompanies.length} empresas
+              </Badge>
+            </button>
+          </>
+        )}
       </div>
 
       {/* Sub-abas de DP */}
@@ -562,6 +652,27 @@ export default function DpRhPage() {
             </TabsContent>
           </Tabs>
         </div>
+      )}
+
+      {/* SEÇÃO 3: CADASTROS DE COLABORADORES (Edição, Documentos, Ponto, Benefícios) */}
+      {mainSection === 'colaboradores' && canManage && (
+        <EmployeeManagementTab
+          canManage={canManage}
+          onEmployeeUpdated={loadData}
+          currentUserId={user?.id}
+        />
+      )}
+
+      {/* SEÇÃO 4: CADASTROS DE PARCEIROS (TERCEIRIZADOS) */}
+      {mainSection === 'parceiros' && canManage && (
+        <PartnerCompaniesTab
+          companies={partnerCompanies}
+          employees={partnerEmployees}
+          documents={partnerDocuments}
+          systemUsers={systemUsers}
+          canManage={canManage}
+          onRefresh={loadPartnerData}
+        />
       )}
 
       {/* Diálogos Globais de EPIs e Atestados */}
