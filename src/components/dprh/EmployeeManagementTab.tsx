@@ -105,12 +105,14 @@ interface EmployeeManagementTabProps {
   canManage: boolean
   onEmployeeUpdated?: () => void
   currentUserId?: string
+  systemUsers?: UserModel[] | Array<{ id: string; name: string; email: string }>
 }
 
 export function EmployeeManagementTab({
   canManage,
   onEmployeeUpdated,
   currentUserId,
+  systemUsers: initialSystemUsers,
 }: EmployeeManagementTabProps) {
   const { toast } = useToast()
 
@@ -123,7 +125,15 @@ export function EmployeeManagementTab({
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
   const [systemUsers, setSystemUsers] = useState<
     Array<{ id: string; name: string; email: string }>
-  >([])
+  >(() =>
+    initialSystemUsers && initialSystemUsers.length > 0
+      ? initialSystemUsers.map((u) => ({
+          id: u.id,
+          name: (u as any).name || '',
+          email: (u as any).email || '',
+        }))
+      : [],
+  )
   const [employeeItems, setEmployeeItems] = useState<EmployeeItemModel[]>([])
   const [employeeAtestados, setEmployeeAtestados] = useState<EmployeeAtestadoModel[]>([])
   const [courses, setCourses] = useState<EmployeeCourseModel[]>([])
@@ -259,16 +269,39 @@ export function EmployeeManagementTab({
     longitude: undefined,
   })
 
+  // Sincronizar systemUsers de forma reativa a partir da prop initialSystemUsers do componente pai
+  useEffect(() => {
+    if (initialSystemUsers && initialSystemUsers.length > 0) {
+      setSystemUsers(
+        initialSystemUsers.map((u) => ({
+          id: u.id,
+          name: (u as any).name || '',
+          email: (u as any).email || '',
+        })),
+      )
+    }
+  }, [initialSystemUsers])
+
   // Carregar dados
   const loadData = async () => {
     setLoading(true)
     try {
-      const [eRes, uRes, itemsRes, atestRes, cRes, vRes] = await Promise.all([
+      // Carregar dados locais da aba; se prop systemUsers não estiver pronta, faz fallback gracioso
+      const promises: [
+        Promise<EmployeeModel[]>,
+        Promise<UserModel[]>,
+        Promise<EmployeeItemModel[]>,
+        Promise<EmployeeAtestadoModel[]>,
+        Promise<EmployeeCourseModel[]>,
+        Promise<VehicleModel[]>,
+      ] = [
         pb.collection('employees').getFullList<EmployeeModel>({ sort: 'nome' }),
-        pb
-          .collection('users')
-          .getFullList<UserModel>({ sort: 'name' })
-          .catch(() => [] as UserModel[]),
+        initialSystemUsers && initialSystemUsers.length > 0
+          ? Promise.resolve(initialSystemUsers as UserModel[])
+          : pb
+              .collection('users')
+              .getFullList<UserModel>({ sort: 'name' })
+              .catch(() => [] as UserModel[]),
         pb
           .collection('employee_items')
           .getFullList<EmployeeItemModel>({
@@ -294,10 +327,14 @@ export function EmployeeManagementTab({
           .collection('vehicles')
           .getFullList<VehicleModel>({ sort: 'placa' })
           .catch(() => [] as VehicleModel[]),
-      ])
+      ]
+
+      const [eRes, uRes, itemsRes, atestRes, cRes, vRes] = await Promise.all(promises)
 
       setEmployees(sortByNome(eRes, (e) => e.nome))
-      setSystemUsers(uRes.map((u) => ({ id: u.id, name: u.name || '', email: u.email || '' })))
+      if (uRes && uRes.length > 0) {
+        setSystemUsers(uRes.map((u) => ({ id: u.id, name: u.name || '', email: u.email || '' })))
+      }
       setEmployeeItems(itemsRes)
       setEmployeeAtestados(atestRes)
       setCourses(cRes)

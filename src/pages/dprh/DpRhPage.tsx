@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react'
 import {
   Users,
   Briefcase,
+  Building2,
   FileText,
   GraduationCap,
   HeartHandshake,
@@ -76,6 +77,10 @@ export default function DpRhPage() {
   const [employeeItems, setEmployeeItems] = useState<EmployeeItemModel[]>([])
   const [employeeAtestados, setEmployeeAtestados] = useState<EmployeeAtestadoModel[]>([])
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
+  const [systemUsers, setSystemUsers] = useState<UserModel[]>([])
+  const [partnerCompanies, setPartnerCompanies] = useState<PartnerCompanyModel[]>([])
+  const [partnerEmployees, setPartnerEmployees] = useState<PartnerEmployeeModel[]>([])
+  const [partnerDocuments, setPartnerDocuments] = useState<PartnerDocumentModel[]>([])
   const [loading, setLoading] = useState(true)
 
   // Diálogos de EPIs e Atestados
@@ -89,7 +94,7 @@ export default function DpRhPage() {
   const loadData = async () => {
     setLoading(true)
     try {
-      const [eRes, itemsRes, atestRes, vRes] = await Promise.all([
+      const [eRes, itemsRes, atestRes, vRes, uRes] = await Promise.all([
         pb.collection('employees').getFullList<EmployeeModel>({ sort: 'nome' }),
         pb
           .collection('employee_items')
@@ -135,9 +140,9 @@ export default function DpRhPage() {
   const loadPartnerData = async () => {
     try {
       const [comps, emps, docs] = await Promise.all([
-        listPartnerCompanies(),
-        listPartnerEmployees(),
-        listPartnerDocuments(),
+        listPartnerCompanies().catch(() => [] as PartnerCompanyModel[]),
+        listPartnerEmployees({}).catch(() => [] as PartnerEmployeeModel[]),
+        listPartnerDocuments({}).catch(() => [] as PartnerDocumentModel[]),
       ])
       setPartnerCompanies(comps)
       setPartnerEmployees(emps)
@@ -660,6 +665,7 @@ export default function DpRhPage() {
           canManage={canManage}
           onEmployeeUpdated={loadData}
           currentUserId={user?.id}
+          systemUsers={systemUsers}
         />
       )}
 

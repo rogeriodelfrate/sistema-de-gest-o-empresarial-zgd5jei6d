@@ -364,18 +364,19 @@ routerAdd(
           requestPayload = {
             natureza_operacao: 'Venda de mercadoria',
             data_emissao: new Date().toISOString(),
-            tipo_documento: 1, // Saída
-            local_destino: 1, // Interna
-            finalidade_emissao: 1, // Normal
-            consumidor_final: 1,
-            presenca_comprador: 9,
+            tipo_documento: 1, // 1: Saída
+            local_destino: 1, // 1: Operação interna
+            finalidade_emissao: 1, // 1: Normal
+            consumidor_final: 1, // 1: Consumidor final
+            presenca_comprador: 9, // 9: Operação não presencial, outros
             cnpj_emitente: cnpjEmitente,
             inscricao_estadual_emitente: cleanDigits(fs.getString('empresa_ie') || '126453909116'),
             nome_emitente: fs.getString('empresa_razao_social') || 'RD ENGENHARIA E SEGURANCA LTDA',
-            regime_tributario_emitente: 1, // Simples Nacional
+            regime_tributario_emitente: 1, // 1: Simples Nacional (CRT=1)
             nome_destinatario: tomadorPayload.razao_social,
             cnpj_destinatario: tomadorPayload.cnpj,
             cpf_destinatario: tomadorPayload.cpf,
+            indicador_inscricao_estadual_destinatario: 9, // 9: Não Contribuinte
             logradouro_destinatario: tomadorPayload.endereco.logradouro,
             numero_destinatario: tomadorPayload.endereco.numero,
             bairro_destinatario: tomadorPayload.endereco.bairro,
@@ -386,7 +387,13 @@ routerAdd(
             cep_destinatario: tomadorPayload.endereco.cep,
             valor_total: valorNota,
             valor_produtos: valorNota,
-            modalidade_frete: 9, // Sem frete
+            modalidade_frete: 9, // 9: Sem frete
+            formas_pagamento: [
+              {
+                forma_pagamento: '99', // 99: Outros
+                valor_pagamento: valorNota,
+              },
+            ],
             items: itemsNfe,
           }
         }

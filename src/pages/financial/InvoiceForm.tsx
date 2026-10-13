@@ -31,7 +31,19 @@ import {
   ExternalLink,
   RefreshCw,
   ShieldCheck,
+  Ban,
+  FileEdit,
+  Download,
+  AlertTriangle,
 } from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 interface InvItemForm {
   id?: string
@@ -79,6 +91,15 @@ export default function InvoiceForm() {
   const [urlProvedor, setUrlProvedor] = useState<string>('')
   const [consultingFocus, setConsultingFocus] = useState(false)
   const [sefazMessage, setSefazMessage] = useState<string>('')
+
+  // Operações Fiscais na fatura individual
+  const [cancelModalOpen, setCancelModalOpen] = useState(false)
+  const [cancelReason, setCancelReason] = useState('')
+  const [canceling, setCanceling] = useState(false)
+
+  const [cceModalOpen, setCceModalOpen] = useState(false)
+  const [cceText, setCceText] = useState('')
+  const [sendingCce, setSendingCce] = useState(false)
 
   useEffect(() => {
     const init = async () => {
@@ -177,6 +198,97 @@ export default function InvoiceForm() {
 
   const removeItem = (index: number) => {
     setItems((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const handleConfirmCancelFocus = async () => {
+    const ident = numeroProvedor || numero || id
+    if (!ident) return
+    if (!cancelReason || cancelReason.trim().length < 15) {
+      toast({
+        title: 'Justificativa insuficiente',
+        description: 'O motivo deve conter no mínimo 15 caracteres (exigência SEFAZ/Prefeitura).',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setCanceling(true)
+    try {
+      const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/cancelar`, {
+        method: 'DELETE',
+        body: { justificativa: cancelReason.trim() },
+      })
+
+      if (res && res.ok) {
+        toast({
+          title: 'Nota Cancelada!',
+          description: res.message || 'Cancelamento registrado com sucesso.',
+        })
+        setStatus('Cancelada')
+        setCancelModalOpen(false)
+        setSefazMessage('Nota cancelada na SEFAZ/Prefeitura via Focus NFe.')
+      } else {
+        throw new Error(res?.error || 'Erro no cancelamento da nota.')
+      }
+    } catch (err: any) {
+      const msg =
+        err?.response?.error ||
+        err?.data?.error ||
+        err?.message ||
+        'Falha ao cancelar nota no provedor.'
+      toast({
+        title: 'Erro ao Cancelar',
+        description: msg,
+        variant: 'destructive',
+      })
+    } finally {
+      setCanceling(false)
+    }
+  }
+
+  const handleConfirmCceFocus = async () => {
+    const ident = numeroProvedor || numero || id
+    if (!ident) return
+    if (!cceText || cceText.trim().length < 15) {
+      toast({
+        title: 'Texto muito curto',
+        description: 'A correção deve ter no mínimo 15 caracteres (exigência SEFAZ).',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setSendingCce(true)
+    try {
+      const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/cce`, {
+        method: 'POST',
+        body: { correcao: cceText.trim() },
+      })
+
+      if (res && res.ok) {
+        toast({
+          title: 'Carta de Correção Transmitida!',
+          description: res.message || 'CC-e registrada na SEFAZ com sucesso.',
+        })
+        setCceModalOpen(false)
+        setSefazMessage('Carta de Correção (CC-e) registrada na SEFAZ.')
+      } else {
+        throw new Error(res?.error || 'Erro ao registrar Carta de Correção.')
+      }
+    } catch (err: any) {
+      const msg =
+        err?.response?.error ||
+        err?.data?.error ||
+        err?.message ||
+        'Falha ao transmitir Carta de Correção.'
+      toast({
+        title: 'Erro na CC-e',
+        description: msg,
+        variant: 'destructive',
+      })
+    } finally {
+      setSendingCce(false)
+    }
   }
 
   const handleConsultarSituacaoFocus = async () => {
@@ -354,6 +466,21 @@ export default function InvoiceForm() {
                 </div>
               </RadioGroup>
             </div>
+
+            {tipo === 'produto' && (
+              <div className="md:col-span-3 p-3 bg-amber-50/80 border border-amber-200 rounded-lg text-amber-900 flex items-start gap-2 text-xs">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold block">
+                    Pré-requisito para NF-e de Produtos (Modelo 55):
+                  </span>
+                  <p className="text-amber-800 text-[11px] leading-relaxed">
+                    A NF-e de produtos exige Certificado Digital A1 válido cadastrado no painel da
+                    Focus NFe. Confira antes de emitir em produção.
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Status</Label>
@@ -583,6 +710,7 @@ export default function InvoiceForm() {
                   </CardTitle>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {/* 1. Consultar Situação em Tempo Real */}
                   <Button
                     type="button"
                     size="sm"
@@ -590,13 +718,15 @@ export default function InvoiceForm() {
                     onClick={handleConsultarSituacaoFocus}
                     disabled={consultingFocus}
                     className="h-8 text-xs font-semibold border-sky-300 text-sky-900 bg-white hover:bg-sky-50"
+                    title="Consultar situação em tempo real na SEFAZ/Prefeitura via Focus NFe"
                   >
                     <RefreshCw
                       className={`h-3.5 w-3.5 mr-1.5 ${consultingFocus ? 'animate-spin text-sky-600' : 'text-sky-700'}`}
                     />
-                    {consultingFocus ? 'Consultando...' : 'Consultar Situação na Focus'}
+                    {consultingFocus ? 'Consultando...' : 'Consultar Situação'}
                   </Button>
 
+                  {/* 2. Baixar DANFE / Recarregar PDF */}
                   <a
                     href={
                       urlProvedor?.startsWith('http')
@@ -609,10 +739,79 @@ export default function InvoiceForm() {
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors shadow-xs"
+                    title={
+                      tipo === 'produto'
+                        ? 'Baixar DANFE / PDF da NF-e'
+                        : 'Abrir PDF oficial da NFS-e'
+                    }
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    Ver DANFE / Consultar Nota
+                    {tipo === 'produto' ? 'Baixar DANFE' : 'Ver PDF Oficial'}
                   </a>
+
+                  {/* 3. Baixar XML oficial */}
+                  <a
+                    href={`${(import.meta.env.VITE_POCKETBASE_URL || '').replace(
+                      /\/$/,
+                      '',
+                    )}/backend/v1/fiscal/nfe/${encodeURIComponent(numeroProvedor || numero)}/xml`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 rounded-md transition-colors border border-slate-300 shadow-2xs"
+                    title="Baixar XML oficial da nota autorizada"
+                  >
+                    <Download className="h-3.5 w-3.5 text-slate-600" />
+                    Baixar XML
+                  </a>
+
+                  {/* 4. Carta de Correção (CC-e) — Apenas NF-e de Produto (modelo 55) */}
+                  {status !== 'Cancelada' &&
+                    (tipo === 'produto' ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setCceText('')
+                          setCceModalOpen(true)
+                        }}
+                        className="h-8 text-xs font-semibold border-indigo-300 text-indigo-900 bg-white hover:bg-indigo-50"
+                        title="Emitir Carta de Correção Eletrônica (CC-e) para NF-e de Produto"
+                      >
+                        <FileEdit className="h-3.5 w-3.5 mr-1.5 text-indigo-700" />
+                        CC-e
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled
+                        className="h-8 text-xs font-semibold border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed"
+                        title="SP não adota CC-e: cancele e reemita a nota"
+                      >
+                        <FileEdit className="h-3.5 w-3.5 mr-1.5 text-slate-300" />
+                        CC-e (N/A)
+                      </Button>
+                    ))}
+
+                  {/* 5. Cancelar Nota Fiscal com justificativa e prazo legal */}
+                  {status !== 'Cancelada' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setCancelReason('')
+                        setCancelModalOpen(true)
+                      }}
+                      className="h-8 text-xs font-semibold border-rose-300 text-rose-900 bg-white hover:bg-rose-50"
+                      title="Cancelar Nota Fiscal na SEFAZ / Prefeitura"
+                    >
+                      <Ban className="h-3.5 w-3.5 mr-1.5 text-rose-700" />
+                      Cancelar NF
+                    </Button>
+                  )}
                 </div>
               </div>
             </CardHeader>
@@ -720,6 +919,159 @@ export default function InvoiceForm() {
           </Button>
         </div>
       </form>
+
+      {/* Modal de Cancelamento de Nota (Fatura Individual) */}
+      <Dialog open={cancelModalOpen} onOpenChange={setCancelModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-rose-700">
+              <Ban className="h-5 w-5 text-rose-600" />
+              Cancelar Nota Fiscal {numeroProvedor || numero}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Esta ação enviará o evento de cancelamento oficial para a SEFAZ / Prefeitura através
+              da Focus NFe.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            {tipo === 'produto' ? (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-amber-900 space-y-1">
+                <span className="font-bold flex items-center gap-1.5">
+                  <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+                  Prazo Legal NF-e (Modelo 55 - Produtos):
+                </span>
+                <p className="text-[11px] text-amber-800">
+                  O prazo legal padrão da SEFAZ para cancelamento de NF-e é de{' '}
+                  <strong>24 horas</strong> a contar da autorização. Após esse prazo, trata-se de
+                  cancelamento extemporâneo sujeito à homologação do fisco estadual.
+                </p>
+              </div>
+            ) : (
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-md text-blue-900 space-y-1">
+                <span className="font-bold flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-blue-700 shrink-0" />
+                  Prazo Legal NFS-e (São Paulo / SP - Serviços):
+                </span>
+                <p className="text-[11px] text-blue-800">
+                  Na Prefeitura de São Paulo, o cancelamento da NFS-e é permitido eletronicamente{' '}
+                  <strong>até o 10º dia do mês seguinte</strong> à emissão.
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">
+                Motivo / Justificativa do Cancelamento *
+              </label>
+              <Input
+                placeholder="Descreva o motivo com no mínimo 15 caracteres (ex: Cancelamento solicitado pelo tomador antes do envio)"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                className="h-9 text-xs"
+              />
+              <div className="flex justify-between text-[10px] text-slate-400">
+                <span>Mínimo 15 caracteres exigidos pelo Fisco</span>
+                <span
+                  className={
+                    cancelReason.length < 15
+                      ? 'text-amber-600 font-semibold'
+                      : 'text-emerald-600 font-semibold'
+                  }
+                >
+                  {cancelReason.length}/15+
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setCancelModalOpen(false)}
+              disabled={canceling}
+            >
+              Voltar
+            </Button>
+            <Button
+              className="bg-rose-700 hover:bg-rose-800 text-white font-semibold"
+              disabled={canceling || cancelReason.trim().length < 15}
+              onClick={handleConfirmCancelFocus}
+            >
+              {canceling ? (
+                <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+              ) : (
+                <Ban className="h-4 w-4 mr-1.5" />
+              )}
+              {canceling ? 'Transmitindo Cancelamento...' : 'Confirmar Cancelamento'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Carta de Correção (CC-e) (Fatura Individual) */}
+      <Dialog open={cceModalOpen} onOpenChange={setCceModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-indigo-900">
+              <FileEdit className="h-5 w-5 text-indigo-700" />
+              Carta de Correção Eletrônica (CC-e)
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Transmissão de evento CC-e à SEFAZ via Focus NFe para a NF-e{' '}
+              {numeroProvedor || numero}.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded text-amber-900 text-[11px] leading-relaxed">
+              <strong>Atenção aos limites legais da CC-e:</strong> A Carta de Correção NÃO pode
+              alterar valores que modifiquem o imposto, dados cadastrais do tomador/emitente nem
+              datas de emissão.
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">Texto da Correção *</label>
+              <textarea
+                className="w-full min-h-[90px] rounded-md border border-slate-300 p-2 text-xs focus:ring-1 focus:ring-indigo-500"
+                placeholder="Descreva a correção detalhada (mínimo 15 e máximo 1.000 caracteres)..."
+                value={cceText}
+                onChange={(e) => setCceText(e.target.value)}
+              />
+              <div className="flex justify-between text-[10px] text-slate-400">
+                <span>Exigência SEFAZ: entre 15 e 1.000 caracteres</span>
+                <span
+                  className={
+                    cceText.length < 15
+                      ? 'text-amber-600 font-semibold'
+                      : 'text-emerald-600 font-semibold'
+                  }
+                >
+                  {cceText.length}/1000
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setCceModalOpen(false)} disabled={sendingCce}>
+              Cancelar
+            </Button>
+            <Button
+              className="bg-indigo-700 hover:bg-indigo-800 text-white font-semibold"
+              disabled={sendingCce || cceText.trim().length < 15 || cceText.trim().length > 1000}
+              onClick={handleConfirmCceFocus}
+            >
+              {sendingCce ? (
+                <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+              ) : (
+                <FileEdit className="h-4 w-4 mr-1.5" />
+              )}
+              {sendingCce ? 'Transmitindo CC-e...' : 'Transmitir CC-e'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
