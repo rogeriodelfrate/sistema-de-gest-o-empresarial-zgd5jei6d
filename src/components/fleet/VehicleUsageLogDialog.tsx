@@ -50,14 +50,19 @@ import {
 import { formatDateTime } from '@/lib/formatters'
 import {
   captureCurrentCoordinates,
+  calculateHaversineDistance,
+  formatDistance,
   GeoLocationResult,
   KnownLocation,
   fetchAllKnownLocations,
 } from '@/services/geolocationService'
+import { checkRodizioSp, RodizioCheckResult } from '@/lib/rodizioSp'
+import { getLastVehicleStopLog } from '@/services/vehicleLocationCheck'
 import LocationChip from '@/components/common/LocationChip'
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
 import { useToast } from '@/hooks/use-toast'
 import { compareStringsPtBr, sortByNome } from '@/lib/sortUtils'
+import { ShieldAlert, MapPin, CheckCircle, Info } from 'lucide-react'
 
 interface VehicleUsageLogDialogProps {
   open: boolean
@@ -94,6 +99,17 @@ export default function VehicleUsageLogDialog({
   const [observacoesAvarias, setObservacoesAvarias] = useState('')
   const [fotosAvarias, setFotosAvarias] = useState<string[]>([]) // dataUrls
   const [saving, setSaving] = useState(false)
+
+  // Estados para item a: Validação de Local de Início vs Última Parada & Km Manual
+  const [isKmManualRequired, setIsKmManualRequired] = useState<boolean>(false)
+  const [kmManualMotivo, setKmManualMotivo] = useState<string>('')
+  const [distanceToLastStop, setDistanceToLastStop] = useState<number | null>(null)
+  const [lastStopRecord, setLastStopRecord] = useState<any>(null)
+  const [checkingLastStop, setCheckingLastStop] = useState<boolean>(false)
+
+  // Estados para item b: Rodízio SP
+  const [rodizioResult, setRodizioResult] = useState<RodizioCheckResult | null>(null)
+  const [cienciaRodizio, setCienciaRodizio] = useState<boolean>(false)
 
   // Ordenação alfabética pt-BR defensiva usando marca_modelo e placa com fallback seguro
   const sortedVehicles = React.useMemo(
@@ -187,6 +203,12 @@ export default function VehicleUsageLogDialog({
       setObservacoesAvarias('')
       setFotosAvarias([])
       setGeoResult(null)
+      setIsKmManualRequired(false)
+      setKmManualMotivo('')
+      setDistanceToLastStop(null)
+      setLastStopRecord(null)
+      setRodizioResult(null)
+      setCienciaRodizio(false)
 
       if (initialVehicle) {
         fetchLastKm(initialVehicle)
@@ -197,9 +219,16 @@ export default function VehicleUsageLogDialog({
       captureCurrentCoordinates()
         .then((res) => {
           setGeoResult(res)
+          if (initialVehicle) {
+            evaluateLocationAndRodizio(initialVehicle, defaultType, res)
+          }
         })
         .catch(() => {
-          setGeoResult({ withoutGeo: true, error: 'Falha ao obter GPS' })
+          const fallbackGeo = { withoutGeo: true, error: 'Falha ao obter GPS' }
+          setGeoResult(fallbackGeo)
+          if (initialVehicle) {
+            evaluateLocationAndRodizio(initialVehicle, defaultType, fallbackGeo)
+          }
         })
         .finally(() => {
           setIsCapturingGps(false)
@@ -225,9 +254,85 @@ export default function VehicleUsageLogDialog({
     }
   }
 
+  // Avalia divergência de local para km manual e calcula rodízio SP
+  const evaluateLocationAndRodizio = async (
+    vId: string,
+    tipo: VehicleUsageLogType,
+    currentGeo: GeoLocationResult | null,
+  ) => {
+    const selectedVeh = vehicles.find((v) => v.id === vId)
+    // Avaliar rodízio SP
+    const rodizio = checkRodizioSp({
+      placa: selectedVeh?.placa,
+      latitude: currentGeo?.latitude,
+      longitude: currentGeo?.longitude,
+      date: new Date(),
+    })
+    setRodizioResult(rodizio)
+
+    // Avaliar local da última parada se for "Início de Trajeto"
+    if (tipo === 'Início de Trajeto' && vId) {
+      setCheckingLastStop(true)
+      try {
+        const lastStop = await getLastVehicleStopLog(vId)
+        setLastStopRecord(lastStop)
+
+        if (!lastStop) {
+          // Sem registro anterior: Exigir km manual
+          setIsKmManualRequired(true)
+          setKmManualMotivo('Sem registro anterior de parada para este veículo')
+          setDistanceToLastStop(null)
+          setKm('') // força digitação manual
+        } else if (
+          typeof lastStop.latitude === 'number' &&
+          typeof lastStop.longitude === 'number' &&
+          typeof currentGeo?.latitude === 'number' &&
+          typeof currentGeo?.longitude === 'number'
+        ) {
+          const dist = calculateHaversineDistance(
+            currentGeo.latitude,
+            currentGeo.longitude,
+            lastStop.latitude,
+            lastStop.longitude,
+          )
+          setDistanceToLastStop(dist)
+
+          if (dist > 150) {
+            // Distância > ~150 metros: Local diferente do último registro de parada
+            setIsKmManualRequired(true)
+            setKmManualMotivo(
+              `Local de início diferente da última parada (${formatDistance(dist)} de distância)`,
+            )
+            setKm('') // força digitação manual
+          } else {
+            // Mesmo local (<= 150m): Sugestão automática mantida
+            setIsKmManualRequired(false)
+            setKmManualMotivo('')
+          }
+        } else {
+          // Coordenadas indisponíveis no registro anterior ou no atual:
+          // Se não há GPS da última parada para conferir, mantém fluxo seguro
+          setIsKmManualRequired(false)
+          setKmManualMotivo('')
+          setDistanceToLastStop(null)
+        }
+      } catch (err) {
+        console.warn('Erro ao checar última parada do veículo:', err)
+      } finally {
+        setCheckingLastStop(false)
+      }
+    } else {
+      setIsKmManualRequired(false)
+      setKmManualMotivo('')
+      setDistanceToLastStop(null)
+      setLastStopRecord(null)
+    }
+  }
+
   const handleVehicleChange = (vId: string) => {
     setVeiculoId(vId)
     fetchLastKm(vId)
+    evaluateLocationAndRodizio(vId, tipoRegistro, geoResult)
   }
 
   // Captura de foto ao vivo pela câmera
@@ -318,6 +423,17 @@ export default function VehicleUsageLogDialog({
       toast({
         title: 'Km menor que o anterior',
         description: `O Km informado (${kmNumber} km) não pode ser inferior ao último registrado (${lastKm} km).`,
+        variant: 'destructive',
+      })
+      return
+    }
+
+    // Validação Item B: Se veículo está DENTRO da área de rodízio SP durante a restrição da sua placa, ciência é OBRIGATÓRIA
+    if (rodizioResult?.isRodizioActiveForVehicle && !cienciaRodizio) {
+      toast({
+        title: 'Ciência de Rodízio Obrigatória',
+        description:
+          'O veículo está dentro do Centro Expandido de SP no horário de restrição da placa. Confirme a ciência das regras de rodízio para prosseguir.',
         variant: 'destructive',
       })
       return
@@ -431,6 +547,9 @@ export default function VehicleUsageLogDialog({
         destinoTexto: destinoTextoLivre.trim() || undefined,
         osVinculadaId: vinculadaOs ? selectedOsId || undefined : undefined,
         osNumero: selectedOsObj?.numero || undefined,
+        dentroRodizio: rodizioResult?.isInsideArea ?? false,
+        cienciaRodizio: cienciaRodizio,
+        kmManualMotivo: isKmManualRequired ? kmManualMotivo : undefined,
       })
 
       toast({
@@ -647,7 +766,7 @@ export default function VehicleUsageLogDialog({
               </div>
             )}
 
-            {/* Odômetro / Km com Validação */}
+            {/* ITEM A: Odômetro / Km com Validação de Divergência de Local */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
@@ -666,6 +785,38 @@ export default function VehicleUsageLogDialog({
                   )}
                 </span>
               </div>
+
+              {/* Aviso se o KM manual for exigido por divergência de local ou ausência de parada anterior */}
+              {tipoRegistro === 'Início de Trajeto' && isKmManualRequired && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-1">
+                  <div className="flex items-center gap-1.5 font-bold text-amber-950">
+                    <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                    <span>Digitação manual de Km obrigatória</span>
+                  </div>
+                  <p className="text-[11px] text-amber-800">
+                    {kmManualMotivo ||
+                      'O ponto de início está distante da última parada registrada deste veículo (> 150m) ou não há histórico anterior.'}
+                  </p>
+                  <p className="text-[10px] text-amber-700 italic">
+                    A sugestão automática foi desabilitada. Olhe o painel do veículo e digite o KM
+                    real no odômetro.
+                  </p>
+                </div>
+              )}
+
+              {tipoRegistro === 'Início de Trajeto' &&
+                !isKmManualRequired &&
+                veiculoId &&
+                !checkingLastStop && (
+                  <div className="px-2 py-1 bg-emerald-50 border border-emerald-200 rounded text-[11px] text-emerald-800 flex items-center gap-1.5">
+                    <CheckCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <span>
+                      Local confirmado: mesmo ponto da última parada{' '}
+                      {distanceToLastStop !== null ? `(~${Math.round(distanceToLastStop)}m)` : ''}.
+                    </span>
+                  </div>
+                )}
+
               <Input
                 type="number"
                 min={lastKm}
@@ -673,11 +824,17 @@ export default function VehicleUsageLogDialog({
                 required
                 value={km}
                 onChange={(e) => setKm(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
-                placeholder={`Ex: ${lastKm || 10000}`}
+                placeholder={
+                  isKmManualRequired
+                    ? 'Digite o KM atual visível no painel...'
+                    : `Ex: ${lastKm || 10000}`
+                }
                 className={`h-11 text-base font-mono font-bold ${
                   km !== '' && Number(km) < lastKm
                     ? 'border-rose-500 focus-visible:ring-rose-500 bg-rose-50/50'
-                    : 'border-slate-300'
+                    : isKmManualRequired
+                      ? 'border-amber-400 focus-visible:ring-amber-500 bg-amber-50/20'
+                      : 'border-slate-300'
                 }`}
               />
               {km !== '' && Number(km) < lastKm && (
@@ -903,7 +1060,10 @@ export default function VehicleUsageLogDialog({
                   onClick={() => {
                     setIsCapturingGps(true)
                     captureCurrentCoordinates()
-                      .then((res) => setGeoResult(res))
+                      .then((res) => {
+                        setGeoResult(res)
+                        if (veiculoId) evaluateLocationAndRodizio(veiculoId, tipoRegistro, res)
+                      })
                       .finally(() => setIsCapturingGps(false))
                   }}
                   className="text-[11px] text-blue-700 hover:text-blue-900 underline font-medium"
@@ -928,6 +1088,75 @@ export default function VehicleUsageLogDialog({
                 num raio de 500m. Não impede o registro.
               </p>
             </div>
+
+            {/* ITEM B: AVISO DE RODÍZIO MUNICIPAL DE SÃO PAULO */}
+            {rodizioResult && (
+              <div
+                className={`p-3 rounded-xl border transition-all ${
+                  rodizioResult.isRodizioActiveForVehicle
+                    ? 'bg-rose-50 border-rose-300 text-rose-950'
+                    : rodizioResult.isInsideArea
+                      ? 'bg-amber-50 border-amber-300 text-amber-950'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  {rodizioResult.isRodizioActiveForVehicle ? (
+                    <ShieldAlert className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+                  ) : (
+                    <Info className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
+                  )}
+                  <div className="space-y-1 text-xs flex-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold flex items-center gap-1.5">
+                        Rodízio SP (Centro Expandido):
+                        {rodizioResult.isInsideArea ? (
+                          <Badge
+                            className={
+                              rodizioResult.isRodizioActiveForVehicle
+                                ? 'bg-rose-600 text-white border-0 text-[10px]'
+                                : 'bg-amber-600 text-white border-0 text-[10px]'
+                            }
+                          >
+                            Dentro da Área
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px] text-slate-600">
+                            {rodizioResult.hasCoordinates ? 'Fora da Área' : 'Local Indisponível'}
+                          </Badge>
+                        )}
+                      </span>
+                      {rodizioResult.plateEndDigit && (
+                        <span className="text-[10px] font-mono text-slate-600">
+                          Final Placa: <strong>{rodizioResult.plateEndDigit}</strong>
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-[11px] leading-relaxed">{rodizioResult.ruleExplanation}</p>
+
+                    {/* Checkbox de Ciência Obrigatória se estiver em restrição ativa */}
+                    {rodizioResult.isRodizioActiveForVehicle && (
+                      <div className="pt-2 mt-2 border-t border-rose-200 flex items-start gap-2 bg-white/70 p-2 rounded-lg">
+                        <Checkbox
+                          id="ciencia-rodizio"
+                          checked={cienciaRodizio}
+                          onCheckedChange={(checked) => setCienciaRodizio(Boolean(checked))}
+                          className="data-[state=checked]:bg-rose-600 border-rose-400 mt-0.5"
+                        />
+                        <Label
+                          htmlFor="ciencia-rodizio"
+                          className="text-xs font-bold text-rose-950 cursor-pointer leading-tight"
+                        >
+                          Estou ciente das regras de rodízio de SP e assumo a responsabilidade pela
+                          circulação neste horário.
+                        </Label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Pergunta de Avarias:
                 - No Início de Trajeto: "Relato de avarias ao assumir o veículo"
@@ -1155,7 +1384,11 @@ export default function VehicleUsageLogDialog({
               </Button>
               <Button
                 type="submit"
-                disabled={saving || (km !== '' && Number(km) < lastKm)}
+                disabled={
+                  saving ||
+                  (km !== '' && Number(km) < lastKm) ||
+                  (Boolean(rodizioResult?.isRodizioActiveForVehicle) && !cienciaRodizio)
+                }
                 className="bg-blue-900 hover:bg-blue-950 text-white text-xs h-10 font-bold flex-1 sm:flex-none"
               >
                 {saving ? (

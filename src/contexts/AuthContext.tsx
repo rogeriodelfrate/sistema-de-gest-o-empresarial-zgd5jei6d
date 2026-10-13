@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { RecordModel } from 'pocketbase'
-import { PrivacyPolicyModel } from '@/types/erp'
+import { PrivacyPolicyModel, EmployeeModel } from '@/types/erp'
 import { getActivePrivacyPolicy, checkUserAcceptedPolicy } from '@/services/lgpdService'
 import { PrivacyAcceptanceModal } from '@/components/privacy/PrivacyAcceptanceModal'
 
@@ -1272,7 +1272,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Regra Estrita: Técnico Contratado NÃO tem acesso ao módulo de Frota
     // sob nenhuma hipótese (nem mesmo com permissão marcada)
-    if (normMod === 'frota' && isTecnicoContratado) {
+    if (normMod === 'frota' && (isContratado || isTecnicoContratado) && !isAdmin) {
       return false
     }
 
@@ -1329,6 +1329,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Permissão de gestão da frota (adicionar/editar veículos e despesas)
   const canManageFrota =
     !isTecnicoContratado &&
+    !isContratado &&
     (isAdmin ||
       isGestor ||
       isSupervisor ||

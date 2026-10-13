@@ -207,6 +207,8 @@ export const VEHICLE_TYPE_OPTIONS: Array<{ value: VehicleType; label: string; ic
   { value: 'Moto', label: 'Moto / Motocicleta' },
 ]
 
+export type VehicleOwnershipCategory = 'Proprio' | 'Particular' | 'Alugado' | 'Leasing'
+
 export interface VehicleModel extends RecordModel {
   placa: string
   marca_modelo: string
@@ -216,12 +218,16 @@ export interface VehicleModel extends RecordModel {
   km_atual?: number
   status?: 'Disponível' | 'Em Uso' | 'Em Manutenção' | 'Inativo'
   observacoes?: string
+  // Propriedade & Vínculo de funcionário
+  categoria_propriedade?: VehicleOwnershipCategory
+  funcionario_vinculado?: string
   // Seguro do veículo
   tem_seguro?: boolean
   seguradora?: string
   contato_sinistro?: string
   numero_apolice?: string
   validade_apolice?: string // YYYY-MM-DD ou ISO
+  ultimo_aviso_apolice_em?: string
   // Sessão de trajeto ativa
   usuario_em_uso?: string
   uso_iniciado_em?: string
@@ -229,6 +235,7 @@ export interface VehicleModel extends RecordModel {
   uso_origem_log_id?: string
   expand?: {
     usuario_em_uso?: { id: string; name?: string; email: string; avatar?: string }
+    funcionario_vinculado?: EmployeeModel
   }
 }
 
@@ -271,6 +278,9 @@ export interface VehicleUsageLogModel extends RecordModel {
   custo_deslocamento?: number
   tipo_custo_deslocamento?: 'projeto' | 'operacional'
   custo_lancamento_id?: string
+  dentro_rodizio?: boolean
+  ciencia_rodizio?: boolean
+  km_manual_motivo?: string
   expand?: {
     veiculo?: VehicleModel
     usuario?: { id: string; name?: string; email: string; avatar?: string }

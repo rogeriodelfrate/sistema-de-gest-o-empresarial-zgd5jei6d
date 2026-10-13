@@ -34,6 +34,9 @@ export interface CreateUsageLogInput {
   destinoTexto?: string
   osVinculadaId?: string
   osNumero?: string
+  dentroRodizio?: boolean
+  cienciaRodizio?: boolean
+  kmManualMotivo?: string
 }
 
 export interface CreateRefuelingInput {
@@ -634,6 +637,15 @@ export async function createVehicleUsageLog(
   }
   if (input.osNumero) {
     fd.append('os_numero', sanitizeText(input.osNumero) || '')
+  }
+  if (input.dentroRodizio !== undefined) {
+    fd.append('dentro_rodizio', input.dentroRodizio ? 'true' : 'false')
+  }
+  if (input.cienciaRodizio !== undefined) {
+    fd.append('ciencia_rodizio', input.cienciaRodizio ? 'true' : 'false')
+  }
+  if (input.kmManualMotivo) {
+    fd.append('km_manual_motivo', sanitizeText(input.kmManualMotivo) || '')
   }
 
   // Segmento de deslocamento (km rodado desde o log imediatamente anterior deste veículo ou partida)

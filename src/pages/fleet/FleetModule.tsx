@@ -40,6 +40,8 @@ import {
   CheckCircle2,
   History,
   RotateCcw,
+  User,
+  Info,
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import {
@@ -52,6 +54,7 @@ import {
   CombinedTimelineItem,
   getVehicleInsuranceStatus,
 } from '@/services/vehicleFleetService'
+import { EmployeeModel, VehicleOwnershipCategory } from '@/types/erp'
 import { Switch } from '@/components/ui/switch'
 import { ShieldCheck, ShieldAlert, Shield, Phone, FileText, Calendar } from 'lucide-react'
 import { formatDateTime } from '@/lib/formatters'
@@ -80,6 +83,7 @@ export default function FleetModule() {
   const [usageDialogOpen, setUsageDialogOpen] = useState(false)
   const [usageDialogType, setUsageDialogType] = useState<VehicleUsageLogType>('Início de Trajeto')
   const [targetVehicleId, setTargetVehicleId] = useState<string>('')
+  const [employees, setEmployees] = useState<EmployeeModel[]>([])
 
   // Modal de Abastecimento
   const [refuelDialogOpen, setRefuelDialogOpen] = useState(false)
@@ -108,6 +112,8 @@ export default function FleetModule() {
     km_atual: 0,
     status: 'Disponível' as any,
     observacoes: '',
+    categoria_propriedade: 'Proprio' as VehicleOwnershipCategory,
+    funcionario_vinculado: '',
     tem_seguro: false,
     seguradora: '',
     contato_sinistro: '',
@@ -131,7 +137,7 @@ export default function FleetModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [vRes, eRes, tRes, sRes, statsRes] = await Promise.all([
+      const [vRes, eRes, tRes, sRes, statsRes, empRes] = await Promise.all([
         listVehicles(),
         pb.collection('vehicle_expenses').getFullList<VehicleExpenseModel>({
           sort: '-data',
@@ -140,6 +146,13 @@ export default function FleetModule() {
         listVehicleTimeline(),
         user?.id ? getUserActiveVehicleSession(user.id) : Promise.resolve(null),
         calculateVehiclesConsumption(),
+        pb
+          .collection('employees')
+          .getFullList<EmployeeModel>({
+            filter: 'status != "Demitido" && status != "Desligado"',
+            sort: 'nome',
+          })
+          .catch(() => []),
       ])
 
       setVehicles(vRes)
@@ -147,6 +160,7 @@ export default function FleetModule() {
       setTimeline(tRes)
       setActiveSession(sRes)
       setConsumptionStats(statsRes)
+      setEmployees(empRes)
 
       if (vRes.length > 0 && !expenseForm.veiculo) {
         setExpenseForm((prev) => ({ ...prev, veiculo: vRes[0].id }))
@@ -212,7 +226,9 @@ export default function FleetModule() {
         km_atual: v.km_atual || 0,
         status: v.status || 'Disponível',
         observacoes: v.observacoes || '',
-        tem_seguro: Boolean(v.tem_seguro),
+        categoria_propriedade: v.categoria_propriedade || 'Proprio',
+        funcionario_vinculado: v.funcionario_vinculado || '',
+        tem_seguro: v.categoria_propriedade === 'Particular' ? false : Boolean(v.tem_seguro),
         seguradora: v.seguradora || '',
         contato_sinistro: v.contato_sinistro || '',
         numero_apolice: v.numero_apolice || '',
@@ -229,6 +245,8 @@ export default function FleetModule() {
         km_atual: 0,
         status: 'Disponível',
         observacoes: '',
+        categoria_propriedade: 'Proprio',
+        funcionario_vinculado: '',
         tem_seguro: false,
         seguradora: '',
         contato_sinistro: '',
@@ -251,11 +269,29 @@ export default function FleetModule() {
     }
 
     try {
+      const payload: any = {
+        ...vehicleForm,
+        // Se for Particular, seguro não é controlado
+        tem_seguro:
+          vehicleForm.categoria_propriedade === 'Particular' ? false : vehicleForm.tem_seguro,
+        seguradora:
+          vehicleForm.categoria_propriedade === 'Particular' ? '' : vehicleForm.seguradora,
+        numero_apolice:
+          vehicleForm.categoria_propriedade === 'Particular' ? '' : vehicleForm.numero_apolice,
+        contato_sinistro:
+          vehicleForm.categoria_propriedade === 'Particular' ? '' : vehicleForm.contato_sinistro,
+        validade_apolice:
+          vehicleForm.categoria_propriedade === 'Particular'
+            ? ''
+            : vehicleForm.validade_apolice || null,
+        funcionario_vinculado: vehicleForm.funcionario_vinculado || null,
+      }
+
       if (editingVehicle) {
-        await pb.collection('vehicles').update(editingVehicle.id, vehicleForm)
+        await pb.collection('vehicles').update(editingVehicle.id, payload)
         toast({ title: 'Veículo atualizado!' })
       } else {
-        await pb.collection('vehicles').create(vehicleForm)
+        await pb.collection('vehicles').create(payload)
         toast({ title: 'Veículo cadastrado na frota!' })
       }
       setVehicleDialogOpen(false)
@@ -1101,8 +1137,95 @@ export default function FleetModule() {
               </div>
             </div>
 
+            {/* ITEM C: PROPRIEDADE DO VEÍCULO + FUNCIONÁRIO/TÉCNICO VINCULADO */}
+            <div className="border border-blue-200 rounded-lg p-3 bg-blue-50/60 space-y-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <User className="h-4 w-4 text-blue-900" />
+                  Propriedade do Veículo
+                </Label>
+                <Select
+                  value={vehicleForm.categoria_propriedade || 'Proprio'}
+                  onValueChange={(val: VehicleOwnershipCategory) => {
+                    setVehicleForm({ ...vehicleForm, categoria_propriedade: val })
+                    // Se mudou para Particular, remove o vínculo de seguro automaticamente
+                    if (val === 'Particular') {
+                      setVehicleForm((prev) => ({
+                        ...prev,
+                        categoria_propriedade: val,
+                        tem_seguro: false,
+                      }))
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-9 text-xs bg-white">
+                    <SelectValue placeholder="Selecione a propriedade..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Proprio">Próprio (Empresa)</SelectItem>
+                    <SelectItem value="Particular">Particular (sem controle de seguro)</SelectItem>
+                    <SelectItem value="Alugado">Alugado</SelectItem>
+                    <SelectItem value="Leasing">Leasing</SelectItem>
+                  </SelectContent>
+                </Select>
+                {vehicleForm.categoria_propriedade === 'Particular' && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2 flex items-start gap-1.5">
+                    <Info className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      Veículo <strong>Particular</strong>: <strong>Sem controle de seguro</strong>{' '}
+                      (apólice não é exigida e não gera alertas). Os demais controles (diário de
+                      bordo, abastecimento, km, manutenção e documentação) continuam ativos
+                      normalmente.
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Funcionário/Técnico vinculado (uso principal)
+                </Label>
+                <Select
+                  value={vehicleForm.funcionario_vinculado || ''}
+                  onValueChange={(val) =>
+                    setVehicleForm({ ...vehicleForm, funcionario_vinculado: val })
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs bg-white">
+                    <SelectValue placeholder="Selecione o funcionário/técnico..." />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    <SelectItem value="none">— Sem vínculo fixo —</SelectItem>
+                    {employees.map((emp) => (
+                      <SelectItem key={emp.id} value={emp.id} className="text-xs">
+                        {emp.nome || `Funcionário ${emp.id.slice(0, 6)}`}
+                        {emp.cargo ? ` — ${emp.cargo}` : ''}
+                        {emp.tipo_contrato === 'Contratado' ? ' (Contratado)' : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[10px] text-slate-500">
+                  Indique o técnico/funcionário que normalmente usa o veículo (inclusive veículos
+                  particulares cedidos a contratados).
+                </p>
+              </div>
+            </div>
+
             {/* SEÇÃO DE SEGURO DO VEÍCULO */}
-            <div className="border border-slate-200 rounded-lg p-3 bg-slate-50/70 space-y-3">
+            <div
+              className={`border rounded-lg p-3 space-y-3 ${
+                vehicleForm.categoria_propriedade === 'Particular'
+                  ? 'bg-slate-100 border-slate-200 opacity-75'
+                  : 'bg-slate-50/70 border-slate-200'
+              }`}
+            >
+              {vehicleForm.categoria_propriedade === 'Particular' && (
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
+                  <Info className="h-4 w-4 text-slate-500" />
+                  Sem controle de seguro (veículo particular)
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <div className="space-y-0.5">
                   <Label
@@ -1125,7 +1248,7 @@ export default function FleetModule() {
                 />
               </div>
 
-              {vehicleForm.tem_seguro && (
+              {vehicleForm.tem_seguro && vehicleForm.categoria_propriedade !== 'Particular' && (
                 <div className="pt-2 border-t border-slate-200/80 space-y-3 animate-in fade-in duration-200">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">

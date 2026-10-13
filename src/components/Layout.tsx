@@ -237,7 +237,11 @@ export default function Layout() {
 
   const userInitials = (user?.name || user?.email || 'U').slice(0, 2).toUpperCase()
 
-  const visibleNavItems = navItems.filter((item) => hasPermission(item.module, 'consultar'))
+  // Item d: menu 'Frota' oculto para técnico Contratado (regra prioritária: hasPermission já bloqueia,
+  // mas reforçamos aqui por segurança visual — Admin/Gestor não são afetados)
+  const visibleNavItems = navItems.filter(
+    (item) => !(item.module === 'frota' && !hasPermission('frota', 'consultar')),
+  )
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
