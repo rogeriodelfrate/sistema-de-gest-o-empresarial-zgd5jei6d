@@ -87,61 +87,136 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
     // 3. Consultar a Focus NFe para obter o caminho_danfe, url_danfe ou chave da nota
     const isServico =
       (invoice && invoice.getString('tipo') === 'servico') || invoiceNumProvedor.indexOf('NFS') >= 0
-    const endpointPath = isServico
-      ? '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor)
-      : '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1'
+
+    // Variações de endpoints para NF-e e NFS-e na Focus NFe
+    const endpointCandidates = isServico
+      ? ['/v2/nfse/' + encodeURIComponent(invoiceNumProvedor)]
+      : [
+          '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
+          '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
+          '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor),
+          '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor),
+        ]
 
     let focusData = null
-    try {
-      const resFocus = $http.send({
-        url: baseUrl + endpointPath,
-        method: 'GET',
-        headers: {
-          Authorization: authHeader,
-          Accept: 'application/json',
-          'User-Agent': 'RD-Gestao-ERP/1.0 (DANFE Proxy)',
-        },
-        timeout: 20,
-      })
+    let lastHttpCode = 0
+    let lastErrorDetail = ''
 
-      if (resFocus.statusCode === 200) {
-        try {
-          focusData = JSON.parse(resFocus.raw)
-        } catch (_) {
-          focusData = resFocus.json || {}
+    for (let c = 0; c < endpointCandidates.length; c++) {
+      const ep = endpointCandidates[c]
+      try {
+        const resFocus = $http.send({
+          url: baseUrl + ep,
+          method: 'GET',
+          headers: {
+            Authorization: authHeader,
+            Accept: 'application/json',
+            'User-Agent': 'RD-Gestao-ERP/1.0 (DANFE Proxy)',
+          },
+          timeout: 20,
+        })
+
+        lastHttpCode = resFocus.statusCode
+        if (resFocus.statusCode === 200) {
+          try {
+            focusData = JSON.parse(resFocus.raw)
+          } catch (_) {
+            focusData = resFocus.json || {}
+          }
+          if (
+            focusData &&
+            (focusData.caminho_danfe ||
+              focusData.url_danfe ||
+              focusData.caminho_xml_nota_fiscal ||
+              focusData.status)
+          ) {
+            break
+          }
+        } else {
+          try {
+            const errObj = JSON.parse(resFocus.raw)
+            if (errObj && (errObj.mensagem || errObj.error)) {
+              lastErrorDetail = errObj.mensagem || errObj.error
+            }
+          } catch (_) {
+            lastErrorDetail = String(resFocus.raw || '').substring(0, 160)
+          }
         }
+      } catch (errReq) {
+        lastErrorDetail = String(errReq)
       }
-    } catch (errReq) {
-      console.warn('[danfe_proxy] Erro na requisição à Focus NFe:', errReq)
     }
 
-    // Se temos URL direta (ex: S3 presigned url_danfe ou url do espelho da NFSe)
+    // Se temos URL ou caminho de DANFE nos dados da nota
     let directDanfeUrl = ''
     if (focusData) {
       if (focusData.url_danfe) {
         directDanfeUrl = focusData.url_danfe
       } else if (focusData.caminho_danfe) {
-        directDanfeUrl = baseUrl + focusData.caminho_danfe
+        directDanfeUrl =
+          focusData.caminho_danfe.indexOf('http') === 0
+            ? focusData.caminho_danfe
+            : baseUrl + focusData.caminho_danfe
       } else if (focusData.url && focusData.url.indexOf('http') === 0) {
         directDanfeUrl = focusData.url
       }
     }
 
-    // Se obtivemos uma URL externa completa e válida
+    // Se a API ainda não retornou directDanfeUrl, testar endpoints diretos de PDF da Focus
+    const danfePdfCandidates = []
     if (directDanfeUrl) {
-      // Tentar baixar o arquivo para servir diretamente em stream/inline PDF
+      danfePdfCandidates.push(directDanfeUrl)
+    }
+    if (!isServico) {
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '/danfe.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '/danfe.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '/danfe',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '/danfe',
+      )
+    } else {
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor) + '.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfses/' + encodeURIComponent(invoiceNumProvedor) + '.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor) + '/danfe',
+      )
+    }
+
+    // Tentar obter o PDF via stream ou redirect
+    for (let p = 0; p < danfePdfCandidates.length; p++) {
+      const candidateUrl = danfePdfCandidates[p]
       try {
         const resPdf = $http.send({
-          url: directDanfeUrl,
+          url: candidateUrl,
           method: 'GET',
           headers: {
-            Authorization: authHeader,
+            Authorization:
+              candidateUrl.indexOf('s3.amazonaws.com') >= 0 ||
+              candidateUrl.indexOf('storage.googleapis.com') >= 0
+                ? undefined
+                : authHeader,
             'User-Agent': 'RD-Gestao-ERP/1.0 (DANFE Stream)',
           },
           timeout: 25,
         })
 
-        // Se a Focus retornar redirect 302 com o Location do S3
+        // Redirecionamento da Focus (ex: S3 pré-assinado)
         if (
           (resPdf.statusCode === 301 || resPdf.statusCode === 302 || resPdf.statusCode === 307) &&
           resPdf.headers
@@ -154,60 +229,117 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
 
         if (resPdf.statusCode === 200 && resPdf.raw) {
           const pdfData = resPdf.raw
+          const rawStr = String(pdfData).substring(0, 100)
+          const isPdf = rawStr.indexOf('%PDF') >= 0
           const isHtml =
-            String(pdfData).indexOf('<html') >= 0 || String(pdfData).indexOf('<!DOCTYPE') >= 0
-          if (isHtml) {
+            rawStr.indexOf('<html') >= 0 ||
+            rawStr.indexOf('<!DOCTYPE') >= 0 ||
+            rawStr.indexOf('<?xml') >= 0
+
+          if (isPdf) {
+            e.response.header().set('Content-Type', 'application/pdf')
+            e.response
+              .header()
+              .set('Content-Disposition', 'inline; filename="DANFE-' + invoiceNumProvedor + '.pdf"')
+            return e.blob(200, 'application/pdf', pdfData)
+          } else if (isHtml) {
             e.response.header().set('Content-Type', 'text/html; charset=utf-8')
             return e.html(200, String(pdfData))
+          } else if (candidateUrl === directDanfeUrl) {
+            // Se veio de directDanfeUrl, serve como PDF inline
+            e.response.header().set('Content-Type', 'application/pdf')
+            e.response
+              .header()
+              .set('Content-Disposition', 'inline; filename="DANFE-' + invoiceNumProvedor + '.pdf"')
+            return e.blob(200, 'application/pdf', pdfData)
           }
-
-          e.response.header().set('Content-Type', 'application/pdf')
-          e.response
-            .header()
-            .set('Content-Disposition', 'inline; filename="DANFE-' + invoiceNumProvedor + '.pdf"')
-          return e.blob(200, 'application/pdf', pdfData)
         }
-      } catch (streamErr) {
-        console.warn('[danfe_proxy] Falha no streaming direto, tentando redirect:', streamErr)
+      } catch (pdfErr) {
+        // tenta próximo candidato
       }
+    }
 
-      // Fallback de redirecionamento para o link obtido da Focus
+    if (directDanfeUrl) {
       return e.redirect(302, directDanfeUrl)
     }
 
-    // Se a nota não foi localizada na API da Focus ou ainda está sem DANFE disponível
-    const msgSefaz = focusData ? focusData.mensagem_sefaz || focusData.status || '' : ''
+    // Se o PDF ainda não puder ser obtido, diagnosticar claramente
+    const statusFocus = focusData ? focusData.status || '' : ''
+    const msgSefaz = focusData ? focusData.mensagem_sefaz || focusData.status_sefaz || '' : ''
+    const errosFocus = focusData && focusData.erros ? JSON.stringify(focusData.erros) : ''
+
+    let explicacao = ''
+    if (statusFocus === 'processando_autorizacao') {
+      explicacao =
+        'A nota fiscal ainda está em processamento de autorização pela SEFAZ. O DANFE ficará disponível para visualização assim que o protocolo for autorizado.'
+    } else if (statusFocus === 'erro_autorizacao' || statusFocus === 'rejeitado') {
+      explicacao =
+        'A nota fiscal foi rejeitada pela SEFAZ: ' +
+        (msgSefaz || errosFocus || 'Verifique as pendências no painel do Financeiro.')
+    } else if (statusFocus === 'cancelado') {
+      explicacao = 'Esta nota fiscal consta como CANCELADA na SEFAZ via Focus NFe.'
+    } else if (lastHttpCode === 404) {
+      explicacao =
+        'A nota fiscal com identificador ' +
+        invoiceNumProvedor +
+        ' não foi localizada na Focus NFe no ambiente de ' +
+        (isProducao ? 'Produção' : 'Homologação') +
+        '. Verifique se a emissão ocorreu com este token ou consulte o painel da Focus.'
+    } else if (lastHttpCode === 401 || lastHttpCode === 403) {
+      explicacao =
+        'Falha de autenticação ao consultar a Focus NFe no ambiente de ' +
+        (isProducao ? 'Produção' : 'Homologação') +
+        '. Verifique se o token configurado em Configurações > Fiscal está correto e ativo.'
+    } else {
+      explicacao = msgSefaz
+        ? 'Situação na Focus NFe: ' + msgSefaz + '.'
+        : 'A nota fiscal com identificador ' +
+          invoiceNumProvedor +
+          ' foi registrada no ERP. O DANFE oficial é gerado e disponibilizado pela SEFAZ assim que a nota é autorizada.'
+    }
+
     return e.html(
       200,
       '<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
         '<title>DANFE / Documento Fiscal - ' +
         invoiceNumProvedor +
         '</title>' +
-        '<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;padding:24px;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:90vh}.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;max-width:520px;box-shadow:0 10px 15px -3px rgba(0,0,0,0.1);text-align:center}.badge{display:inline-block;padding:4px 12px;border-radius:9999px;font-weight:700;font-size:12px;text-transform:uppercase;margin-bottom:12px;background:#fef3c7;color:#92400e}.btn{display:inline-block;margin-top:20px;padding:10px 20px;background:#0f766e;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;font-size:14px}</style></head><body>' +
+        '<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;padding:24px;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:90vh}.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;max-width:560px;box-shadow:0 10px 15px -3px rgba(0,0,0,0.1);text-align:center}.badge{display:inline-block;padding:4px 12px;border-radius:9999px;font-weight:700;font-size:12px;text-transform:uppercase;margin-bottom:12px;background:' +
+        (isProducao ? '#ecfdf5;color:#065f46' : '#fef3c7;color:#92400e') +
+        '}.btn{display:inline-block;margin:8px 4px 0;padding:10px 18px;background:#0f766e;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px}.btn-secondary{background:#475569}.alert-box{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin:16px 0;text-align:left;font-size:13px;color:#334155;line-height:1.5}</style></head><body>' +
         '<div class="card">' +
         '<div class="badge">Ambiente de ' +
-        (isProducao ? 'Produção' : 'Homologação') +
+        (isProducao ? 'Produção' : 'Homologação (Testes)') +
         '</div>' +
-        '<h2 style="margin:0 0 8px;font-size:20px;color:#134e4a;">Documento Fiscal ' +
+        '<h2 style="margin:0 0 8px;font-size:20px;color:#0f172a;">Documento Fiscal ' +
         invoiceNumProvedor +
         '</h2>' +
-        '<p style="font-size:14px;color:#475569;line-height:1.5;">' +
-        (msgSefaz
-          ? 'Situação na Focus NFe: <strong>' +
-            msgSefaz +
-            '</strong>.<br/>O DANFE é gerado automaticamente assim que a SEFAZ conclui a autorização do protocolo.'
-          : 'Nota fiscal registrada no ERP com identificador <strong>' +
-            invoiceNumProvedor +
-            '</strong>. Em ambiente de homologação, consulte a situação na Focus pelo painel do Financeiro.') +
-        '</p>' +
         (invoice
-          ? '<p style="font-size:12px;color:#94a3b8;margin-top:16px;">Fatura ' +
+          ? '<p style="font-size:13px;color:#64748b;margin:0 0 12px;">Fatura: <strong>' +
             invoice.getString('numero') +
-            ' &bull; Valor: R$ ' +
+            '</strong> &bull; Valor: R$ ' +
             (invoice.getFloat('valor') || 0).toFixed(2) +
             '</p>'
           : '') +
-        '<a href="javascript:window.close()" class="btn">Fechar Janela</a>' +
+        '<div class="alert-box">' +
+        '<p style="margin:0 0 8px;"><strong>Status no Provedor:</strong> ' +
+        (statusFocus || 'Registrado') +
+        '</p>' +
+        '<p style="margin:0;">' +
+        explicacao +
+        '</p>' +
+        (lastErrorDetail && lastHttpCode !== 200
+          ? '<p style="margin:8px 0 0;font-size:11px;color:#94a3b8;word-break:break-all;">Detalhe técnico: HTTP ' +
+            lastHttpCode +
+            ' - ' +
+            lastErrorDetail +
+            '</p>'
+          : '') +
+        '</div>' +
+        '<div style="margin-top:20px;">' +
+        '<a href="javascript:location.reload()" class="btn">Tentar Novamente</a>' +
+        '<a href="javascript:window.close()" class="btn btn-secondary">Fechar Janela</a>' +
+        '</div>' +
         '</div></body></html>',
     )
   } catch (err) {
@@ -323,72 +455,103 @@ routerAdd(
 
         const isServico =
           invoice.getString('tipo') === 'servico' || invoiceNumProvedor.indexOf('NFS') >= 0
-        const endpointPath = isServico
-          ? '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor)
-          : '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1'
 
+        const consultCandidates = isServico
+          ? ['/v2/nfse/' + encodeURIComponent(invoiceNumProvedor)]
+          : [
+              '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
+              '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
+              '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor),
+              '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor),
+            ]
+
+        let lastStatusCode = 0
         try {
-          const resFocus = $http.send({
-            url: baseUrl + endpointPath,
-            method: 'GET',
-            headers: {
-              Authorization: authHeader,
-              Accept: 'application/json',
-              'User-Agent': 'RD-Gestao-ERP/1.0 (Consulta NFe)',
-            },
-            timeout: 15,
-          })
+          for (let k = 0; k < consultCandidates.length; k++) {
+            const endpointPath = consultCandidates[k]
+            const resFocus = $http.send({
+              url: baseUrl + endpointPath,
+              method: 'GET',
+              headers: {
+                Authorization: authHeader,
+                Accept: 'application/json',
+                'User-Agent': 'RD-Gestao-ERP/1.0 (Consulta NFe)',
+              },
+              timeout: 15,
+            })
 
-          if (resFocus.statusCode === 200) {
-            try {
-              focusData = JSON.parse(resFocus.raw)
-            } catch (_) {
-              focusData = resFocus.json || {}
-            }
-
-            if (focusData) {
-              if (focusData.url_danfe) {
-                currentUrlProvedor = focusData.url_danfe
-                invoice.set('url_provedor', currentUrlProvedor)
-              } else if (focusData.url && focusData.url.indexOf('http') === 0) {
-                currentUrlProvedor = focusData.url
-                invoice.set('url_provedor', currentUrlProvedor)
-              } else if (focusData.caminho_danfe) {
-                currentUrlProvedor =
-                  '/backend/v1/fiscal/nfe/' + encodeURIComponent(invoiceNumProvedor) + '/danfe'
-                invoice.set('url_provedor', currentUrlProvedor)
+            lastStatusCode = resFocus.statusCode
+            if (resFocus.statusCode === 200) {
+              try {
+                focusData = JSON.parse(resFocus.raw)
+              } catch (_) {
+                focusData = resFocus.json || {}
               }
 
               if (
-                focusData.status === 'autorizado' ||
-                focusData.status === 'emitido' ||
-                focusData.status === 'aprovado'
+                focusData &&
+                (focusData.caminho_danfe || focusData.url_danfe || focusData.status)
               ) {
-                situacaoNota = 'Emitida'
-                consultaMensagem = 'Nota autorizada e ativa na SEFAZ/Prefeitura via Focus NFe.'
-              } else if (focusData.status === 'cancelado') {
-                situacaoNota = 'Cancelada'
-                consultaMensagem = 'Nota cancelada na SEFAZ/Prefeitura via Focus NFe.'
-              } else if (focusData.status === 'processando_autorizacao') {
-                situacaoNota = 'Emitida'
-                consultaMensagem = 'Nota em processamento de autorização na SEFAZ/Prefeitura.'
-              } else if (focusData.status === 'erro_autorizacao') {
-                consultaMensagem =
-                  'Rejeição na SEFAZ: ' +
-                  (focusData.mensagem_sefaz || focusData.erros || 'Erro de validação fiscal.')
-              } else {
-                consultaMensagem = 'Situação na Focus: ' + (focusData.status || 'Registrada')
+                break
               }
             }
-          } else if (resFocus.statusCode === 404) {
+          }
+
+          if (focusData) {
+            if (focusData.url_danfe) {
+              currentUrlProvedor = focusData.url_danfe
+              invoice.set('url_provedor', currentUrlProvedor)
+            } else if (focusData.caminho_danfe) {
+              // Garantir URL do DANFE via nosso proxy robusto ou link Focus
+              currentUrlProvedor =
+                '/backend/v1/fiscal/nfe/' + encodeURIComponent(invoiceNumProvedor) + '/danfe'
+              invoice.set('url_provedor', currentUrlProvedor)
+            } else if (focusData.url && focusData.url.indexOf('http') === 0) {
+              currentUrlProvedor = focusData.url
+              invoice.set('url_provedor', currentUrlProvedor)
+            }
+
+            if (
+              focusData.status === 'autorizado' ||
+              focusData.status === 'emitido' ||
+              focusData.status === 'aprovado'
+            ) {
+              situacaoNota = 'Emitida'
+              consultaMensagem =
+                'Nota autorizada e ativa na SEFAZ/Prefeitura via Focus NFe (' +
+                (isProducao ? 'Produção' : 'Homologação') +
+                ').'
+            } else if (focusData.status === 'cancelado') {
+              situacaoNota = 'Cancelada'
+              consultaMensagem = 'Nota cancelada na SEFAZ/Prefeitura via Focus NFe.'
+            } else if (focusData.status === 'processando_autorizacao') {
+              situacaoNota = 'Emitida'
+              consultaMensagem = 'Nota em processamento de autorização na SEFAZ/Prefeitura.'
+            } else if (focusData.status === 'erro_autorizacao') {
+              consultaMensagem =
+                'Rejeição na SEFAZ: ' +
+                (focusData.mensagem_sefaz || focusData.erros || 'Erro de validação fiscal.')
+            } else {
+              consultaMensagem = 'Situação na Focus: ' + (focusData.status || 'Registrada')
+            }
+          } else if (lastStatusCode === 404) {
             consultaMensagem =
-              'Nota registrada no ERP com número ' +
+              'Nota registrada no ERP com identificador ' +
               invoiceNumProvedor +
-              '. Aguardando transmissão ou emitida em modo de contingência/homologação.'
+              '. Não localizada na Focus NFe no ambiente de ' +
+              (isProducao ? 'Produção' : 'Homologação') +
+              '.'
+          } else if (lastStatusCode === 401 || lastStatusCode === 403) {
+            consultaMensagem =
+              'Token da Focus NFe recusado no ambiente de ' +
+              (isProducao ? 'Produção' : 'Homologação') +
+              ' (HTTP ' +
+              lastStatusCode +
+              ').'
           } else {
             consultaMensagem =
               'Consulta ao provedor retornou HTTP ' +
-              resFocus.statusCode +
+              lastStatusCode +
               '. Documento registrado no ERP.'
           }
         } catch (netErr) {

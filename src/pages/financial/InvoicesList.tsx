@@ -730,13 +730,16 @@ export default function InvoicesList() {
           )}
 
           <DialogFooter className="flex flex-col sm:flex-row gap-2">
-            {consultResult?.url_provedor && (
+            {consultResult?.numero_provedor && (
               <a
                 href={
-                  consultResult.url_provedor.startsWith('http')
+                  consultResult.url_provedor?.startsWith('http')
                     ? consultResult.url_provedor
                     : `${(import.meta.env.VITE_POCKETBASE_URL || '').replace(/\/$/, '')}${
-                        consultResult.url_provedor
+                        consultResult.url_provedor ||
+                        `/backend/v1/fiscal/nfe/${encodeURIComponent(
+                          consultResult.numero_provedor || consultResult.invoice.numero,
+                        )}/danfe`
                       }`
                 }
                 target="_blank"
