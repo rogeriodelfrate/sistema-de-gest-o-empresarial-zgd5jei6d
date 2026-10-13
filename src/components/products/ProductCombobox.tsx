@@ -110,7 +110,9 @@ export function ProductCombobox({
     }
   }, [isOpen])
 
-  // Ref para evitar duplo disparo entre onPointerDown/onMouseDown e onClick
+  // Ref para rastrear se houve arrasto/scroll durante o toque antes de selecionar
+  const pointerStartPosRef = useRef<{ x: number; y: number; time: number } | null>(null)
+  const isDraggingRef = useRef<boolean>(false)
   const lastSelectedAtRef = useRef<number>(0)
 
   // Fecha dropdown ao clicar fora (considera container e portal)
@@ -368,24 +370,34 @@ export function ProductCombobox({
                 <button
                   type="button"
                   onPointerDown={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    extraAction.onSelect()
-                    setIsOpen(false)
-                    if (autoClearOnSelect) setSearchFilter('')
+                    pointerStartPosRef.current = { x: e.clientX, y: e.clientY, time: Date.now() }
+                    isDraggingRef.current = false
                   }}
-                  onMouseDown={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
+                  onPointerMove={(e) => {
+                    if (pointerStartPosRef.current) {
+                      const dx = Math.abs(e.clientX - pointerStartPosRef.current.x)
+                      const dy = Math.abs(e.clientY - pointerStartPosRef.current.y)
+                      if (dx > 8 || dy > 8) {
+                        isDraggingRef.current = true
+                      }
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    pointerStartPosRef.current = null
+                    isDraggingRef.current = false
                   }}
                   onClick={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
+                    if (isDraggingRef.current) {
+                      isDraggingRef.current = false
+                      return
+                    }
                     extraAction.onSelect()
                     setIsOpen(false)
                     if (autoClearOnSelect) setSearchFilter('')
                   }}
-                  className="w-full text-left px-2.5 py-1.5 rounded flex items-center gap-2 text-xs font-semibold text-blue-900 bg-blue-50/70 hover:bg-blue-100 transition-colors"
+                  className="w-full text-left px-2.5 py-2.5 min-h-[38px] rounded flex items-center gap-2 text-xs font-semibold text-blue-900 bg-blue-50/70 hover:bg-blue-100 active:bg-blue-200 transition-colors touch-manipulation select-none"
                 >
                   <span>{extraAction.label}</span>
                 </button>
@@ -466,30 +478,43 @@ export function ProductCombobox({
                       role="option"
                       aria-selected={Boolean(isSelected)}
                       onPointerDown={(e) => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        lastSelectedAtRef.current = Date.now()
-                        handleSelect(p.id)
-                      }}
-                      onMouseDown={(e) => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        if (Date.now() - lastSelectedAtRef.current > 300) {
-                          lastSelectedAtRef.current = Date.now()
-                          handleSelect(p.id)
+                        pointerStartPosRef.current = {
+                          x: e.clientX,
+                          y: e.clientY,
+                          time: Date.now(),
                         }
+                        isDraggingRef.current = false
+                      }}
+                      onPointerMove={(e) => {
+                        if (pointerStartPosRef.current) {
+                          const dx = Math.abs(e.clientX - pointerStartPosRef.current.x)
+                          const dy = Math.abs(e.clientY - pointerStartPosRef.current.y)
+                          // Se moveu mais que 8 pixels, é um scroll/drag e NÃO um tap!
+                          if (dx > 8 || dy > 8) {
+                            isDraggingRef.current = true
+                          }
+                        }
+                      }}
+                      onPointerCancel={() => {
+                        pointerStartPosRef.current = null
+                        isDraggingRef.current = false
                       }}
                       onClick={(e) => {
                         e.preventDefault()
                         e.stopPropagation()
-                        // Fallback se pointerdown/mousedown não dispararam
-                        if (Date.now() - lastSelectedAtRef.current > 300) {
-                          lastSelectedAtRef.current = Date.now()
+                        // Se houve movimento (scroll/drag com o dedo no celular), NÃO seleciona!
+                        if (isDraggingRef.current) {
+                          isDraggingRef.current = false
+                          return
+                        }
+                        const now = Date.now()
+                        if (now - lastSelectedAtRef.current > 150) {
+                          lastSelectedAtRef.current = now
                           handleSelect(p.id)
                         }
                       }}
                       className={cn(
-                        'w-full text-left px-2.5 py-2 rounded flex items-center justify-between gap-3 hover:bg-teal-50/80 transition-colors group cursor-pointer',
+                        'w-full text-left px-2.5 py-2.5 min-h-[44px] rounded flex items-center justify-between gap-3 hover:bg-teal-50/80 active:bg-teal-100 transition-colors group cursor-pointer touch-manipulation select-none',
                         isSelected ? 'bg-teal-50 text-teal-950 font-medium' : 'text-slate-700',
                       )}
                     >
