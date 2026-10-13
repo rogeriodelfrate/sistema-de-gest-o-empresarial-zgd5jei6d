@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/AuthContext'
 import pb from '@/lib/pocketbase/client'
 import { EmployeeModel, EmployeeItemModel, EmployeeAtestadoModel, VehicleModel } from '@/types/erp'
+import { sortByNome } from '@/lib/sortUtils'
 
 // Sub-abas do DP
 import { DpDocumentosTab } from './DpDocumentosTab'
@@ -32,11 +33,7 @@ import { DpAdmissaoDemissaoTab } from './DpAdmissaoDemissaoTab'
 import { DpAcidentesTab } from './DpAcidentesTab'
 import { EmployeeManagementTab } from '@/components/dprh/EmployeeManagementTab'
 import { PartnerCompaniesTab } from '@/components/dprh/PartnerCompaniesTab'
-import {
-  listPartnerCompanies,
-  listPartnerEmployees,
-  listPartnerDocuments,
-} from '@/services/partnerService'
+import { listPartnerCompanies } from '@/services/partnerService'
 import {
   PartnerCompanyModel,
   PartnerEmployeeModel,
@@ -139,14 +136,25 @@ export default function DpRhPage() {
 
   const loadPartnerData = async () => {
     try {
-      const [comps, emps, docs] = await Promise.all([
-        listPartnerCompanies().catch(() => [] as PartnerCompanyModel[]),
-        listPartnerEmployees({}).catch(() => [] as PartnerEmployeeModel[]),
-        listPartnerDocuments({}).catch(() => [] as PartnerDocumentModel[]),
+      const companies = await listPartnerCompanies().catch(() => [] as PartnerCompanyModel[])
+      setPartnerCompanies(companies)
+
+      const [allEmps, allDocs] = await Promise.all([
+        pb
+          .collection('partner_employees')
+          .getFullList<PartnerEmployeeModel>({ sort: 'nome_completo', requestKey: null })
+          .catch(() => [] as PartnerEmployeeModel[]),
+        pb
+          .collection('partner_documents')
+          .getFullList<PartnerDocumentModel>({
+            sort: '-created',
+            expand: 'colaborador,empresa',
+            requestKey: null,
+          })
+          .catch(() => [] as PartnerDocumentModel[]),
       ])
-      setPartnerCompanies(comps)
-      setPartnerEmployees(emps)
-      setPartnerDocuments(docs)
+      setPartnerEmployees(sortByNome(allEmps, (e) => e.nome_completo))
+      setPartnerDocuments(allDocs)
     } catch (err) {
       console.error('Erro ao carregar dados de parceiras no DP/RH:', err)
     }
