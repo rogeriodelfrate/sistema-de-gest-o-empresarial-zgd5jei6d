@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-203',
+    version: 'v0.0.203',
+    title:
+      'Frota: Rodízio SP Corrigido, Propriedade do Veículo no Cadastro e Bloqueio de Frota ao Técnico Contratado',
+    conclusion:
+      'Fechamento da v0.0.203: 1) Correção de qualidade em rodizioSp.ts — eliminada a expressão condicional constante (no-constant-condition) no vértice da Marginal Pinheiros/Tietê (Cebolinha), restaurada a longitude -46.702 e revisado o polígono do Centro Expandido com verificação funcional point-in-polygon (scripts/verify-rodizio.mjs executada no prebuild); 2) Cadastro de Veículos com campos existentes no banco expostos no formulário — seletor "Propriedade do Veículo" (Próprio/Particular/Alugado/Leasing, padrão Próprio), campo "Funcionário/Técnico vinculado" com lista em ordem alfabética pt-BR (bug do valor "none" resolvido: relation gravada como null), nota informativa quando Particular (isento de apólice de seguro, sem alerta no e-mail diário, mantendo diário de bordo, abastecimento e km) e badges de propriedade na listagem de veículos; 3) Bloqueio do técnico Contratado ao módulo Frota — item "Veículos / Frota" oculto do menu lateral e do drawer mobile, rota /frota bloqueada em ProtectedRoute com redirecionamento silencioso para a primeira área permitida e rota /frota nunca sugerida em getFirstAllowedPath, prevalecendo sobre a matriz de permissões (frota:consultar = true não abre o módulo); 4) Sincronização integral do PWA v0.0.203 (version.json, sw.js, sw-0.0.203.js, index.html com auto-cura e cache-busting, pwa-register.ts e deliveryConclusions).',
+    date: '2026-10-14',
+    category: 'Frota & Permissões',
+  },
+  {
     id: 'v0-0-200',
     version: 'v0.0.200',
     title:
@@ -905,4 +915,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.200'
+export const CURRENT_BUILD_VERSION = 'v0.0.203'

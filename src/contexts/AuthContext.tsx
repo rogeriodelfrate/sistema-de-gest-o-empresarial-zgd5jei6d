@@ -1337,7 +1337,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       !!permissionsMatrix?.frota?.incluir)
 
   // Retorna a primeira rota navegável permitida para o usuário (redirecionamento da raiz '/')
+  // Regra prioritária: técnico Contratado NÃO acessa Frota — a rota /frota nunca é sugerida
+  // para esse perfil, mesmo que a matriz de permissões tenha frota:consultar = true.
   const getFirstAllowedPath = (): string => {
+    const frotaBloqueada = isContratado || isTecnicoContratado
     if (hasPermission('dashboard', 'consultar')) return '/dashboard'
     if (hasPermission('ordens_servico', 'consultar')) return '/ordens-servico'
     if (hasPermission('clientes', 'consultar')) return '/clientes'
@@ -1347,7 +1350,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (hasPermission('produtos', 'consultar')) return '/produtos-servicos'
     if (hasPermission('fornecedores', 'consultar')) return '/fornecedores'
     if (hasPermission('estoque', 'consultar')) return '/estoque'
-    if (hasPermission('frota', 'consultar')) return '/frota'
+    if (!frotaBloqueada && hasPermission('frota', 'consultar')) return '/frota'
     if (hasPermission('dprh', 'consultar')) return '/dp-rh'
     if (hasPermission('financeiro', 'consultar')) return '/financeiro'
     if (hasPermission('fiscal', 'consultar')) return '/fiscal'

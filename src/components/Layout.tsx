@@ -120,7 +120,8 @@ const navItems: NavItem[] = [
 ]
 
 export default function Layout() {
-  const { user, role, nivelAcesso, logout, hasPermission } = useAuth()
+  const { user, role, nivelAcesso, logout, hasPermission, isContratado, isTecnicoContratado } =
+    useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const {
@@ -237,11 +238,17 @@ export default function Layout() {
 
   const userInitials = (user?.name || user?.email || 'U').slice(0, 2).toUpperCase()
 
-  // Item d: menu 'Frota' oculto para técnico Contratado (regra prioritária: hasPermission já bloqueia,
-  // mas reforçamos aqui por segurança visual — Admin/Gestor não são afetados)
-  const visibleNavItems = navItems.filter(
-    (item) => !(item.module === 'frota' && !hasPermission('frota', 'consultar')),
-  )
+  // Item d: menu 'Frota' oculto para técnico Contratado (regra prioritária sobre a matriz de
+  // permissões: mesmo que frota:consultar = true, o vínculo "Contratado" prevalece e esconde o
+  // módulo — Admin/Gestor/Coordenador/Supervisor não são afetados por esta regra).
+  const bloquearFrotaContratado = isContratado || isTecnicoContratado
+  const visibleNavItems = navItems.filter((item) => {
+    if (item.module === 'frota') {
+      if (bloquearFrotaContratado) return false
+      if (!hasPermission('frota', 'consultar')) return false
+    }
+    return true
+  })
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">

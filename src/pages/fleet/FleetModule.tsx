@@ -160,7 +160,8 @@ export default function FleetModule() {
       setTimeline(tRes)
       setActiveSession(sRes)
       setConsumptionStats(statsRes)
-      setEmployees(empRes)
+      // Ordenação alfabética pt-BR (acentos/pontuação corretos) para o seletor de funcionários
+      setEmployees(sortByNome(empRes))
 
       if (vRes.length > 0 && !expenseForm.veiculo) {
         setExpenseForm((prev) => ({ ...prev, veiculo: vRes[0].id }))
@@ -855,6 +856,33 @@ export default function FleetModule() {
                             >
                               {v.status}
                             </Badge>
+                            {v.categoria_propriedade === 'Particular' && (
+                              <Badge
+                                variant="outline"
+                                className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] font-semibold px-1.5 py-0"
+                                title="Veículo particular: isento de controle de apólice de seguro"
+                              >
+                                Particular
+                              </Badge>
+                            )}
+                            {v.categoria_propriedade === 'Alugado' && (
+                              <Badge
+                                variant="outline"
+                                className="border-violet-300 bg-violet-50 text-violet-800 text-[10px] font-semibold px-1.5 py-0"
+                                title="Veículo alugado / locado"
+                              >
+                                Alugado
+                              </Badge>
+                            )}
+                            {v.categoria_propriedade === 'Leasing' && (
+                              <Badge
+                                variant="outline"
+                                className="border-teal-300 bg-teal-50 text-teal-800 text-[10px] font-semibold px-1.5 py-0"
+                                title="Veículo em leasing"
+                              >
+                                Leasing
+                              </Badge>
+                            )}
                             {v.status === 'Em Uso' && (
                               <span className="text-[10px] text-slate-500 font-medium">
                                 {v.usuario_em_uso === user?.id
@@ -1223,7 +1251,7 @@ export default function FleetModule() {
               {vehicleForm.categoria_propriedade === 'Particular' && (
                 <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
                   <Info className="h-4 w-4 text-slate-500" />
-                  Sem controle de seguro (veículo particular)
+                  Sem controle de seguro (veículo particular isento de apólice)
                 </div>
               )}
               <div className="flex items-center justify-between">

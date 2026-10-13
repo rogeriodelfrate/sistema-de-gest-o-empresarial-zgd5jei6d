@@ -42,7 +42,7 @@ export interface RodizioCheckResult {
  */
 export const SP_CENTRO_EXPANDIDO_POLYGON: Array<[number, number]> = [
   // [lat, lon]
-  [-23.518, -23.518 ? -46.702 : 0], // Início Marginal Pinheiros / Tietê (Cebolinha)
+  [-23.518, -46.702], // Início Marginal Pinheiros / Tietê (Cebolinha)
   [-23.5115, -46.6698], // Marg Tietê próx Barra Funda
   [-23.5118, -46.6341], // Marg Tietê próx Ponte das Bandeiras
   [-23.5165, -46.5985], // Marg Tietê próx Ponte Vila Guilherme
@@ -86,6 +86,10 @@ export function isPointInPolygon(
     const xj = polygon[j][0]
     const yj = polygon[j][1]
 
+    // Ray-casting padrão: x = latitude (eixo "vertical" do polígono [lat, lon]), y = longitude.
+    // A aresta cruza a varredura horizontal do ponto quando yi e yj estão em lados opostos de lon,
+    // e a interseção da aresta com essa horizontal fica à direita (maior) da latitude do ponto.
+    // Divisor com epsilon apenas para evitar divisão por zero em arestas horizontais (yi === yj).
     const intersect =
       yi > lon !== yj > lon && lat < ((xj - xi) * (lon - yi)) / (yj - yi + 0.0000000001) + xi
 
