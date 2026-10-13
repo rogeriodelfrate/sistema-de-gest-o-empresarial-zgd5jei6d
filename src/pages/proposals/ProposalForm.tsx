@@ -81,6 +81,7 @@ import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
+import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 import { sortByNome } from '@/lib/sortUtils'
 import { CompanyTipoOperacao } from '@/types/erp'
 
@@ -1460,18 +1461,13 @@ export default function ProposalForm() {
                 <Label className="text-xs font-semibold text-slate-700">
                   Cliente Destinatário *
                 </Label>
-                <Select value={formData.cliente} onValueChange={handleClientChange}>
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Selecione o cliente..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {customers.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.nome_razao} {c.documento ? `(${c.documento})` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <CustomerCombobox
+                  customers={customers}
+                  value={formData.cliente}
+                  onChange={handleClientChange}
+                  placeholder="Selecione o cliente (busque por nome fantasia, razão ou CNPJ)..."
+                  required
+                />
               </div>
 
               {/* AOS CUIDADOS DE */}

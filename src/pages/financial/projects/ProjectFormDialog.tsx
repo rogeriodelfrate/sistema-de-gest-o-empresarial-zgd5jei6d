@@ -23,6 +23,7 @@ import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { Building2, Loader2, Calendar, DollarSign, UserCheck, FileText, Wrench } from 'lucide-react'
+import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 
 interface ProjectFormDialogProps {
   open: boolean
@@ -254,18 +255,13 @@ export function ProjectFormDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="font-semibold text-slate-700">Cliente</label>
-              <select
+              <CustomerCombobox
+                customers={customers}
                 value={cliente}
-                onChange={(e) => setCliente(e.target.value)}
-                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
-              >
-                <option value="">Selecione o Cliente (opcional)...</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nome_razao} {c.documento ? `(${c.documento})` : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={setCliente}
+                placeholder="Selecione o Cliente (opcional)..."
+                clearLabel="Nenhum cliente"
+              />
             </div>
 
             <div className="space-y-1">

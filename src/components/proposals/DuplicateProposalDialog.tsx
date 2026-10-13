@@ -16,16 +16,9 @@ import {
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Copy, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
-import { sortByNome } from '@/lib/sortUtils'
+import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 
 interface DuplicateProposalDialogProps {
   open: boolean
@@ -131,10 +124,6 @@ export function DuplicateProposalDialog({
     }
   }
 
-  const sortedCustomers = React.useMemo(
-    () => sortByNome(customers, (c) => c.nome_razao),
-    [customers],
-  )
   const currentCustomer = customers.find((c) => c.id === proposal?.cliente)
   const isSameCustomer = selectedCustomerId === proposal?.cliente
 
@@ -181,18 +170,13 @@ export function DuplicateProposalDialog({
                 <span className="text-[10px] text-amber-700 font-medium">(Cliente alterado)</span>
               )}
             </div>
-            <Select value={selectedCustomerId} onValueChange={setSelectedCustomerId}>
-              <SelectTrigger className="h-9 text-xs">
-                <SelectValue placeholder="Selecione o cliente..." />
-              </SelectTrigger>
-              <SelectContent className="max-h-60">
-                {sortedCustomers.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.nome_razao} {c.documento ? `(${c.documento})` : ''}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <CustomerCombobox
+              customers={customers}
+              value={selectedCustomerId}
+              onChange={setSelectedCustomerId}
+              placeholder="Selecione o cliente (busque por nome fantasia, razão ou CNPJ)..."
+              required
+            />
             <p className="text-[10px] text-slate-500">
               Você pode manter o mesmo cliente ou selecionar outro para a nova proposta.
             </p>

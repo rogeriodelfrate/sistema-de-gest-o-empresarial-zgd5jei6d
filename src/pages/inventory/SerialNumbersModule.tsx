@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import { Plus, QrCode, Search, ShieldCheck, MapPin, Edit2, Trash2 } from 'lucide-react'
+import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 
 export default function SerialNumbersModule() {
   const [serials, setSerials] = useState<SerialNumberModel[]>([])
@@ -350,24 +351,13 @@ export default function SerialNumbersModule() {
 
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-slate-700">Cliente Instalado</Label>
-              <Select
-                value={formData.cliente || 'none'}
-                onValueChange={(val) =>
-                  setFormData({ ...formData, cliente: val === 'none' ? '' : val })
-                }
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Selecione o cliente (ou estoque)..." />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Em Estoque da Empresa</SelectItem>
-                  {customers.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.nome_razao}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <CustomerCombobox
+                customers={customers}
+                value={formData.cliente}
+                onChange={(val) => setFormData({ ...formData, cliente: val })}
+                placeholder="Selecione o cliente (ou deixe vazio para Estoque)..."
+                clearLabel="Em Estoque da Empresa (sem cliente)"
+              />
             </div>
 
             <div className="space-y-1">

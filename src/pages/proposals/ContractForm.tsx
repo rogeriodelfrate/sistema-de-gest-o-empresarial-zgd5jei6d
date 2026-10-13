@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import { ArrowLeft, Save, Loader2, Zap, Calculator, PieChart } from 'lucide-react'
+import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 
 export default function ContractForm() {
   const { id } = useParams<{ id: string }>()
@@ -234,21 +235,13 @@ export default function ContractForm() {
 
             <div className="md:col-span-2 space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Cliente *</Label>
-              <Select
+              <CustomerCombobox
+                customers={customers}
                 value={formData.cliente}
-                onValueChange={(val) => setFormData({ ...formData, cliente: val })}
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Selecione o cliente..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {customers.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.nome_razao}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onChange={(val) => setFormData({ ...formData, cliente: val })}
+                placeholder="Selecione o cliente (busque por nome fantasia, razão ou CNPJ)..."
+                required
+              />
             </div>
 
             <div className="space-y-1.5">

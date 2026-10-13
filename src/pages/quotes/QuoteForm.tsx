@@ -40,6 +40,7 @@ import {
 } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
+import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 
 interface FormItem {
   id?: string
@@ -547,18 +548,13 @@ export default function QuoteForm() {
             <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               <div className="sm:col-span-2 space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">Cliente *</Label>
-                <Select value={clienteId} onValueChange={(val) => setClienteId(val)}>
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Selecione o cliente..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {customers.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.nome_razao} {c.documento ? `(${c.documento})` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <CustomerCombobox
+                  customers={customers}
+                  value={clienteId}
+                  onChange={(val) => setClienteId(val)}
+                  placeholder="Selecione o cliente (busque por nome fantasia, razão ou CNPJ)..."
+                  required
+                />
                 {selectedCustomer && (
                   <span className="text-[11px] text-teal-700 block">
                     {selectedCustomer.cidade

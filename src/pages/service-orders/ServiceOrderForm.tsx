@@ -84,6 +84,7 @@ import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptur
 import SignatureCanvasModal from '@/components/service-orders/SignatureCanvasModal'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
+import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 import { getTechnicianLocation, getCentralStockLocation } from '@/services/stockLocationService'
 import { registerLaborCostFromCompletedServiceOrder } from '@/services/projectCostService'
 import {
@@ -1674,26 +1675,18 @@ export default function ServiceOrderForm() {
 
             <div className="md:col-span-2 space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Cliente *</Label>
-              <Select
+              <CustomerCombobox
+                customers={customers}
                 value={cliente}
-                onValueChange={(val) => {
+                onChange={(val) => {
                   setCliente(val)
                   // Ao trocar de cliente, limpa imediatamente o endereço de execução anterior
                   // para evitar que um id órfão permaneça no estado e quebre o salvamento
                   setEnderecoExecucao('')
                 }}
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Selecione o cliente atendido..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {customers.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.nome_razao}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                placeholder="Selecione o cliente (busque por nome fantasia, razão ou CNPJ)..."
+                required
+              />
             </div>
 
             {/* Seletor de Unidade / Local de Execução da OS (visível apenas quando há mais de 1 endereço cadastrado) */}
@@ -3203,29 +3196,20 @@ export default function ServiceOrderForm() {
             {motivoPausaSelecionado === 'Atendimento Emergencial' && (
               <div className="space-y-3 p-3 bg-amber-50/60 rounded-md border border-amber-200">
                 <div className="space-y-1">
-                  <Label className="text-slate-800 font-semibold">
-                    Cliente a ser atendido (Cadastrado)
+                  <Label className="text-slate-700 font-medium text-[11px]">
+                    Cliente Cadastrado:
                   </Label>
-                  <Select
+                  <CustomerCombobox
+                    customers={customers}
                     value={pausaClienteCadastradoId}
-                    onValueChange={(val) => {
+                    onChange={(val) => {
                       setPausaClienteCadastradoId(val)
-                      setPausaClienteNaoCadastrado('')
+                      if (val) setPausaClienteNaoCadastrado('')
                     }}
-                  >
-                    <SelectTrigger className="h-9 text-xs bg-white">
-                      <SelectValue placeholder="Selecione na lista de clientes cadastrados..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {customers.map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {c.nome_razao}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    placeholder="Selecione na lista de clientes cadastrados..."
+                    clearLabel="Limpar seleção de cliente"
+                  />
                 </div>
-
                 <div className="space-y-1">
                   <Label className="text-slate-700 font-medium text-[11px]">
                     Ou digite o nome caso o cliente não seja cadastrado:
