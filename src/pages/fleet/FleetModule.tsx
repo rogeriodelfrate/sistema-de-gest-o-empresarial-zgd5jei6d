@@ -62,6 +62,9 @@ import { formatDateTime } from '@/lib/formatters'
 import VehicleUsageLogDialog from '@/components/fleet/VehicleUsageLogDialog'
 import VehicleRefuelingDialog from '@/components/fleet/VehicleRefuelingDialog'
 import VehicleTimelineView from '@/components/fleet/VehicleTimelineView'
+import RodizioEntryAlertModal from '@/components/fleet/RodizioEntryAlertModal'
+import { useRodizioMonitor } from '@/hooks/use-rodizio-monitor'
+import { registerRodizioCienciaOnLog } from '@/services/rodizioCienciaService'
 
 export default function FleetModule() {
   const { user, role, isAdmin, isGestor, hasRole } = useAuth()
@@ -84,6 +87,40 @@ export default function FleetModule() {
   const [usageDialogOpen, setUsageDialogOpen] = useState(false)
   const [usageDialogType, setUsageDialogType] = useState<VehicleUsageLogType>('Início de Trajeto')
   const [targetVehicleId, setTargetVehicleId] = useState<string>('')
+
+  // ITEM 3: Monitoramento periódico de rodízio SP enquanto houver apontamento de trajeto
+  // em curso (Início até Fim de Trajeto, atravessando múltiplas pernas). O hook checa
+  // coordenadas a cada ~50s, dispara apenas na transição fora → dentro e degrada
+  // silenciosamente sem GPS. Rearma por sessionKey (nova perna = novo sessionKey).
+  const rodizioMonitor = useRodizioMonitor({
+    enabled: Boolean(activeSession),
+    placa: activeSession?.vehicle?.placa,
+    sessionKey: activeSession?.originLogId || '',
+    logId: activeSession?.originLogId || '',
+  })
+  const [cienciaMonitorRegistrando, setCienciaMonitorRegistrando] = useState(false)
+
+  const handleConfirmRodizioMonitor = async (logId: string) => {
+    if (!logId) return
+    setCienciaMonitorRegistrando(true)
+    try {
+      await registerRodizioCienciaOnLog({ logId, origem: 'monitoramento' })
+      toast({
+        title: 'Ciência registrada no apontamento',
+        description: 'Ciência de rodízio (monitoramento) gravada no trajeto em curso.',
+      })
+    } catch (err) {
+      console.warn('Erro ao registrar ciência de rodízio (monitoramento):', err)
+      toast({
+        title: 'Não foi possível registrar a ciência',
+        description: 'Verifique sua conexão e tente novamente.',
+        variant: 'destructive',
+      })
+      throw err
+    } finally {
+      setCienciaMonitorRegistrando(false)
+    }
+  }
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
 
   // Modal de Abastecimento
@@ -180,12 +217,20 @@ export default function FleetModule() {
   }, [user?.id])
 
   // Abertura rápida do formulário de Trajeto para o funcionário
+  // (ITEM 2: a chegada NÃO encerra a jornada — após 'Registrar Chegada' o botão Iniciar
+  // permanece habilitado para abrir uma NOVA perna/destino no mesmo dia de trabalho.
+  // O encerramento continua sendo a ação explícita separada 'Fim de Trajeto'.)
   const handleOpenUsageDialog = (tipo: VehicleUsageLogType, vehicleId?: string) => {
-    // Se o usuário já tiver trajeto ativo e tentar Iniciar outro, orienta amigavelmente
-    if (tipo === 'Início de Trajeto' && activeSession) {
+    // Se o usuário já tiver trajeto ativo e tentar Iniciar um veículo DIFERENTE, orienta amigavelmente
+    if (
+      tipo === 'Início de Trajeto' &&
+      activeSession &&
+      vehicleId &&
+      vehicleId !== activeSession.vehicle.id
+    ) {
       toast({
         title: 'Trajeto em andamento',
-        description: `Você já está com o veículo ${activeSession.vehicle.placa} em uso. Finalize o trajeto atual antes de iniciar outro.`,
+        description: `Você já está com o veículo ${activeSession.vehicle.placa} em uso. Para registrar novo destino do mesmo veículo, use "Iniciar" (nova perna) ou "Finalizar Trajeto" para encerrar o dia.`,
         variant: 'destructive',
       })
       return
@@ -459,6 +504,12 @@ export default function FleetModule() {
                 </span>
               </div>
             </div>
+            <p className="text-[10px] text-emerald-100/80 flex items-center gap-1.5">
+              <Info className="h-3 w-3 shrink-0" />
+              Registrar uma chegada <strong>não encerra</strong> o trajeto: use "Iniciar Nova Perna"
+              para seguir para outro destino (cada perna tem partida/chegada e Km próprios). O
+              encerramento do dia continua sendo a ação "Finalizar Trajeto".
+            </p>
 
             {/* Ações Rápidas Diretas para a Sessão Ativa (sem re-pergunta do veículo) */}
             <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -513,27 +564,34 @@ export default function FleetModule() {
 
           {/* 4 Botões Principais de Ação — Grandes e Fáceis de tocar no celular */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 pt-1">
-            {/* 1. Iniciar Trajeto */}
+            {/* 1. Iniciar Trajeto / Nova Perna
+                ITEM 2: a jornada NÃO termina na chegada — com sessão ativa o botão segue
+                habilitado para registrar uma NOVA perna (novo destino) no mesmo dia de trabalho.
+                O encerramento continua sendo a ação explícita separada "Finalizar Trajeto". */}
             <Button
               type="button"
-              disabled={Boolean(activeSession)}
-              onClick={() => handleOpenUsageDialog('Início de Trajeto')}
+              onClick={() =>
+                handleOpenUsageDialog(
+                  'Início de Trajeto',
+                  activeSession ? activeSession.vehicle.id : undefined,
+                )
+              }
               className={`h-auto py-3 px-3 sm:px-4 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95 ${
                 activeSession
-                  ? 'bg-slate-800/80 text-slate-400 border border-slate-700 cursor-not-allowed opacity-75'
+                  ? 'bg-indigo-600 hover:bg-indigo-500 ring-2 ring-white/20'
                   : 'bg-blue-600 hover:bg-blue-500'
               }`}
             >
-              <div
-                className={`p-2 rounded-lg ${
-                  activeSession ? 'bg-white/5 text-slate-400' : 'bg-white/20 text-white'
-                }`}
-              >
+              <div className="p-2 rounded-lg bg-white/20 text-white">
                 <Play className="h-5 w-5 fill-white" />
               </div>
-              <span className="text-xs sm:text-sm font-bold leading-tight">Iniciar Trajeto</span>
+              <span className="text-xs sm:text-sm font-bold leading-tight">
+                {activeSession ? 'Iniciar Nova Perna' : 'Iniciar Trajeto'}
+              </span>
               <span className="text-[10px] text-blue-100 font-normal leading-tight hidden sm:block">
-                {activeSession ? 'Trajeto já ativo' : 'Km inicial + avarias'}
+                {activeSession
+                  ? `Novo destino (${activeSession.vehicle.placa})`
+                  : 'Km inicial + avarias'}
               </span>
             </Button>
 
@@ -1517,6 +1575,17 @@ export default function FleetModule() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* ITEM 3: Pop-up "ENTRANDO EM ÁREA DE RODÍZIO" — ciência obrigatória do apontamento
+          em curso, registrada com origem 'monitoramento'. Sem re-disparo para o mesmo
+          evento de entrada (garantido pelo hook via sessionKey). */}
+      {rodizioMonitor.alert && (
+        <RodizioEntryAlertModal
+          alert={rodizioMonitor.alert}
+          onConfirm={handleConfirmRodizioMonitor}
+          onClearAlert={() => rodizioMonitor.clearAlert()}
+        />
+      )}
     </div>
   )
 }

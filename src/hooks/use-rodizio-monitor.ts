@@ -22,6 +22,10 @@ export interface RodizioEntryAlert {
   dayOfWeekName: string
   detectedAt: string
   explanation: string
+  /** Apontamento (vehicle_usage_logs) em curso no momento da detecção */
+  logId?: string
+  /** Erro opcional ao registrar a ciência (exibido no modal) */
+  registrationError?: string
 }
 
 export interface UseRodizioMonitorReturn {
@@ -41,8 +45,10 @@ export function useRodizioMonitor(params: {
   placa?: string
   sessionKey?: string
   intervalMs?: number
+  /** Id do apontamento (log) em curso — anexado ao alerta para registrar a ciência */
+  logId?: string
 }): UseRodizioMonitorReturn {
-  const { enabled, placa, sessionKey = '', intervalMs = INTERVALO_PADRAO_MS } = params
+  const { enabled, placa, sessionKey = '', intervalMs = INTERVALO_PADRAO_MS, logId } = params
 
   const [monitoring, setMonitoring] = useState(false)
   const [gpsIndisponivel, setGpsIndisponivel] = useState(false)
@@ -118,6 +124,7 @@ export function useRodizioMonitor(params: {
             dayOfWeekName: result.dayOfWeekName,
             detectedAt: new Date().toISOString(),
             explanation: result.ruleExplanation,
+            logId,
           })
         }
       } catch {

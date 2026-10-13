@@ -52,6 +52,7 @@ import {
   captureCurrentCoordinates,
   calculateHaversineDistance,
   formatDistance,
+  geocodeAddress,
   GeoLocationResult,
   KnownLocation,
   fetchAllKnownLocations,
@@ -110,6 +111,17 @@ export default function VehicleUsageLogDialog({
   // Estados para item b: Rodízio SP
   const [rodizioResult, setRodizioResult] = useState<RodizioCheckResult | null>(null)
   const [cienciaRodizio, setCienciaRodizio] = useState<boolean>(false)
+
+  // Estados ITEM 1: Aviso de Rodízio SP pelo DESTINO do apontamento
+  const [destinoRodizioResult, setDestinoRodizioResult] = useState<RodizioCheckResult | null>(null)
+  const [destinoRodizioFonte, setDestinoRodizioFonte] = useState<
+    'cadastrado' | 'geocodificado' | null
+  >(null)
+  const [destinoGeocodeFalhou, setDestinoGeocodeFalhou] = useState<boolean>(false)
+  const [destinoManualDentroRodizio, setDestinoManualDentroRodizio] = useState<boolean>(false)
+  const [destinoCienciaRodizio, setDestinoCienciaRodizio] = useState<boolean>(false)
+  const [avaliandoDestinoRodizio, setAvaliandoDestinoRodizio] = useState<boolean>(false)
+  const destinoRodizioSeqRef = useRef(0)
 
   // Ordenação alfabética pt-BR defensiva usando marca_modelo e placa com fallback seguro
   const sortedVehicles = React.useMemo(
@@ -209,9 +221,17 @@ export default function VehicleUsageLogDialog({
       setLastStopRecord(null)
       setRodizioResult(null)
       setCienciaRodizio(false)
+      setDestinoRodizioResult(null)
+      setDestinoRodizioFonte(null)
+      setDestinoGeocodeFalhou(false)
+      setDestinoManualDentroRodizio(false)
+      setDestinoCienciaRodizio(false)
 
       if (initialVehicle) {
         fetchLastKm(initialVehicle)
+      }
+      if (initialVehicle && activeSession && initialVehicle === activeSession.vehicle.id) {
+        evaluateLocationAndRodizio(initialVehicle, defaultType, null)
       }
 
       // Captura o GPS silenciosamente em background para dar feedback visual imediato ao técnico
@@ -309,7 +329,15 @@ export default function VehicleUsageLogDialog({
             setIsKmManualRequired(false)
             setKmManualMotivo('')
           }
-        } else {
+        } else if (lastStop && currentGeo?.withoutGeo) {
+          // ITEM 2 (nova perna): sem GPS no momento da abertura, exige a digitação manual do KM
+          // sempre que a nova partida não puder ser confirmada no mesmo local da última chegada.
+          setIsKmManualRequired(true)
+          setKmManualMotivo(
+            'Nova partida sem confirmação de GPS: informe o Km real do painel do veículo (deve ser >= última chegada).',
+          )
+          setKm('')
+        } else if (lastStop) {
           // Coordenadas indisponíveis no registro anterior ou no atual:
           // Se não há GPS da última parada para conferir, mantém fluxo seguro
           setIsKmManualRequired(false)
@@ -328,6 +356,71 @@ export default function VehicleUsageLogDialog({
       setLastStopRecord(null)
     }
   }
+
+  // ITEM 1: Avalia o DESTINO do apontamento na área de rodízio SP (dia/horário da placa).
+  // - Destino cadastrado (cliente/unidade/fornecedor/sede/residência): usa as coordenadas já conhecidas.
+  // - Endereço livre: geocodifica via geocodeAddress; se falhar, oferece confirmação manual (origem 'destino_manual').
+  useEffect(() => {
+    if (!open) return
+    const seq = ++destinoRodizioSeqRef.current
+
+    const run = async () => {
+      setAvaliandoDestinoRodizio(true)
+      setDestinoRodizioResult(null)
+      setDestinoRodizioFonte(null)
+      setDestinoGeocodeFalhou(false)
+      setDestinoManualDentroRodizio(false)
+      setDestinoCienciaRodizio(false)
+      try {
+        const placa = vehicles.find((v) => v.id === veiculoId)?.placa
+        if (selectedLocationKey && selectedLocationKey !== 'outro') {
+          const loc = knownLocations.find((l) => l.id === selectedLocationKey)
+          if (loc && typeof loc.latitude === 'number' && typeof loc.longitude === 'number') {
+            if (seq !== destinoRodizioSeqRef.current) return
+            setDestinoRodizioFonte('cadastrado')
+            setDestinoRodizioResult(
+              checkRodizioSp({
+                placa,
+                latitude: loc.latitude,
+                longitude: loc.longitude,
+                date: new Date(),
+              }),
+            )
+          }
+        } else if (destinoTextoLivre.trim().length >= 8) {
+          const geo = await geocodeAddress({
+            logradouro: destinoTextoLivre.trim(),
+            cidade: 'São Paulo',
+            uf: 'SP',
+          })
+          if (seq !== destinoRodizioSeqRef.current) return
+          if (geo) {
+            setDestinoRodizioFonte('geocodificado')
+            setDestinoRodizioResult(
+              checkRodizioSp({
+                placa,
+                latitude: geo.latitude,
+                longitude: geo.longitude,
+                date: new Date(),
+              }),
+            )
+          } else {
+            // Falha na geocodificação: permite confirmação manual pelo usuário
+            setDestinoGeocodeFalhou(true)
+          }
+        }
+      } catch (err) {
+        console.warn('Erro ao avaliar rodízio no destino:', err)
+        if (seq === destinoRodizioSeqRef.current) setDestinoGeocodeFalhou(true)
+      } finally {
+        if (seq === destinoRodizioSeqRef.current) setAvaliandoDestinoRodizio(false)
+      }
+    }
+
+    // Endereço livre: aguarda pequena pausa de digitação antes de geocodificar
+    const timer = window.setTimeout(run, selectedLocationKey === 'outro' ? 900 : 0)
+    return () => window.clearTimeout(timer)
+  }, [open, selectedLocationKey, destinoTextoLivre, veiculoId, vehicles, knownLocations])
 
   const handleVehicleChange = (vId: string) => {
     setVeiculoId(vId)
@@ -384,11 +477,16 @@ export default function VehicleUsageLogDialog({
       return
     }
 
-    // Regra 1: Se o usuário já tem um trajeto ativo e está tentando iniciar OUTRO trajeto
-    if (tipoRegistro === 'Início de Trajeto' && activeSession) {
+    // Regra 1 (ITEM 2): Iniciar com sessão ativa é permitido NO MESMO veículo (nova perna de
+    // um dia de trabalho com múltiplos destinos). Só bloqueia se for um veículo diferente.
+    if (
+      tipoRegistro === 'Início de Trajeto' &&
+      activeSession &&
+      veiculoId !== activeSession.vehicle.id
+    ) {
       toast({
         title: 'Você já possui um trajeto em andamento',
-        description: `Finalize o trajeto atual com o veículo ${activeSession.vehicle.placa} antes de iniciar outro.`,
+        description: `Finalize o trajeto atual com o veículo ${activeSession.vehicle.placa} antes de iniciar outro veículo. Para novo destino no mesmo veículo, a nova perna é permitida.`,
         variant: 'destructive',
       })
       return
@@ -434,6 +532,17 @@ export default function VehicleUsageLogDialog({
         title: 'Ciência de Rodízio Obrigatória',
         description:
           'O veículo está dentro do Centro Expandido de SP no horário de restrição da placa. Confirme a ciência das regras de rodízio para prosseguir.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    // Validação ITEM 1: Se o DESTINO está dentro da área de rodízio no dia/horário da placa, ciência é OBRIGATÓRIA
+    if (destinoRodizioResult?.isRodizioActiveForVehicle && !destinoCienciaRodizio) {
+      toast({
+        title: 'Ciência de Rodízio Obrigatória (Destino)',
+        description:
+          'O DESTINO deste apontamento está dentro do Centro Expandido de SP no horário de restrição da placa. Confirme a ciência das regras de rodízio para prosseguir.',
         variant: 'destructive',
       })
       return
@@ -550,6 +659,13 @@ export default function VehicleUsageLogDialog({
         dentroRodizio: rodizioResult?.isInsideArea ?? false,
         cienciaRodizio: cienciaRodizio,
         kmManualMotivo: isKmManualRequired ? kmManualMotivo : undefined,
+        destinoDentroRodizio: destinoRodizioResult?.isInsideArea ?? false,
+        rodizioOrigemCiencia: destinoCienciaRodizio
+          ? destinoManualDentroRodizio
+            ? 'destino_manual'
+            : 'destino'
+          : undefined,
+        rodizioCienciaData: destinoCienciaRodizio ? new Date().toISOString() : undefined,
       })
 
       toast({
@@ -1089,6 +1205,114 @@ export default function VehicleUsageLogDialog({
               </p>
             </div>
 
+            {/* ITEM 1: AVISO DE RODÍZIO PELO DESTINO DO APONTAMENTO */}
+            {(avaliandoDestinoRodizio || destinoRodizioResult || destinoGeocodeFalhou) && (
+              <div
+                className={`p-3 rounded-xl border transition-all ${
+                  destinoRodizioResult?.isRodizioActiveForVehicle || destinoManualDentroRodizio
+                    ? 'bg-rose-50 border-rose-300 text-rose-950'
+                    : destinoRodizioResult?.isInsideArea
+                      ? 'bg-amber-50 border-amber-300 text-amber-950'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  {destinoRodizioResult?.isRodizioActiveForVehicle || destinoManualDentroRodizio ? (
+                    <ShieldAlert className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+                  ) : (
+                    <Info className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
+                  )}
+                  <div className="space-y-1 text-xs flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold flex items-center gap-1.5">
+                        Rodízio SP — Destino do Apontamento:
+                        {(destinoRodizioResult?.isInsideArea || destinoManualDentroRodizio) && (
+                          <Badge
+                            className={
+                              destinoRodizioResult?.isRodizioActiveForVehicle ||
+                              destinoManualDentroRodizio
+                                ? 'bg-rose-600 text-white border-0 text-[10px]'
+                                : 'bg-amber-600 text-white border-0 text-[10px]'
+                            }
+                          >
+                            Destino na Área
+                          </Badge>
+                        )}
+                      </span>
+                      {destinoRodizioFonte && (
+                        <span className="text-[10px] text-slate-500 font-medium">
+                          {destinoRodizioFonte === 'cadastrado'
+                            ? 'Coordenadas do local cadastrado'
+                            : 'Endereço geocodificado'}
+                        </span>
+                      )}
+                    </div>
+
+                    {destinoRodizioResult ? (
+                      <p className="text-[11px] leading-relaxed">
+                        {destinoRodizioResult.ruleExplanation}
+                      </p>
+                    ) : avaliandoDestinoRodizio ? (
+                      <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Avaliando rodízio no
+                        destino...
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-slate-600">
+                        Não foi possível localizar as coordenadas do destino informado. O endereço
+                        livre não pôde ser geocodificado.
+                      </p>
+                    )}
+
+                    {/* Confirmação manual quando a geocodificação falha */}
+                    {destinoGeocodeFalhou && !destinoRodizioResult && (
+                      <div className="pt-2 mt-2 border-t border-slate-200 flex items-start gap-2 bg-white/70 p-2 rounded-lg">
+                        <Checkbox
+                          id="destino-manual-rodizio"
+                          checked={destinoManualDentroRodizio}
+                          onCheckedChange={(checked) =>
+                            setDestinoManualDentroRodizio(Boolean(checked))
+                          }
+                          className="data-[state=checked]:bg-rose-600 border-rose-400 mt-0.5"
+                        />
+                        <Label
+                          htmlFor="destino-manual-rodizio"
+                          className="text-xs font-bold text-rose-950 cursor-pointer leading-tight"
+                        >
+                          Confirmo manualmente que o DESTINO está dentro da área de rodízio de SP
+                          neste horário.
+                        </Label>
+                      </div>
+                    )}
+
+                    {/* Checkbox de Ciência Obrigatória se o destino estiver na restrição ativa */}
+                    {(destinoRodizioResult?.isRodizioActiveForVehicle ||
+                      destinoManualDentroRodizio) && (
+                      <div className="pt-2 mt-2 border-t border-rose-200 flex items-start gap-2 bg-white/70 p-2 rounded-lg">
+                        <Checkbox
+                          id="ciencia-rodizio-destino"
+                          checked={destinoCienciaRodizio}
+                          onCheckedChange={(checked) => setDestinoCienciaRodizio(Boolean(checked))}
+                          className="data-[state=checked]:bg-rose-600 border-rose-400 mt-0.5"
+                        />
+                        <Label
+                          htmlFor="ciencia-rodizio-destino"
+                          className="text-xs font-bold text-rose-950 cursor-pointer leading-tight"
+                        >
+                          Estou ciente de que circular no DESTINO indicado pode resultar em multa —
+                          as regras de rodízio de SP se aplicam ao local e horário da placa{' '}
+                          {destinoRodizioResult?.plateEndDigit
+                            ? `(final ${destinoRodizioResult.plateEndDigit})`
+                            : ''}
+                          .
+                        </Label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* ITEM B: AVISO DE RODÍZIO MUNICIPAL DE SÃO PAULO */}
             {rodizioResult && (
               <div
@@ -1387,7 +1611,10 @@ export default function VehicleUsageLogDialog({
                 disabled={
                   saving ||
                   (km !== '' && Number(km) < lastKm) ||
-                  (Boolean(rodizioResult?.isRodizioActiveForVehicle) && !cienciaRodizio)
+                  (Boolean(rodizioResult?.isRodizioActiveForVehicle) && !cienciaRodizio) ||
+                  ((Boolean(destinoRodizioResult?.isRodizioActiveForVehicle) ||
+                    destinoManualDentroRodizio) &&
+                    !destinoCienciaRodizio)
                 }
                 className="bg-blue-900 hover:bg-blue-950 text-white text-xs h-10 font-bold flex-1 sm:flex-none"
               >
