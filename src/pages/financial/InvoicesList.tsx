@@ -475,9 +475,22 @@ export default function InvoicesList() {
                           <span className="font-mono text-[11px] font-bold text-teal-900 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
                             {inv.numero_provedor}
                           </span>
-                          <span className="text-[10px] text-slate-400 uppercase">
-                            {inv.provedor || 'Focus NFe'}
-                          </span>
+                          <div className="flex items-center gap-1">
+                            <span className="text-[10px] text-slate-400 uppercase font-medium">
+                              {inv.provedor || 'Focus NFe'}
+                            </span>
+                            {fiscalSettings?.ambiente && (
+                              <span
+                                className={`text-[9px] px-1 py-0.2 rounded font-bold uppercase ${
+                                  fiscalSettings.ambiente === 'producao'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {fiscalSettings.ambiente === 'producao' ? 'Prod' : 'Homolog'}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       ) : (
                         <span className="text-slate-400 text-[11px]">Manual / Rascunho</span>
@@ -703,6 +716,15 @@ export default function InvoicesList() {
                   Ela fica armazenada e vinculada à fatura no Financeiro, podendo ser consultada ou
                   reimpressa a qualquer momento pelo botão <strong>Ver DANFE</strong>.
                 </p>
+                {consultResult.ambiente !== 'producao' && (
+                  <p className="text-amber-900 font-semibold mt-2 pt-2 border-t border-amber-200/60 text-[11px]">
+                    ⚠️ <strong>Ambiente de Homologação (Testes):</strong> Esta nota foi gerada em
+                    modo de teste e NÃO aparece na listagem do portal oficial de Produção do Focus
+                    NFe nem na SEFAZ real. Para emitir notas fiscais oficiais com validade jurídica,
+                    acesse <strong>Configurações &rarr; Fiscal</strong>, altere o ambiente para{' '}
+                    <strong>Produção</strong> e insira o Token de Produção oficial da Focus NFe.
+                  </p>
+                )}
               </div>
             </div>
           )}

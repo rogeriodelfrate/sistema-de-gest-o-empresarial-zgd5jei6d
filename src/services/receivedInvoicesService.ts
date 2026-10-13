@@ -41,11 +41,13 @@ export interface FocusReceivedNfeItem {
 export interface DfeFetchResult {
   ok: boolean
   disponivel: boolean
+  provedor?: string
+  ambiente?: string
+  cnpj_consultado?: string
   motivo?: string
   mensagem?: string
   total?: number
   notas: FocusReceivedNfeItem[]
-  ambiente?: string
   statusCode?: number
 }
 

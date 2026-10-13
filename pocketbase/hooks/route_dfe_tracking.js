@@ -126,31 +126,57 @@ routerAdd(
         if (!Array.isArray(items)) {
           items = []
         }
+        const ambLabel = isProducao ? 'produção' : 'homologação'
         return e.json(200, {
           ok: true,
           disponivel: true,
           ambiente: ambiente,
+          provedor: 'focus_nfe',
+          cnpj_consultado: rawCnpj,
           total: items.length,
           notas: items,
+          mensagem:
+            items.length > 0
+              ? items.length +
+                ' nota(s) encontrada(s) no ambiente de ' +
+                ambLabel +
+                ' da Focus NFe.'
+              : 'Consulta realizada com sucesso no ambiente de ' +
+                ambLabel +
+                ' da Focus NFe (CNPJ ' +
+                rawCnpj +
+                '). Nenhuma nota fiscal nova emitida contra a empresa no momento.',
         })
       } else if (resFocus.statusCode === 401 || resFocus.statusCode === 403) {
         return e.json(200, {
           ok: false,
           disponivel: false,
+          ambiente: ambiente,
+          provedor: 'focus_nfe',
           statusCode: resFocus.statusCode,
           motivo:
-            'Acesso não autorizado na Focus NFe. Verifique o token de homologação/produção ou se o recurso de NF-e Recebidas/MDE está liberado no seu plano Focus.',
+            'Acesso não autorizado na Focus NFe (' +
+            (isProducao ? 'Produção' : 'Homologação') +
+            '). Verifique o token inserido em Configurações > Fiscal ou se o recurso de NF-e Recebidas/DF-e está ativo no seu plano Focus.',
           notas: [],
         })
       } else if (resFocus.statusCode === 404) {
         // Sem notas encontradas para o CNPJ
+        const ambLabel = isProducao ? 'produção' : 'homologação'
         return e.json(200, {
           ok: true,
           disponivel: true,
           ambiente: ambiente,
+          provedor: 'focus_nfe',
+          cnpj_consultado: rawCnpj,
           total: 0,
           notas: [],
-          mensagem: 'Nenhuma nota fiscal pendente emitida contra este CNPJ no momento.',
+          mensagem:
+            'Consulta realizada com sucesso no ambiente de ' +
+            ambLabel +
+            ' da Focus NFe (CNPJ ' +
+            rawCnpj +
+            '). Nenhuma nota fiscal pendente emitida contra este CNPJ no momento.',
         })
       } else {
         let detalhe = ''

@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-185',
+    version: 'v0.0.185',
+    title:
+      'Diagnóstico e Esclarecimento de Notas Recebidas (DF-e) e Ambiente Focus NFe (Homologação vs Produção)',
+    conclusion:
+      'Solução dos dois sintomas fiscais reportados pelo usuário: 1) Diagnóstico comprovado via registros do banco de dados: a integração Focus NFe está ativa com token no ambiente de HOMOLOGAÇÃO (testes), sem token de Produção cadastrado. Por essa razão, a nota emitida para a FM Logistics (REC-002 / NFE-245840) foi gerada no ambiente de testes da Focus NFe e, consequentemente, não aparece no portal de PRODUÇÃO da Focus NFe (ambiente padrão do site web da Focus); 2) O botão "Buscar Novas Notas Agora" na tela de Notas Recebidas (/notas-recebidas) agora traz resposta clara e informativa em pt-BR, identificando exatamente o ambiente consultado (Homologação vs Produção), o CNPJ pesquisado e o motivo pelo qual nenhuma nota foi encontrada — com banner explicativo e atalho direto para Configurações > Fiscal; 3) Nas telas de Faturas (listagem e formulário), foram adicionadas badges e alertas visuais transparentes indicando se a emissão ocorreu em Homologação ou Produção, eliminando falsas expectativas e explicando com clareza como alternar para Produção ao inserir as credenciais fiscais definitivas; 4) Sincronização completa de PWA v0.0.185 em todo o ecossistema mobile.',
+    date: '2026-10-14',
+    category: 'Fiscal & Faturamento',
+  },
+  {
     id: 'v0-0-183',
     version: 'v0.0.183',
     title:
@@ -799,4 +809,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.183'
+export const CURRENT_BUILD_VERSION = 'v0.0.185'

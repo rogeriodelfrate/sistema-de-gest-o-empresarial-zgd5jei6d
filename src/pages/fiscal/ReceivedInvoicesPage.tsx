@@ -85,8 +85,10 @@ export function ReceivedInvoicesPage() {
   const [dfeStatus, setDfeStatus] = useState<{
     disponivel: boolean
     motivo?: string
+    mensagem?: string
     ultimaConsulta?: string
     ambiente?: string
+    provedor?: string
   }>({
     disponivel: true,
   })
@@ -190,19 +192,24 @@ export function ReceivedInvoicesPage() {
     try {
       const result = await fetchReceivedNfes()
 
+      const amb = result.ambiente || fiscalSettings?.ambiente || 'homologacao'
+      const isHomolog = amb === 'homologacao'
+
       setDfeStatus({
         disponivel: result.disponivel,
         motivo: result.motivo,
-        ambiente: result.ambiente,
+        mensagem: result.mensagem,
+        ambiente: amb,
+        provedor: result.provedor || fiscalSettings?.provedor || 'focus_nfe',
         ultimaConsulta: new Date().toLocaleTimeString('pt-BR'),
       })
 
       if (!result.disponivel) {
         toast({
-          title: 'Detecção Automática Indisponível',
+          title: 'Integração Fiscal Inativa ou Indisponível',
           description:
             result.motivo ||
-            'Não foi possível consultar notas na Focus NFe. Use a importação de XML manual.',
+            'Não foi possível consultar notas. Configure as credenciais em Configurações > Fiscal ou use a importação manual de XML.',
           variant: 'destructive',
         })
         return
@@ -211,16 +218,20 @@ export function ReceivedInvoicesPage() {
       setDetectedRemote(result.notas)
 
       if (result.notas.length === 0) {
+        const descMsg = isHomolog
+          ? 'Consulta realizada com sucesso na Focus NFe no ambiente de HOMOLOGAÇÃO (testes). Nenhuma nota de teste foi emitida contra o CNPJ da empresa. Se esperava notas reais de compras/fornecedores, ative o ambiente de Produção com o token oficial em Configurações > Fiscal.'
+          : result.mensagem ||
+            'A Focus NFe / SEFAZ respondeu com sucesso: nenhuma nova nota fiscal emitida contra o CNPJ da empresa no período.'
+
         toast({
           title: 'Nenhuma nota nova encontrada',
-          description:
-            'A SEFAZ / Focus NFe não retornou novas notas emitidas contra seu CNPJ no momento.',
+          description: descMsg,
         })
         return
       }
 
       toast({
-        title: `${result.notas.length} nota(s) localizada(s)`,
+        title: `${result.notas.length} nota(s) localizada(s) (${isHomolog ? 'Homologação' : 'Produção'})`,
         description: 'Verificando regras de automação ativas para cada nota...',
       })
 
@@ -426,24 +437,87 @@ export function ReceivedInvoicesPage() {
         </div>
       </div>
 
-      {/* ALERTA DE DEGRADAÇÃO ELEGANTE (SE SERVIÇO ESTIVER INDISPONÍVEL) */}
+      {/* BANNER DE INFORMAÇÃO DE AMBIENTE / CREDENCIAIS FISCAIS */}
+      {fiscalSettings && (
+        <div className="p-3 rounded-lg border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 border-slate-200">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-semibold text-slate-700">Integração Fiscal:</span>
+            <Badge
+              variant="outline"
+              className={
+                fiscalSettings.conectado && fiscalSettings.provedor !== 'nenhum'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                  : 'bg-amber-50 text-amber-800 border-amber-300'
+              }
+            >
+              {fiscalSettings.conectado && fiscalSettings.provedor !== 'nenhum'
+                ? `Ativa (${fiscalSettings.provedor === 'focus_nfe' ? 'Focus NFe' : fiscalSettings.provedor})`
+                : 'Inativa / Sem Credenciais'}
+            </Badge>
+
+            <span className="text-slate-400">|</span>
+
+            <span className="font-semibold text-slate-700">Ambiente Ativo:</span>
+            <Badge
+              variant="outline"
+              className={
+                fiscalSettings.ambiente === 'producao'
+                  ? 'bg-emerald-600 text-white font-bold border-emerald-700'
+                  : 'bg-amber-100 text-amber-900 border-amber-400 font-bold'
+              }
+            >
+              {fiscalSettings.ambiente === 'producao'
+                ? 'PRODUÇÃO (Notas Oficiais SEFAZ)'
+                : 'HOMOLOGAÇÃO (Testes / Sem Valor Fiscal)'}
+            </Badge>
+
+            {fiscalSettings.ambiente !== 'producao' && (
+              <span className="text-[11px] text-amber-800 font-medium">
+                ⚠️ Notas de fornecedores reais só aparecem com o ambiente em{' '}
+                <strong>Produção</strong> e token de produção preenchido.
+              </span>
+            )}
+          </div>
+
+          <Link to="/fiscal" className="shrink-0">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-[11px] border-slate-300 text-slate-700 hover:bg-slate-100"
+            >
+              Configurar Credenciais Fiscais &rarr;
+            </Button>
+          </Link>
+        </div>
+      )}
+
+      {/* ALERTA DE DEGRADAÇÃO ELEGANTE (SE SERVIÇO ESTIVER INDISPONÍVEL OU SEM CREDENCIAIS) */}
       {!dfeStatus.disponivel && (
         <Alert className="bg-amber-50 border-amber-300 text-amber-900">
           <AlertCircle className="h-4 w-4 text-amber-700" />
           <AlertTitle className="text-xs font-bold text-amber-950">
-            Detecção Automática Indisponível no Provedor
+            Detecção Automática Indisponível no Provedor Fiscal
           </AlertTitle>
           <AlertDescription className="text-xs text-amber-800 space-y-1 mt-1">
             <p>
               {dfeStatus.motivo ||
-                'O serviço de consulta de NF-e recebidas da Focus NFe não está respondendo ou não está habilitado no plano fiscal atual.'}
+                'O serviço de consulta de NF-e recebidas da Focus NFe não está configurado ou não está habilitado no plano fiscal atual.'}
             </p>
             <p className="font-semibold text-amber-950">
-              O sistema continua 100% operacional: importe o XML da nota recebida manualmente pelo
-              módulo de Notas de Compra para processar conferência, estoque e financeiro com todas
-              as regras de vínculo e desmembramento.
+              O sistema continua 100% operacional: você pode configurar as credenciais em{' '}
+              <strong>Configurações &rarr; Fiscal</strong> ou importar o XML da nota recebida
+              manualmente pelo módulo de Notas de Compra para processar conferência, estoque e
+              financeiro com todas as regras de vínculo e desmembramento.
             </p>
-            <div className="pt-1">
+            <div className="pt-1 flex items-center gap-2 flex-wrap">
+              <Link to="/fiscal">
+                <Button
+                  size="sm"
+                  className="h-7 text-[11px] bg-teal-700 hover:bg-teal-800 text-white"
+                >
+                  Configurar Credenciais Fiscais
+                </Button>
+              </Link>
               <Link to="/notas-compra">
                 <Button
                   size="sm"

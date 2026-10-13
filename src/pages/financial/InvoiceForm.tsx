@@ -660,6 +660,14 @@ export default function InvoiceForm() {
                   no Financeiro e pode ser visualizada ou baixada pelo botão{' '}
                   <strong>Ver DANFE / Consultar Nota</strong>.
                 </p>
+                <p className="text-amber-900 font-semibold mt-2 pt-2 border-t border-amber-200/60 text-[11px]">
+                  ⚠️ <strong>Atenção ao portal do Focus NFe:</strong> Se o sistema estiver
+                  configurado no ambiente de <em>Homologação</em>, a nota só existirá no ambiente de
+                  testes da Focus NFe e não constará no portal oficial de Produção. Para que as
+                  notas apareçam no site de produção da Focus NFe, o ambiente deve ser alterado para{' '}
+                  <strong>Produção</strong> em Configurações &rarr; Fiscal com o respectivo token de
+                  produção.
+                </p>
               </div>
             </CardContent>
           </Card>
