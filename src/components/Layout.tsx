@@ -79,15 +79,15 @@ const navItems: NavItem[] = [
   { label: 'Veículos / Frota', path: '/frota', icon: Car, module: 'frota' },
   {
     label: 'Área de Colaboradores',
-    path: '/dp-rh',
+    path: '/funcionarios',
     icon: Users,
-    module: 'dprh',
+    module: 'funcionarios',
   },
   {
-    label: 'Área de Funcionários',
-    path: '/funcionarios',
-    icon: UserCheck,
-    module: 'funcionarios',
+    label: 'DP / RH',
+    path: '/dp-rh',
+    icon: Briefcase,
+    module: 'dprh',
   },
   {
     label: 'Ponto & Jornada',

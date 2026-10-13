@@ -22,6 +22,7 @@ import { EscalaSemanalEditor } from '@/components/ponto/EscalaSemanalEditor'
 import { EmployeeItemsDialog } from './EmployeeItemsDialog'
 import { EmployeeAtestadosDialog } from './EmployeeAtestadosDialog'
 import { CnhFinesModule } from '@/components/employees/CnhFinesModule'
+import { PartnerCompaniesTab } from '@/components/dprh/PartnerCompaniesTab'
 import { VehicleModel } from '@/types/erp'
 import { formatCurrency, formatDate, formatCPFCNPJ } from '@/lib/formatters'
 import { calculateCltVacation } from '@/lib/cltVacation'
@@ -172,6 +173,17 @@ export default function EmployeesModule() {
     hasPermission('funcionarios', 'editar') ||
     hasPermission('funcionarios', 'excluir') ||
     hasPermission('configuracoes', 'editar')
+
+  // Se o usuário pode ver todos os históricos ou apenas o próprio
+  const canViewAllHistories =
+    isAdmin ||
+    isGestor ||
+    isSupervisor ||
+    isCoordenador ||
+    canEditEmployees
+
+  // Aba Mestre: "Funcionários" vs "Contratados (Terceirizados)"
+  const [masterTab, setMasterTab] = useState<'funcionarios' | 'terceirizados'>('funcionarios')
 
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
   const [systemUsers, setSystemUsers] = useState<
@@ -425,6 +437,14 @@ export default function EmployeesModule() {
 
   // Handlers para editar item do histórico de cargos
   const handleOpenEditRoleItem = (hc: HistoricoCargo) => {
+    if (!canEditEmployees) {
+      toast({
+        title: 'Acesso Restrito',
+        description: 'Apenas administradores e gestores podem alterar registros de cargos.',
+        variant: 'destructive',
+      })
+      return
+    }
     setEditingRoleItem({
       id: hc.id,
       data: hc.data ? hc.data.split('T')[0] : '',
@@ -1490,20 +1510,19 @@ export default function EmployeesModule() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      {/* CABEÇALHO DA ÁREA (Requisito 1: Área de Funcionários) */}
+      {/* CABEÇALHO DA ÁREA: Área de Colaboradores com Abas Mestres */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
           <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
             <span>Início</span>
             <span>/</span>
-            <span className="font-semibold text-slate-800">Área de Funcionários</span>
+            <span className="font-semibold text-slate-800">Área de Colaboradores</span>
           </div>
           <h2 className="text-xl lg:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <Users className="h-6 w-6 text-blue-900" /> Área de Funcionários
+            <Users className="h-6 w-6 text-blue-900" /> Área de Colaboradores
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Gestão completa da equipe, histórico de cargos, férias (CLT), sanções administrativas,
-            EPIs, ferramentas, uniformes e controle de atestados médicos.
+            Gestão integrada da equipe própria (CLT / Efetivos) e empresas parceiras contratadas (Terceirizados).
           </p>
           {isFuncionarioOnly && (
             <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-blue-50 border border-blue-200 text-xs text-blue-900 font-medium">
@@ -1515,34 +1534,94 @@ export default function EmployeesModule() {
           )}
         </div>
 
-        {/* Botões de Ação Principais (Requisito 2 e Requisito 3) */}
-        <div className="flex items-center flex-wrap gap-2">
-          {/* Botão Cursos / Treinamentos (alterna para a aba de cursos) */}
-          <Button
-            size="sm"
-            variant={activeTab === 'cursos' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('cursos')}
-            className={`text-xs font-semibold ${
-              activeTab === 'cursos'
-                ? 'bg-blue-900 text-white'
-                : 'border-blue-900 text-blue-900 hover:bg-blue-50'
-            }`}
-          >
-            <Award className="mr-1.5 h-3.5 w-3.5" /> Cursos / Treinamentos
-          </Button>
-
-          {/* Botão Novo Funcionário (apenas gestores/administradores) */}
-          {canEditEmployees && (
+        {/* Botões de Ação Principais da aba Funcionários */}
+        {masterTab === 'funcionarios' && (
+          <div className="flex items-center flex-wrap gap-2">
+            {/* Botão Cursos / Treinamentos (alterna para a aba de cursos) */}
             <Button
               size="sm"
-              onClick={() => handleOpenEmpDialog()}
-              className="bg-blue-900 hover:bg-blue-950 text-white font-semibold text-xs shadow-sm"
+              variant={activeTab === 'cursos' ? 'default' : 'outline'}
+              onClick={() => setActiveTab('cursos')}
+              className={`text-xs font-semibold ${
+                activeTab === 'cursos'
+                  ? 'bg-blue-900 text-white'
+                  : 'border-blue-900 text-blue-900 hover:bg-blue-50'
+              }`}
             >
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Funcionário
+              <Award className="mr-1.5 h-3.5 w-3.5" /> Cursos / Treinamentos
             </Button>
-          )}
-        </div>
+
+            {/* Botão Novo Funcionário (apenas gestores/administradores) */}
+            {canEditEmployees && (
+              <Button
+                size="sm"
+                onClick={() => handleOpenEmpDialog()}
+                className="bg-blue-900 hover:bg-blue-950 text-white font-semibold text-xs shadow-sm"
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Funcionário
+              </Button>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* ABAS MESTRES: "Funcionários" vs "Contratados (Terceirizados)" */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+        <button
+          type="button"
+          onClick={() => setMasterTab('funcionarios')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+            masterTab === 'funcionarios'
+              ? 'bg-blue-900 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Users className="h-4 w-4" />
+          <span>Funcionários</span>
+          <Badge
+            className={`text-[10px] px-1.5 py-0 ${
+              masterTab === 'funcionarios'
+                ? 'bg-white text-blue-950 font-black'
+                : 'bg-slate-200 text-slate-700'
+            }`}
+          >
+            Equipe Própria ({employees.length})
+          </Badge>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMasterTab('terceirizados')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+            masterTab === 'terceirizados'
+              ? 'bg-blue-900 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Wrench className="h-4 w-4" />
+          <span>Contratados (Terceirizados)</span>
+          <Badge
+            className={`text-[10px] px-1.5 py-0 ${
+              masterTab === 'terceirizados'
+                ? 'bg-amber-400 text-amber-950 font-black'
+                : 'bg-slate-200 text-slate-700'
+            }`}
+          >
+            Empresas Parceiras
+          </Badge>
+        </button>
+      </div>
+
+      {/* CONTEÚDO DA ABA MESTRE: CONTRATADOS (TERCEIRIZADOS) */}
+      {masterTab === 'terceirizados' && (
+        <div className="space-y-4 pt-1">
+          <PartnerCompaniesTab canManage={canEditEmployees} />
+        </div>
+      )}
+
+      {/* CONTEÚDO DA ABA MESTRE: FUNCIONÁRIOS (Preservado integralmente) */}
+      {masterTab === 'funcionarios' && (
+        <div className="space-y-6">
 
       {/* CARDS COM MÉTRICAS RÁPIDAS DE STATUS (Requisito 5 e 6) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -2050,20 +2129,22 @@ export default function EmployeesModule() {
                                 </Button>
                               )}
 
-                              {/* Ver detalhes e histórico */}
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                  setSelectedEmpForDetails(emp)
-                                  setDetailsDialogOpen(true)
-                                }}
-                                className="h-7 px-2 text-[11px] text-slate-700 hover:bg-slate-100"
-                                title="Ver Histórico Completo e Ciências"
-                              >
-                                <History className="h-3 w-3 mr-1 text-slate-500" />
-                                Histórico
-                              </Button>
+                              {/* Ver detalhes e histórico (Funcionário comum vê SOMENTE o próprio; Gestores/Admin/Líderes veem todos) */}
+                              {(canViewAllHistories || isSelf) && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => {
+                                    setSelectedEmpForDetails(emp)
+                                    setDetailsDialogOpen(true)
+                                  }}
+                                  className="h-7 px-2 text-[11px] text-slate-700 hover:bg-slate-100"
+                                  title="Ver Histórico Completo e Ciências"
+                                >
+                                  <History className="h-3 w-3 mr-1 text-slate-500" />
+                                  Histórico
+                                </Button>
+                              )}
 
                               {/* Editar dados gerais (apenas gestão) */}
                               {canEditEmployees && (
@@ -3517,28 +3598,30 @@ export default function EmployeesModule() {
                               )}
                             </div>
 
-                            <div className="flex items-center gap-1 shrink-0">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleOpenEditRoleItem(hc)}
-                                className="h-7 px-2 text-[11px] font-medium border-blue-300 text-blue-900 hover:bg-blue-50"
-                                title="Editar data retroativa e dados deste cargo"
-                              >
-                                <Edit2 className="h-3 w-3 mr-1" /> Editar Data
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleDeleteRoleItem(hc.id)}
-                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
-                                title="Excluir do histórico"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
+                            {canEditEmployees && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenEditRoleItem(hc)}
+                                  className="h-7 px-2 text-[11px] font-medium border-blue-300 text-blue-900 hover:bg-blue-50"
+                                  title="Editar data retroativa e dados deste cargo"
+                                >
+                                  <Edit2 className="h-3 w-3 mr-1" /> Editar Data
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleDeleteRoleItem(hc.id)}
+                                  className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                                  title="Excluir do histórico"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            )}
                           </div>
 
                           {/* Período de duração detalhado */}
