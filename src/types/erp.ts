@@ -252,6 +252,9 @@ export interface VehicleAvariaPonto {
   created_at?: string
 }
 
+// -------------------------------------------------------------
+// LOG DE USO DE VEÍCULO (DIÁRIO DE BORDO)
+// -------------------------------------------------------------
 export interface VehicleUsageLogModel extends RecordModel {
   veiculo: string
   usuario: string
@@ -279,6 +282,9 @@ export interface VehicleUsageLogModel extends RecordModel {
   tipo_custo_deslocamento?: 'projeto' | 'operacional'
   custo_lancamento_id?: string
   dentro_rodizio?: boolean
+  destino_dentro_rodizio?: boolean
+  rodizio_origem_ciencia?: string
+  rodizio_ciencia_data?: string
   ciencia_rodizio?: boolean
   km_manual_motivo?: string
   expand?: {

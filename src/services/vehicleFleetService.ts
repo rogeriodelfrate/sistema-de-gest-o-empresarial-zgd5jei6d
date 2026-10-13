@@ -35,7 +35,10 @@ export interface CreateUsageLogInput {
   osVinculadaId?: string
   osNumero?: string
   dentroRodizio?: boolean
+  destinoDentroRodizio?: boolean
   cienciaRodizio?: boolean
+  rodizioOrigemCiencia?: string
+  rodizioCienciaData?: string
   kmManualMotivo?: string
 }
 
@@ -641,8 +644,17 @@ export async function createVehicleUsageLog(
   if (input.dentroRodizio !== undefined) {
     fd.append('dentro_rodizio', input.dentroRodizio ? 'true' : 'false')
   }
+  if (input.destinoDentroRodizio !== undefined) {
+    fd.append('destino_dentro_rodizio', input.destinoDentroRodizio ? 'true' : 'false')
+  }
   if (input.cienciaRodizio !== undefined) {
     fd.append('ciencia_rodizio', input.cienciaRodizio ? 'true' : 'false')
+  }
+  if (input.rodizioOrigemCiencia) {
+    fd.append('rodizio_origem_ciencia', sanitizeText(input.rodizioOrigemCiencia) || '')
+  }
+  if (input.rodizioCienciaData) {
+    fd.append('rodizio_ciencia_data', new Date(input.rodizioCienciaData).toISOString())
   }
   if (input.kmManualMotivo) {
     fd.append('km_manual_motivo', sanitizeText(input.kmManualMotivo) || '')
