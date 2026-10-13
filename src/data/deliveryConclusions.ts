@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-186',
+    version: 'v0.0.186',
+    title:
+      'Correção do Botão DANFE da Nota Fiscal (Proxy Focus NFe com Fallback em Homologação/Produção)',
+    conclusion:
+      'Entrega oficial da v0.0.186 com correção definitiva do botão DANFE da nota fiscal: 1) O endpoint de proxy /backend/v1/fiscal/nfe/:ref/danfe agora baixa e serve o PDF da Focus NFe no ambiente configurado (atualmente homologação para validação segura pré-produção), com fallback de múltiplos endpoints e tratamento claro dos status da SEFAZ (autorizada, cancelada, processando ou rejeitada); 2) Exibição direta do PDF no navegador com headers inline e proteção contra bloqueios de pop-up ou links externos; 3) Suporte aprimorado para validação e conferência de notas em homologação antes da virada definitiva para produção; 4) Sincronização integral de todos os arquivos de versão do PWA mobile (version.json, sw.js, sw-0.0.186.js, pwa-register.ts e index.html com cache-busting e auto-cura).',
+    date: '2026-10-14',
+    category: 'Fiscal & Faturamento',
+  },
+  {
     id: 'v0-0-185',
     version: 'v0.0.185',
     title:
@@ -809,4 +819,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.185'
+export const CURRENT_BUILD_VERSION = 'v0.0.186'
