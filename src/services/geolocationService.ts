@@ -444,7 +444,9 @@ export async function fetchAllKnownLocations(): Promise<KnownLocation[]> {
       }
     })
 
-    return Array.from(locMap.values())
+    const list = Array.from(locMap.values())
+    const { compareStringsPtBr } = await import('@/lib/sortUtils')
+    return list.sort((a, b) => compareStringsPtBr(a.nome || '', b.nome || ''))
   } catch (err) {
     console.error('Erro ao buscar locais conhecidos:', err)
     return []

@@ -3,6 +3,7 @@ import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { CustomerModel, ProductModel, getNextSequence } from '@/types/erp'
 import { formatCurrency, formatPercent } from '@/lib/formatters'
+import { sortByNome } from '@/lib/sortUtils'
 import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/payload'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { Button } from '@/components/ui/button'
@@ -88,8 +89,8 @@ export default function InvoiceForm() {
             filter: 'nao_faturavel != true', // Exclui itens marcados como uso interno / não faturáveis
           }),
         ])
-        setCustomers(custRes)
-        setProducts(prodRes)
+        setCustomers(sortByNome(custRes, (c) => c.nome_razao))
+        setProducts(sortByNome(prodRes, (p) => p.nome))
 
         if (id) {
           const rec = await pb.collection('invoices').getOne(id)

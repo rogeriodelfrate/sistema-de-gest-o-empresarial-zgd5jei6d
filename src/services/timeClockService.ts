@@ -1,4 +1,5 @@
 import pb from '@/lib/pocketbase/client'
+import { sortByNome } from '@/lib/sortUtils'
 import {
   TimeClockEntryModel,
   TimeClockType,
@@ -1170,7 +1171,7 @@ export async function getEligibleEmployeesList(): Promise<UserModel[]> {
     const list = await pb.collection('users').getFullList<UserModel>({
       sort: 'name,email',
     })
-    return list
+    return sortByNome(list, (u) => u.name || u.email)
   } catch (err) {
     console.error('Erro ao listar usuários para espelho de ponto:', err)
     return []

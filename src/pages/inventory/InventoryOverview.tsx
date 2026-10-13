@@ -21,6 +21,7 @@ import {
   fulfillMaterialRequest,
 } from '@/services/stockLocationService'
 import { listStockDeliveries } from '@/services/stockDeliveryService'
+import { sortByNome } from '@/lib/sortUtils'
 import { TechnicianDeliveryConfirmationDialog } from '@/components/inventory/TechnicianDeliveryConfirmationDialog'
 import { StockDeliveryReceiptDialog } from '@/components/documents/StockDeliveryReceiptDialog'
 import { Button } from '@/components/ui/button'
@@ -265,8 +266,8 @@ export default function InventoryOverview() {
         ],
       )
 
-      setProducts(prodsRes)
-      setGroups(grpsRes)
+      setProducts(sortByNome(prodsRes, (p) => p.nome))
+      setGroups(sortByNome(grpsRes, (g) => g.nome))
       setMovements(movsRes)
       setLocations(locsRes)
       setMaterialRequests(reqsRes)

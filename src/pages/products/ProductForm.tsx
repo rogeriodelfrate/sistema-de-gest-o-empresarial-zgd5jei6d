@@ -36,6 +36,7 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { extractFieldErrors, getErrorMessage } from '@/lib/pocketbase/errors'
+import { sortByNome } from '@/lib/sortUtils'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { NcmCombobox } from '@/components/products/NcmCombobox'
 import { Lc116Combobox } from '@/components/products/Lc116Combobox'
@@ -119,10 +120,10 @@ export default function ProductForm() {
               .getFullList({ filter: 'singleton_key = "only"' })
               .catch(() => []),
           ])
-        setGroups(groupsRes)
-        setSubgroups(subRes)
+        setGroups(sortByNome(groupsRes, (g) => g.nome))
+        setSubgroups(sortByNome(subRes, (sg) => sg.nome))
         setUnits(unitsRes)
-        setSuppliers(suppRes)
+        setSuppliers(sortByNome(suppRes, (s) => s.nome_fantasia || s.nome_razao))
         setPriceTables(ptRes)
 
         // Carregar CNAEs configurados na empresa

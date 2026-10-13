@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/select'
 import { Copy, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
+import { sortByNome } from '@/lib/sortUtils'
 
 interface DuplicateProposalDialogProps {
   open: boolean
@@ -130,6 +131,10 @@ export function DuplicateProposalDialog({
     }
   }
 
+  const sortedCustomers = React.useMemo(
+    () => sortByNome(customers, (c) => c.nome_razao),
+    [customers],
+  )
   const currentCustomer = customers.find((c) => c.id === proposal?.cliente)
   const isSameCustomer = selectedCustomerId === proposal?.cliente
 
@@ -181,7 +186,7 @@ export function DuplicateProposalDialog({
                 <SelectValue placeholder="Selecione o cliente..." />
               </SelectTrigger>
               <SelectContent className="max-h-60">
-                {customers.map((c) => (
+                {sortedCustomers.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
                     {c.nome_razao} {c.documento ? `(${c.documento})` : ''}
                   </SelectItem>

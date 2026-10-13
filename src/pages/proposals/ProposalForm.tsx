@@ -79,6 +79,7 @@ import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
+import { sortByNome } from '@/lib/sortUtils'
 
 interface FormItem {
   id?: string
@@ -214,7 +215,7 @@ export default function ProposalForm() {
             pb.collection('user_roles').getFullList(),
           ])
 
-        setCustomers(custRes)
+        setCustomers(sortByNome(custRes, (c) => c.nome_razao))
         setProducts(prodRes)
         setProductGroups(grpRes)
         setSystemsList(sysRes)

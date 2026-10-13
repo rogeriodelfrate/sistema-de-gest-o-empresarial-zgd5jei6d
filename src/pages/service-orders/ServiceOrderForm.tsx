@@ -23,6 +23,7 @@ import {
 } from '@/types/erp'
 import { formatCurrency, formatDateTime } from '@/lib/formatters'
 import { listClientAddresses, formatAddressDisplay } from '@/services/clientAddressService'
+import { compareStringsPtBr, sortByNome } from '@/lib/sortUtils'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -270,7 +271,7 @@ export default function ServiceOrderForm() {
             .getFullList<EmployeeModel>({ sort: 'nome', requestKey: null })
             .catch(() => [] as EmployeeModel[]),
         ])
-        setCustomers(custRes)
+        setCustomers(sortByNome(custRes, (c) => c.nome_razao))
         setEmployeesList(empRes)
 
         // Filtrar ou destacar usuários com perfil de Técnico
@@ -1886,7 +1887,7 @@ export default function ServiceOrderForm() {
                     })
 
                   const optionsList = Array.from(optionsMap.values()).sort((a, b) =>
-                    a.label.localeCompare(b.label),
+                    compareStringsPtBr(a.label, b.label),
                   )
 
                   // Valor selecionado exibido: se o estado `responsavel` for um id de employee puro sem login,

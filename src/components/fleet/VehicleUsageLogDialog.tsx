@@ -57,6 +57,7 @@ import {
 import LocationChip from '@/components/common/LocationChip'
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
 import { useToast } from '@/hooks/use-toast'
+import { compareStringsPtBr, sortByNome } from '@/lib/sortUtils'
 
 interface VehicleUsageLogDialogProps {
   open: boolean
@@ -95,6 +96,10 @@ export default function VehicleUsageLogDialog({
   const [saving, setSaving] = useState(false)
 
   // Geolocalização e Locais Conhecidos para cruzamento em tempo real
+  const sortedVehicles = React.useMemo(
+    () => sortByNome(vehicles, (v) => `${v.modelo} ${v.placa}`),
+    [vehicles],
+  )
   const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])
   const [geoResult, setGeoResult] = useState<GeoLocationResult | null>(null)
   const [isCapturingGps, setIsCapturingGps] = useState(false)
@@ -612,7 +617,7 @@ export default function VehicleUsageLogDialog({
                     <SelectValue placeholder="Selecione o veículo..." />
                   </SelectTrigger>
                   <SelectContent>
-                    {vehicles.map((v) => {
+                    {sortedVehicles.map((v) => {
                       const isEmUsoPorOutro =
                         v.status === 'Em Uso' && v.usuario_em_uso && v.usuario_em_uso !== userId
                       return (

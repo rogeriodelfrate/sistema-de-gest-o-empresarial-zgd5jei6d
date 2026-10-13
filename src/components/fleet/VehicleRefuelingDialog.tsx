@@ -29,6 +29,7 @@ import {
   Receipt,
 } from 'lucide-react'
 import { VehicleModel, VehicleFuelType } from '@/types/erp'
+import { sortByNome } from '@/lib/sortUtils'
 import {
   createVehicleRefueling,
   getLatestVehicleKm,
@@ -258,6 +259,11 @@ export default function VehicleRefuelingDialog({
     }
   }
 
+  const sortedVehicles = React.useMemo(
+    () => sortByNome(vehicles, (v) => `${v.modelo || v.marca_modelo} ${v.placa}`),
+    [vehicles],
+  )
+
   const precoPorLitro =
     valorTotal && litros && Number(litros) > 0 ? Number(valorTotal) / Number(litros) : null
 
@@ -342,10 +348,10 @@ export default function VehicleRefuelingDialog({
                     <SelectValue placeholder="Selecione o veículo..." />
                   </SelectTrigger>
                   <SelectContent>
-                    {vehicles.map((v) => (
+                    {sortedVehicles.map((v) => (
                       <SelectItem key={v.id} value={v.id} className="text-xs">
                         <span className="font-mono font-bold text-blue-900">{v.placa}</span> —{' '}
-                        {v.marca_modelo} ({v.km_atual || 0} km)
+                        {v.marca_modelo || v.modelo} ({v.km_atual || 0} km)
                       </SelectItem>
                     ))}
                   </SelectContent>

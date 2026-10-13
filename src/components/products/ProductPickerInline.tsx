@@ -6,6 +6,7 @@ import { Check, X, Search, Package, Wrench } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { matchProductSearch } from '@/lib/productSearch'
+import { compareStringsPtBr } from '@/lib/sortUtils'
 
 export interface ProductPickerInlineProps {
   products: ProductModel[]
@@ -69,7 +70,7 @@ export function ProductPickerInline({
       const bStarts = bName.startsWith(normalizedTerm)
       if (aStarts && !bStarts) return -1
       if (!aStarts && bStarts) return 1
-      return aName.localeCompare(bName)
+      return compareStringsPtBr(a.nome || '', b.nome || '')
     })
   }, [products, searchTerm])
 
