@@ -284,7 +284,7 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
         invoiceNumProvedor +
         ' não foi localizada na Focus NFe no ambiente de ' +
         (isProducao ? 'Produção' : 'Homologação') +
-        '. Verifique se a emissão ocorreu com este token ou consulte o painel da Focus.'
+        '. Isso ocorre quando a fatura foi marcada localmente mas a emissão não foi transmitida ao provedor, ou se a fatura foi revertida. Para emitir com valor fiscal de verdade, retorne a fatura para Rascunho na tela de Faturas e clique em "Emitir NF-e / NFS-e" novamente.'
     } else if (lastHttpCode === 401 || lastHttpCode === 403) {
       explicacao =
         'Falha de autenticação ao consultar a Focus NFe no ambiente de ' +

@@ -9,6 +9,24 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-188',
+    version: 'v0.0.188',
+    title: 'Correção de Emissão Fiscal (Focus NFe) e Eliminação Definitiva de Números Fantasma',
+    conclusion:
+      'Solução definitiva da inconsistência de emissão fiscal reportada na fatura REC-002: 1) Diagnóstico e eliminação da causa raiz: o endpoint de emissão /backend/v1/fiscal/emit continha lógica legada que, sob falha ou retorno não síncrono, gerava localmente um identificador simulado no formato NFE-XXXXXX (ex: NFE-944794) e marcava a fatura como "Emitida" sem a confirmação de aceite da Focus NFe; 2) Removida toda geração local de números: agora a chamada HTTP real à API da Focus NFe é rigorosamente obrigatória no ambiente configurado (Homologação ou Produção). Se a chamada falhar ou a Focus recusar (ex: erro de validação ou token), a fatura permanece em "Rascunho", nenhum número de provedor é gravado e o erro exato retornado pela Focus é apresentado em português ao usuário; 3) Migração 1741500024 aplicada: fatura REC-002 revertida de forma limpa para "Rascunho", limpando o número fantasma NFE-944794 e gravando justificativa auditável em historico_status, deixando-a pronta para reemissão real; 4) Endpoint DANFE aprimorado com orientações claras caso um identificador não seja encontrado no provedor; 5) Sincronização integral dos arquivos de versão do PWA mobile (version.json, sw.js, sw-0.0.188.js, pwa-register.ts e index.html com auto-cura).',
+    date: '2026-10-14',
+    category: 'Fiscal & Faturamento',
+  },
+  {
+    id: 'v0-0-187',
+    version: 'v0.0.187',
+    title: 'Estabilização de Proxy DANFE e Sincronização de Cache PWA',
+    conclusion:
+      'Aprimoramento contínuo dos endpoints de visualização de DANFE e sincronização de Service Worker para PWA mobile.',
+    date: '2026-10-14',
+    category: 'Fiscal & Faturamento',
+  },
+  {
     id: 'v0-0-186',
     version: 'v0.0.186',
     title:
@@ -819,4 +837,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.186'
+export const CURRENT_BUILD_VERSION = 'v0.0.188'

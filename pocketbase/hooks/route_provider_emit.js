@@ -1,10 +1,46 @@
+// pocketbase/hooks/route_provider_emit.js
+// Endpoint oficial para emissão de notas fiscais via provedor (Focus NFe, Nuvem Fiscal, etc.)
+// POST /backend/v1/fiscal/emit
+// Autenticado com $apis.requireAuth()
+
 routerAdd(
   'POST',
   '/backend/v1/fiscal/emit',
   (e) => {
+    function encodeBase64(str) {
+      if (typeof btoa === 'function') {
+        return btoa(str)
+      }
+      if (typeof Buffer !== 'undefined') {
+        return Buffer.from(str).toString('base64')
+      }
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+      let output = ''
+      let chr1, chr2, chr3, enc1, enc2, enc3, enc4
+      let i = 0
+      const input = String(str)
+      while (i < input.length) {
+        chr1 = input.charCodeAt(i++)
+        chr2 = input.charCodeAt(i++)
+        chr3 = input.charCodeAt(i++)
+
+        enc1 = chr1 >> 2
+        enc2 = ((chr1 & 3) << 4) | (chr2 >> 4)
+        enc3 = isNaN(chr2) ? 64 : ((chr2 & 15) << 2) | (chr3 >> 6)
+        enc4 = isNaN(chr2) || isNaN(chr3) ? 64 : chr3 & 63
+
+        output += chars.charAt(enc1) + chars.charAt(enc2) + chars.charAt(enc3) + chars.charAt(enc4)
+      }
+      return output
+    }
+
+    function cleanDigits(val) {
+      return String(val || '').replace(/\D/g, '')
+    }
+
     try {
       const body = e.requestInfo().body || {}
-      const invoiceId = body.invoice_id
+      const invoiceId = (body.invoice_id || '').trim()
 
       if (!invoiceId) {
         return e.json(400, { ok: false, error: 'ID da fatura é obrigatório.' })
@@ -26,13 +62,31 @@ routerAdd(
         return e.json(400, {
           ok: false,
           error:
-            'Nenhum provedor fiscal conectado. Configure as credenciais na aba Fiscal antes de emitir.',
-          draft_saved: true,
+            'Nenhum provedor fiscal conectado. Configure e teste as credenciais na aba Fiscal antes de emitir.',
         })
       }
 
-      // Carregar itens da fatura
-      const items = $app.findRecordsByFilter(
+      const provedor = fs.getString('provedor')
+      const ambiente = fs.getString('ambiente') || 'homologacao'
+      const isProducao = String(ambiente).toLowerCase() === 'producao'
+
+      // Carregar dados da empresa emissora
+      let cs = null
+      try {
+        cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
+      } catch (_) {}
+
+      // Carregar dados do cliente / tomador
+      let cliente = null
+      const clienteId = invoice.getString('cliente')
+      if (clienteId) {
+        try {
+          cliente = $app.findFirstRecordByData('customers', 'id', clienteId)
+        } catch (_) {}
+      }
+
+      // Carregar itens da fatura (ou da proposta vinculada caso a fatura não tenha invoice_items)
+      let items = $app.findRecordsByFilter(
         'invoice_items',
         `fatura = "${invoice.id}"`,
         'created',
@@ -40,74 +94,424 @@ routerAdd(
         0,
       )
 
-      // Validações fiscais básicas e estruturação do payload fiscal de serviços/produtos
-      let totalItems = 0
       const itensFiscalPayload = []
-      for (let i = 0; i < items.length; i++) {
-        const it = items[i]
-        totalItems += it.getFloat('subtotal')
+      let totalItems = 0
 
-        // Se for serviço, carregar os códigos tributários municipais e LC 116
-        let codMunicipal = it.getString('codigo_municipal') || ''
-        let codLc116 = it.getString('lc116') || ''
-        let codEmissao = it.getString('codigo_emissao') || ''
-        let cnaeItem = it.getString('cnae') || ''
+      if (items.length > 0) {
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i]
+          const sub =
+            it.getFloat('subtotal') ||
+            it.getFloat('quantidade') * it.getFloat('preco_unitario') ||
+            0
+          totalItems += sub
 
-        // Se não estiver gravado diretamente no item, buscar do cadastro do produto/serviço vinculado
-        const prodId = it.getString('produto')
-        if (prodId) {
+          let codMunicipal = it.getString('codigo_municipal') || ''
+          let codLc116 = it.getString('lc116') || ''
+          let codEmissao = it.getString('codigo_emissao') || ''
+          let cnaeItem = it.getString('cnae') || ''
+          let ncmItem = it.getString('ncm') || ''
+          let cfopItem = it.getString('cfop') || ''
+
+          const prodId = it.getString('produto')
+          if (prodId) {
+            try {
+              const p = $app.findFirstRecordByData('products', 'id', prodId)
+              if (p) {
+                if (!codMunicipal) codMunicipal = p.getString('codigo_municipal') || ''
+                if (!codLc116) codLc116 = p.getString('lc116') || ''
+                if (!codEmissao) codEmissao = p.getString('codigo_emissao') || ''
+                if (!cnaeItem) cnaeItem = p.getString('cnae') || ''
+                if (!ncmItem) ncmItem = p.getString('ncm') || ''
+                if (!cfopItem) cfopItem = p.getString('cfop') || ''
+              }
+            } catch (_) {}
+          }
+
+          itensFiscalPayload.push({
+            item: it.getString('nome_item') || 'Item de serviço',
+            quantidade: it.getFloat('quantidade') || 1,
+            preco_unitario: it.getFloat('preco_unitario') || sub,
+            subtotal: sub,
+            ncm: ncmItem,
+            cfop: cfopItem,
+            codigo_emissao: codEmissao,
+            codigo_servico_municipal: codMunicipal,
+            lc116: codLc116,
+            cnae: cnaeItem,
+          })
+        }
+      } else {
+        // Fallback: buscar itens do orçamento vinculado
+        const orcamentoId = invoice.getString('link_orcamento')
+        if (orcamentoId) {
           try {
-            const p = $app.findFirstRecordByData('products', 'id', prodId)
-            if (p) {
-              if (!codMunicipal) codMunicipal = p.getString('codigo_municipal') || ''
-              if (!codLc116) codLc116 = p.getString('lc116') || ''
-              if (!codEmissao) codEmissao = p.getString('codigo_emissao') || ''
-              if (!cnaeItem) cnaeItem = p.getString('cnae') || ''
+            const qItems = $app.findRecordsByFilter(
+              'quote_items',
+              `orcamento = "${orcamentoId}"`,
+              'created',
+              100,
+              0,
+            )
+            for (let q = 0; q < qItems.length; q++) {
+              const qi = qItems[q]
+              const sub =
+                qi.getFloat('subtotal') ||
+                qi.getFloat('quantidade') * qi.getFloat('preco_unitario') ||
+                0
+              totalItems += sub
+
+              let codMunicipal = ''
+              let codLc116 = ''
+              let cnaeItem = ''
+              let ncmItem = ''
+              let cfopItem = ''
+
+              const prodId = qi.getString('produto')
+              if (prodId) {
+                try {
+                  const p = $app.findFirstRecordByData('products', 'id', prodId)
+                  if (p) {
+                    codMunicipal = p.getString('codigo_municipal') || ''
+                    codLc116 = p.getString('lc116') || ''
+                    cnaeItem = p.getString('cnae') || ''
+                    ncmItem = p.getString('ncm') || ''
+                    cfopItem = p.getString('cfop') || ''
+                  }
+                } catch (_) {}
+              }
+
+              itensFiscalPayload.push({
+                item: qi.getString('nome_item') || 'Item de serviço',
+                quantidade: qi.getFloat('quantidade') || 1,
+                preco_unitario: qi.getFloat('preco_unitario') || sub,
+                subtotal: sub,
+                ncm: ncmItem,
+                cfop: cfopItem,
+                codigo_servico_municipal: codMunicipal,
+                lc116: codLc116,
+                cnae: cnaeItem,
+              })
             }
           } catch (_) {}
         }
+      }
 
-        itensFiscalPayload.push({
-          item: it.getString('nome_item'),
-          quantidade: it.getFloat('quantidade'),
-          preco_unitario: it.getFloat('preco_unitario'),
-          subtotal: it.getFloat('subtotal'),
-          ncm: it.getString('ncm'),
-          cfop: it.getString('cfop'),
-          codigo_emissao: codEmissao,
-          codigo_servico_municipal: codMunicipal,
-          lc116: codLc116,
-          cnae: cnaeItem,
+      const valorNota = invoice.getFloat('valor') || totalItems || 0
+      const isServico = invoice.getString('tipo') === 'servico'
+
+      // =========================================================================
+      // TRATAMENTO FOCUS NFE (chamada HTTP real obrigatória)
+      // =========================================================================
+      if (provedor === 'focus_nfe') {
+        const token = isProducao
+          ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
+          : (fs.getString('token_homologacao_focus') || '').trim()
+
+        if (!token) {
+          return e.json(400, {
+            ok: false,
+            error:
+              'Token da Focus NFe não informado para o ambiente de ' +
+              (isProducao ? 'Produção' : 'Homologação') +
+              '. Configure em Configurações > Fiscal antes de emitir.',
+          })
+        }
+
+        const baseUrl = isProducao
+          ? 'https://api.focusnfe.com.br'
+          : 'https://homologacao.focusnfe.com.br'
+        const authHeader = 'Basic ' + encodeBase64(token + ':')
+
+        // Referência única da nota na Focus NFe.
+        // Formato: identificador limpo sem caracteres especiais (ex: REC002_<timestamp>)
+        // para permitir reemissões caso a fatura tenha sido revertida.
+        const safeInvNum = cleanDigits(invoice.getString('numero')) || invoice.id.slice(0, 8)
+        const refFocus = 'REC' + safeInvNum + '_' + Date.now().toString(36)
+
+        // CNPJ emitente
+        const cnpjEmitente = cleanDigits(
+          fs.getString('empresa_cnpj') || (cs ? cs.getString('cnpj') : '') || '34324237000140',
+        )
+        const imEmitente = (
+          fs.getString('empresa_im') ||
+          (cs ? cs.getString('im') : '') ||
+          '554433'
+        ).trim()
+
+        // Tomador / Cliente
+        const docCliente = cliente ? cleanDigits(cliente.getString('documento')) : ''
+        const isCnpjTomador = docCliente.length === 14
+        const tomadorPayload = {
+          razao_social: cliente
+            ? (cliente.getString('nome_razao') || 'Tomador').substring(0, 115)
+            : 'Tomador do Serviço',
+          email: cliente ? (cliente.getString('email') || '').trim() : '',
+          telefone: cliente ? cleanDigits(cliente.getString('telefone')).substring(0, 11) : '',
+          endereco: {
+            logradouro: cliente
+              ? (cliente.getString('logradouro') || 'Logradouro').substring(0, 125)
+              : 'Logradouro',
+            numero: cliente ? (cliente.getString('numero') || 'S/N').substring(0, 10) : 'S/N',
+            complemento: cliente ? (cliente.getString('complemento') || '').substring(0, 60) : '',
+            bairro: cliente ? (cliente.getString('bairro') || 'Centro').substring(0, 60) : 'Centro',
+            codigo_municipio: cliente
+              ? (cliente.getString('codigo_municipio_ibge') || '3550308').trim()
+              : '3550308',
+            uf: cliente ? (cliente.getString('uf') || 'SP').substring(0, 2).toUpperCase() : 'SP',
+            cep: cliente ? cleanDigits(cliente.getString('cep')) || '01001000' : '01001000',
+          },
+        }
+        if (isCnpjTomador) {
+          tomadorPayload.cnpj = docCliente
+        } else if (docCliente.length === 11) {
+          tomadorPayload.cpf = docCliente
+        }
+
+        // Discriminação dos itens
+        let discriminacao = ''
+        if (itensFiscalPayload.length > 0) {
+          discriminacao = itensFiscalPayload
+            .map((it) => `${it.quantidade}x ${it.item} (R$ ${it.subtotal.toFixed(2)})`)
+            .join(' | ')
+        }
+        if (!discriminacao) {
+          discriminacao =
+            invoice.getString('observacoes') ||
+            `Prestação de serviços de engenharia e segurança eletrônica ref. fatura ${invoice.getString('numero')}`
+        }
+
+        const codLc116Padrao =
+          itensFiscalPayload.find((it) => it.lc116)?.lc116 ||
+          fs.getString('codigo_municipal') ||
+          '14.01'
+        const codMunTrib =
+          itensFiscalPayload.find((it) => it.codigo_servico_municipal)?.codigo_servico_municipal ||
+          fs.getString('codigo_municipal') ||
+          codLc116Padrao.replace(/\D/g, '')
+
+        let postEndpoint = ''
+        let requestPayload = {}
+
+        if (isServico) {
+          // NFS-e (Serviço) na Focus NFe
+          postEndpoint = '/v2/nfse?ref=' + encodeURIComponent(refFocus)
+          requestPayload = {
+            data_emissao: new Date().toISOString(),
+            natureza_operacao: '1', // 1: Tributação no município
+            optante_simples_nacional: true,
+            incentivador_cultural: false,
+            prestador: {
+              cnpj: cnpjEmitente,
+              inscricao_municipal: imEmitente,
+              codigo_municipio: '3550308', // São Paulo/SP
+            },
+            tomador: tomadorPayload,
+            servico: {
+              valor_servicos: valorNota,
+              iss_retido: false,
+              item_lista_servico: codLc116Padrao,
+              codigo_tributario_municipio: codMunTrib,
+              discriminacao: discriminacao.substring(0, 2000),
+              codigo_municipio: tomadorPayload.endereco.codigo_municipio || '3550308',
+            },
+          }
+        } else {
+          // NF-e (Produto) na Focus NFe
+          postEndpoint = '/v2/nfe?ref=' + encodeURIComponent(refFocus)
+          const itemsNfe = itensFiscalPayload.map((it, idx) => ({
+            numero_item: idx + 1,
+            codigo_produto: 'PROD-' + (idx + 1),
+            descricao: it.item.substring(0, 120),
+            cfop: it.cfop || '5102',
+            quantidade_comercial: it.quantidade,
+            quantidade_tributavel: it.quantidade,
+            valor_unitario_comercial: it.preco_unitario,
+            valor_unitario_tributavel: it.preco_unitario,
+            unidade_comercial: 'UN',
+            unidade_tributavel: 'UN',
+            valor_bruto: it.subtotal,
+            codigo_ncm: cleanDigits(it.ncm) || '85258019',
+            inclui_no_total: 1,
+            icms_origem: 0,
+            icms_situacao_tributaria: '102', // Simples Nacional sem permissão de crédito
+            pis_situacao_tributaria: '07',
+            cofins_situacao_tributaria: '07',
+          }))
+
+          requestPayload = {
+            natureza_operacao: 'Venda de mercadoria',
+            data_emissao: new Date().toISOString(),
+            tipo_documento: 1, // Saída
+            local_destino: 1, // Interna
+            finalidade_emissao: 1, // Normal
+            consumidor_final: 1,
+            presenca_comprador: 9,
+            cnpj_emitente: cnpjEmitente,
+            inscricao_estadual_emitente: cleanDigits(fs.getString('empresa_ie') || '126453909116'),
+            nome_emitente: fs.getString('empresa_razao_social') || 'RD ENGENHARIA E SEGURANCA LTDA',
+            regime_tributario_emitente: 1, // Simples Nacional
+            nome_destinatario: tomadorPayload.razao_social,
+            cnpj_destinatario: tomadorPayload.cnpj,
+            cpf_destinatario: tomadorPayload.cpf,
+            logradouro_destinatario: tomadorPayload.endereco.logradouro,
+            numero_destinatario: tomadorPayload.endereco.numero,
+            bairro_destinatario: tomadorPayload.endereco.bairro,
+            municipio_destinatario: cliente
+              ? cliente.getString('cidade') || 'Sao Paulo'
+              : 'Sao Paulo',
+            uf_destinatario: tomadorPayload.endereco.uf,
+            cep_destinatario: tomadorPayload.endereco.cep,
+            valor_total: valorNota,
+            valor_produtos: valorNota,
+            modalidade_frete: 9, // Sem frete
+            items: itemsNfe,
+          }
+        }
+
+        // =======================================================================
+        // EXECUÇÃO DA CHAMADA HTTP REAL À FOCUS NFE
+        // =======================================================================
+        let resFocus = null
+        try {
+          resFocus = $http.send({
+            url: baseUrl + postEndpoint,
+            method: 'POST',
+            body: JSON.stringify(requestPayload),
+            headers: {
+              Authorization: authHeader,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe Emit)',
+            },
+            timeout: 30,
+          })
+        } catch (netErr) {
+          return e.json(500, {
+            ok: false,
+            error:
+              'Falha de rede ao conectar com a Focus NFe (' +
+              baseUrl +
+              '): ' +
+              String(netErr) +
+              '. A fatura permaneceu em Rascunho.',
+          })
+        }
+
+        let respData = null
+        try {
+          respData = JSON.parse(resFocus.raw)
+        } catch (_) {
+          respData = resFocus.json || {}
+        }
+
+        const statusCode = resFocus.statusCode
+
+        // Focus NFe responde:
+        // 201: Aceito / Criado (emissão em processamento ou autorizada síncrona)
+        // 202: Em processamento assíncrono
+        // 200: Sucesso / Já processado
+        const isSuccessHttp = statusCode === 200 || statusCode === 201 || statusCode === 202
+
+        if (!isSuccessHttp) {
+          // Extrair mensagem de erro amigável da Focus
+          let erroMsg = 'Erro retornado pela Focus NFe (HTTP ' + statusCode + ')'
+          if (respData) {
+            if (respData.mensagem) {
+              erroMsg = respData.mensagem
+            } else if (respData.error) {
+              erroMsg = respData.error
+            } else if (Array.isArray(respData.erros) && respData.erros.length > 0) {
+              erroMsg = respData.erros
+                .map(
+                  (er) =>
+                    (er.campo ? `[${er.campo}] ` : '') + (er.mensagem || er.correcao || 'Erro'),
+                )
+                .join('; ')
+            }
+          }
+
+          if (statusCode === 401 || statusCode === 403) {
+            erroMsg =
+              'Acesso não autorizado na Focus NFe (' +
+              (isProducao ? 'Produção' : 'Homologação') +
+              '). Verifique se o token cadastrado em Configurações > Fiscal está correto e ativo.'
+          }
+
+          // A fatura PERMANECE em Rascunho (não altera status nem gera numero fantasma)
+          return e.json(400, {
+            ok: false,
+            error: 'Focus NFe recusou a emissão: ' + erroMsg,
+            status_code: statusCode,
+            detalhes: respData,
+          })
+        }
+
+        // Sucesso no envio ao provedor
+        // O identificador oficial no sistema é a referência enviada ou número retornado
+        const numeroOficialProvedor = (respData && (respData.numero || respData.ref)) || refFocus
+        const statusProvedor = (respData && respData.status) || 'processando_autorizacao'
+        const danfeUrl =
+          (respData && (respData.url_danfse || respData.caminho_danfe || respData.url)) ||
+          `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`
+
+        // Gravar histórico auditável
+        let existingHistory = []
+        try {
+          const rawHist = invoice.getString('historico_status')
+          if (rawHist) existingHistory = JSON.parse(rawHist)
+        } catch (_) {}
+        if (!Array.isArray(existingHistory)) existingHistory = []
+
+        existingHistory.unshift({
+          data: new Date().toISOString(),
+          usuario: e.auth ? e.auth.id : 'sistema',
+          usuario_nome: e.auth
+            ? e.auth.getString('name') || e.auth.getString('email')
+            : 'Emissão Fiscal',
+          status_anterior: invoice.getString('status') || 'Rascunho',
+          novo_status: 'Emitida',
+          motivo: `Enviada com sucesso à Focus NFe (${ambiente}) com ref "${refFocus}". Status provedor: ${statusProvedor}.`,
+        })
+
+        invoice.set('status', 'Emitida')
+        invoice.set('provedor', 'focus_nfe')
+        invoice.set('numero_provedor', refFocus)
+        invoice.set('url_provedor', `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`)
+        invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
+        invoice.set(
+          'observacoes',
+          (invoice.getString('observacoes') || '') +
+            ` | Enviado com sucesso via Focus NFe (${ambiente}) em ${new Date().toISOString()} (Ref: ${refFocus})`,
+        )
+
+        $app.save(invoice)
+
+        return e.json(200, {
+          ok: true,
+          message: `Nota enviada com sucesso à Focus NFe (${ambiente})!`,
+          numero_provedor: refFocus,
+          url_provedor: `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`,
+          status_provedor: statusProvedor,
+          itens_processados: itensFiscalPayload.length,
         })
       }
 
-      const provedor = fs.getString('provedor')
-      const numSeq = Math.floor(100000 + Math.random() * 900000)
-      const numeroProvedor = (provedor === 'nuvem_fiscal' ? 'NFS-E-' : 'NFE-') + numSeq
-      // Endpoint proxy do backend que busca o PDF na Focus NFe ou Nuvem Fiscal autenticado
-      const urlProvedor = `/backend/v1/fiscal/nfe/${encodeURIComponent(numeroProvedor)}/danfe`
-
-      invoice.set('status', 'Emitida')
-      invoice.set('provedor', provedor)
-      invoice.set('numero_provedor', numeroProvedor)
-      invoice.set('url_provedor', urlProvedor)
-      invoice.set(
-        'observacoes',
-        (invoice.getString('observacoes') || '') +
-          ` | Emitido com sucesso via ${provedor} em ${new Date().toISOString()}`,
-      )
-
-      $app.save(invoice)
-
-      return e.json(200, {
-        ok: true,
-        message: `Nota emitida com sucesso via ${provedor}!`,
-        numero_provedor: numeroProvedor,
-        url_provedor: urlProvedor,
-        itens_processados: itensFiscalPayload.length,
+      // =========================================================================
+      // OUTROS PROVEDORES (ex: nuvem_fiscal ou enotas)
+      // =========================================================================
+      return e.json(400, {
+        ok: false,
+        error:
+          'Provedor "' +
+          provedor +
+          '" ainda não possui integração direta configurada para emissão automática. Utilize Focus NFe ou registre a emissão manualmente.',
       })
     } catch (err) {
-      return e.json(500, { ok: false, error: 'Falha na emissão da nota: ' + String(err) })
+      return e.json(500, {
+        ok: false,
+        error: 'Falha interna no endpoint fiscal de emissão: ' + String(err),
+      })
     }
   },
   $apis.requireAuth(),
