@@ -28,8 +28,10 @@ import {
   syncClientAddresses,
   ClientAddressInput,
 } from '@/services/clientAddressService'
-import { Plus, Trash2, Building, Star, Check } from 'lucide-react'
+import { Plus, Trash2, Building, Star, Check, AlertCircle } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
+import { getErrorMessage, extractFieldErrors, FieldErrors } from '@/lib/pocketbase/errors'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 
 const UFS = [
   'AC',
@@ -73,6 +75,8 @@ export default function CustomerForm() {
   const [fetchingGeo, setFetchingGeo] = useState(false)
   const [capturingGps, setCapturingGps] = useState(false)
   const [fetchingCNPJ, setFetchingCNPJ] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
 
   // Múltiplas Unidades / Endereços
   const [nomeUnidadePrincipal, setNomeUnidadePrincipal] = useState('Matriz / Principal')
@@ -440,10 +444,31 @@ export default function CustomerForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!formData.nome_razao.trim() || !formData.documento.trim()) {
+    setFormError(null)
+    setFieldErrors({})
+
+    const cleanNomeRazao = (formData.nome_razao || '').trim()
+    const cleanDocumento = (formData.documento || '').trim()
+
+    if (!cleanNomeRazao) {
+      const msg = 'O Nome / Razão Social é obrigatório.'
+      setFormError(msg)
+      setFieldErrors({ nome_razao: 'Preenchimento obrigatório' })
       toast({
-        title: 'Campos obrigatórios',
-        description: 'Nome/Razão Social e CPF/CNPJ são obrigatórios.',
+        title: 'Campo obrigatório',
+        description: msg,
+        variant: 'destructive',
+      })
+      return
+    }
+
+    if (!cleanDocumento) {
+      const msg = formData.tipo === 'PJ' ? 'O CNPJ é obrigatório.' : 'O CPF é obrigatório.'
+      setFormError(msg)
+      setFieldErrors({ documento: 'Preenchimento obrigatório' })
+      toast({
+        title: 'Campo obrigatório',
+        description: msg,
         variant: 'destructive',
       })
       return
@@ -451,59 +476,151 @@ export default function CustomerForm() {
 
     setLoading(true)
     try {
-      let savedCustomerId = id
-      if (isEditing && id) {
-        await pb.collection('customers').update(id, formData)
-        toast({ title: 'Cliente atualizado', description: 'Dados salvos com sucesso.' })
-      } else {
-        const created = await pb.collection('customers').create(formData)
-        savedCustomerId = created.id
-        toast({ title: 'Cliente cadastrado', description: 'Registro criado com sucesso.' })
-      }
+      // 1. Se o endereço possui cidade/logradouro ou CEP mas não tem coordenadas GPS,
+      // tenta geocodificação preventiva automática em segundo plano com timeout seguro.
+      let currentLat =
+        typeof formData.latitude === 'number' && !isNaN(formData.latitude)
+          ? formData.latitude
+          : undefined
+      let currentLon =
+        typeof formData.longitude === 'number' && !isNaN(formData.longitude)
+          ? formData.longitude
+          : undefined
 
-      // Sincronizar unidades/endereços
-      if (savedCustomerId) {
-        const addressesToSync: ClientAddressInput[] = [
-          {
-            cliente: savedCustomerId,
-            nome_unidade: nomeUnidadePrincipal.trim() || 'Matriz / Principal',
-            cep: formData.cep,
+      if ((currentLat == null || currentLon == null) && (formData.logradouro || formData.cep)) {
+        try {
+          const autoGeo = await geocodeAddress({
             logradouro: formData.logradouro,
             numero: formData.numero,
-            complemento: formData.complemento,
             bairro: formData.bairro,
             cidade: formData.cidade,
             uf: formData.uf,
-            codigo_municipio_ibge: formData.codigo_municipio_ibge,
-            latitude: formData.latitude,
-            longitude: formData.longitude,
-            e_principal: true,
-            contato_nome: formData.contato_nome,
-            contato_telefone: formData.telefone,
-          },
-        ]
+            cep: formData.cep,
+          })
+          if (autoGeo) {
+            currentLat = autoGeo.latitude
+            currentLon = autoGeo.longitude
+            setFormData((prev) => ({
+              ...prev,
+              latitude: autoGeo.latitude,
+              longitude: autoGeo.longitude,
+            }))
+          }
+        } catch (geoErr) {
+          console.warn('Geocodificação pré-salvamento ignorada com segurança:', geoErr)
+        }
+      }
 
-        if (temMultiplasUnidades) {
-          for (const u of unidadesExtras) {
-            if (u.nome_unidade.trim()) {
-              addressesToSync.push({
-                ...u,
-                cliente: savedCustomerId,
-                e_principal: false,
-              })
+      // 2. Montar payload estritamente limpo e tipado para a collection customers
+      const payload: Record<string, any> = {
+        nome_razao: cleanNomeRazao,
+        nome_fantasia: (formData.nome_fantasia || '').trim(),
+        tipo: formData.tipo,
+        documento: cleanDocumento,
+        inscricao_estadual: (formData.inscricao_estadual || '').trim(),
+        inscricao_municipal: (formData.inscricao_municipal || '').trim(),
+        email: (formData.email || '').trim(),
+        telefone: (formData.telefone || '').trim(),
+        telefone_secundario: (formData.telefone_secundario || '').trim(),
+        website: (formData.website || '').trim(),
+        observacoes: (formData.observacoes || '').trim(),
+        cep: (formData.cep || '').trim(),
+        logradouro: (formData.logradouro || '').trim(),
+        numero: (formData.numero || '').trim(),
+        complemento: (formData.complemento || '').trim(),
+        bairro: (formData.bairro || '').trim(),
+        cidade: (formData.cidade || '').trim(),
+        uf: (formData.uf || 'SP').trim(),
+        pais: (formData.pais || 'Brasil').trim(),
+        nota_email: (formData.nota_email || '').trim(),
+        sem_ie: Boolean(formData.sem_ie),
+        status: formData.status || 'Ativo',
+        contato_nome: (formData.contato_nome || '').trim(),
+        codigo_municipio_ibge: (formData.codigo_municipio_ibge || '').trim(),
+      }
+
+      // Envia latitude e longitude apenas se forem números válidos
+      if (typeof currentLat === 'number' && !isNaN(currentLat)) {
+        payload.latitude = currentLat
+      }
+      if (typeof currentLon === 'number' && !isNaN(currentLon)) {
+        payload.longitude = currentLon
+      }
+
+      let savedCustomerId = id
+      if (isEditing && id) {
+        await pb.collection('customers').update(id, payload)
+        toast({ title: 'Cliente atualizado', description: 'Dados cadastrais salvos com sucesso.' })
+      } else {
+        const created = await pb.collection('customers').create(payload)
+        savedCustomerId = created.id
+        toast({
+          title: 'Cliente cadastrado',
+          description: 'Registro criado com sucesso no sistema.',
+        })
+      }
+
+      // 3. Sincronizar unidades/endereços vinculados (client_addresses)
+      if (savedCustomerId) {
+        try {
+          const addressesToSync: ClientAddressInput[] = [
+            {
+              cliente: savedCustomerId,
+              nome_unidade: nomeUnidadePrincipal.trim() || 'Matriz / Principal',
+              cep: payload.cep,
+              logradouro: payload.logradouro,
+              numero: payload.numero,
+              complemento: payload.complemento,
+              bairro: payload.bairro,
+              cidade: payload.cidade,
+              uf: payload.uf,
+              codigo_municipio_ibge: payload.codigo_municipio_ibge,
+              latitude: currentLat,
+              longitude: currentLon,
+              e_principal: true,
+              contato_nome: payload.contato_nome,
+              contato_telefone: payload.telefone,
+            },
+          ]
+
+          if (temMultiplasUnidades) {
+            for (const u of unidadesExtras) {
+              if (u.nome_unidade && u.nome_unidade.trim()) {
+                addressesToSync.push({
+                  ...u,
+                  cliente: savedCustomerId,
+                  e_principal: false,
+                })
+              }
             }
           }
-        }
 
-        await syncClientAddresses(savedCustomerId, addressesToSync)
+          await syncClientAddresses(savedCustomerId, addressesToSync)
+        } catch (syncErr: any) {
+          console.error('Aviso: falha ao sincronizar unidades vinculadas:', syncErr)
+          toast({
+            title: 'Aviso sobre Unidades',
+            description:
+              'Os dados do cliente foram salvos, mas houve uma oscilação ao registrar a unidade vinculada: ' +
+              getErrorMessage(syncErr),
+            variant: 'destructive',
+          })
+        }
       }
 
       navigate('/clientes')
     } catch (err: any) {
-      console.error(err)
+      console.error('Erro ao salvar cliente:', err)
+      const extracted = extractFieldErrors(err)
+      setFieldErrors(extracted)
+      const friendlyMsg = getErrorMessage(
+        err,
+        'Falha ao salvar cliente. Verifique os dados informados.',
+      )
+      setFormError(friendlyMsg)
       toast({
-        title: 'Erro ao salvar',
-        description: err?.message || 'Falha ao salvar cliente.',
+        title: 'Erro ao salvar cliente',
+        description: friendlyMsg,
         variant: 'destructive',
       })
     } finally {
@@ -530,6 +647,13 @@ export default function CustomerForm() {
           </div>
         </div>
       </div>
+
+      {formError && (
+        <Alert variant="destructive" className="border-red-300 bg-red-50 text-red-900">
+          <AlertCircle className="h-4 w-4 text-red-600" />
+          <AlertDescription className="text-xs font-medium ml-2">{formError}</AlertDescription>
+        </Alert>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Seção 1: Identificação */}
@@ -569,13 +693,25 @@ export default function CustomerForm() {
                 </Label>
                 <Input
                   value={formData.nome_razao}
-                  onChange={(e) => setFormData({ ...formData, nome_razao: e.target.value })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, nome_razao: e.target.value })
+                    if (fieldErrors.nome_razao) {
+                      setFieldErrors((prev) => {
+                        const copy = { ...prev }
+                        delete copy.nome_razao
+                        return copy
+                      })
+                    }
+                  }}
                   placeholder={
                     formData.tipo === 'PJ' ? 'Ex: Indústria e Comércio Ltda' : 'Ex: Carlos Alberto'
                   }
                   required
-                  className="h-9 text-xs"
+                  className={`h-9 text-xs ${fieldErrors.nome_razao ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
                 />
+                {fieldErrors.nome_razao && (
+                  <p className="text-[11px] text-red-600 font-medium">{fieldErrors.nome_razao}</p>
+                )}
               </div>
 
               {formData.tipo === 'PJ' && (
@@ -616,13 +752,23 @@ export default function CustomerForm() {
                 </div>
                 <Input
                   value={formData.documento}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setFormData({ ...formData, documento: formatCPFCNPJ(e.target.value) })
-                  }
+                    if (fieldErrors.documento) {
+                      setFieldErrors((prev) => {
+                        const copy = { ...prev }
+                        delete copy.documento
+                        return copy
+                      })
+                    }
+                  }}
                   placeholder={formData.tipo === 'PJ' ? '00.000.000/0000-00' : '000.000.000-00'}
                   required
-                  className="h-9 text-xs font-mono"
+                  className={`h-9 text-xs font-mono ${fieldErrors.documento ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
                 />
+                {fieldErrors.documento && (
+                  <p className="text-[11px] text-red-600 font-medium">{fieldErrors.documento}</p>
+                )}
               </div>
 
               {/* Item 1: Nome do Contato / Aos cuidados de */}

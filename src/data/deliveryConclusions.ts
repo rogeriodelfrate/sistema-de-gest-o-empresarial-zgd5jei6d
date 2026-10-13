@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-205',
+    version: 'v0.0.205',
+    title:
+      'Correção do Salvamento de Clientes (/clientes/novo): Mensagens Ricas em pt-BR, Sanitização de Payload e Resiliência de Unidade Matriz com GPS',
+    conclusion:
+      'Resolução definitiva do erro genérico "Erro ao salvar" no cadastro de novos clientes (/clientes/novo): 1) Diagnóstico e blindagem do payload de customers — sanitização estrita de todos os campos textuais (nome_razao, nome_fantasia, documento, inscricao_estadual, inscricao_municipal, emails, telefones, endereço completo e código IBGE), garantia de tipos e envio de latitude/longitude somente quando numéricos válidos; 2) Geocodificação preventiva resiliente — busca automática de coordenadas antes do envio caso o endereço tenha sido preenchido manualmente sem o clique no CEP, executada com tratamento tolerante a falhas (nunca aborta o salvamento do cliente se houver timeout da API externa de geolocalização); 3) Sincronização desacoplada e segura da Unidade Principal em client_addresses — caso ocorra qualquer oscilação de rede no registro da unidade vinculada, o cadastro do cliente é mantido e um alerta específico e explicativo é exibido ao usuário sem quebrar o fluxo; 4) Tratamento rico de validações em português (lib/pocketbase/errors.ts) — tradução contextualizada de cada campo técnico e de restrições do PocketBase (campos obrigatórios, CNPJ/CPF duplicado, formatos inválidos) tanto em toast destacado quanto em banner de alerta visual no topo do formulário com destaque no campo que falhou; 5) Sincronização integral do build PWA.',
+    date: '2026-10-14',
+    category: 'Cadastros & Clientes',
+  },
+  {
     id: 'v0-0-204',
     version: 'v0.0.204',
     title:
@@ -925,4 +935,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.203'
+export const CURRENT_BUILD_VERSION = 'v0.0.205'

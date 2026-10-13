@@ -74,23 +74,26 @@ export async function getClientPrincipalAddress(
  * Salva ou atualiza um endereço de unidade
  */
 export async function saveClientAddress(data: ClientAddressInput): Promise<ClientAddressModel> {
+  const validLat = typeof data.latitude === 'number' && !isNaN(data.latitude) ? data.latitude : 0
+  const validLon = typeof data.longitude === 'number' && !isNaN(data.longitude) ? data.longitude : 0
+
   const payload: Record<string, any> = {
-    cliente: data.cliente,
-    nome_unidade: data.nome_unidade.trim(),
-    cep: data.cep || '',
-    logradouro: data.logradouro || '',
-    numero: data.numero || '',
-    complemento: data.complemento || '',
-    bairro: data.bairro || '',
-    cidade: data.cidade || '',
-    uf: data.uf || '',
-    codigo_municipio_ibge: data.codigo_municipio_ibge || '',
-    latitude: typeof data.latitude === 'number' && !isNaN(data.latitude) ? data.latitude : 0,
-    longitude: typeof data.longitude === 'number' && !isNaN(data.longitude) ? data.longitude : 0,
+    cliente: (data.cliente || '').trim(),
+    nome_unidade: (data.nome_unidade || '').trim() || 'Matriz / Principal',
+    cep: (data.cep || '').trim(),
+    logradouro: (data.logradouro || '').trim(),
+    numero: (data.numero || '').trim(),
+    complemento: (data.complemento || '').trim(),
+    bairro: (data.bairro || '').trim(),
+    cidade: (data.cidade || '').trim(),
+    uf: (data.uf || '').trim(),
+    codigo_municipio_ibge: (data.codigo_municipio_ibge || '').trim(),
+    latitude: validLat,
+    longitude: validLon,
     e_principal: !!data.e_principal,
-    observacoes: data.observacoes || '',
-    contato_nome: data.contato_nome || '',
-    contato_telefone: data.contato_telefone || '',
+    observacoes: (data.observacoes || '').trim(),
+    contato_nome: (data.contato_nome || '').trim(),
+    contato_telefone: (data.contato_telefone || '').trim(),
   }
 
   // Se marcar como principal, desmarcar outros do mesmo cliente
