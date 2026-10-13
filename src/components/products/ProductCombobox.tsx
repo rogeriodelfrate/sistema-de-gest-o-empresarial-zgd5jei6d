@@ -6,7 +6,8 @@ import { Input } from '@/components/ui/input'
 import { ChevronDown, Check, X, Search, Package, Wrench } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
-import { matchProductSearch } from '@/lib/productSearch'
+import { matchProductSearch, normalizeSearchText } from '@/lib/productSearch'
+import { compareStringsPtBr } from '@/lib/sortUtils'
 
 export interface ProductComboboxProps {
   products: ProductModel[]
@@ -206,30 +207,32 @@ export function ProductCombobox({
       }
     }
 
-    // Ordenação por relevância:
+    // Ordenação por relevância com regras de ordenação alfabética pt-BR:
     // 1. Nome do produto começa exatamente com o termo buscado (normalizado)
     // 2. Código começa exatamente com o termo buscado
-    // 3. Ordem alfabética padrão do nome
-    const normalizedTerm = term
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
+    // 3. Nome contém o termo como substring
+    // 4. Ordem alfabética pt-BR padrão do nome (compareStringsPtBr)
+    const normalizedTerm = normalizeSearchText(term)
+
     return [...listToRank].sort((a, b) => {
-      const aName = (a.nome || '')
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-      const bName = (b.nome || '')
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-      const aStartsWith = aName.startsWith(normalizedTerm)
-      const bStartsWith = bName.startsWith(normalizedTerm)
+      const aNameNorm = normalizeSearchText(a.nome)
+      const bNameNorm = normalizeSearchText(b.nome)
+      const aCodNorm = normalizeSearchText(a.codigo)
+      const bCodNorm = normalizeSearchText(b.codigo)
 
-      if (aStartsWith && !bStartsWith) return -1
-      if (!aStartsWith && bStartsWith) return 1
+      const aStarts = aNameNorm.startsWith(normalizedTerm) || aCodNorm.startsWith(normalizedTerm)
+      const bStarts = bNameNorm.startsWith(normalizedTerm) || bCodNorm.startsWith(normalizedTerm)
 
-      return aName.localeCompare(bName)
+      if (aStarts && !bStarts) return -1
+      if (!aStarts && bStarts) return 1
+
+      const aContains = aNameNorm.includes(normalizedTerm)
+      const bContains = bNameNorm.includes(normalizedTerm)
+
+      if (aContains && !bContains) return -1
+      if (!aContains && bContains) return 1
+
+      return compareStringsPtBr(a.nome || '', b.nome || '')
     })
   }, [filteredProducts, searchFilter, showAllCatalog, allProducts, products])
 

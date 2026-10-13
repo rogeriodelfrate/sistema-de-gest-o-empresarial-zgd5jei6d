@@ -182,16 +182,73 @@ export function matchProductSearch(product: ProductModel, query: string): boolea
 
   if (productWords.length === 0) return false
 
-  // Cada token digitado pelo usuário deve casar como prefixo de ao menos uma palavra do produto
+  // Cada token digitado pelo usuário deve casar como prefixo de ao menos uma palavra do produto,
+  // OU como trecho parcial (substring) tolerante dentro de qualquer palavra do produto.
+  // Casamento por prefixo tem precedência natural, mas se o usuário digitar trecho interno ("concre" para "Concretagem",
+  // "piso" para "Piso Intertravado", "eletrica" para "Elétrica"), o match é tolerante.
   for (const token of rawTokens) {
     const tokenVariants = normalizeQueryTokenVariants(token)
     if (tokenVariants.length === 0) continue
 
-    const hasMatch = tokenVariants.some((variant) =>
+    // 1. Tenta correspondência por prefixo de alguma palavra (ex: "pp" prefixo de "pp", "dvr" prefixo de "dvr")
+    let hasMatch = tokenVariants.some((variant) =>
       productWords.some((word) => word.startsWith(variant)),
     )
 
+    // 2. Se não casou por prefixo direto de palavra, tenta correspondência parcial tolerante (substring)
+    // dentro de qualquer palavra do produto OU nos campos normalizados completos (nome, descrição, etc.)
     if (!hasMatch) {
+      hasMatch = tokenVariants.some((variant) => {
+        // Substring em alguma palavra
+        if (productWords.some((word) => word.includes(variant))) {
+          return true
+        }
+        // Substring no texto normalizado corrido dos campos
+        for (const field of fields) {
+          if (!field) continue
+          const normField = normalizeSearchText(field)
+          if (normField.includes(variant)) {
+            return true
+          }
+        }
+        return false
+      })
+    }
+
+    if (!hasMatch) {
+      return false
+    }
+  }
+
+  return true
+}
+
+/**
+ * Função de busca tolerante genérica para qualquer texto ou entidade (ex.: Clientes, Serviços, etc.)
+ * - Case-insensitive
+ * - Acento-insensível (remove diacríticos)
+ * - Aceita múltiplos trechos em qualquer ordem (AND lógico)
+ * - Aceita correspondência de prefixo ou substring parcial
+ */
+export function matchTolerantSearch(
+  targetTexts: Array<string | null | undefined> | string | null | undefined,
+  query: string,
+): boolean {
+  if (!query || !query.trim()) return true
+
+  const rawTokens = extractSearchTokens(query)
+  if (rawTokens.length === 0) return true
+
+  const texts = Array.isArray(targetTexts) ? targetTexts : [targetTexts]
+  const normalizedTexts = texts.map((t) => normalizeSearchText(t)).filter(Boolean)
+  if (normalizedTexts.length === 0) return false
+
+  for (const token of rawTokens) {
+    const variants = normalizeQueryTokenVariants(token)
+    const matchesToken = variants.some((variant) =>
+      normalizedTexts.some((norm) => norm.includes(variant)),
+    )
+    if (!matchesToken) {
       return false
     }
   }

@@ -74,12 +74,15 @@ import {
   AlertCircle,
   Share2,
   Mail,
+  Package,
+  Wrench,
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 import { sortByNome } from '@/lib/sortUtils'
+import { CompanyTipoOperacao } from '@/types/erp'
 
 interface FormItem {
   id?: string
@@ -515,18 +518,23 @@ export default function ProposalForm() {
     )
   }
 
-  // Inserção de item manual/avulso dentro do sistema
-  const addManualItemToSystem = (envIndex: number, sysIndex: number) => {
+  // Inserção de item manual/avulso dentro do sistema (respeita se é produto ou serviço)
+  const addManualItemToSystem = (
+    envIndex: number,
+    sysIndex: number,
+    tipoItem: 'produto' | 'servico' = 'produto',
+  ) => {
     const curSys = environments[envIndex]?.systems[sysIndex]
+    const isServico = tipoItem === 'servico'
     const manualItem: FormItem = {
       produtoId: '',
-      nome: 'Item Avulso / Manual',
+      nome: isServico ? 'Serviço Avulso / Manual' : 'Item Avulso / Manual',
       quantidade: 1,
-      unidade: 'UN',
+      unidade: isServico ? 'SV' : 'UN',
       preco: 0,
       desconto: 0,
       subtotal: 0,
-      tipo: 'produto',
+      tipo: tipoItem,
       foto_url: '',
       sistema_id: curSys?.sistemaId || '',
       sistema_nome: curSys?.sistemaNome || '',
@@ -701,6 +709,45 @@ export default function ProposalForm() {
     }
     return incrementVersion(formData.versao || '1.0')
   }, [formData.versao, siblingVersions])
+
+  // Tipo de operação configurado na empresa (padrão 'Ambos', ou 'Produtos' | 'Serviços')
+  const tipoOperacao: CompanyTipoOperacao =
+    companySettings?.tipo_operacao &&
+    (companySettings.tipo_operacao === 'Produtos' ||
+      companySettings.tipo_operacao === 'Serviços' ||
+      companySettings.tipo_operacao === 'Ambos')
+      ? companySettings.tipo_operacao
+      : 'Ambos'
+
+  // Abas de inclusão de itens por sistema: Record<'envIdx-sysIdx', 'produtos' | 'servicos'>
+  const [systemItemTabs, setSystemItemTabs] = useState<Record<string, 'produtos' | 'servicos'>>({})
+
+  const getActiveTabForSystem = useCallback(
+    (envIdx: number, sysIdx: number): 'produtos' | 'servicos' => {
+      if (tipoOperacao === 'Serviços') return 'servicos'
+      if (tipoOperacao === 'Produtos') return 'produtos'
+      const key = `${envIdx}-${sysIdx}`
+      return systemItemTabs[key] || 'produtos'
+    },
+    [tipoOperacao, systemItemTabs],
+  )
+
+  const setActiveTabForSystem = useCallback(
+    (envIdx: number, sysIdx: number, tab: 'produtos' | 'servicos') => {
+      const key = `${envIdx}-${sysIdx}`
+      setSystemItemTabs((prev) => ({ ...prev, [key]: tab }))
+    },
+    [],
+  )
+
+  // Separar catálogos globais estritamente entre Produtos Físicos e Serviços Prestados
+  const allPhysicalProducts = useMemo(() => {
+    return products.filter((p) => p.tipo !== 'Serviço')
+  }, [products])
+
+  const allServicesProducts = useMemo(() => {
+    return products.filter((p) => p.tipo === 'Serviço')
+  }, [products])
 
   // Cache memoizado de produtos priorizados indexado por sistemaId (ou sistemaNome)
   // Recalculado apenas quando products, subgroupsList ou systemsList mudarem.
@@ -1712,21 +1759,56 @@ export default function ProposalForm() {
                                   className="grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded border border-slate-100"
                                 >
                                   <div className="col-span-12 sm:col-span-5 flex items-center gap-2">
-                                    <SafeProductImage
-                                      src={it.foto_url}
-                                      alt={it.nome}
-                                      className="h-7 w-7 rounded border border-slate-200 object-cover shrink-0"
-                                      fallbackClassName="h-7 w-7 rounded bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0"
-                                      iconSize="sm"
-                                    />
-                                    <Input
-                                      value={it.nome}
-                                      onChange={(e) =>
-                                        updateItem(envIdx, sysIdx, itIdx, { nome: e.target.value })
-                                      }
-                                      placeholder="Descrição do item..."
-                                      className="h-8 text-xs bg-white font-medium flex-1"
-                                    />
+                                    {it.foto_url ? (
+                                      <SafeProductImage
+                                        src={it.foto_url}
+                                        alt={it.nome}
+                                        className="h-7 w-7 rounded border border-slate-200 object-cover shrink-0"
+                                        fallbackClassName="h-7 w-7 rounded bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0"
+                                        iconSize="sm"
+                                      />
+                                    ) : (
+                                      <div
+                                        className={`h-7 w-7 rounded flex items-center justify-center shrink-0 border text-[10px] ${
+                                          it.tipo === 'servico'
+                                            ? 'bg-purple-50 border-purple-200 text-purple-700'
+                                            : 'bg-teal-50 border-teal-200 text-teal-700'
+                                        }`}
+                                        title={
+                                          it.tipo === 'servico'
+                                            ? 'Serviço Prestado'
+                                            : 'Produto Físico'
+                                        }
+                                      >
+                                        {it.tipo === 'servico' ? (
+                                          <Wrench className="h-3.5 w-3.5" />
+                                        ) : (
+                                          <Package className="h-3.5 w-3.5" />
+                                        )}
+                                      </div>
+                                    )}
+                                    <div className="flex-1 min-w-0 flex items-center gap-1.5">
+                                      <Input
+                                        value={it.nome}
+                                        onChange={(e) =>
+                                          updateItem(envIdx, sysIdx, itIdx, {
+                                            nome: e.target.value,
+                                          })
+                                        }
+                                        placeholder="Descrição do item..."
+                                        className="h-8 text-xs bg-white font-medium flex-1"
+                                      />
+                                      <Badge
+                                        variant="outline"
+                                        className={`text-[9px] px-1 py-0 h-5 font-semibold shrink-0 uppercase border ${
+                                          it.tipo === 'servico'
+                                            ? 'border-purple-300 text-purple-800 bg-purple-50'
+                                            : 'border-teal-300 text-teal-800 bg-teal-50'
+                                        }`}
+                                      >
+                                        {it.tipo === 'servico' ? 'Serv' : 'Prod'}
+                                      </Badge>
+                                    </div>
                                   </div>
 
                                   <div className="col-span-3 sm:col-span-2">
@@ -1778,19 +1860,119 @@ export default function ProposalForm() {
                                 </div>
                               ))}
 
-                              <div className="flex items-center gap-2 pt-1">
-                                <ProductCombobox
-                                  products={prioritizedProducts}
-                                  allProducts={products}
-                                  onSelectProduct={(pId) => addItemToSystem(envIdx, sysIdx, pId)}
-                                  placeholder={`+ Incluir equipamento ou serviço de ${sys.sistemaNome}...`}
-                                  className="max-w-lg"
-                                  extraAction={{
-                                    label: '+ Inserir Item Avulso / Manual...',
-                                    onSelect: () => addManualItemToSystem(envIdx, sysIdx),
-                                  }}
-                                />
-                              </div>
+                              {/* SELETOR / ABAS SEPARADAS DE PRODUTOS FÍSICOS VS SERVIÇOS PRESTADOS */}
+                              {(() => {
+                                const currentTab = getActiveTabForSystem(envIdx, sysIdx)
+                                const showBothTabs = tipoOperacao === 'Ambos'
+                                const showProductsOption =
+                                  tipoOperacao === 'Ambos' || tipoOperacao === 'Produtos'
+                                const showServicesOption =
+                                  tipoOperacao === 'Ambos' || tipoOperacao === 'Serviços'
+
+                                // Filtros estritos: nunca misturar produtos e serviços na mesma lista
+                                const systemPhysicalProducts = prioritizedProducts.filter(
+                                  (p) => p.tipo !== 'Serviço',
+                                )
+                                const systemServiceProducts = prioritizedProducts.filter(
+                                  (p) => p.tipo === 'Serviço',
+                                )
+
+                                const activeSystemProducts =
+                                  currentTab === 'servicos'
+                                    ? systemServiceProducts
+                                    : systemPhysicalProducts
+                                const activeAllProducts =
+                                  currentTab === 'servicos'
+                                    ? allServicesProducts
+                                    : allPhysicalProducts
+
+                                return (
+                                  <div className="space-y-2 pt-2 border-t border-slate-100">
+                                    {/* Seletor visual de natureza: Produtos Físicos vs Serviços Prestados */}
+                                    {showBothTabs && (
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight">
+                                          Adicionar:
+                                        </span>
+                                        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setActiveTabForSystem(envIdx, sysIdx, 'produtos')
+                                            }
+                                            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                                              currentTab === 'produtos'
+                                                ? 'bg-white text-teal-800 shadow-2xs'
+                                                : 'text-slate-600 hover:text-slate-900'
+                                            }`}
+                                          >
+                                            <Package className="h-3.5 w-3.5 text-teal-700" />
+                                            <span>Produto Físico</span>
+                                            <span className="text-[10px] px-1 py-0 rounded bg-teal-100 text-teal-900 font-mono">
+                                              {systemPhysicalProducts.length}
+                                            </span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setActiveTabForSystem(envIdx, sysIdx, 'servicos')
+                                            }
+                                            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                                              currentTab === 'servicos'
+                                                ? 'bg-white text-purple-800 shadow-2xs'
+                                                : 'text-slate-600 hover:text-slate-900'
+                                            }`}
+                                          >
+                                            <Wrench className="h-3.5 w-3.5 text-purple-700" />
+                                            <span>Serviço Prestado</span>
+                                            <span className="text-[10px] px-1 py-0 rounded bg-purple-100 text-purple-900 font-mono">
+                                              {systemServiceProducts.length}
+                                            </span>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {/* Combobox alimentado estritamente com a natureza selecionada */}
+                                    <div className="flex items-center gap-2">
+                                      <ProductCombobox
+                                        key={`combobox-${envIdx}-${sysIdx}-${currentTab}`}
+                                        products={activeSystemProducts}
+                                        allProducts={activeAllProducts}
+                                        onSelectProduct={(pId) =>
+                                          addItemToSystem(envIdx, sysIdx, pId)
+                                        }
+                                        placeholder={
+                                          currentTab === 'servicos'
+                                            ? `+ Incluir serviço prestado de ${sys.sistemaNome}...`
+                                            : `+ Incluir produto físico/equipamento de ${sys.sistemaNome}...`
+                                        }
+                                        className="max-w-lg"
+                                        extraAction={{
+                                          label:
+                                            currentTab === 'servicos'
+                                              ? '+ Inserir Serviço Avulso / Manual...'
+                                              : '+ Inserir Produto Avulso / Manual...',
+                                          onSelect: () =>
+                                            addManualItemToSystem(
+                                              envIdx,
+                                              sysIdx,
+                                              currentTab === 'servicos' ? 'servico' : 'produto',
+                                            ),
+                                        }}
+                                      />
+                                      {tipoOperacao !== 'Ambos' && (
+                                        <Badge
+                                          variant="outline"
+                                          className="text-[10px] text-slate-500 border-slate-200 hidden sm:inline-flex"
+                                        >
+                                          Modo da Empresa: {tipoOperacao}
+                                        </Badge>
+                                      )}
+                                    </div>
+                                  </div>
+                                )
+                              })()}
                             </div>
                           </div>
                         )

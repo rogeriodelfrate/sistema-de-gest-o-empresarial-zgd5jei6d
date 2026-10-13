@@ -99,6 +99,74 @@ function runTests() {
     pass: matchProductSearch(caboUTPPreto, 'cabo pp') === false,
   })
 
+  // Novos casos de busca tolerante (pedido do usuário):
+  // "concre" acha "Concretagem", "piso" acha "Piso Intertravado", "eletrica" acha "Elétrica"
+  const servConcretagem: ProductModel = {
+    id: 's1',
+    collectionId: 'products',
+    collectionName: 'products',
+    codigo: 'SRV-001',
+    nome: 'Concretagem e Fundação',
+    tipo: 'Serviço',
+    preco_venda: 1500,
+    status: 'Ativo',
+    created: '',
+    updated: '',
+  }
+  const servPiso: ProductModel = {
+    id: 's2',
+    collectionId: 'products',
+    collectionName: 'products',
+    codigo: 'SRV-002',
+    nome: 'Instalação de Piso Intertravado',
+    tipo: 'Serviço',
+    preco_venda: 800,
+    status: 'Ativo',
+    created: '',
+    updated: '',
+  }
+  const servEletrica: ProductModel = {
+    id: 's3',
+    collectionId: 'products',
+    collectionName: 'products',
+    codigo: 'SRV-003',
+    nome: 'Manutenção Elétrica Preventiva',
+    tipo: 'Serviço',
+    preco_venda: 450,
+    status: 'Ativo',
+    created: '',
+    updated: '',
+  }
+
+  assertions.push({
+    desc: '"concre" acha "Concretagem e Fundação"',
+    pass: matchProductSearch(servConcretagem, 'concre') === true,
+  })
+  assertions.push({
+    desc: '"CONCRE" (maiúsculas) acha "Concretagem e Fundação"',
+    pass: matchProductSearch(servConcretagem, 'CONCRE') === true,
+  })
+  assertions.push({
+    desc: '"piso" acha "Instalação de Piso Intertravado"',
+    pass: matchProductSearch(servPiso, 'piso') === true,
+  })
+  assertions.push({
+    desc: '"intertravado" acha "Instalação de Piso Intertravado"',
+    pass: matchProductSearch(servPiso, 'intertravado') === true,
+  })
+  assertions.push({
+    desc: '"eletrica" (sem acento) acha "Manutenção Elétrica Preventiva"',
+    pass: matchProductSearch(servEletrica, 'eletrica') === true,
+  })
+  assertions.push({
+    desc: '"Elétrica" (com acento) acha "Manutenção Elétrica Preventiva"',
+    pass: matchProductSearch(servEletrica, 'Elétrica') === true,
+  })
+  assertions.push({
+    desc: '"manutencao eletrica" acha "Manutenção Elétrica Preventiva"',
+    pass: matchProductSearch(servEletrica, 'manutencao eletrica') === true,
+  })
+
   // 2. "cabo pp 3x2,50mm"
   assertions.push({
     desc: '"cabo pp 3x2,50mm" acha Cabo PP 3x2,50 mm',
