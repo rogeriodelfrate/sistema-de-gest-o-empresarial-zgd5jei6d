@@ -2,6 +2,7 @@ import pb from '@/lib/pocketbase/client'
 import { formatCurrency, formatDate, formatPhone, formatCPFCNPJ } from '@/lib/formatters'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { CustomerModel, ProposalModel, QuoteItemModel, CompanySettingsModel } from '@/types/erp'
+import { resolveCompanyLogoUrl } from '@/lib/companyLogo'
 
 /**
  * Escapa strings para texto PDF seguro (ASCII / Latin-1 padrão WinAnsi / PDFDocEncoding).
@@ -83,6 +84,82 @@ function wrapText(text: string, maxCharsPerLine: number): string[] {
   return result
 }
 
+export interface LoadedPdfImage {
+  jpegBytes: Uint8Array
+  width: number
+  height: number
+}
+
+/**
+ * Carrega a logo da empresa como imagem JPEG compatível com /DCTDecode do PDF.
+ * Usa um canvas offscreen e crossOrigin='anonymous'. Converte transparência PNG para fundo branco.
+ * Se falhar (rede, CORS, formato inválido), retorna null de forma segura.
+ */
+export async function loadCompanyLogoForPdf(
+  rawLogoUrl?: string | null,
+): Promise<LoadedPdfImage | null> {
+  const url = resolveCompanyLogoUrl(rawLogoUrl)
+  if (!url) return null
+
+  try {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve()
+      img.onerror = (e) => reject(e)
+      img.src = url
+    })
+
+    if (!img.naturalWidth || !img.naturalHeight) {
+      return null
+    }
+
+    // Desenha em canvas offscreen com fundo branco para JPEG limpo sem artefatos de transparência
+    const canvas = document.createElement('canvas')
+    // Limita dimensões máximas razoáveis para não explodir o tamanho do PDF
+    const maxPx = 400
+    let w = img.naturalWidth
+    let h = img.naturalHeight
+    if (w > maxPx || h > maxPx) {
+      const scale = Math.min(maxPx / w, maxPx / h)
+      w = Math.max(1, Math.round(w * scale))
+      h = Math.max(1, Math.round(h * scale))
+    }
+
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+
+    // Fundo branco sólido
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fillRect(0, 0, w, h)
+    ctx.drawImage(img, 0, 0, w, h)
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.88)
+    const base64Marker = ';base64,'
+    const base64Index = dataUrl.indexOf(base64Marker)
+    if (base64Index === -1) return null
+
+    const base64Str = dataUrl.slice(base64Index + base64Marker.length)
+    const binaryStr = atob(base64Str)
+    const bytes = new Uint8Array(binaryStr.length)
+    for (let i = 0; i < binaryStr.length; i++) {
+      bytes[i] = binaryStr.charCodeAt(i)
+    }
+
+    return {
+      jpegBytes: bytes,
+      width: w,
+      height: h,
+    }
+  } catch (err) {
+    console.warn('[proposalPdfExport] Falha ao carregar logo para PDF:', err)
+    return null
+  }
+}
+
 /**
  * Representa uma página do PDF com suas operações vetoriais independentes.
  */
@@ -93,6 +170,13 @@ class PdfPageBuffer {
 
   addOp(op: string) {
     this.operations.push(op)
+  }
+
+  addImage(x: number, y: number, w: number, h: number, imageRef = '/Im1') {
+    this.operations.push('q')
+    this.operations.push(`${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm`)
+    this.operations.push(`${imageRef} Do`)
+    this.operations.push('Q')
   }
 
   addText(
@@ -171,7 +255,7 @@ class PdfPageBuffer {
  */
 class ProposalPdfDocumentBuilder {
   private pages: PdfPageBuffer[] = []
-  private objects: string[] = []
+  private objects: Array<string | { header: string; stream: Uint8Array }> = []
 
   private margin = 36 // 0.5 in = 36 pt
   private pageWidth = 595.28
@@ -182,7 +266,7 @@ class ProposalPdfDocumentBuilder {
   private footerHeightNormal = 40 // rodapé simples de páginas intermediárias
   private footerHeightLast = 75 // rodapé completo na última página (dados corporativos e CREA)
 
-  private addObject(content: string): number {
+  private addObject(content: string | { header: string; stream: Uint8Array }): number {
     this.objects.push(content)
     return this.objects.length
   }
@@ -216,6 +300,7 @@ class ProposalPdfDocumentBuilder {
     garantia: string
     publicUrl: string
     ocultarValoresServicos?: boolean
+    logoImage?: LoadedPdfImage | null
     empresa?: {
       nome?: string
       cnpj?: string
@@ -257,27 +342,53 @@ class ProposalPdfDocumentBuilder {
       PALETTE.amber,
     )
 
-    // 3. Logo vetorial da empresa no canto ESQUERDO (selo estilizado RD azul marinho / branco)
+    // 3. Logo da empresa no canto ESQUERDO: Renderizar imagem real proporcional (máx 38x38 pt) ou fallback vetorial seguro
     const logoX = this.margin + 10
     const logoY = headerBottom + 10
-    const logoSize = 38
-    // Caixa branca com borda azul para a logo
-    currentPage.addRect(logoX, logoY, logoSize, logoSize, PALETTE.white, PALETTE.slateBorder, 0.8)
-    // Monograma corporativo oficial 'RD' em destaque na logo
+    const logoBoxSize = 38
+
+    // Sempre desenha a moldura branca refinada com borda suave
     currentPage.addRect(
-      logoX + 2,
-      logoY + 2,
-      logoSize - 4,
-      logoSize - 4,
-      PALETTE.navyPrimary,
-      PALETTE.navyPrimary,
+      logoX,
+      logoY,
+      logoBoxSize,
+      logoBoxSize,
+      PALETTE.white,
+      PALETTE.slateBorder,
+      0.8,
     )
-    currentPage.addText(logoX + 7, logoY + 11, 'RD', 16, '/F2', PALETTE.white)
-    // Detalhe âmbar no pé da logo
-    currentPage.addRect(logoX + 2, logoY + 2, logoSize - 4, 3, PALETTE.amber, PALETTE.amber)
+
+    if (data.logoImage && data.logoImage.width > 0 && data.logoImage.height > 0) {
+      // Ajuste proporcional dentro do box máximo 38x38 pt com padding de 2 pt (área útil 34x34)
+      const maxInner = logoBoxSize - 4
+      const aspect = data.logoImage.width / data.logoImage.height
+      let drawW = maxInner
+      let drawH = maxInner
+      if (aspect >= 1) {
+        drawH = maxInner / aspect
+      } else {
+        drawW = maxInner * aspect
+      }
+      const drawX = logoX + 2 + (maxInner - drawW) / 2
+      const drawY = logoY + 2 + (maxInner - drawH) / 2
+
+      currentPage.addImage(drawX, drawY, drawW, drawH, '/Im1')
+    } else {
+      // Fallback seguro: selo vetorial corporativo oficial 'RD'
+      currentPage.addRect(
+        logoX + 2,
+        logoY + 2,
+        logoBoxSize - 4,
+        logoBoxSize - 4,
+        PALETTE.navyPrimary,
+        PALETTE.navyPrimary,
+      )
+      currentPage.addText(logoX + 7, logoY + 11, 'RD', 16, '/F2', PALETTE.white)
+      currentPage.addRect(logoX + 2, logoY + 2, logoBoxSize - 4, 3, PALETTE.amber, PALETTE.amber)
+    }
 
     // 4. Título PROPOSTA COMERCIAL e Subtítulo RD ENGENHARIA & SEGURANÇA
-    const textLeftX = logoX + logoSize + 12
+    const textLeftX = logoX + logoBoxSize + 12
     currentPage.addText(
       textLeftX,
       headerBottom + 33,
@@ -1079,8 +1190,36 @@ class ProposalPdfDocumentBuilder {
     const f1Obj = this.addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
     // Objeto 2: Fonte Helvetica-Bold
     const f2Obj = this.addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>')
-    // Objeto 3: Shared Resources Dictionary
-    const resourcesObj = this.addObject(`<< /Font << /F1 ${f1Obj} 0 R /F2 ${f2Obj} 0 R >> >>`)
+
+    // Objeto de imagem XObject (se houver logo em JPEG)
+    let logoImageObjId: number | null = null
+    if (data.logoImage) {
+      const img = data.logoImage
+      const streamLen = img.jpegBytes.length
+      const header = [
+        '<<',
+        '/Type /XObject',
+        '/Subtype /Image',
+        `/Width ${img.width}`,
+        `/Height ${img.height}`,
+        '/ColorSpace /DeviceRGB',
+        '/BitsPerComponent 8',
+        '/Filter /DCTDecode',
+        `/Length ${streamLen}`,
+        '>>',
+      ].join(' ')
+
+      logoImageObjId = this.addObject({
+        header,
+        stream: img.jpegBytes,
+      })
+    }
+
+    // Objeto Shared Resources Dictionary
+    const xObjectDict = logoImageObjId ? `/XObject << /Im1 ${logoImageObjId} 0 R >>` : ''
+    const resourcesObj = this.addObject(
+      `<< /Font << /F1 ${f1Obj} 0 R /F2 ${f2Obj} 0 R >> ${xObjectDict} >>`.trim(),
+    )
 
     // Criar objetos de conteúdo e de página para cada folha gerada
     const pageObjNums: number[] = []
@@ -1112,26 +1251,60 @@ class ProposalPdfDocumentBuilder {
     // Objeto Root Catalog
     const rootCatalogObj = this.addObject(`<< /Type /Catalog /Pages ${pagesCatalogObj} 0 R >>`)
 
-    // Montar o corpo com tabela xref e trailer
-    let pdfText = `%PDF-1.4\n%\xE2\xE3\xCF\xD3\n`
-    const offsets: number[] = [0]
+    // Montar o corpo binário completo do PDF com cálculo exato de offsets em bytes
+    const encoder = new TextEncoder()
+    const chunks: Uint8Array[] = []
+    let totalLength = 0
 
-    for (let i = 0; i < this.objects.length; i++) {
-      offsets.push(pdfText.length)
-      pdfText += `${i + 1} 0 obj\n${this.objects[i]}\nendobj\n`
+    const pushString = (str: string) => {
+      const encoded = encoder.encode(str)
+      chunks.push(encoded)
+      totalLength += encoded.length
     }
 
-    const startXref = pdfText.length
-    pdfText += `xref\n0 ${this.objects.length + 1}\n0000000000 65535 f \n`
+    const pushBytes = (bytes: Uint8Array) => {
+      chunks.push(bytes)
+      totalLength += bytes.length
+    }
+
+    pushString('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n')
+
+    const offsets: number[] = [0]
+    for (let i = 0; i < this.objects.length; i++) {
+      offsets.push(totalLength)
+      const obj = this.objects[i]
+      const objNum = i + 1
+
+      if (typeof obj === 'string') {
+        pushString(`${objNum} 0 obj\n${obj}\nendobj\n`)
+      } else {
+        // Objeto binário com header e stream em bytes
+        pushString(`${objNum} 0 obj\n${obj.header}\nstream\n`)
+        pushBytes(obj.stream)
+        pushString('\nendstream\nendobj\n')
+      }
+    }
+
+    const startXref = totalLength
+    pushString(`xref\n0 ${this.objects.length + 1}\n0000000000 65535 f \n`)
     for (let i = 1; i <= this.objects.length; i++) {
       const off = offsets[i].toString().padStart(10, '0')
-      pdfText += `${off} 00000 n \n`
+      pushString(`${off} 00000 n \n`)
     }
 
-    pdfText += `trailer\n<< /Size ${this.objects.length + 1} /Root ${rootCatalogObj} 0 R >>\nstartxref\n${startXref}\n%%EOF`
+    pushString(
+      `trailer\n<< /Size ${this.objects.length + 1} /Root ${rootCatalogObj} 0 R >>\nstartxref\n${startXref}\n%%EOF`,
+    )
 
-    const encoder = new TextEncoder()
-    return encoder.encode(pdfText)
+    // Concatenar todos os chunks em um Uint8Array contínuo
+    const result = new Uint8Array(totalLength)
+    let curOffset = 0
+    for (const chunk of chunks) {
+      result.set(chunk, curOffset)
+      curOffset += chunk.length
+    }
+
+    return result
   }
 }
 
@@ -1203,6 +1376,14 @@ export async function generateProposalPdfBlob(
     .filter(Boolean)
     .join(', ')
 
+  // Carregar logo da empresa assincronamente (JPEG para /DCTDecode)
+  let logoImage: LoadedPdfImage | null = null
+  try {
+    logoImage = await loadCompanyLogoForPdf(company?.logo_url)
+  } catch (err) {
+    console.warn('[proposalPdfExport] Erro ao obter logo da empresa:', err)
+  }
+
   const pdfDoc = new ProposalPdfDocumentBuilder()
   const bytes = pdfDoc.build({
     numero: formatProposalNumberDisplay(proposal.numero),
@@ -1234,6 +1415,7 @@ export async function generateProposalPdfBlob(
     garantia: proposal.condicoes_garantia_texto || '12 meses para equipamentos e serviços',
     publicUrl,
     ocultarValoresServicos: proposal.ocultar_valores_servicos || false,
+    logoImage,
     empresa: {
       nome: company?.nome || 'RD ENGENHARIA E SEGURANCA LTDA',
       cnpj: company?.cnpj || '34.324.237/0001-40',

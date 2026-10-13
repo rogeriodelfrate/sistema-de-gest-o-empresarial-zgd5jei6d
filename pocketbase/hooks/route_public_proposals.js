@@ -242,6 +242,102 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
   const nowIso = new Date().toISOString()
   const todayDate = nowIso.slice(0, 10)
 
+  // Helper para obter nome do cliente para mensagens de notificação
+  let clienteNomeMsg = 'Cliente'
+  const clientePropId = proposal.getString('cliente')
+  if (clientePropId) {
+    try {
+      const cRec = app.findRecordById('customers', clientePropId)
+      if (cRec) {
+        clienteNomeMsg =
+          cRec.getString('nome_fantasia') || cRec.getString('nome_razao') || 'Cliente'
+      }
+    } catch (_) {}
+  }
+
+  // Helper para criar notificações in-app para o vendedor e administradores/gestores
+  const criarNotificacoesProposta = function (tipoNotif, tituloNotif, mensagemNotif) {
+    try {
+      const colNotif = app.findCollectionByNameOrId('in_app_notifications')
+      if (!colNotif) return
+
+      const vendedorId = proposal.getString('vendedor')
+      const targetUserIds = []
+
+      // 1. Incluir o vendedor responsável se existir
+      if (vendedorId && targetUserIds.indexOf(vendedorId) === -1) {
+        targetUserIds.push(vendedorId)
+      }
+
+      // 2. Localizar usuários Admin e Gestores
+      try {
+        const adminRoles = app.findRecordsByFilter(
+          'user_roles',
+          `role = "Admin" || nivel_acesso = "Administrador" || nivel_acesso = "Gestor"`,
+          '',
+          100,
+          0,
+        )
+        for (let r = 0; r < adminRoles.length; r++) {
+          const uId = adminRoles[r].getString('user')
+          if (uId && targetUserIds.indexOf(uId) === -1) {
+            targetUserIds.push(uId)
+          }
+        }
+      } catch (rolesErr) {
+        console.warn('[route_public_proposals] Erro ao buscar roles de gestores/admin:', rolesErr)
+      }
+
+      // 3. Fallback adicional caso nenhuma role seja retornada: buscar superusers/primeiro user
+      if (targetUserIds.length === 0) {
+        try {
+          const allUsers = app.findRecordsByFilter('users', '', '-created', 5, 0)
+          for (let u = 0; u < allUsers.length; u++) {
+            if (targetUserIds.indexOf(allUsers[u].id) === -1) {
+              targetUserIds.push(allUsers[u].id)
+            }
+          }
+        } catch (_) {}
+      }
+
+      const proposalLink = '/propostas?id=' + proposal.id
+      const dadosExtras = {
+        proposta_id: proposal.id,
+        proposta_numero: proposal.getString('numero'),
+        cliente_nome: clienteNomeMsg,
+        acao: acao,
+        motivo: motivo || '',
+      }
+
+      // Disparar uma notificação por usuário destinatário
+      for (let t = 0; t < targetUserIds.length; t++) {
+        const destId = targetUserIds[t]
+        try {
+          const nRec = new Record(colNotif)
+          nRec.set('destinatario_user', destId)
+          nRec.set('user', destId) // campo user suportado
+          nRec.set('para_gestores', true)
+          nRec.set('tipo', tipoNotif)
+          nRec.set('titulo', tituloNotif)
+          nRec.set('mensagem', mensagemNotif)
+          nRec.set('link', proposalLink)
+          nRec.set('link_acao', proposalLink)
+          nRec.set('referencia_id', proposal.id)
+          nRec.set('lida', false)
+          nRec.set('dados_extras', dadosExtras)
+          app.save(nRec)
+        } catch (saveSingleErr) {
+          console.warn(
+            '[route_public_proposals] Erro ao salvar notificação individual:',
+            saveSingleErr,
+          )
+        }
+      }
+    } catch (notifErr) {
+      console.warn('[route_public_proposals] Falha ao disparar notificações de proposta:', notifErr)
+    }
+  }
+
   if (acao === 'recusar') {
     proposal.set('status', 'Rejeitada')
     proposal.set('public_response_at', nowIso)
@@ -250,6 +346,15 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     proposal.set('motivo_recusa', motivo)
     proposal.set('cliente_ip', clientIp)
     app.save(proposal)
+
+    // Criar notificações in-app para vendedor e gestores
+    const numProp = proposal.getString('numero') || proposal.id
+    const titRecusa = 'Proposta Recusada: Nº ' + numProp
+    let msgRecusa = 'O cliente ' + clienteNomeMsg + ' recusou a proposta Nº ' + numProp + '.'
+    if (motivo && motivo.trim()) {
+      msgRecusa += ' Motivo informado: "' + motivo.trim() + '"'
+    }
+    criarNotificacoesProposta('proposta_recusada', titRecusa, msgRecusa)
 
     return e.json(200, {
       ok: true,
@@ -267,6 +372,17 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
   proposal.set('respondido_em', todayDate)
   proposal.set('cliente_ip', clientIp)
   app.save(proposal)
+
+  // Criar notificações in-app para vendedor e gestores
+  const numPropAprov = proposal.getString('numero') || proposal.id
+  const titAprov = 'Proposta Aprovada: Nº ' + numPropAprov
+  const msgAprov =
+    'O cliente ' +
+    clienteNomeMsg +
+    ' aprovou a proposta comercial Nº ' +
+    numPropAprov +
+    ' via link público.'
+  criarNotificacoesProposta('proposta_aprovada', titAprov, msgAprov)
 
   // Atualizar quote para Aprovado
   const quoteId = proposal.getString('orcamento_origem')

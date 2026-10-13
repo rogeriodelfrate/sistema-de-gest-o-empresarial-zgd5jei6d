@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-13T15:43:54.676Z",
+  "generatedAt": "2026-10-13T17:17:17.913Z",
   "collections": [
     {
       "name": "users",
@@ -7462,7 +7462,14 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["orcamento_servico", "os", "estoque", "aviso_geral"]
+          "selectValues": [
+            "orcamento_servico",
+            "os",
+            "estoque",
+            "aviso_geral",
+            "proposta_aprovada",
+            "proposta_recusada"
+          ]
         },
         {
           "name": "link_acao",

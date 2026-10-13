@@ -1814,15 +1814,23 @@ export interface ServiceQuoteRequestModel extends RecordModel {
   }
 }
 
-export type InAppNotificationTipo = 'orcamento_servico' | 'os' | 'estoque' | 'aviso_geral'
+export type InAppNotificationTipo =
+  | 'orcamento_servico'
+  | 'os'
+  | 'estoque'
+  | 'aviso_geral'
+  | 'proposta_aprovada'
+  | 'proposta_recusada'
 
 export interface InAppNotificationModel extends RecordModel {
+  user?: string
   destinatario_user?: string
   destinatario_employee?: string
   para_gestores?: boolean
   titulo: string
   mensagem: string
   tipo: InAppNotificationTipo
+  link?: string
   link_acao?: string
   referencia_id?: string
   lida?: boolean
@@ -1831,5 +1839,6 @@ export interface InAppNotificationModel extends RecordModel {
   expand?: {
     destinatario_user?: UserModel
     destinatario_employee?: EmployeeModel
+    user?: UserModel
   }
 }

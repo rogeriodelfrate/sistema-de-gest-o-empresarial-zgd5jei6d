@@ -6,7 +6,7 @@ import {
   ArrowRight,
   FileSpreadsheet,
   AlertCircle,
-  ExternalLink,
+  XCircle,
   Check,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -89,8 +89,11 @@ export const NotificationBellPopover: React.FC = () => {
       setNotifications((prev) => prev.map((n) => (n.id === notif.id ? { ...n, lida: true } : n)))
     }
     setOpen(false)
-    if (notif.link_acao) {
-      navigate(notif.link_acao)
+    const targetLink = notif.link_acao || notif.link
+    if (targetLink) {
+      navigate(targetLink)
+    } else if (notif.tipo === 'proposta_aprovada' || notif.tipo === 'proposta_recusada') {
+      navigate('/propostas')
     } else {
       navigate('/ordens-servico')
     }
@@ -165,25 +168,50 @@ export const NotificationBellPopover: React.FC = () => {
             notifications.map((notif) => {
               const isUnread = !notif.lida
               const isQuote = notif.tipo === 'orcamento_servico'
+              const isApprovedProposal = notif.tipo === 'proposta_aprovada'
+              const isRejectedProposal = notif.tipo === 'proposta_recusada'
+
+              // Estilo de borda lateral quando não lida
+              let unreadBorderClass = 'bg-amber-50/40 border-l-4 border-amber-500'
+              if (isApprovedProposal) {
+                unreadBorderClass = 'bg-emerald-50/40 border-l-4 border-emerald-500'
+              } else if (isRejectedProposal) {
+                unreadBorderClass = 'bg-rose-50/40 border-l-4 border-rose-500'
+              }
+
+              // Estilo do ícone e container
+              let iconBgClass = 'bg-teal-100 text-teal-800'
+              let iconElement = <AlertCircle className="h-4 w-4" />
+
+              if (isApprovedProposal) {
+                iconBgClass = 'bg-emerald-100 text-emerald-700'
+                iconElement = <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              } else if (isRejectedProposal) {
+                iconBgClass = 'bg-rose-100 text-rose-700'
+                iconElement = <XCircle className="h-4 w-4 text-rose-600" />
+              } else if (isQuote) {
+                iconBgClass = 'bg-amber-100 text-amber-800'
+                iconElement = <FileSpreadsheet className="h-4 w-4" />
+              }
+
+              const actionColorClass = isApprovedProposal
+                ? 'text-emerald-700'
+                : isRejectedProposal
+                  ? 'text-rose-700'
+                  : 'text-teal-700'
 
               return (
                 <div
                   key={notif.id}
                   onClick={() => handleNotificationClick(notif)}
                   className={`p-3.5 cursor-pointer transition-colors flex gap-3 text-left hover:bg-slate-50 ${
-                    isUnread ? 'bg-amber-50/40 border-l-4 border-amber-500' : ''
+                    isUnread ? unreadBorderClass : ''
                   }`}
                 >
                   <div
-                    className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
-                      isQuote ? 'bg-amber-100 text-amber-800' : 'bg-teal-100 text-teal-800'
-                    }`}
+                    className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${iconBgClass}`}
                   >
-                    {isQuote ? (
-                      <FileSpreadsheet className="h-4 w-4" />
-                    ) : (
-                      <AlertCircle className="h-4 w-4" />
-                    )}
+                    {iconElement}
                   </div>
 
                   <div className="flex-1 min-w-0">
@@ -213,7 +241,9 @@ export const NotificationBellPopover: React.FC = () => {
                         })}
                       </span>
 
-                      <span className="text-[11px] font-semibold text-teal-700 flex items-center gap-0.5 hover:underline">
+                      <span
+                        className={`text-[11px] font-semibold ${actionColorClass} flex items-center gap-0.5 hover:underline`}
+                      >
                         Abrir
                         <ArrowRight className="h-3 w-3" />
                       </span>

@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-204',
+    version: 'v0.0.204',
+    title:
+      'Logo da Empresa no PDF da Proposta Comercial e Notificações In-App de Aprovação/Recusa Pública',
+    conclusion:
+      'Entrega das duas melhorias no ciclo de propostas comerciais: 1) Logo da Empresa no PDF da Proposta — integração completa com resolveCompanyLogoUrl (mesma resolução adotada na OS), carregamento assíncrono via canvas offscreen com crossOrigin="anonymous", suporte nativo a imagens XObject (/Subtype /Image /DCTDecode) no gerador de baixo nível ISO 32000-1 com aspecto proporcional até 38x38 pt no canto esquerdo da página 1, preservando o alinhamento do título "PROPOSTA COMERCIAL" e fallback seguro com selo vetorial caso a logo não esteja disponível; 2) Notificações In-App ao Responder Proposta Pública — rota de aceite/recusa do cliente (/backend/v1/rd/public/propostas/{token}/responder) agora cria notificações in-app em tempo real na coleção in_app_notifications direcionadas ao vendedor responsável e a todos os usuários Administradores e Gestores (tipos "proposta_aprovada" e "proposta_recusada", com título "Proposta Aprovada: Nº ..." / "Proposta Recusada: Nº ...", nome do cliente, motivo quando recusada e link direto para /propostas?id=...); 3) Popover de Notificações atualizado com ícones dedicados (check verde para aprovação, X vermelho para recusa) e navegação direta para a proposta.',
+    date: '2026-10-14',
+    category: 'Propostas & Notificações',
+  },
+  {
     id: 'v0-0-203',
     version: 'v0.0.203',
     title:
