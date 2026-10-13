@@ -631,6 +631,72 @@ export interface CnhMonthlyReminderModel extends RecordModel {
 }
 
 // -------------------------------------------------------------
+// MODELOS DE PARCEIRAS / TERCEIRIZADOS (ÁREA DE COLABORADORES)
+// -------------------------------------------------------------
+export interface PartnerCompanyModel extends RecordModel {
+  razao_social: string
+  nome_fantasia?: string
+  cnpj: string
+  responsavel_nome: string
+  responsavel_telefone?: string
+  responsavel_email?: string
+  responsavel_user?: string
+  telefone?: string
+  email?: string
+  cep?: string
+  logradouro?: string
+  numero?: string
+  complemento?: string
+  bairro?: string
+  cidade?: string
+  uf?: string
+  status?: 'Ativo' | 'Inativo'
+  observacoes?: string
+  expand?: {
+    responsavel_user?: UserModel
+  }
+}
+
+export interface PartnerEmployeeModel extends RecordModel {
+  empresa: string
+  nome_completo: string
+  funcao: string
+  telefone?: string
+  status?: 'Ativo' | 'Inativo'
+  observacoes?: string
+  expand?: {
+    empresa?: PartnerCompanyModel
+  }
+}
+
+export type PartnerDocumentType =
+  | 'NR-35'
+  | 'NR-10'
+  | 'NR-18'
+  | 'NR-06'
+  | 'ASO'
+  | 'CNH'
+  | 'Ficha de Integração'
+  | 'Outros'
+
+export interface PartnerDocumentModel extends RecordModel {
+  empresa: string
+  colaborador?: string
+  is_responsavel?: boolean
+  tipo_documento: PartnerDocumentType
+  titulo: string
+  numero_certificado?: string
+  data_emissao?: string
+  data_validade?: string
+  arquivo?: string
+  observacoes?: string
+  expand?: {
+    empresa?: PartnerCompanyModel
+    colaborador?: PartnerEmployeeModel
+  }
+}
+
+// -------------------------------------------------------------
 // MODELOS DO MÓDULO DP / RH
 // -------------------------------------------------------------
 export interface EmployeeDocumentModel extends RecordModel {

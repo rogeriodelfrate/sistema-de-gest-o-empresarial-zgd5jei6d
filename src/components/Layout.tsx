@@ -78,7 +78,7 @@ const navItems: NavItem[] = [
   { label: 'Tabelas de Preço', path: '/tabelas-preco', icon: TableProperties, module: 'produtos' },
   { label: 'Veículos / Frota', path: '/frota', icon: Car, module: 'frota' },
   {
-    label: 'DP / RH',
+    label: 'Área de Colaboradores',
     path: '/dp-rh',
     icon: Users,
     module: 'dprh',
