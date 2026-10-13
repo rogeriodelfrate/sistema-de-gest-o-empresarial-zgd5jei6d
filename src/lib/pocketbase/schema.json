@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-13T12:25:33.725Z",
+  "generatedAt": "2026-10-13T14:28:22.278Z",
   "collections": [
     {
       "name": "users",
@@ -2519,6 +2519,13 @@
           "type": "number",
           "required": false,
           "system": false
+        },
+        {
+          "name": "tipo_operacao",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Ambos", "Produtos", "Serviços"]
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_company_singleton ON company_settings (singleton_key)"]

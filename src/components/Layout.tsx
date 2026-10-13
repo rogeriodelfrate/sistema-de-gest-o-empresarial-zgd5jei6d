@@ -33,7 +33,7 @@ import { rdLogoUrl } from '@/assets/logo'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
 import { useAuth } from '@/contexts/AuthContext'
 import pb from '@/lib/pocketbase/client'
-import { CompanySettingsModel } from '@/types/erp'
+import { CompanySettingsModel, CompanyTipoOperacao } from '@/types/erp'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -146,6 +146,7 @@ export default function Layout() {
 
   const [companyLogo, setCompanyLogo] = useState<string>(rdLogoUrl)
   const [companyName, setCompanyName] = useState<string>('RD ENGENHARIA')
+  const [tipoOperacao, setTipoOperacao] = useState<CompanyTipoOperacao>('Ambos')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState<{
@@ -168,6 +169,9 @@ export default function Layout() {
           setCompanyLogo(resolveCompanyLogoUrl(res[0].logo_url))
           if (res[0].nome && res[0].nome.trim()) {
             setCompanyName(res[0].nome.trim())
+          }
+          if (res[0].tipo_operacao) {
+            setTipoOperacao(res[0].tipo_operacao)
           }
         }
       } catch (err) {
@@ -249,15 +253,28 @@ export default function Layout() {
 
   // PARTE 1 — Técnico Contratado tem acesso SOMENTE a Ordens de Serviço
   const isContratadoPerfil = (isContratado || isTecnicoContratado) && !isAdmin
-  const visibleNavItems = navItems.filter((item) => {
-    if (isContratadoPerfil) {
-      return item.module === 'ordens_servico'
-    }
-    if (item.module === 'frota') {
-      if (!hasPermission('frota', 'consultar')) return false
-    }
-    return true
-  })
+  const visibleNavItems = navItems
+    .filter((item) => {
+      if (isContratadoPerfil) {
+        return item.module === 'ordens_servico'
+      }
+      if (item.module === 'frota') {
+        if (!hasPermission('frota', 'consultar')) return false
+      }
+      return true
+    })
+    .map((item) => {
+      // Adaptação dinâmica de rótulo e ícone conforme o tipo_operacao da empresa
+      if (item.path === '/produtos-servicos') {
+        if (tipoOperacao === 'Serviços') {
+          return { ...item, label: 'Serviços', icon: Wrench }
+        }
+        if (tipoOperacao === 'Produtos') {
+          return { ...item, label: 'Produtos', icon: Package }
+        }
+      }
+      return item
+    })
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">

@@ -56,6 +56,8 @@ import {
   FileText,
   ExternalLink,
   ListTodo,
+  Package,
+  Check,
 } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
@@ -121,6 +123,7 @@ export default function SettingsPage() {
     texto_padrao_garantia: '',
     texto_padrao_pagamento: '',
     texto_padrao_observacoes: '',
+    tipo_operacao: 'Ambos' as 'Ambos' | 'Produtos' | 'Serviços',
     meios_pagamento_disponiveis: [
       'Transferência Bancária',
       'Boleto',
@@ -198,6 +201,7 @@ export default function SettingsPage() {
           texto_padrao_garantia: res[0].texto_padrao_garantia || '',
           texto_padrao_pagamento: res[0].texto_padrao_pagamento || '',
           texto_padrao_observacoes: res[0].texto_padrao_observacoes || '',
+          tipo_operacao: (res[0].tipo_operacao as any) || 'Ambos',
           meios_pagamento_disponiveis:
             Array.isArray(res[0].meios_pagamento_disponiveis) &&
             res[0].meios_pagamento_disponiveis.length > 0
@@ -1030,6 +1034,80 @@ export default function SettingsPage() {
                       </a>
                     </div>
                   )}
+                </div>
+
+                {/* Tipo de Operação do Sistema (Preparação SaaS: Produtos / Serviços / Ambos) */}
+                <div className="md:col-span-2 p-3.5 bg-teal-50/60 border border-teal-200 rounded-lg space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-teal-950 flex items-center gap-1.5">
+                      <Package className="h-4 w-4 text-teal-700" /> Tipo de Operação da Empresa
+                      (Módulos Ativos)
+                    </Label>
+                    <Badge
+                      variant="outline"
+                      className="border-teal-300 text-teal-800 bg-white text-[10px]"
+                    >
+                      Configuração SaaS
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-teal-900 leading-relaxed">
+                    Indica se a empresa trabalha exclusivamente com{' '}
+                    <strong>venda de produtos físicos</strong>, somente com{' '}
+                    <strong>prestação de serviços</strong> ou com <strong>ambos</strong>. Esta opção
+                    adapta automaticamente as abas do cadastro e o menu lateral do sistema.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                    {[
+                      {
+                        value: 'Ambos',
+                        label: 'Produtos & Serviços (Ambos)',
+                        desc: 'Acesso completo às abas de Produtos e Serviços',
+                      },
+                      {
+                        value: 'Produtos',
+                        label: 'Apenas Produtos',
+                        desc: 'Foco exclusivo em itens físicos, estoque e mercadorias',
+                      },
+                      {
+                        value: 'Serviços',
+                        label: 'Apenas Serviços',
+                        desc: 'Foco exclusivo em prestação de serviços (sem estoque)',
+                      },
+                    ].map((opt) => {
+                      const isSelected = companyForm.tipo_operacao === opt.value
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() =>
+                            setCompanyForm({
+                              ...companyForm,
+                              tipo_operacao: opt.value as 'Ambos' | 'Produtos' | 'Serviços',
+                            })
+                          }
+                          className={`p-3 rounded-lg border text-left transition-all ${
+                            isSelected
+                              ? 'bg-teal-700 text-white border-teal-800 shadow-xs ring-2 ring-teal-500/30'
+                              : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-1">
+                            <span
+                              className={`text-xs font-bold ${isSelected ? 'text-white' : 'text-slate-900'}`}
+                            >
+                              {opt.label}
+                            </span>
+                            {isSelected && <Check className="h-3.5 w-3.5 text-white" />}
+                          </div>
+                          <p
+                            className={`text-[10px] leading-snug ${isSelected ? 'text-teal-100' : 'text-slate-500'}`}
+                          >
+                            {opt.desc}
+                          </p>
+                        </button>
+                      )
+                    })}
+                  </div>
                 </div>
 
                 <div className="space-y-1.5">

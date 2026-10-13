@@ -1530,6 +1530,8 @@ export interface TimeBankMovementModel extends RecordModel {
   }
 }
 
+export type CompanyTipoOperacao = 'Ambos' | 'Produtos' | 'Serviços'
+
 export interface CompanySettingsModel extends RecordModel {
   singleton_key: string
   nome?: string
@@ -1554,6 +1556,7 @@ export interface CompanySettingsModel extends RecordModel {
   texto_padrao_observacoes?: string
   meios_pagamento_disponiveis?: string[]
   cnaes?: string[]
+  tipo_operacao?: CompanyTipoOperacao
 }
 
 // Helper de cálculo de locação conforme Regra do Item 25:
