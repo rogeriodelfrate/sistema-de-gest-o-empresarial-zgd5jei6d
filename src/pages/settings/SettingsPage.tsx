@@ -61,6 +61,7 @@ import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { CepSmartInput } from '@/components/common/CepSmartInput'
 import { CepAddressResult } from '@/services/cepService'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
 
 import {
   AccessLevel,
@@ -447,11 +448,21 @@ export default function SettingsPage() {
 
       if (editingUser) {
         targetUserId = editingUser.id
-        // Atualizar usuário
-        await pb.collection('users').update(editingUser.id, {
+        // Atualizar usuário - enviar email APENAS se alterado em relação ao original
+        const userUpdatePayload: Record<string, unknown> = {
           name: userFormData.name,
-          email: userFormData.email,
-        })
+        }
+        const cleanEmail = (userFormData.email || '').trim()
+        const originalEmail = (editingUser.email || '').trim()
+        if (cleanEmail && cleanEmail.toLowerCase() !== originalEmail.toLowerCase()) {
+          userUpdatePayload.email = cleanEmail
+        }
+        if (userFormData.password && userFormData.password.trim() !== '') {
+          userUpdatePayload.password = userFormData.password
+          userUpdatePayload.passwordConfirm = userFormData.password
+        }
+
+        await pb.collection('users').update(editingUser.id, userUpdatePayload)
 
         const rolePayload = {
           role: roleName,
@@ -492,10 +503,11 @@ export default function SettingsPage() {
       }
 
       // Sincronizar vínculo de funcionário (employees.user)
+      // Tolerar usuários sem funcionário vinculado (employeeId vazio/nulo, ex.: Rafael)
       if (targetUserId) {
         try {
-          // Se selecionou um funcionário, atualiza o funcionário com o user ID
-          if (userFormData.employeeId) {
+          // Se selecionou um funcionário válido, atualiza o funcionário com o user ID
+          if (userFormData.employeeId && userFormData.employeeId.trim() !== '') {
             // Desvincular outros que apontavam para este mesmo usuário
             for (const emp of employeesList) {
               if (emp.user === targetUserId && emp.id !== userFormData.employeeId) {
@@ -506,11 +518,10 @@ export default function SettingsPage() {
               user: targetUserId,
             })
           } else {
-            // Nenhum funcionário selecionado: se havia algum vinculado a esse usuário, desvincula
-            for (const emp of employeesList) {
-              if (emp.user === targetUserId) {
-                await pb.collection('employees').update(emp.id, { user: null })
-              }
+            // Nenhum funcionário selecionado: se havia algum vinculado a esse usuário, desvincula apenas se existir vínculo prévio
+            const vinculado = employeesList.find((emp) => emp.user === targetUserId)
+            if (vinculado) {
+              await pb.collection('employees').update(vinculado.id, { user: null })
             }
           }
         } catch (errEmp) {
@@ -521,7 +532,23 @@ export default function SettingsPage() {
       setUserModalOpen(false)
       loadUsersData()
     } catch (err: any) {
-      toast({ title: 'Erro ao salvar usuário', description: err?.message, variant: 'destructive' })
+      console.error('Erro ao salvar usuário:', err)
+      let detailedMsg = getErrorMessage(err) || err?.message || 'Erro ao salvar usuário'
+      const errData = err?.data?.data || err?.data
+      if (errData && typeof errData === 'object' && !Array.isArray(errData)) {
+        const fieldErrors = Object.entries(errData)
+          .map(([field, errVal]: [string, any]) => {
+            const msg =
+              typeof errVal === 'string' ? errVal : errVal?.message || JSON.stringify(errVal)
+            return `${field}: ${msg}`
+          })
+          .filter(Boolean)
+          .join(' | ')
+        if (fieldErrors) {
+          detailedMsg += ` (${fieldErrors})`
+        }
+      }
+      toast({ title: 'Erro ao salvar usuário', description: detailedMsg, variant: 'destructive' })
     } finally {
       setSubmittingUser(false)
     }

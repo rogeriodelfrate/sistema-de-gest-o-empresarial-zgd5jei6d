@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-193',
+    version: 'v0.0.193',
+    title:
+      'Ajustes de Edição de Usuários em Configurações: Preservação de Auth e Tolerância a Usuários sem Funcionário',
+    conclusion:
+      'Correções pontuais e refinamento na gestão de usuários em Configurações > Usuários: 1) O campo de e-mail é enviado no payload de atualização do PocketBase apenas quando alterado em relação ao original, prevenindo disparos indevidos de restrições de autenticação ao editar nome, senha ou permissões de usuários existentes; 2) Tolerância a usuários sem funcionário vinculado (employeeId vazio/nulo, ex: usuário Rafael), evitando operações desnecessárias na tabela employees; 3) Tratamento rico e detalhado de mensagens de erro no salvamento com getErrorMessage e detalhamento de campos inválidos (error.data); 4) Sincronização integral de versão v0.0.193 no PWA mobile e Service Worker.',
+    date: '2026-10-14',
+    category: 'Permissões & Segurança',
+  },
+  {
     id: 'v0-0-191',
     version: 'v0.0.191',
     title:
@@ -867,4 +877,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.191'
+export const CURRENT_BUILD_VERSION = 'v0.0.193'
