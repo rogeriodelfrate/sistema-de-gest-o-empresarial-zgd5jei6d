@@ -1769,3 +1769,64 @@ export interface LgpdRequestModel extends RecordModel {
     responsavel_atendimento?: UserModel
   }
 }
+
+export type ServiceQuoteNegotiationStatus =
+  | 'pendente_tecnico'
+  | 'pendente_gestor'
+  | 'aceito'
+  | 'recusado'
+
+export type ServiceQuoteAcaoOrigem = 'gestor' | 'tecnico'
+
+export interface ServiceQuoteHistoricoItem {
+  rodada: number
+  acao: 'criacao' | 'proposta' | 'contraproposta' | 'aceite' | 'recusa'
+  autor_tipo: ServiceQuoteAcaoOrigem
+  autor_nome: string
+  autor_id?: string
+  valor: number
+  data_hora: string
+  mensagem?: string
+}
+
+export interface ServiceQuoteRequestModel extends RecordModel {
+  numero: string
+  descricao_escopo: string
+  quantidade_equipamentos: number
+  valor_proposto: number
+  valor_final?: number
+  tecnico_contratado: string
+  tecnico_user?: string
+  solicitado_por: string
+  status: ServiceQuoteNegotiationStatus
+  ultima_acao_por: ServiceQuoteAcaoOrigem
+  historico_negociacao?: ServiceQuoteHistoricoItem[]
+  ordem_servico?: string
+  observacoes?: string
+  expand?: {
+    tecnico_contratado?: EmployeeModel
+    tecnico_user?: UserModel
+    solicitado_por?: UserModel
+    ordem_servico?: ServiceOrderModel
+  }
+}
+
+export type InAppNotificationTipo = 'orcamento_servico' | 'os' | 'estoque' | 'aviso_geral'
+
+export interface InAppNotificationModel extends RecordModel {
+  destinatario_user?: string
+  destinatario_employee?: string
+  para_gestores?: boolean
+  titulo: string
+  mensagem: string
+  tipo: InAppNotificationTipo
+  link_acao?: string
+  referencia_id?: string
+  lida?: boolean
+  data_leitura?: string
+  dados_extras?: any
+  expand?: {
+    destinatario_user?: UserModel
+    destinatario_employee?: EmployeeModel
+  }
+}

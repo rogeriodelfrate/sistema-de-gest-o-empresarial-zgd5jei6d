@@ -466,10 +466,24 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
-              {/* Assistente Inteligente IA Skip Cloud */}
-              <Route path="/assistente" element={<AssistantPage />} />
-              {/* Conclusões & Áudio (rota protegida do app para todos os usuários autenticados) */}
-              <Route path="/conclusoes-audio" element={<ConclusoesAudioPage />} />
+              {/* Assistente Inteligente IA Skip Cloud (bloqueado para Contratado) */}
+              <Route
+                path="/assistente"
+                element={
+                  <ProtectedRoute requiredModule="dashboard" requiredAction="consultar">
+                    <AssistantPage />
+                  </ProtectedRoute>
+                }
+              />
+              {/* Conclusões & Áudio (bloqueado para Contratado) */}
+              <Route
+                path="/conclusoes-audio"
+                element={
+                  <ProtectedRoute requiredModule="dashboard" requiredAction="consultar">
+                    <ConclusoesAudioPage />
+                  </ProtectedRoute>
+                }
+              />
             </Route>
           </Route>
 

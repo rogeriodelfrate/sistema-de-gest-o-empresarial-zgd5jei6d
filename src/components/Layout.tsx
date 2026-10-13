@@ -44,6 +44,7 @@ import { usePwaInstall } from '@/hooks/use-pwa-install'
 import { PwaInstallDialog } from '@/components/pwa/PwaInstallDialog'
 import { AboutDialog } from '@/components/AboutDialog'
 import { BUILD_INFO } from '@/lib/pwa-register'
+import { NotificationBellPopover } from '@/components/notifications/NotificationBellPopover'
 import { Download, Info, Clock } from 'lucide-react'
 
 interface NavItem {
@@ -120,8 +121,16 @@ const navItems: NavItem[] = [
 ]
 
 export default function Layout() {
-  const { user, role, nivelAcesso, logout, hasPermission, isContratado, isTecnicoContratado } =
-    useAuth()
+  const {
+    user,
+    role,
+    nivelAcesso,
+    isAdmin,
+    logout,
+    hasPermission,
+    isContratado,
+    isTecnicoContratado,
+  } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const {
@@ -238,13 +247,13 @@ export default function Layout() {
 
   const userInitials = (user?.name || user?.email || 'U').slice(0, 2).toUpperCase()
 
-  // Item d: menu 'Frota' oculto para técnico Contratado (regra prioritária sobre a matriz de
-  // permissões: mesmo que frota:consultar = true, o vínculo "Contratado" prevalece e esconde o
-  // módulo — Admin/Gestor/Coordenador/Supervisor não são afetados por esta regra).
-  const bloquearFrotaContratado = isContratado || isTecnicoContratado
+  // PARTE 1 — Técnico Contratado tem acesso SOMENTE a Ordens de Serviço
+  const isContratadoPerfil = (isContratado || isTecnicoContratado) && !isAdmin
   const visibleNavItems = navItems.filter((item) => {
+    if (isContratadoPerfil) {
+      return item.module === 'ordens_servico'
+    }
     if (item.module === 'frota') {
-      if (bloquearFrotaContratado) return false
       if (!hasPermission('frota', 'consultar')) return false
     }
     return true
@@ -338,47 +347,51 @@ export default function Layout() {
 
         {/* Rodapé FIXO da Sidebar Desktop: Assistente IA + Conclusões & Áudio + Sobre o Sistema (com badge) + Perfil & Sair */}
         <div className="border-t border-slate-800 bg-[#0c1322] shrink-0">
-          {/* Assistente Inteligente IA no menu lateral antes de Sobre o Sistema */}
-          <div className="p-3 pb-1.5">
-            <Link
-              to="/assistente"
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors border ${
-                location.pathname === '/assistente'
-                  ? 'bg-gradient-to-r from-teal-800 to-teal-700 text-white border-teal-400/60 shadow-xs'
-                  : 'text-teal-200 hover:text-white bg-teal-950/40 hover:bg-teal-900/60 border-teal-500/30'
-              }`}
-              title="Assistente de IA com comandos de propostas, e-mails, OS e emissão fiscal"
-            >
-              <span className="flex items-center gap-2.5 truncate">
-                <Sparkles className="h-4 w-4 shrink-0 text-teal-300" />
-                <span className="truncate font-semibold">Assistente IA</span>
-              </span>
-              <span className="text-[10px] bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded font-mono border border-teal-400/40 font-bold">
-                Agente
-              </span>
-            </Link>
-          </div>
+          {/* Assistente Inteligente IA no menu lateral antes de Sobre o Sistema (oculto para Contratado) */}
+          {!isContratadoPerfil && (
+            <div className="p-3 pb-1.5">
+              <Link
+                to="/assistente"
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors border ${
+                  location.pathname === '/assistente'
+                    ? 'bg-gradient-to-r from-teal-800 to-teal-700 text-white border-teal-400/60 shadow-xs'
+                    : 'text-teal-200 hover:text-white bg-teal-950/40 hover:bg-teal-900/60 border-teal-500/30'
+                }`}
+                title="Assistente de IA com comandos de propostas, e-mails, OS e emissão fiscal"
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <Sparkles className="h-4 w-4 shrink-0 text-teal-300" />
+                  <span className="truncate font-semibold">Assistente IA</span>
+                </span>
+                <span className="text-[10px] bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded font-mono border border-teal-400/40 font-bold">
+                  Agente
+                </span>
+              </Link>
+            </div>
+          )}
 
-          {/* Item: Conclusões & Áudio */}
-          <div className="px-3 pb-1.5">
-            <Link
-              to="/conclusoes-audio"
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors border ${
-                location.pathname === '/conclusoes-audio'
-                  ? 'bg-teal-900/60 text-teal-200 border-teal-500/50 shadow-xs'
-                  : 'text-slate-300 hover:text-white bg-slate-800/40 hover:bg-slate-800/80 border-slate-700/40'
-              }`}
-              title="Ouvir resumos e conclusões finais das tarefas em áudio"
-            >
-              <span className="flex items-center gap-2.5 truncate">
-                <Volume2 className="h-4 w-4 shrink-0 text-amber-400" />
-                <span className="truncate font-semibold">Conclusões &amp; Áudio</span>
-              </span>
-              <span className="text-[10px] bg-amber-400/20 text-amber-300 px-1.5 py-0.5 rounded font-mono border border-amber-500/30">
-                Áudio
-              </span>
-            </Link>
-          </div>
+          {/* Item: Conclusões & Áudio (oculto para Contratado) */}
+          {!isContratadoPerfil && (
+            <div className="px-3 pb-1.5">
+              <Link
+                to="/conclusoes-audio"
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors border ${
+                  location.pathname === '/conclusoes-audio'
+                    ? 'bg-teal-900/60 text-teal-200 border-teal-500/50 shadow-xs'
+                    : 'text-slate-300 hover:text-white bg-slate-800/40 hover:bg-slate-800/80 border-slate-700/40'
+                }`}
+                title="Ouvir resumos e conclusões finais das tarefas em áudio"
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <Volume2 className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span className="truncate font-semibold">Conclusões &amp; Áudio</span>
+                </span>
+                <span className="text-[10px] bg-amber-400/20 text-amber-300 px-1.5 py-0.5 rounded font-mono border border-amber-500/30">
+                  Áudio
+                </span>
+              </Link>
+            </div>
+          )}
 
           {/* Item FIXO "Sobre o Sistema" (continua sendo o último antes do card de perfil) */}
           <div className="px-3 pb-3 pt-0 border-b border-slate-800/70">
@@ -537,49 +550,53 @@ export default function Layout() {
 
             {/* Rodapé FIXO do Drawer Mobile: Assistente IA + Conclusões & Áudio + Sobre o Sistema (com badge e fecha drawer) + Perfil & Sair */}
             <div className="border-t border-slate-800 bg-[#0c1322] shrink-0">
-              {/* Assistente IA no mobile drawer antes de Sobre o Sistema */}
-              <div className="p-3 pb-1.5">
-                <Link
-                  to="/assistente"
-                  onClick={() => setMobileOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors border shadow-xs ${
-                    location.pathname === '/assistente'
-                      ? 'bg-gradient-to-r from-teal-800 to-teal-700 text-white border-teal-400/60'
-                      : 'text-teal-200 hover:text-white bg-teal-950/40 hover:bg-teal-900/60 border-teal-500/30'
-                  }`}
-                  title="Assistente de IA com comandos de propostas, e-mails, OS e emissão fiscal"
-                >
-                  <span className="flex items-center gap-2.5 truncate">
-                    <Sparkles className="h-4 w-4 shrink-0 text-teal-300" />
-                    <span className="truncate font-semibold">Assistente IA</span>
-                  </span>
-                  <span className="text-[10px] bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded font-mono border border-teal-400/40 font-bold">
-                    Agente
-                  </span>
-                </Link>
-              </div>
+              {/* Assistente IA no mobile drawer antes de Sobre o Sistema (oculto para Contratado) */}
+              {!isContratadoPerfil && (
+                <div className="p-3 pb-1.5">
+                  <Link
+                    to="/assistente"
+                    onClick={() => setMobileOpen(false)}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors border shadow-xs ${
+                      location.pathname === '/assistente'
+                        ? 'bg-gradient-to-r from-teal-800 to-teal-700 text-white border-teal-400/60'
+                        : 'text-teal-200 hover:text-white bg-teal-950/40 hover:bg-teal-900/60 border-teal-500/30'
+                    }`}
+                    title="Assistente de IA com comandos de propostas, e-mails, OS e emissão fiscal"
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Sparkles className="h-4 w-4 shrink-0 text-teal-300" />
+                      <span className="truncate font-semibold">Assistente IA</span>
+                    </span>
+                    <span className="text-[10px] bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded font-mono border border-teal-400/40 font-bold">
+                      Agente
+                    </span>
+                  </Link>
+                </div>
+              )}
 
-              {/* Item: Conclusões & Áudio */}
-              <div className="px-3 pb-1.5">
-                <Link
-                  to="/conclusoes-audio"
-                  onClick={() => setMobileOpen(false)}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors border shadow-xs ${
-                    location.pathname === '/conclusoes-audio'
-                      ? 'bg-teal-900/60 text-teal-200 border-teal-500/50'
-                      : 'text-slate-300 hover:text-white bg-slate-800/40 hover:bg-slate-800/80 border-slate-700/40'
-                  }`}
-                  title="Ouvir resumos e conclusões finais das tarefas em áudio"
-                >
-                  <span className="flex items-center gap-2.5 truncate">
-                    <Volume2 className="h-4 w-4 shrink-0 text-amber-400" />
-                    <span className="truncate font-semibold">Conclusões &amp; Áudio</span>
-                  </span>
-                  <span className="text-[10px] bg-amber-400/20 text-amber-300 px-1.5 py-0.5 rounded font-mono border border-amber-500/30">
-                    Áudio
-                  </span>
-                </Link>
-              </div>
+              {/* Item: Conclusões & Áudio (oculto para Contratado) */}
+              {!isContratadoPerfil && (
+                <div className="px-3 pb-1.5">
+                  <Link
+                    to="/conclusoes-audio"
+                    onClick={() => setMobileOpen(false)}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors border shadow-xs ${
+                      location.pathname === '/conclusoes-audio'
+                        ? 'bg-teal-900/60 text-teal-200 border-teal-500/50'
+                        : 'text-slate-300 hover:text-white bg-slate-800/40 hover:bg-slate-800/80 border-slate-700/40'
+                    }`}
+                    title="Ouvir resumos e conclusões finais das tarefas em áudio"
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Volume2 className="h-4 w-4 shrink-0 text-amber-400" />
+                      <span className="truncate font-semibold">Conclusões &amp; Áudio</span>
+                    </span>
+                    <span className="text-[10px] bg-amber-400/20 text-amber-300 px-1.5 py-0.5 rounded font-mono border border-amber-500/30">
+                      Áudio
+                    </span>
+                  </Link>
+                </div>
+              )}
 
               {/* Item FIXO "Sobre o Sistema" (continua sendo o último antes do card de perfil) */}
               <div className="px-3 pb-3 pt-0 border-b border-slate-800/70">
@@ -767,8 +784,10 @@ export default function Layout() {
             )}
           </div>
 
-          {/* Ações no Topbar: Botão Sobre discreto para acesso rápido direto (visível no mobile e desktop) */}
+          {/* Ações no Topbar: Notificações + Botão Sobre discreto (visível no mobile e desktop) */}
           <div className="flex items-center gap-2">
+            <NotificationBellPopover />
+
             <Button
               type="button"
               variant="outline"

@@ -1270,9 +1270,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const normMod = normalizeModule(module)
     const normAct = normalizeAction(action)
 
-    // Regra Estrita: Técnico Contratado NÃO tem acesso ao módulo de Frota
-    // sob nenhuma hipótese (nem mesmo com permissão marcada)
-    if (normMod === 'frota' && (isContratado || isTecnicoContratado) && !isAdmin) {
+    // REGRA ESTRITA (PARTE 1): Técnico cadastrado como CONTRATADO tem acesso SOMENTE a Ordens de Serviço.
+    // Bloqueia Dashboard, Clientes, Produtos/Serviços, Grupos, Fornecedores, Estoque, Financeiro,
+    // Orçamentos/Propostas, Configurações, Frota, DP/RH, etc. — apenas Ordens de Serviço.
+    // Esta regra é prioritária e se sobrepõe a qualquer permissão salva na matriz legada.
+    const isContratadoPerfil = (isContratado || isTecnicoContratado) && !isAdmin
+    if (isContratadoPerfil) {
+      if (normMod === 'ordens_servico') {
+        // Acesso liberado para OS (consulta, inclusão, edição)
+        return true
+      }
+      // Bloqueia terminantemente todos os outros módulos
       return false
     }
 
@@ -1337,10 +1345,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       !!permissionsMatrix?.frota?.incluir)
 
   // Retorna a primeira rota navegável permitida para o usuário (redirecionamento da raiz '/')
-  // Regra prioritária: técnico Contratado NÃO acessa Frota — a rota /frota nunca é sugerida
-  // para esse perfil, mesmo que a matriz de permissões tenha frota:consultar = true.
+  // Regra prioritária: técnico Contratado tem acesso SOMENTE a Ordens de Serviço (/ordens-servico)
   const getFirstAllowedPath = (): string => {
-    const frotaBloqueada = isContratado || isTecnicoContratado
+    const isContratadoPerfil = (isContratado || isTecnicoContratado) && !isAdmin
+    if (isContratadoPerfil) {
+      return '/ordens-servico'
+    }
+
     if (hasPermission('dashboard', 'consultar')) return '/dashboard'
     if (hasPermission('ordens_servico', 'consultar')) return '/ordens-servico'
     if (hasPermission('clientes', 'consultar')) return '/clientes'
@@ -1350,12 +1361,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (hasPermission('produtos', 'consultar')) return '/produtos-servicos'
     if (hasPermission('fornecedores', 'consultar')) return '/fornecedores'
     if (hasPermission('estoque', 'consultar')) return '/estoque'
-    if (!frotaBloqueada && hasPermission('frota', 'consultar')) return '/frota'
+    if (hasPermission('frota', 'consultar')) return '/frota'
     if (hasPermission('dprh', 'consultar')) return '/dp-rh'
     if (hasPermission('financeiro', 'consultar')) return '/financeiro'
     if (hasPermission('fiscal', 'consultar')) return '/fiscal'
     if (hasPermission('configuracoes', 'consultar')) return '/configuracoes'
-    return '/assistente'
+    return '/ordens-servico'
   }
 
   return (

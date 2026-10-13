@@ -17,8 +17,31 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, Search, Edit2, Trash2, Wrench, Eye, UserCheck, Loader2, Receipt } from 'lucide-react'
+import {
+  Plus,
+  Search,
+  Edit2,
+  Trash2,
+  Wrench,
+  Eye,
+  UserCheck,
+  Loader2,
+  Receipt,
+  FileSpreadsheet,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  RefreshCw,
+  Cpu,
+  User,
+  ArrowRight,
+  Filter,
+} from 'lucide-react'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
+import { SolicitarOrcamentoModal } from '@/components/service-orders/SolicitarOrcamentoModal'
+import { NegociarOrcamentoQuadroDialog } from '@/components/service-orders/NegociarOrcamentoQuadroDialog'
+import { ServiceQuoteRequestModel, listServiceQuoteRequests } from '@/services/serviceQuoteService'
+import { formatCurrency } from '@/lib/formatters'
 
 export default function ServiceOrdersList() {
   const [orders, setOrders] = useState<ServiceOrderModel[]>([])
@@ -54,12 +77,25 @@ export default function ServiceOrdersList() {
   const [generatingInvoiceId, setGeneratingInvoiceId] = useState<string | null>(null)
   const [invoicesLinkedMap, setInvoicesLinkedMap] = useState<Record<string, string>>({})
 
+  // Estados da Negociação de Orçamentos de Serviços
+  const [activeTab, setActiveTab] = useState<'os' | 'orcamentos'>('os')
+  const [quoteRequests, setQuoteRequests] = useState<ServiceQuoteRequestModel[]>([])
+  const [loadingQuotes, setLoadingQuotes] = useState(false)
+  const [solicitarModalOpen, setSolicitarModalOpen] = useState(false)
+  const [selectedQuoteForNegotiation, setSelectedQuoteForNegotiation] =
+    useState<ServiceQuoteRequestModel | null>(null)
+  const [negotiationDialogOpen, setNegotiationDialogOpen] = useState(false)
+  const [quoteStatusFilter, setQuoteStatusFilter] = useState('all')
+
   const {
     user,
     isAdmin,
     isGestor,
     isSupervisor,
     isTecnico,
+    isContratado,
+    isTecnicoContratado,
+    loggedEmployee,
     hasPermission,
     canGenerateInvoiceFromOS,
   } = useAuth()
@@ -146,9 +182,51 @@ export default function ServiceOrdersList() {
     }
   }
 
+  const isGestaoOS = Boolean(isAdmin || isGestor || isSupervisor)
+
+  const loadQuotes = async () => {
+    try {
+      setLoadingQuotes(true)
+      const list = await listServiceQuoteRequests({
+        employeeId: isContratado || isTecnicoContratado ? loggedEmployee?.id : undefined,
+      })
+      setQuoteRequests(list)
+    } catch (err) {
+      console.warn('[ServiceOrdersList] Erro ao carregar orçamentos:', err)
+    } finally {
+      setLoadingQuotes(false)
+    }
+  }
+
   useEffect(() => {
     loadData()
-  }, [])
+    loadQuotes()
+
+    // Inscrição em tempo real para atualizações de orçamentos de serviços
+    let isSubscribed = true
+    try {
+      pb.collection('service_quote_requests')
+        .subscribe('*', () => {
+          if (isSubscribed) {
+            loadQuotes()
+          }
+        })
+        .catch(() => {})
+    } catch {
+      /* intentionally ignored */
+    }
+
+    return () => {
+      isSubscribed = false
+      try {
+        pb.collection('service_quote_requests')
+          .unsubscribe('*')
+          .catch(() => {})
+      } catch {
+        /* intentionally ignored */
+      }
+    }
+  }, [loggedEmployee?.id, isContratado, isTecnicoContratado])
 
   const handleGenerateInvoiceForOrder = async (order: ServiceOrderModel) => {
     if (!order.cliente) {
@@ -306,278 +384,540 @@ export default function ServiceOrdersList() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Header com Botão "Solicitar Orçamento" */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-slate-900">
             Ordens de Serviço (OS)
           </h2>
           <p className="text-xs text-slate-500">
-            Controle de serviços em campo, requisição e baixa de peças do estoque, apontamentos e
-            faturamento.
+            Controle de serviços em campo, requisição e baixa de peças, apontamentos e negociação de
+            orçamentos com técnicos contratados.
           </p>
         </div>
-        {hasPermission('ordens_servico', 'create') && (
-          <Link to="/ordens-servico/novo">
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Botão "Solicitar Orçamento" - visível para quem gerencia OS (Admin/Gestor/Supervisor/Coordenador) */}
+          {isGestaoOS && (
             <Button
+              type="button"
               size="sm"
-              className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
+              variant="outline"
+              onClick={() => setSolicitarModalOpen(true)}
+              className="bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 font-semibold text-xs shadow-2xs gap-1.5"
             >
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> Nova Ordem de Serviço
+              <FileSpreadsheet className="h-4 w-4 text-amber-700" />
+              Solicitar Orçamento
             </Button>
-          </Link>
-        )}
+          )}
+
+          {hasPermission('ordens_servico', 'create') && (
+            <Link to="/ordens-servico/novo">
+              <Button
+                size="sm"
+                className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> Nova Ordem de Serviço
+              </Button>
+            </Link>
+          )}
+        </div>
       </div>
 
-      {/* Filter Bar */}
-      <Card className="border-slate-200 shadow-sm">
-        <CardContent className="p-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="relative">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <Input
-                placeholder="Buscar por número, cliente ou serviço..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 text-xs h-9"
-              />
-            </div>
-            <div>
-              <select
-                className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="all">Todos os Status</option>
-                <option value="Aberta">Aberta</option>
-                <option value="Em Andamento">Em Andamento</option>
-                <option value="Aguardando Pecas">Aguardando Peças</option>
-                <option value="Concluida">Concluída</option>
-                <option value="Cancelada">Cancelada</option>
-              </select>
-            </div>
-            <div>
-              <select
-                className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs"
-                value={priorityFilter}
-                onChange={(e) => setPriorityFilter(e.target.value)}
-              >
-                <option value="all">Todas as Prioridades</option>
-                <option value="Urgente">Urgente</option>
-                <option value="Alta">Alta</option>
-                <option value="Media">Média</option>
-                <option value="Baixa">Baixa</option>
-              </select>
-            </div>
-            {(isAdmin || isGestor || isSupervisor) && (
-              <div className="sm:col-span-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-slate-700">
-                    Filtro de Atribuição:
-                  </span>
-                  <div className="flex gap-1.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setAssignFilter('all')}
-                      className={`px-2.5 py-1 rounded text-xs font-medium border ${
-                        assignFilter === 'all'
-                          ? 'bg-teal-700 text-white border-teal-800'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      Todas as OSs
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAssignFilter('unassigned')}
-                      className={`px-2.5 py-1 rounded text-xs font-medium border ${
-                        assignFilter === 'unassigned'
-                          ? 'bg-amber-600 text-white border-amber-700'
-                          : 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50'
-                      }`}
-                    >
-                      Não Atribuídas (Pendente de Técnico)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAssignFilter('my')}
-                      className={`px-2.5 py-1 rounded text-xs font-medium border ${
-                        assignFilter === 'my'
-                          ? 'bg-blue-700 text-white border-blue-800'
-                          : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
-                      }`}
-                    >
-                      Minhas OSs
-                    </button>
+      {/* Tabs de Alternância: Ordens de Serviço vs Orçamentos de Serviços (Negociação) */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('os')}
+          className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            activeTab === 'os'
+              ? 'bg-teal-700 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Wrench className="h-3.5 w-3.5" />
+          Ordens de Serviço ({orders.length})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('orcamentos')}
+          className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            activeTab === 'orcamentos'
+              ? 'bg-amber-600 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <FileSpreadsheet className="h-3.5 w-3.5" />
+          Orçamentos &amp; Negociações ({quoteRequests.length})
+          {quoteRequests.some(
+            (q) =>
+              (q.status === 'pendente_tecnico' && (isContratado || isTecnicoContratado)) ||
+              (q.status === 'pendente_gestor' && isGestaoOS),
+          ) && <span className="flex h-2 w-2 rounded-full bg-rose-500 animate-ping" />}
+        </button>
+      </div>
+
+      {activeTab === 'orcamentos' ? (
+        /* =================== ABA ORÇAMENTOS & NEGOCIAÇÕES =================== */
+        <div className="space-y-4">
+          <Card className="border-slate-200 shadow-sm">
+            <CardContent className="p-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-semibold text-slate-700">Filtrar por Status:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['all', 'pendente_tecnico', 'pendente_gestor', 'aceito', 'recusado'].map(
+                      (st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setQuoteStatusFilter(st)}
+                          className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                            quoteStatusFilter === st
+                              ? 'bg-amber-600 text-white border-amber-700'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {st === 'all'
+                            ? 'Todos'
+                            : st === 'pendente_tecnico'
+                              ? 'Pendente Técnico'
+                              : st === 'pendente_gestor'
+                                ? 'Pendente Gestão'
+                                : st === 'aceito'
+                                  ? 'Aceitos'
+                                  : 'Recusados'}
+                        </button>
+                      ),
+                    )}
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
 
-      {/* Table */}
-      <Card className="border-slate-200 shadow-sm">
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="px-4 py-3">Número</th>
-                  <th className="px-4 py-3">Cliente</th>
-                  <th className="px-4 py-3">Descrição do Serviço</th>
-                  <th className="px-4 py-3">Responsável</th>
-                  <th className="px-4 py-3 text-center">Prioridade</th>
-                  <th className="px-4 py-3">Data Abertura</th>
-                  <th className="px-4 py-3 text-center">Status</th>
-                  <th className="px-4 py-3 text-right">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtered.map((o) => (
-                  <tr key={o.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
-                      {o.numero}
-                    </td>
-                    <td className="px-4 py-3.5 font-medium text-slate-800">
-                      {o.expand?.cliente?.nome_razao || '-'}
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-600 truncate max-w-[200px]">
-                      {o.descricao || 'Atendimento técnico'}
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-500">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={
-                            o.responsavel
-                              ? 'text-slate-700 font-medium'
-                              : 'text-amber-700 font-semibold italic'
-                          }
-                        >
-                          {o.expand?.responsavel?.name ||
-                            o.expand?.responsavel?.email ||
-                            'Não atribuída'}
-                        </span>
-                        {(isAdmin || isGestor || isSupervisor) && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleOpenQuickAssign(o)}
-                            title="Atribuir a um Técnico"
-                            className="h-6 w-6 text-slate-400 hover:text-teal-700"
+                {isGestaoOS && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setSolicitarModalOpen(true)}
+                    className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold gap-1.5 shrink-0"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Nova Solicitação de Orçamento
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Lista de Orçamentos de Serviço */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-3">Número</th>
+                      <th className="px-4 py-3">Técnico Contratado</th>
+                      <th className="px-4 py-3">Escopo do Serviço</th>
+                      <th className="px-4 py-3 text-center">Qtd. Equip.</th>
+                      <th className="px-4 py-3 text-right">Valor Atual</th>
+                      <th className="px-4 py-3 text-center">Status</th>
+                      <th className="px-4 py-3 text-center">Última Ação</th>
+                      <th className="px-4 py-3 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {quoteRequests
+                      .filter((q) =>
+                        quoteStatusFilter === 'all' ? true : q.status === quoteStatusFilter,
+                      )
+                      .map((q) => {
+                        const valorAtual = q.valor_final ?? q.valor_proposto
+                        const isPendenteAcaoAtual =
+                          (q.status === 'pendente_tecnico' &&
+                            (isContratado || isTecnicoContratado)) ||
+                          (q.status === 'pendente_gestor' && isGestaoOS)
+
+                        return (
+                          <tr
+                            key={q.id}
+                            className={`hover:bg-slate-50/80 transition-colors ${
+                              isPendenteAcaoAtual ? 'bg-amber-50/40' : ''
+                            }`}
                           >
-                            <UserCheck className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
+                            <td className="px-4 py-3.5 font-mono font-bold text-amber-900">
+                              {q.numero}
+                            </td>
+                            <td className="px-4 py-3.5 font-medium text-slate-800">
+                              <div className="flex items-center gap-1.5">
+                                <User className="h-3.5 w-3.5 text-slate-400" />
+                                <span>
+                                  {q.expand?.tecnico_contratado?.nome || 'Técnico Contratado'}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3.5 text-slate-600 truncate max-w-[220px]">
+                              {q.descricao_escopo}
+                            </td>
+                            <td className="px-4 py-3.5 text-center font-semibold text-slate-700">
+                              {q.quantidade_equipamentos} un.
+                            </td>
+                            <td className="px-4 py-3.5 text-right font-mono font-bold text-slate-900">
+                              {formatCurrency(valorAtual)}
+                            </td>
+                            <td className="px-4 py-3.5 text-center">
+                              {q.status === 'aceito' ? (
+                                <Badge className="bg-emerald-600 text-white text-[10px]">
+                                  Aceito
+                                </Badge>
+                              ) : q.status === 'recusado' ? (
+                                <Badge variant="destructive" className="text-[10px]">
+                                  Recusado
+                                </Badge>
+                              ) : q.status === 'pendente_gestor' ? (
+                                <Badge className="bg-amber-500 text-white text-[10px] animate-pulse">
+                                  Pendente Gestão
+                                </Badge>
+                              ) : (
+                                <Badge className="bg-sky-600 text-white text-[10px] animate-pulse">
+                                  Pendente Técnico
+                                </Badge>
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5 text-center text-[11px] text-slate-500">
+                              <span className="font-semibold capitalize">
+                                {q.ultima_acao_por === 'gestor' ? 'Gestão' : 'Técnico'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3.5 text-right">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={isPendenteAcaoAtual ? 'default' : 'outline'}
+                                onClick={() => {
+                                  setSelectedQuoteForNegotiation(q)
+                                  setNegotiationDialogOpen(true)
+                                }}
+                                className={`h-7 px-2.5 text-xs font-semibold gap-1 ${
+                                  isPendenteAcaoAtual
+                                    ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                                    : 'text-slate-700 border-slate-300'
+                                }`}
+                              >
+                                {isPendenteAcaoAtual ? (
+                                  <>
+                                    <Clock className="h-3 w-3" />
+                                    Responder
+                                  </>
+                                ) : (
+                                  <>
+                                    <Eye className="h-3 w-3" />
+                                    Abrir Quadro
+                                  </>
+                                )}
+                              </Button>
+                            </td>
+                          </tr>
+                        )
+                      })}
+
+                    {!loadingQuotes && quoteRequests.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="py-10 text-center text-slate-400">
+                          <FileSpreadsheet className="h-8 w-8 mx-auto mb-2 text-slate-300" />
+                          <p className="font-medium text-slate-600">
+                            Nenhuma solicitação de orçamento registrada.
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            Clique em &quot;Solicitar Orçamento&quot; para iniciar uma negociação
+                            com um técnico contratado.
+                          </p>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      ) : (
+        /* =================== ABA ORDENS DE SERVIÇO (PADRÃO) =================== */
+        <>
+          {/* Filter Bar */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardContent className="p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="relative">
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Input
+                    placeholder="Buscar por número, cliente ou serviço..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="pl-9 text-xs h-9"
+                  />
+                </div>
+                <div>
+                  <select
+                    className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs"
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                  >
+                    <option value="all">Todos os Status</option>
+                    <option value="Aberta">Aberta</option>
+                    <option value="Em Andamento">Em Andamento</option>
+                    <option value="Aguardando Pecas">Aguardando Peças</option>
+                    <option value="Concluida">Concluída</option>
+                    <option value="Cancelada">Cancelada</option>
+                  </select>
+                </div>
+                <div>
+                  <select
+                    className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs"
+                    value={priorityFilter}
+                    onChange={(e) => setPriorityFilter(e.target.value)}
+                  >
+                    <option value="all">Todas as Prioridades</option>
+                    <option value="Urgente">Urgente</option>
+                    <option value="Alta">Alta</option>
+                    <option value="Media">Média</option>
+                    <option value="Baixa">Baixa</option>
+                  </select>
+                </div>
+                {(isAdmin || isGestor || isSupervisor) && (
+                  <div className="sm:col-span-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-slate-700">
+                        Filtro de Atribuição:
+                      </span>
+                      <div className="flex gap-1.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setAssignFilter('all')}
+                          className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                            assignFilter === 'all'
+                              ? 'bg-teal-700 text-white border-teal-800'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          Todas as OSs
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAssignFilter('unassigned')}
+                          className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                            assignFilter === 'unassigned'
+                              ? 'bg-amber-600 text-white border-amber-700'
+                              : 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50'
+                          }`}
+                        >
+                          Não Atribuídas (Pendente de Técnico)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAssignFilter('my')}
+                          className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                            assignFilter === 'my'
+                              ? 'bg-blue-700 text-white border-blue-800'
+                              : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
+                          }`}
+                        >
+                          Minhas OSs
+                        </button>
                       </div>
-                    </td>
-                    <td className="px-4 py-3.5 text-center">{getPriorityBadge(o.prioridade)}</td>
-                    <td className="px-4 py-3.5 text-slate-500">{formatDate(o.data_abertura)}</td>
-                    <td className="px-4 py-3.5 text-center">{getStatusBadge(o.status)}</td>
-                    <td className="px-4 py-3.5 text-right space-x-1">
-                      {/* Requisito 1: Gerar Fatura para OSs Concluídas sem fatura vinculada (somente gestores/admin) */}
-                      {canGenerateInvoiceFromOS &&
-                        o.status === 'Concluida' &&
-                        !invoicesLinkedMap[o.id] && (
+                    </div>
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Table */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-3">Número</th>
+                      <th className="px-4 py-3">Cliente</th>
+                      <th className="px-4 py-3">Descrição do Serviço</th>
+                      <th className="px-4 py-3">Responsável</th>
+                      <th className="px-4 py-3 text-center">Prioridade</th>
+                      <th className="px-4 py-3">Data Abertura</th>
+                      <th className="px-4 py-3 text-center">Status</th>
+                      <th className="px-4 py-3 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filtered.map((o) => (
+                      <tr key={o.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
+                          {o.numero}
+                        </td>
+                        <td className="px-4 py-3.5 font-medium text-slate-800">
+                          {o.expand?.cliente?.nome_razao || '-'}
+                        </td>
+                        <td className="px-4 py-3.5 text-slate-600 truncate max-w-[200px]">
+                          {o.descricao || 'Atendimento técnico'}
+                        </td>
+                        <td className="px-4 py-3.5 text-slate-500">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={
+                                o.responsavel
+                                  ? 'text-slate-700 font-medium'
+                                  : 'text-amber-700 font-semibold italic'
+                              }
+                            >
+                              {o.expand?.responsavel?.name ||
+                                o.expand?.responsavel?.email ||
+                                'Não atribuída'}
+                            </span>
+                            {(isAdmin || isGestor || isSupervisor) && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleOpenQuickAssign(o)}
+                                title="Atribuir a um Técnico"
+                                className="h-6 w-6 text-slate-400 hover:text-teal-700"
+                              >
+                                <UserCheck className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-center">
+                          {getPriorityBadge(o.prioridade)}
+                        </td>
+                        <td className="px-4 py-3.5 text-slate-500">
+                          {formatDate(o.data_abertura)}
+                        </td>
+                        <td className="px-4 py-3.5 text-center">{getStatusBadge(o.status)}</td>
+                        <td className="px-4 py-3.5 text-right space-x-1">
+                          {/* Requisito 1: Gerar Fatura para OSs Concluídas sem fatura vinculada (somente gestores/admin) */}
+                          {canGenerateInvoiceFromOS &&
+                            o.status === 'Concluida' &&
+                            !invoicesLinkedMap[o.id] && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Gerar Fatura Financeira da OS"
+                                disabled={generatingInvoiceId === o.id}
+                                className="h-8 w-8 text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
+                                onClick={() => {
+                                  setSelectedOrderForInvoice(o)
+                                  setInvoiceModalOpen(true)
+                                }}
+                              >
+                                {generatingInvoiceId === o.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Receipt className="h-3.5 w-3.5" />
+                                )}
+                              </Button>
+                            )}
+                          {invoicesLinkedMap[o.id] && (
+                            <span
+                              title={`Fatura ${invoicesLinkedMap[o.id]} já vinculada`}
+                              className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            >
+                              {invoicesLinkedMap[o.id]}
+                            </span>
+                          )}
                           <Button
                             variant="ghost"
                             size="icon"
-                            title="Gerar Fatura Financeira da OS"
-                            disabled={generatingInvoiceId === o.id}
-                            className="h-8 w-8 text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
-                            onClick={() => {
-                              setSelectedOrderForInvoice(o)
-                              setInvoiceModalOpen(true)
+                            title="Ver Documento / PDF do Cliente"
+                            className="h-8 w-8 text-blue-900 hover:text-blue-950 hover:bg-blue-50"
+                            onClick={async () => {
+                              setSelectedOrderForPreview(o)
+                              try {
+                                const itemsRes = await pb
+                                  .collection('service_order_items')
+                                  .getFullList({
+                                    filter: `os = "${o.id}"`,
+                                    expand: 'produto',
+                                  })
+                                setPreviewItems(
+                                  itemsRes.map((i: any) => ({
+                                    id: i.id,
+                                    produtoId: i.produto || '',
+                                    tipo: i.tipo_item || 'produto',
+                                    nome: i.nome_item || '',
+                                    quantidade: i.quantidade || 1,
+                                    unidade:
+                                      i.expand?.produto?.unidade_medida ||
+                                      (i.tipo_item === 'produto' ? 'UN' : 'SV'),
+                                    preco: i.preco_unitario || 0,
+                                    subtotal: i.subtotal || 0,
+                                  })),
+                                )
+                              } catch (_) {
+                                setPreviewItems([])
+                              }
+                              setPreviewOpen(true)
                             }}
                           >
-                            {generatingInvoiceId === o.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Receipt className="h-3.5 w-3.5" />
-                            )}
+                            <Eye className="h-3.5 w-3.5" />
                           </Button>
-                        )}
-                      {invoicesLinkedMap[o.id] && (
-                        <span
-                          title={`Fatura ${invoicesLinkedMap[o.id]} já vinculada`}
-                          className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
-                        >
-                          {invoicesLinkedMap[o.id]}
-                        </span>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Ver Documento / PDF do Cliente"
-                        className="h-8 w-8 text-blue-900 hover:text-blue-950 hover:bg-blue-50"
-                        onClick={async () => {
-                          setSelectedOrderForPreview(o)
-                          try {
-                            const itemsRes = await pb
-                              .collection('service_order_items')
-                              .getFullList({
-                                filter: `os = "${o.id}"`,
-                                expand: 'produto',
-                              })
-                            setPreviewItems(
-                              itemsRes.map((i: any) => ({
-                                id: i.id,
-                                produtoId: i.produto || '',
-                                tipo: i.tipo_item || 'produto',
-                                nome: i.nome_item || '',
-                                quantidade: i.quantidade || 1,
-                                unidade:
-                                  i.expand?.produto?.unidade_medida ||
-                                  (i.tipo_item === 'produto' ? 'UN' : 'SV'),
-                                preco: i.preco_unitario || 0,
-                                subtotal: i.subtotal || 0,
-                              })),
-                            )
-                          } catch (_) {
-                            setPreviewItems([])
-                          }
-                          setPreviewOpen(true)
-                        }}
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                      </Button>
-                      <Link to={`/ordens-servico/${o.id}/editar`}>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Editar OS"
-                          className="h-8 w-8 text-slate-600 hover:text-teal-700"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </Link>
-                      {hasPermission('ordens_servico', 'delete') && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setDeleteId(o.id)}
-                          className="h-8 w-8 text-slate-400 hover:text-rose-600"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {!loading && filtered.length === 0 && (
-                  <tr>
-                    <td colSpan={8} className="py-8 text-center text-slate-400">
-                      Nenhuma ordem de serviço encontrada.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
+                          <Link to={`/ordens-servico/${o.id}/editar`}>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Editar OS"
+                              className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </Link>
+                          {hasPermission('ordens_servico', 'delete') && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => setDeleteId(o.id)}
+                              className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {!loading && filtered.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="py-8 text-center text-slate-400">
+                          Nenhuma ordem de serviço encontrada.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </>
+      )}
 
+      {/* Modal de Solicitação de Orçamento ao Técnico Contratado */}
+      <SolicitarOrcamentoModal
+        open={solicitarModalOpen}
+        onOpenChange={setSolicitarModalOpen}
+        onSuccess={() => {
+          loadQuotes()
+          setActiveTab('orcamentos')
+        }}
+      />
+
+      {/* Quadro Completo de Negociação do Orçamento de Serviço */}
+      <NegociarOrcamentoQuadroDialog
+        open={negotiationDialogOpen}
+        onOpenChange={setNegotiationDialogOpen}
+        quote={selectedQuoteForNegotiation}
+        onSuccess={() => {
+          loadQuotes()
+        }}
+      />
       {/* Modal de Prévia de Documento da OS da Lista */}
       {selectedOrderForPreview && (
         <ServiceOrderPreviewDialog

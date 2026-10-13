@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-13T11:54:17.462Z",
+  "generatedAt": "2026-10-13T12:25:33.725Z",
   "collections": [
     {
       "name": "users",
@@ -7288,6 +7288,224 @@
       "indexes": [
         "CREATE UNIQUE INDEX idx_lgpd_requests_protocolo ON lgpd_requests (protocolo)",
         "CREATE INDEX idx_lgpd_requests_status ON lgpd_requests (status)"
+      ]
+    },
+    {
+      "name": "service_quote_requests",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "numero",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "descricao_escopo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "quantidade_equipamentos",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "valor_proposto",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "valor_final",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tecnico_contratado",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "tecnico_user",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "solicitado_por",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["pendente_tecnico", "pendente_gestor", "aceito", "recusado"]
+        },
+        {
+          "name": "ultima_acao_por",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["gestor", "tecnico"]
+        },
+        {
+          "name": "historico_negociacao",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ordem_servico",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "service_orders"
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_sqr_numero ON service_quote_requests (numero)",
+        "CREATE INDEX idx_sqr_tecnico ON service_quote_requests (tecnico_contratado)",
+        "CREATE INDEX idx_sqr_status ON service_quote_requests (status)",
+        "CREATE INDEX idx_sqr_solicitante ON service_quote_requests (solicitado_por)"
+      ]
+    },
+    {
+      "name": "in_app_notifications",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "destinatario_user",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "destinatario_employee",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "para_gestores",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "mensagem",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["orcamento_servico", "os", "estoque", "aviso_geral"]
+        },
+        {
+          "name": "link_acao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "referencia_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lida",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_leitura",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dados_extras",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_ian_dest_user ON in_app_notifications (destinatario_user, lida)",
+        "CREATE INDEX idx_ian_dest_emp ON in_app_notifications (destinatario_employee, lida)",
+        "CREATE INDEX idx_ian_gestores ON in_app_notifications (para_gestores, lida)"
       ]
     }
   ]

@@ -26,16 +26,15 @@ export const ProtectedRoute: React.FC<{
     return <Navigate to="/login" replace />
   }
 
-  // Regra prioritária: técnico com vínculo "Contratado" NÃO acessa o módulo Frota,
-  // mesmo que a matriz de permissões do usuário tenha frota:consultar = true.
-  // Redireciona silenciosamente para a primeira área permitida (sem erro assustador).
-  const bloquearFrotaContratado =
-    requiredModule === 'frota' && (isContratado || isTecnicoContratado)
+  // PARTE 1 — Regra Estrita: técnico cadastrado como CONTRATADO tem acesso SOMENTE
+  // a Ordens de Serviço (bloqueia qualquer rota de outros módulos e redireciona silenciosamente).
+  const isContratadoPerfil = isContratado || isTecnicoContratado
 
-  if (
-    requiredModule &&
-    (bloquearFrotaContratado || !hasPermission(requiredModule, requiredAction))
-  ) {
+  if (isContratadoPerfil && requiredModule !== 'ordens_servico') {
+    return <Navigate to="/ordens-servico" replace />
+  }
+
+  if (requiredModule && !hasPermission(requiredModule, requiredAction)) {
     // Diagnóstico e fallback consciente:
     // Se o usuário não tem permissão para a rota solicitada, envia para a primeira rota permitida
     // evitando loop infinito caso fallbackPath seja idêntico à rota atual
