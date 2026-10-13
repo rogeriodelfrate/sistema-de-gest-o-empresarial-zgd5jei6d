@@ -1178,7 +1178,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       m === 'propostas-contratos'
     )
       return 'propostas_contratos'
-    if (m === 'frota' || m === 'veiculos' || m === 'veiculo') return 'frota'
+    if (
+      m === 'frota' ||
+      m === 'veiculos' ||
+      m === 'veiculo' ||
+      m === 'veículos' ||
+      m === 'veículo' ||
+      m === 'fleet'
+    )
+      return 'frota'
     if (m === 'fornecedores' || m === 'fornecedor') return 'fornecedores'
     if (
       m === 'ordens_servico' ||
@@ -1233,6 +1241,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const normMod = normalizeModule(module)
     const normAct = normalizeAction(action)
+
+    // Gestores e Administradores possuem acesso garantido de consulta à frota
+    // ANTES de qualquer verificação na matriz gravada (evita bloqueio caso a matriz salva
+    // não contenha a chave 'frota' criada após a v0.0.191)
+    if (normMod === 'frota') {
+      if (normAct === 'consultar' && (isAdmin || isGestor)) {
+        return true
+      }
+      if (
+        (normAct === 'incluir' || normAct === 'editar') &&
+        (isAdmin || isGestor || isSupervisor)
+      ) {
+        return true
+      }
+    }
 
     // Requisito 1: Somente Administradores e Gestores têm acesso ao Dashboard
     if (normMod === 'dashboard') {

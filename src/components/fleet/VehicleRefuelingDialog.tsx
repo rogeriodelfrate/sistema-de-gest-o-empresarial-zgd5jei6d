@@ -260,7 +260,12 @@ export default function VehicleRefuelingDialog({
   }
 
   const sortedVehicles = React.useMemo(
-    () => sortByNome(vehicles, (v) => `${v.modelo || v.marca_modelo} ${v.placa}`),
+    () =>
+      sortByNome(vehicles, (v) => {
+        const modelo = (v as any)?.marca_modelo || (v as any)?.modelo || ''
+        const placa = v?.placa || ''
+        return `${modelo} ${placa}`.trim() || placa || 'Veículo'
+      }),
     [vehicles],
   )
 

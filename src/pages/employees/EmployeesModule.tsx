@@ -586,7 +586,12 @@ export default function EmployeesModule() {
           .collection('vehicles')
           .getFullList<VehicleModel>({ sort: 'modelo,placa' })
           .then((list) =>
-            sortByNome(list, (v) => `${v.modelo || ''} ${v.placa || ''}`.trim() || v.placa),
+            sortByNome(
+              list,
+              (v) =>
+                `${(v as any)?.marca_modelo || (v as any)?.modelo || ''} ${v?.placa || ''}`.trim() ||
+                v.placa,
+            ),
           )
           .catch(() => [] as VehicleModel[]),
       ])

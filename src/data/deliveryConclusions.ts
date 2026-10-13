@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-200',
+    version: 'v0.0.200',
+    title:
+      'Correção do Acesso ao Módulo de Frota no Celular: Permissões Automáticas de Gestão e Ordenação Segura de Veículos',
+    conclusion:
+      'Resolução definitiva do erro "Está dando erro ao abrir frota" pelo celular no preview: 1) AuthContext & ProtectedRoute — Admin e Gestores agora têm frota:consultar = true garantido automaticamente antes de consultar a matriz gravada, eliminando o redirecionamento silencioso para /dashboard quando a matriz do usuário não continha a chave frota; normalização abrangente de aliases do módulo (frota, veiculos, veiculo, veículos, veículo, fleet) com preservação de fallbacks operacionais de ordens_servico e estoque; 2) Ordenação defensiva de veículos — componentes VehicleTimelineView, VehicleUsageLogDialog e VehicleRefuelingDialog com ordenação alfabética pt-BR resiliente baseada em marca_modelo e placa com fallback seguro para itens nulos ou incompletos; 3) Sincronização completa do PWA v0.0.200 em version.json, sw-0.0.200.js, sw.js, index.html, pwa-register.ts, package.json e auto-cura de cache no dispositivo.',
+    date: '2026-10-14',
+    category: 'Permissões & Frota',
+  },
+  {
     id: 'v0-0-199',
     version: 'v0.0.199',
     title: 'Cadastro do Cliente Ocupação 9 de Julho (PROJETCH) com Unidade Matriz e Geolocalização',
@@ -895,4 +905,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.199'
+export const CURRENT_BUILD_VERSION = 'v0.0.200'

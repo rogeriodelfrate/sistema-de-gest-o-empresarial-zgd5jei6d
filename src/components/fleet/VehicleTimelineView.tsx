@@ -42,6 +42,7 @@ import { formatCurrency, formatDateTime } from '@/lib/formatters'
 import { KnownLocation, fetchAllKnownLocations } from '@/services/geolocationService'
 import LocationChip from '@/components/common/LocationChip'
 import { useToast } from '@/hooks/use-toast'
+import { sortByNome } from '@/lib/sortUtils'
 
 interface VehicleTimelineViewProps {
   timeline: CombinedTimelineItem[]
@@ -137,6 +138,16 @@ export default function VehicleTimelineView({
   const totalAvarias = timeline.filter((i) => i.source === 'usage' && i.houve_avaria).length
   const totalAbastecimentos = timeline.filter((i) => i.source === 'refueling').length
 
+  // Lista de veículos ordenada com segurança e resiliência
+  const sortedVehicles = React.useMemo(
+    () =>
+      sortByNome(vehicles, (v) => {
+        const label = `${v?.marca_modelo || ''} ${v?.placa || ''}`.trim()
+        return label || v?.placa || 'Veículo'
+      }),
+    [vehicles],
+  )
+
   return (
     <div className="space-y-4">
       {/* Barra de Filtros Mobile-First */}
@@ -152,10 +163,10 @@ export default function VehicleTimelineView({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="todos">Todos os Veículos da Frota</SelectItem>
-                    {vehicles.map((v) => (
+                    {sortedVehicles.map((v) => (
                       <SelectItem key={v.id} value={v.id} className="text-xs">
                         <span className="font-mono font-bold text-blue-900">{v.placa}</span> —{' '}
-                        {v.marca_modelo}
+                        {v.marca_modelo || 'Veículo'}
                       </SelectItem>
                     ))}
                   </SelectContent>

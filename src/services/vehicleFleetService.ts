@@ -284,10 +284,14 @@ import { sortByNome } from '@/lib/sortUtils'
 
 export async function listVehicles(): Promise<VehicleModel[]> {
   const list = await pb.collection('vehicles').getFullList<VehicleModel>({
-    sort: 'modelo,placa',
+    sort: 'marca_modelo,placa',
     expand: 'usuario_em_uso',
   })
-  return sortByNome(list, (v) => `${v.modelo || ''} ${v.placa || ''}`.trim() || v.placa)
+  return sortByNome(
+    list,
+    (v) =>
+      `${(v as any)?.marca_modelo || (v as any)?.modelo || ''} ${v?.placa || ''}`.trim() || v.placa,
+  )
 }
 
 /**

@@ -95,9 +95,14 @@ export default function VehicleUsageLogDialog({
   const [fotosAvarias, setFotosAvarias] = useState<string[]>([]) // dataUrls
   const [saving, setSaving] = useState(false)
 
-  // Geolocalização e Locais Conhecidos para cruzamento em tempo real
+  // Ordenação alfabética pt-BR defensiva usando marca_modelo e placa com fallback seguro
   const sortedVehicles = React.useMemo(
-    () => sortByNome(vehicles, (v) => `${v.modelo} ${v.placa}`),
+    () =>
+      sortByNome(vehicles, (v) => {
+        const modelo = (v as any)?.marca_modelo || (v as any)?.modelo || ''
+        const placa = v?.placa || ''
+        return `${modelo} ${placa}`.trim() || placa || 'Veículo'
+      }),
     [vehicles],
   )
   const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])

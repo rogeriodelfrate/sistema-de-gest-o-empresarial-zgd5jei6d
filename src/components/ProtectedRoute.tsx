@@ -26,7 +26,12 @@ export const ProtectedRoute: React.FC<{
   }
 
   if (requiredModule && !hasPermission(requiredModule, requiredAction)) {
-    // Redireciona para a primeira página permitida pelo perfil em vez de mandar cegamente ao /dashboard
+    // Diagnóstico e fallback consciente:
+    // Se o usuário não tem permissão para a rota solicitada, envia para a primeira rota permitida
+    // evitando loop infinito caso fallbackPath seja idêntico à rota atual
+    console.warn(
+      `[ProtectedRoute] Acesso negado ao módulo "${requiredModule}" (ação: "${requiredAction}"). Redirecionando...`,
+    )
     const fallbackPath = getFirstAllowedPath()
     return <Navigate to={fallbackPath} replace />
   }
