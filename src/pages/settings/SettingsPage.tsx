@@ -1833,6 +1833,15 @@ export default function SettingsPage() {
                               <span>Excluir</span>
                             </label>
 
+                            {/* Destaque para restrição exclusiva do Dashboard */}
+                            {activeMod.id === 'dashboard' && (
+                              <div className="flex items-center gap-1.5 text-xs text-amber-900 bg-amber-50 px-2.5 py-1 rounded border border-amber-300 font-medium">
+                                <span>
+                                  🔒 Somente Gestores e Administradores possuem acesso ao Dashboard
+                                </span>
+                              </div>
+                            )}
+
                             {/* Botão de permissão especial "Movimentar Estoque" quando o módulo for Estoque */}
                             {activeMod.id === 'estoque' && (
                               <label className="flex items-center gap-1.5 text-xs text-amber-900 bg-amber-50 px-2 py-1 rounded border border-amber-300 font-semibold cursor-pointer">
@@ -1939,6 +1948,21 @@ export default function SettingsPage() {
                                   )}
                                   {mod.label}
                                 </span>
+                                {mod.id === 'dashboard' && (
+                                  <span className="text-[10px] text-amber-700 font-normal">
+                                    Restrito: Administrador e Gestor
+                                  </span>
+                                )}
+                                {mod.id === 'fornecedores' && (
+                                  <span className="text-[10px] text-slate-500 font-normal">
+                                    Independente de Produtos e Serviços
+                                  </span>
+                                )}
+                                {mod.id === 'frota' && (
+                                  <span className="text-[10px] text-slate-500 font-normal">
+                                    Independente de Estoque Central
+                                  </span>
+                                )}
                                 {mod.id === 'estoque' && (
                                   <div
                                     className="mt-1 flex items-center gap-1 text-[10px]"

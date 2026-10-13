@@ -89,8 +89,15 @@ export default function FleetModule() {
   const [editingVehicle, setEditingVehicle] = useState<VehicleModel | null>(null)
   const [expenseDialogOpen, setExpenseDialogOpen] = useState(false)
 
-  // Permissão de gestão (Admin, Gestor, Supervisor)
-  const canManage = isAdmin || isGestor || role === 'Admin' || hasRole('Supervisor')
+  // Permissão de gestão (Admin, Gestor, Supervisor ou permissão explícita no módulo 'frota')
+  const { hasPermission } = useAuth()
+  const canManage =
+    isAdmin ||
+    isGestor ||
+    role === 'Admin' ||
+    hasRole('Supervisor') ||
+    hasPermission('frota', 'incluir') ||
+    hasPermission('frota', 'editar')
 
   const [vehicleForm, setVehicleForm] = useState({
     placa: '',

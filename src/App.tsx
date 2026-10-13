@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { ProtectedRoute, PublicRoute } from '@/components/ProtectedRoute'
 import Layout from '@/components/Layout'
+import { useAuth } from '@/contexts/AuthContext'
 import { Toaster } from '@/components/ui/toaster'
 import { PublicLgpdChannelPage } from '@/pages/lgpd/PublicLgpdChannelPage'
 import { LgpdManagementPage } from '@/pages/lgpd/LgpdManagementPage'
@@ -54,6 +55,12 @@ import NotFound from '@/pages/NotFound'
 import ConclusoesAudioPage from '@/pages/conclusoes/ConclusoesAudioPage'
 import { AssistantPage } from './pages/assistant/AssistantPage'
 
+// Componente de redirecionamento para o ponto de entrada correto conforme nível de acesso/permissões
+const RootRedirect: React.FC = () => {
+  const { getFirstAllowedPath } = useAuth()
+  return <Navigate to={getFirstAllowedPath()} replace />
+}
+
 // Novos Módulos RD
 import SuppliersList from '@/pages/suppliers/SuppliersList'
 import EnvironmentsSystems from '@/pages/products/EnvironmentsSystems'
@@ -95,8 +102,15 @@ export default function App() {
           {/* Protected Business ERP Routes */}
           <Route element={<ProtectedRoute />}>
             <Route element={<Layout />}>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/" element={<RootRedirect />} />
+              <Route
+                path="/dashboard"
+                element={
+                  <ProtectedRoute requiredModule="dashboard" requiredAction="consultar">
+                    <Dashboard />
+                  </ProtectedRoute>
+                }
+              />
               {/* Clientes */}
               <Route
                 path="/clientes"
@@ -170,7 +184,7 @@ export default function App() {
               <Route
                 path="/fornecedores"
                 element={
-                  <ProtectedRoute requiredModule="produtos" requiredAction="consultar">
+                  <ProtectedRoute requiredModule="fornecedores" requiredAction="consultar">
                     <SuppliersList />
                   </ProtectedRoute>
                 }
@@ -274,7 +288,7 @@ export default function App() {
               <Route
                 path="/frota"
                 element={
-                  <ProtectedRoute requiredModule="ordens_servico" requiredAction="consultar">
+                  <ProtectedRoute requiredModule="frota" requiredAction="consultar">
                     <FleetModule />
                   </ProtectedRoute>
                 }

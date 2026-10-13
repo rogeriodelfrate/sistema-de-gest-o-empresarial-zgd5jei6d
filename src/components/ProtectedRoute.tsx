@@ -8,7 +8,7 @@ export const ProtectedRoute: React.FC<{
   requiredModule?: string
   requiredAction?: 'consultar' | 'incluir' | 'editar' | 'alterar_status' | 'excluir'
 }> = ({ children, requiredModule, requiredAction = 'consultar' }) => {
-  const { user, isLoading, hasPermission } = useAuth()
+  const { user, isLoading, hasPermission, getFirstAllowedPath } = useAuth()
 
   if (isLoading) {
     return (
@@ -26,7 +26,9 @@ export const ProtectedRoute: React.FC<{
   }
 
   if (requiredModule && !hasPermission(requiredModule, requiredAction)) {
-    return <Navigate to="/dashboard" replace />
+    // Redireciona para a primeira página permitida pelo perfil em vez de mandar cegamente ao /dashboard
+    const fallbackPath = getFirstAllowedPath()
+    return <Navigate to={fallbackPath} replace />
   }
 
   if (children) {
@@ -37,7 +39,7 @@ export const ProtectedRoute: React.FC<{
 }
 
 export const PublicRoute: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
-  const { user, isLoading } = useAuth()
+  const { user, isLoading, getFirstAllowedPath } = useAuth()
 
   if (isLoading) {
     return (
@@ -48,7 +50,8 @@ export const PublicRoute: React.FC<{ children?: React.ReactNode }> = ({ children
   }
 
   if (user) {
-    return <Navigate to="/dashboard" replace />
+    const dest = getFirstAllowedPath()
+    return <Navigate to={dest} replace />
   }
 
   if (children) {

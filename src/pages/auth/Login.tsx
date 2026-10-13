@@ -33,7 +33,7 @@ export default function Login() {
 
     try {
       await login(email, password)
-      navigate('/dashboard')
+      navigate('/')
     } catch (err: any) {
       console.error('Falha no login:', err)
       const msg = err?.message || 'Email ou senha inválidos. Por favor verifique suas credenciais.'

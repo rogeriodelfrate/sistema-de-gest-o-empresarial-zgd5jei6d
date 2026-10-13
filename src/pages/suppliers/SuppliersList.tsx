@@ -41,8 +41,10 @@ import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { CepSmartInput } from '@/components/common/CepSmartInput'
 import { CepAddressResult } from '@/services/cepService'
+import { useAuth } from '@/contexts/AuthContext'
 
 export default function SuppliersList() {
+  const { hasPermission } = useAuth()
   const [suppliers, setSuppliers] = useState<SupplierModel[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -287,13 +289,15 @@ export default function SuppliersList() {
           </p>
         </div>
 
-        <Button
-          size="sm"
-          onClick={() => handleOpenDialog()}
-          className="bg-blue-900 hover:bg-blue-950 text-white font-medium text-xs"
-        >
-          <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Fornecedor
-        </Button>
+        {hasPermission('fornecedores', 'incluir') && (
+          <Button
+            size="sm"
+            onClick={() => handleOpenDialog()}
+            className="bg-blue-900 hover:bg-blue-950 text-white font-medium text-xs"
+          >
+            <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Fornecedor
+          </Button>
+        )}
       </div>
 
       <Card className="border-slate-200 shadow-sm">
@@ -366,22 +370,28 @@ export default function SuppliersList() {
                       </Badge>
                     </td>
                     <td className="px-4 py-3 text-right space-x-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => handleOpenDialog(s)}
-                        className="h-8 w-8 text-slate-600 hover:text-blue-900"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setDeleteId(s.id)}
-                        className="h-8 w-8 text-slate-400 hover:text-rose-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      {hasPermission('fornecedores', 'editar') && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleOpenDialog(s)}
+                          className="h-8 w-8 text-slate-600 hover:text-blue-900"
+                          title="Editar fornecedor"
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                      {hasPermission('fornecedores', 'excluir') && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setDeleteId(s.id)}
+                          className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                          title="Excluir fornecedor"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}

@@ -45,14 +45,16 @@ export type PermissionActionKey =
   | 'move_stock'
 
 export const SYSTEM_MODULES = [
-  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'dashboard', label: 'Dashboard (Gestão)' },
   { id: 'clientes', label: 'Clientes' },
-  { id: 'produtos', label: 'Produtos / Serviços / Fornecedores' },
+  { id: 'produtos', label: 'Produtos & Serviços' },
+  { id: 'fornecedores', label: 'Fornecedores' },
   { id: 'grupos', label: 'Grupos & Subgrupos' },
   { id: 'ambientes_sistemas', label: 'Ambientes / Sistemas' },
   { id: 'propostas_contratos', label: 'Propostas & Contratos' },
   { id: 'ordens_servico', label: 'Ordens de Serviço' },
-  { id: 'estoque', label: 'Estoque Central & Veículos' },
+  { id: 'estoque', label: 'Estoque Central' },
+  { id: 'frota', label: 'Veículos / Frota' },
   { id: 'financeiro', label: 'Financeiro (Faturas & Despesas)' },
   { id: 'fiscal', label: 'Fiscal & Documentos Fiscais' },
   { id: 'dprh', label: 'DP / RH (Departamento Pessoal & RH)' },
@@ -71,6 +73,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
     },
     clientes: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
     produtos: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
+    fornecedores: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
+    },
     grupos: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: true },
     ambientes_sistemas: {
       consultar: true,
@@ -100,6 +109,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: true,
       excluir: true,
       movimentar_estoque: true,
+    },
+    frota: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: true,
     },
     financeiro: {
       consultar: true,
@@ -161,6 +177,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: true,
       excluir: false,
     },
+    fornecedores: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
     grupos: { consultar: true, incluir: true, editar: true, alterar_status: true, excluir: false },
     ambientes_sistemas: {
       consultar: true,
@@ -190,6 +213,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: true,
       excluir: false,
       movimentar_estoque: true,
+    },
+    frota: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
     },
     financeiro: {
       consultar: true,
@@ -231,7 +261,7 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
   },
   Supervisor: {
     dashboard: {
-      consultar: true,
+      consultar: false,
       incluir: false,
       editar: false,
       alterar_status: false,
@@ -246,6 +276,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
     },
     produtos: {
       consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    fornecedores: {
+      consultar: false,
       incluir: false,
       editar: false,
       alterar_status: false,
@@ -287,6 +324,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: false,
       movimentar_estoque: true,
     },
+    frota: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
     financeiro: {
       consultar: false,
       incluir: false,
@@ -325,7 +369,7 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
   },
   'Consultor Comercial': {
     dashboard: {
-      consultar: true,
+      consultar: false,
       incluir: false,
       editar: false,
       alterar_status: false,
@@ -348,6 +392,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
     },
     produtos: {
       consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    fornecedores: {
+      consultar: false,
       incluir: false,
       editar: false,
       alterar_status: false,
@@ -388,6 +439,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
       movimentar_estoque: false,
+    },
+    frota: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
     },
     financeiro: {
       consultar: false,
@@ -428,7 +486,7 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
 
   Técnico: {
     dashboard: {
-      consultar: true,
+      consultar: false,
       incluir: false,
       editar: false,
       alterar_status: false,
@@ -451,6 +509,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
     },
     produtos: {
       consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    fornecedores: {
+      consultar: false,
       incluir: false,
       editar: false,
       alterar_status: false,
@@ -491,6 +556,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
       movimentar_estoque: false,
+    },
+    frota: {
+      consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
     },
     financeiro: {
       consultar: false,
@@ -530,7 +602,7 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
   },
   Operacional: {
     dashboard: {
-      consultar: true,
+      consultar: false,
       incluir: false,
       editar: false,
       alterar_status: false,
@@ -553,6 +625,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
     },
     produtos: {
       consultar: true,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    fornecedores: {
+      consultar: false,
       incluir: false,
       editar: false,
       alterar_status: false,
@@ -593,6 +672,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
       movimentar_estoque: false,
+    },
+    frota: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: false,
+      excluir: false,
     },
     financeiro: {
       consultar: false,
@@ -632,7 +718,7 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
   },
   Administrativo: {
     dashboard: {
-      consultar: true,
+      consultar: false,
       incluir: false,
       editar: false,
       alterar_status: false,
@@ -654,6 +740,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: false,
     },
     produtos: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: false,
+      excluir: false,
+    },
+    fornecedores: {
       consultar: true,
       incluir: true,
       editar: true,
@@ -690,6 +783,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: false,
       movimentar_estoque: false,
     },
+    frota: {
+      consultar: true,
+      incluir: true,
+      editar: true,
+      alterar_status: true,
+      excluir: false,
+    },
     financeiro: {
       consultar: true,
       incluir: true,
@@ -722,7 +822,7 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
   },
   Funcionário: {
     dashboard: {
-      consultar: true,
+      consultar: false,
       incluir: false,
       editar: false,
       alterar_status: false,
@@ -744,6 +844,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       excluir: false,
     },
     produtos: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
+    },
+    fornecedores: {
       consultar: false,
       incluir: false,
       editar: false,
@@ -785,6 +892,13 @@ export const DEFAULT_PERMISSIONS_BY_LEVEL: Record<AccessLevel, PermissionsMatrix
       alterar_status: false,
       excluir: false,
       movimentar_estoque: false,
+    },
+    frota: {
+      consultar: false,
+      incluir: false,
+      editar: false,
+      alterar_status: false,
+      excluir: false,
     },
     financeiro: {
       consultar: false,
@@ -843,7 +957,9 @@ export interface AuthContextType {
   canMoveStock: boolean
   canManagePonto: boolean
   canManageDpRh: boolean
+  canManageFrota: boolean
   canGenerateInvoiceFromOS: boolean
+  getFirstAllowedPath: () => string
   login: (email: string, pass: string) => Promise<void>
   logout: () => void
   refreshUser: () => Promise<void>
@@ -1062,13 +1178,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       m === 'propostas-contratos'
     )
       return 'propostas_contratos'
+    if (m === 'frota' || m === 'veiculos' || m === 'veiculo') return 'frota'
+    if (m === 'fornecedores' || m === 'fornecedor') return 'fornecedores'
     if (
       m === 'ordens_servico' ||
       m === 'ordens-servico' ||
       m === 'ordem_servico' ||
       m === 'os' ||
-      m === 'servicos_ordens' ||
-      m === 'frota'
+      m === 'servicos_ordens'
     )
       return 'ordens_servico'
     if (
@@ -1078,13 +1195,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       m === 'ambientes-sistemas'
     )
       return 'ambientes_sistemas'
-    if (
-      m === 'produtos' ||
-      m === 'servicos' ||
-      m === 'produtos-servicos' ||
-      m === 'fornecedores' ||
-      m === 'tabelas-preco'
-    )
+    if (m === 'produtos' || m === 'servicos' || m === 'produtos-servicos' || m === 'tabelas-preco')
       return 'produtos'
     if (
       m === 'grupos' ||
@@ -1120,20 +1231,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Administrador tem acesso total a tudo
     if (isAdmin) return true
 
-    // Funcionário tem permissão explícita para consultar o módulo de funcionários
-    if (
-      isFuncionarioOnly &&
-      module === 'funcionarios' &&
-      (action === 'consultar' || action === 'view')
-    ) {
-      return true
-    }
-
     const normMod = normalizeModule(module)
     const normAct = normalizeAction(action)
 
+    // Requisito 1: Somente Administradores e Gestores têm acesso ao Dashboard
+    if (normMod === 'dashboard') {
+      if (!isGestor) return false
+    }
+
+    // Funcionário tem permissão explícita para consultar o módulo de funcionários
+    if (isFuncionarioOnly && normMod === 'funcionarios' && normAct === 'consultar') {
+      return true
+    }
+
     if (permissionsMatrix && permissionsMatrix[normMod]) {
       return !!permissionsMatrix[normMod][normAct]
+    }
+
+    // Fallback de retrocompatibilidade para dados legados sem o módulo novo explícito:
+    // Se o usuário tem permissão para 'produtos' e a checagem for 'fornecedores', herda permissão de 'produtos'
+    if (normMod === 'fornecedores' && permissionsMatrix && permissionsMatrix['produtos']) {
+      return !!permissionsMatrix['produtos'][normAct]
+    }
+    // Se a checagem for 'frota', herda permissão de 'ordens_servico' ou 'estoque'
+    if (normMod === 'frota' && permissionsMatrix) {
+      if (permissionsMatrix['frota']) return !!permissionsMatrix['frota'][normAct]
+      if (permissionsMatrix['ordens_servico']) return !!permissionsMatrix['ordens_servico'][normAct]
+      if (permissionsMatrix['estoque']) return !!permissionsMatrix['estoque'][normAct]
     }
 
     // Fallback para as permissões do nível principal do usuário
@@ -1143,6 +1267,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     return false
+  }
+
+  // Permissão de gestão da frota (adicionar/editar veículos e despesas)
+  const canManageFrota =
+    isAdmin ||
+    isGestor ||
+    isSupervisor ||
+    !!permissionsMatrix?.frota?.editar ||
+    !!permissionsMatrix?.frota?.incluir
+
+  // Retorna a primeira rota navegável permitida para o usuário (redirecionamento da raiz '/')
+  const getFirstAllowedPath = (): string => {
+    if (hasPermission('dashboard', 'consultar')) return '/dashboard'
+    if (hasPermission('ordens_servico', 'consultar')) return '/ordens-servico'
+    if (hasPermission('clientes', 'consultar')) return '/clientes'
+    if (hasPermission('ponto_jornada', 'consultar')) return '/ponto-jornada'
+    if (hasPermission('funcionarios', 'consultar')) return '/funcionarios'
+    if (hasPermission('propostas_contratos', 'consultar')) return '/propostas-contratos'
+    if (hasPermission('produtos', 'consultar')) return '/produtos-servicos'
+    if (hasPermission('fornecedores', 'consultar')) return '/fornecedores'
+    if (hasPermission('estoque', 'consultar')) return '/estoque'
+    if (hasPermission('frota', 'consultar')) return '/frota'
+    if (hasPermission('dprh', 'consultar')) return '/dp-rh'
+    if (hasPermission('financeiro', 'consultar')) return '/financeiro'
+    if (hasPermission('fiscal', 'consultar')) return '/fiscal'
+    if (hasPermission('configuracoes', 'consultar')) return '/configuracoes'
+    return '/assistente'
   }
 
   return (
@@ -1166,7 +1317,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         canMoveStock,
         canManagePonto,
         canManageDpRh,
+        canManageFrota,
         canGenerateInvoiceFromOS,
+        getFirstAllowedPath,
         login,
         logout,
         refreshUser,

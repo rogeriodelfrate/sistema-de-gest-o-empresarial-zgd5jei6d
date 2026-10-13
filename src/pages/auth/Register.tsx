@@ -62,7 +62,7 @@ export default function Register() {
 
       // Fazer login automático
       await pb.collection('users').authWithPassword(email, password)
-      navigate('/dashboard')
+      navigate('/')
     } catch (err: any) {
       console.error('Falha no cadastro:', err)
       setError(err?.message || 'Erro ao criar conta. Verifique os dados e tente novamente.')

@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-191',
+    version: 'v0.0.191',
+    title:
+      'Separação Granular de Permissões: Dashboard Exclusivo de Gestores, Fornecedores e Veículos/Frota Independentes',
+    conclusion:
+      'Atendimento integral aos 3 requisitos explícitos do Administrador sobre o controle de permissões de usuários: 1) Dashboard restrito a Gestores e Administradores — cargos como Coordenador, Supervisor, Técnico, Operacional e Funcionário agora são direcionados na raiz e no login para a primeira área autorizada de trabalho (ex: Ordens de Serviço, Clientes ou Ponto) e têm rota /dashboard bloqueada por guard seguro com redirecionamento automático; 2) Fornecedores separado de Produtos e Serviços — criado módulo próprio "fornecedores" na matriz de permissões e no menu lateral, permitindo conceder acesso a produtos e serviços aos funcionários sem expor o cadastro e dados de fornecedores (com herança automática de permissão para usuários legados); 3) Veículos / Frota separado de Estoque Central — criado módulo próprio "frota" no menu e na matriz, desacoplando o diário de bordo e veículos da gestão de saldo de estoque central; 4) Camada de gestão de usuários em Configurações > Usuários atualizada com seletores independentes e claros em pt-BR para Dashboard, Fornecedores e Veículos/Frota; 5) Sincronização rigorosa de versão v0.0.191 em todo o ecossistema PWA mobile e Service Worker.',
+    date: '2026-10-14',
+    category: 'Permissões & Segurança',
+  },
+  {
     id: 'v0-0-190',
     version: 'v0.0.190',
     title:
@@ -857,4 +867,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.190'
+export const CURRENT_BUILD_VERSION = 'v0.0.191'
