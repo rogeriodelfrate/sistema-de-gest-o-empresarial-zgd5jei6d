@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-196',
+    version: 'v0.0.196',
+    title: 'Correção Cadastral de Endereço do Cliente Condomínio Ed Mirante do Tatuapé',
+    conclusion:
+      'Correção cadastral e de endereço do cliente Condomínio Ed Mirante do Tatuapé: 1) Atualização do registro do cliente na collection customers (ID l01fiaf0uehci7s) com logradouro "Rua Pedro Bellegarde, 208", bairro "Vila Gomes Cardim", cidade "São Paulo", UF "SP", CEP "03317-080", mantendo estritamente o CNPJ confirmado 06.349.753/0001-93 e coordenadas GPS; 2) Correção correspondente na unidade Matriz vinculada na collection client_addresses (ID e6r33zknj4r5a0p); 3) Migração 1741500029 aplicada com idempotência e validação em tempo real; 4) Sincronização integral de versão v0.0.196 no PWA mobile, Service Worker e artefatos de build.',
+    date: '2026-10-14',
+    category: 'Cadastros & Clientes',
+  },
+  {
     id: 'v0-0-193',
     version: 'v0.0.193',
     title:
@@ -877,4 +886,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.193'
+export const CURRENT_BUILD_VERSION = 'v0.0.196'
