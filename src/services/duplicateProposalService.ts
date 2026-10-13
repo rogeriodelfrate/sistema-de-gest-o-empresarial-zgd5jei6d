@@ -75,6 +75,10 @@ export async function duplicateProposal(
     forma_pagamento_detalhe: sourceProp.forma_pagamento_detalhe || '',
     contato_aos_cuidados: contatoCuidados,
     prazo_execucao: sourceProp.prazo_execucao || '',
+    desconto_servicos_valor: sourceProp.desconto_servicos_valor || 0,
+    desconto_servicos_tipo: sourceProp.desconto_servicos_tipo || 'percentual',
+    desconto_materiais_valor: sourceProp.desconto_materiais_valor || 0,
+    desconto_materiais_tipo: sourceProp.desconto_materiais_tipo || 'percentual',
   }
 
   const createdQuote = await pb.collection('quotes').create<QuoteModel>(newQuotePayload)
@@ -123,6 +127,10 @@ export async function duplicateProposal(
     observacoes_padrao_texto: sourceProp.observacoes_padrao_texto || '',
     prazo_execucao: sourceProp.prazo_execucao || '',
     ocultar_valores_servicos: sourceProp.ocultar_valores_servicos ?? false,
+    desconto_servicos_valor: sourceProp.desconto_servicos_valor || 0,
+    desconto_servicos_tipo: sourceProp.desconto_servicos_tipo || 'percentual',
+    desconto_materiais_valor: sourceProp.desconto_materiais_valor || 0,
+    desconto_materiais_tipo: sourceProp.desconto_materiais_tipo || 'percentual',
     modalidade: sourceProp.modalidade || null,
     meses_locacao: sourceProp.meses_locacao || 0,
     taxa_implantacao: sourceProp.taxa_implantacao || 0,

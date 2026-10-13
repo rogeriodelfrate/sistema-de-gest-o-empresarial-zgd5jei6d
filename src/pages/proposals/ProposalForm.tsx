@@ -27,6 +27,8 @@ import { generateReceivablesForProposal } from '@/services/financialReceivablesS
 import { generateProjectForAcceptedProposal } from '@/services/projectCostService'
 import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'
 import { SelectTechnicianEmAndamentoDialog } from '@/components/proposals/SelectTechnicianEmAndamentoDialog'
+import { ProposalDiscountsDialog } from '@/components/proposals/ProposalDiscountsDialog'
+import { calculateProposalTotals } from '@/lib/proposalDiscounts'
 import {
   saveProposalVersionSnapshot,
   createProposalVariation,
@@ -168,6 +170,10 @@ export default function ProposalForm() {
     observacoes_padrao_texto: '',
     prazo_execucao: '',
     ocultar_valores_servicos: false,
+    desconto_servicos_valor: 0,
+    desconto_servicos_tipo: 'percentual' as 'percentual' | 'valor',
+    desconto_materiais_valor: 0,
+    desconto_materiais_tipo: 'percentual' as 'percentual' | 'valor',
     // Se veio de um orçamento legado
     orcamento_origem: '',
   })
@@ -186,6 +192,7 @@ export default function ProposalForm() {
   const [pendingSavedProposal, setPendingSavedProposal] = useState<ProposalModel | null>(null)
   const [whatsappShareOpen, setWhatsappShareOpen] = useState(false)
   const [emailDialogOpen, setEmailDialogOpen] = useState(false)
+  const [discountsDialogOpen, setDiscountsDialogOpen] = useState(false)
 
   // Ambientes / Sistemas estruturados (funcionalidade completa de Orçamento)
   const [environments, setEnvironments] = useState<FormEnvironment[]>([
@@ -295,6 +302,14 @@ export default function ProposalForm() {
               observacoes_padrao_texto: rec.observacoes_padrao_texto || '',
               prazo_execucao: rec.prazo_execucao || '',
               ocultar_valores_servicos: rec.ocultar_valores_servicos ?? false,
+              desconto_servicos_valor: Number(rec.desconto_servicos_valor) || 0,
+              desconto_servicos_tipo: (rec.desconto_servicos_tipo || 'percentual') as
+                | 'percentual'
+                | 'valor',
+              desconto_materiais_valor: Number(rec.desconto_materiais_valor) || 0,
+              desconto_materiais_tipo: (rec.desconto_materiais_tipo || 'percentual') as
+                | 'percentual'
+                | 'valor',
               orcamento_origem: rec.orcamento_origem || '',
             }
             setFormData(initialForm)
@@ -335,6 +350,14 @@ export default function ProposalForm() {
               vendedor: (q as any).vendedor || '',
               condicoes_garantia_texto: '',
               ocultar_valores_servicos: (q as any).ocultar_valores_servicos ?? false,
+              desconto_servicos_valor: Number((q as any).desconto_servicos_valor) || 0,
+              desconto_servicos_tipo: ((q as any).desconto_servicos_tipo || 'percentual') as
+                | 'percentual'
+                | 'valor',
+              desconto_materiais_valor: Number((q as any).desconto_materiais_valor) || 0,
+              desconto_materiais_tipo: ((q as any).desconto_materiais_tipo || 'percentual') as
+                | 'percentual'
+                | 'valor',
             }
             setFormData(fallbackForm)
             const loadedEnvs = await loadQuoteItems(q.id)
@@ -606,32 +629,54 @@ export default function ProposalForm() {
     )
   }
 
-  // Live Summary
+  // Live Summary recalculado com suporte a descontos separados por Serviços e Materiais
   const summary = useMemo(() => {
-    let totalProdutos = 0
-    let totalServicos = 0
-    let totalDescontos = 0
+    let totalProdutosBruto = 0
+    let totalServicosBruto = 0
+    let descontosItens = 0
 
     environments.forEach((env) => {
       env.systems.forEach((sys) => {
         sys.items.forEach((it) => {
           const bruto = it.quantidade * it.preco
-          const desc = (bruto * (it.desconto || 0)) / 100
-          totalDescontos += desc
+          const descItem = (bruto * (it.desconto || 0)) / 100
+          descontosItens += descItem
 
           if (it.tipo === 'produto') {
-            totalProdutos += bruto
+            totalProdutosBruto += bruto - descItem
           } else {
-            totalServicos += bruto
+            totalServicosBruto += bruto - descItem
           }
         })
       })
     })
 
-    const totalGeral = totalProdutos + totalServicos - totalDescontos
+    // Calcular descontos de bloco (serviços e materiais)
+    const calc = calculateProposalTotals(totalServicosBruto, totalProdutosBruto, {
+      desconto_servicos_valor: formData.desconto_servicos_valor || 0,
+      desconto_servicos_tipo: formData.desconto_servicos_tipo || 'percentual',
+      desconto_materiais_valor: formData.desconto_materiais_valor || 0,
+      desconto_materiais_tipo: formData.desconto_materiais_tipo || 'percentual',
+    })
 
-    return { totalProdutos, totalServicos, totalDescontos, totalGeral }
-  }, [environments])
+    return {
+      totalProdutos: calc.subtotalMateriais,
+      totalServicos: calc.subtotalServicos,
+      descontoServicosCalculado: calc.descontoServicosCalculado,
+      descontoMateriaisCalculado: calc.descontoMateriaisCalculado,
+      liquidoServicos: calc.liquidoServicos,
+      liquidoMateriais: calc.liquidoMateriais,
+      totalDescontos: Math.round((calc.totalDescontos + descontosItens) * 100) / 100,
+      totalDescontosBloco: calc.totalDescontos,
+      totalGeral: calc.totalGeral,
+    }
+  }, [
+    environments,
+    formData.desconto_servicos_valor,
+    formData.desconto_servicos_tipo,
+    formData.desconto_materiais_valor,
+    formData.desconto_materiais_tipo,
+  ])
 
   // Flatten items for preview layout
   const flatItemsForPreview = useMemo(() => {
@@ -999,6 +1044,10 @@ export default function ProposalForm() {
           forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
           contato_aos_cuidados: formData.contato_aos_cuidados,
           prazo_execucao: formData.prazo_execucao,
+          desconto_servicos_valor: formData.desconto_servicos_valor || 0,
+          desconto_servicos_tipo: formData.desconto_servicos_tipo || 'percentual',
+          desconto_materiais_valor: formData.desconto_materiais_valor || 0,
+          desconto_materiais_tipo: formData.desconto_materiais_tipo || 'percentual',
         }
 
         if (quoteId) {
@@ -1099,6 +1148,10 @@ export default function ProposalForm() {
           observacoes_padrao_texto: formData.observacoes_padrao_texto,
           prazo_execucao: formData.prazo_execucao,
           ocultar_valores_servicos: formData.ocultar_valores_servicos,
+          desconto_servicos_valor: formData.desconto_servicos_valor || 0,
+          desconto_servicos_tipo: formData.desconto_servicos_tipo || 'percentual',
+          desconto_materiais_valor: formData.desconto_materiais_valor || 0,
+          desconto_materiais_tipo: formData.desconto_materiais_tipo || 'percentual',
           public_token: currentOrNewToken,
         }
 
@@ -1311,6 +1364,33 @@ export default function ProposalForm() {
               </Button>
             </>
           )}
+
+          {/* BOTÃO DE DESCONTOS (SERVIÇOS E MATERIAIS) */}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setDiscountsDialogOpen(true)}
+            className={`text-xs font-semibold shadow-2xs flex items-center gap-1.5 transition-colors ${
+              summary.totalDescontosBloco > 0
+                ? 'border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-100'
+                : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+            }`}
+            title="Abrir quadro de descontos de Serviços e Materiais"
+          >
+            <Tag
+              className={`h-3.5 w-3.5 ${summary.totalDescontosBloco > 0 ? 'text-rose-600' : 'text-slate-700'}`}
+            />
+            <span>Descontos</span>
+            {summary.totalDescontosBloco > 0 && (
+              <Badge
+                variant="secondary"
+                className="bg-rose-200 text-rose-900 text-[10px] px-1.5 py-0 font-mono font-bold"
+              >
+                -{formatCurrency(summary.totalDescontosBloco)}
+              </Badge>
+            )}
+          </Button>
 
           <Button
             type="button"
@@ -2334,6 +2414,20 @@ export default function ProposalForm() {
                   {formatCurrency(summary.totalServicos)}
                 </span>
               </div>
+              {summary.descontoServicosCalculado > 0 && (
+                <div className="flex items-center justify-between text-slate-500 text-[11px] pl-2 border-l-2 border-rose-300">
+                  <span>
+                    Desconto em Serviços (
+                    {formData.desconto_servicos_tipo === 'percentual'
+                      ? `${formData.desconto_servicos_valor}%`
+                      : 'R$'}
+                    ):
+                  </span>
+                  <span className="font-mono font-bold text-rose-600">
+                    - {formatCurrency(summary.descontoServicosCalculado)}
+                  </span>
+                </div>
+              )}
 
               <div className="flex items-center justify-between text-slate-600">
                 <span>Produtos & Materiais:</span>
@@ -2341,11 +2435,25 @@ export default function ProposalForm() {
                   {formatCurrency(summary.totalProdutos)}
                 </span>
               </div>
+              {summary.descontoMateriaisCalculado > 0 && (
+                <div className="flex items-center justify-between text-slate-500 text-[11px] pl-2 border-l-2 border-rose-300">
+                  <span>
+                    Desconto em Materiais (
+                    {formData.desconto_materiais_tipo === 'percentual'
+                      ? `${formData.desconto_materiais_valor}%`
+                      : 'R$'}
+                    ):
+                  </span>
+                  <span className="font-mono font-bold text-rose-600">
+                    - {formatCurrency(summary.descontoMateriaisCalculado)}
+                  </span>
+                </div>
+              )}
 
               {summary.totalDescontos > 0 && (
-                <div className="flex items-center justify-between text-slate-600">
-                  <span>Descontos:</span>
-                  <span className="font-semibold text-rose-600 font-mono">
+                <div className="flex items-center justify-between text-slate-600 pt-1 border-t border-slate-100">
+                  <span className="font-medium">Total de Descontos:</span>
+                  <span className="font-bold text-rose-600 font-mono">
                     - {formatCurrency(summary.totalDescontos)}
                   </span>
                 </div>
@@ -2382,6 +2490,23 @@ export default function ProposalForm() {
               </div>
 
               <div className="pt-4 space-y-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDiscountsDialogOpen(true)}
+                  className={`w-full text-xs h-9 border font-semibold flex items-center justify-center gap-1.5 ${
+                    summary.totalDescontosBloco > 0
+                      ? 'border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-100'
+                      : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-800'
+                  }`}
+                >
+                  <Tag className="h-3.5 w-3.5 text-rose-600" />
+                  <span>
+                    {summary.totalDescontosBloco > 0
+                      ? `Descontos Aplicados (-${formatCurrency(summary.totalDescontosBloco)})`
+                      : 'Aplicar Descontos (% ou R$)'}
+                  </span>
+                </Button>
                 <Button
                   type="button"
                   onClick={() => setPreviewOpen(true)}
@@ -2506,6 +2631,31 @@ export default function ProposalForm() {
           onPrintPdf={() => setPreviewOpen(true)}
         />
       )}
+
+      {/* Modal de Descontos por Bloco (Serviços e Materiais) */}
+      <ProposalDiscountsDialog
+        open={discountsDialogOpen}
+        onOpenChange={setDiscountsDialogOpen}
+        subtotalServicos={summary.totalServicos}
+        subtotalMateriais={summary.totalProdutos}
+        initialDiscounts={{
+          desconto_servicos_valor: formData.desconto_servicos_valor || 0,
+          desconto_servicos_tipo: formData.desconto_servicos_tipo || 'percentual',
+          desconto_materiais_valor: formData.desconto_materiais_valor || 0,
+          desconto_materiais_tipo: formData.desconto_materiais_tipo || 'percentual',
+        }}
+        onApply={(appliedDiscounts) => {
+          setFormData((prev) => ({
+            ...prev,
+            ...appliedDiscounts,
+          }))
+          toast({
+            title: 'Descontos atualizados!',
+            description:
+              'Os valores de serviços, materiais e o total da proposta foram recalculados.',
+          })
+        }}
+      />
 
       {/* Modal de Prévia / Impressão */}
       <DocumentPreviewDialog

@@ -1048,6 +1048,10 @@ export interface QuoteModel extends RecordModel {
   meses_locacao?: number
   taxa_implantacao?: number
   desconto_geral?: number
+  desconto_servicos_valor?: number
+  desconto_servicos_tipo?: 'percentual' | 'valor'
+  desconto_materiais_valor?: number
+  desconto_materiais_tipo?: 'percentual' | 'valor'
   meios_pagamento?: string[]
   forma_pagamento_tipo?: string
   forma_pagamento_detalhe?: string
@@ -1136,6 +1140,10 @@ export interface ProposalModel extends RecordModel {
   prazo_execucao?: string
   ocultar_valores_servicos?: boolean
   vendedor?: string
+  desconto_servicos_valor?: number
+  desconto_servicos_tipo?: 'percentual' | 'valor'
+  desconto_materiais_valor?: number
+  desconto_materiais_tipo?: 'percentual' | 'valor'
   expand?: {
     cliente?: CustomerModel
     orcamento_origem?: QuoteModel

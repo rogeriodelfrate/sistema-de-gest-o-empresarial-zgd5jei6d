@@ -657,6 +657,18 @@ export async function createProposalVariation(
       customFormData?.ocultar_valores_servicos ??
       originalProposal.ocultar_valores_servicos ??
       false,
+    desconto_servicos_valor:
+      customFormData?.desconto_servicos_valor ?? originalProposal.desconto_servicos_valor ?? 0,
+    desconto_servicos_tipo:
+      customFormData?.desconto_servicos_tipo ??
+      originalProposal.desconto_servicos_tipo ??
+      'percentual',
+    desconto_materiais_valor:
+      customFormData?.desconto_materiais_valor ?? originalProposal.desconto_materiais_valor ?? 0,
+    desconto_materiais_tipo:
+      customFormData?.desconto_materiais_tipo ??
+      originalProposal.desconto_materiais_tipo ??
+      'percentual',
     public_token:
       typeof crypto !== 'undefined' && crypto.randomUUID
         ? crypto.randomUUID().replace(/-/g, '')
