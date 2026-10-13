@@ -40,6 +40,8 @@ import {
   ServiceOrderModel,
 } from '@/types/erp'
 import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
+import { FleetNavigationActions } from '@/components/fleet/FleetNavigationActions'
+import { NavigationTarget } from '@/lib/fleetNavigation'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   createVehicleUsageLog,
@@ -118,6 +120,10 @@ export default function VehicleUsageLogDialog({
     'cadastrado' | 'geocodificado' | null
   >(null)
   const [destinoGeocodeFalhou, setDestinoGeocodeFalhou] = useState<boolean>(false)
+  const [destinoGeocodeCoords, setDestinoGeocodeCoords] = useState<{
+    latitude: number
+    longitude: number
+  } | null>(null)
   const [destinoManualDentroRodizio, setDestinoManualDentroRodizio] = useState<boolean>(false)
   const [destinoCienciaRodizio, setDestinoCienciaRodizio] = useState<boolean>(false)
   const [avaliandoDestinoRodizio, setAvaliandoDestinoRodizio] = useState<boolean>(false)
@@ -224,6 +230,7 @@ export default function VehicleUsageLogDialog({
       setDestinoRodizioResult(null)
       setDestinoRodizioFonte(null)
       setDestinoGeocodeFalhou(false)
+      setDestinoGeocodeCoords(null)
       setDestinoManualDentroRodizio(false)
       setDestinoCienciaRodizio(false)
 
@@ -369,6 +376,7 @@ export default function VehicleUsageLogDialog({
       setDestinoRodizioResult(null)
       setDestinoRodizioFonte(null)
       setDestinoGeocodeFalhou(false)
+      setDestinoGeocodeCoords(null)
       setDestinoManualDentroRodizio(false)
       setDestinoCienciaRodizio(false)
       try {
@@ -396,6 +404,10 @@ export default function VehicleUsageLogDialog({
           if (seq !== destinoRodizioSeqRef.current) return
           if (geo) {
             setDestinoRodizioFonte('geocodificado')
+            setDestinoGeocodeCoords({
+              latitude: geo.latitude,
+              longitude: geo.longitude,
+            })
             setDestinoRodizioResult(
               checkRodizioSp({
                 placa,
@@ -407,11 +419,15 @@ export default function VehicleUsageLogDialog({
           } else {
             // Falha na geocodificação: permite confirmação manual pelo usuário
             setDestinoGeocodeFalhou(true)
+            setDestinoGeocodeCoords(null)
           }
         }
       } catch (err) {
         console.warn('Erro ao avaliar rodízio no destino:', err)
-        if (seq === destinoRodizioSeqRef.current) setDestinoGeocodeFalhou(true)
+        if (seq === destinoRodizioSeqRef.current) {
+          setDestinoGeocodeFalhou(true)
+          setDestinoGeocodeCoords(null)
+        }
       } finally {
         if (seq === destinoRodizioSeqRef.current) setAvaliandoDestinoRodizio(false)
       }
@@ -1063,6 +1079,46 @@ export default function VehicleUsageLogDialog({
                     'Coordenadas cadastradas no sistema'}
                 </div>
               )}
+
+              {/* Botões Google Maps & Waze com coordenadas/endereço do destino */}
+              {(() => {
+                const isConhecido = selectedLocationKey && selectedLocationKey !== 'outro'
+                const locConhecida = isConhecido
+                  ? knownLocations.find((l) => l.id === selectedLocationKey)
+                  : undefined
+
+                const lat = locConhecida?.latitude ?? destinoGeocodeCoords?.latitude ?? null
+                const lng = locConhecida?.longitude ?? destinoGeocodeCoords?.longitude ?? null
+                const addressText =
+                  locConhecida?.enderecoTexto ||
+                  destinoTextoLivre.trim() ||
+                  destino.trim() ||
+                  undefined
+                const title =
+                  locConhecida?.label || locConhecida?.nome || destinoTextoLivre.trim() || undefined
+
+                const target: NavigationTarget = {
+                  latitude: lat,
+                  longitude: lng,
+                  addressText,
+                  title,
+                }
+
+                if (!target.latitude && !target.longitude && !target.addressText) {
+                  return null
+                }
+
+                return (
+                  <div className="pt-1 animate-in fade-in">
+                    <FleetNavigationActions
+                      target={target}
+                      variant="dialog"
+                      customTitle="Abrir Rota no GPS (Maps / Waze)"
+                      showAppOpenNotice={true}
+                    />
+                  </div>
+                )
+              })()}
             </div>
 
             {/* Vínculo com Ordem de Serviço (OS) & Custo de Deslocamento */}
