@@ -92,6 +92,7 @@ import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { formatCEP } from '@/lib/formatters'
 import { CepSmartInput } from '@/components/common/CepSmartInput'
 import { CepAddressResult } from '@/services/cepService'
+import { sortByNome } from '@/lib/sortUtils'
 
 // Tipos exatos de Sanção conforme Requisito 8:
 const SANCOES_OPCOES: SancaoTipo[] = [
@@ -575,15 +576,21 @@ export default function EmployeesModule() {
           .collection('users')
           .getFullList({ sort: 'name' })
           .then((list) =>
-            list.map((u: any) => ({ id: u.id, name: u.name || '', email: u.email || '' })),
+            sortByNome(
+              list.map((u: any) => ({ id: u.id, name: u.name || '', email: u.email || '' })),
+              (u) => u.name,
+            ),
           )
           .catch(() => []),
         pb
           .collection('vehicles')
-          .getFullList<VehicleModel>({ sort: 'placa' })
+          .getFullList<VehicleModel>({ sort: 'modelo,placa' })
+          .then((list) =>
+            sortByNome(list, (v) => `${v.modelo || ''} ${v.placa || ''}`.trim() || v.placa),
+          )
           .catch(() => [] as VehicleModel[]),
       ])
-      setEmployees(eRes)
+      setEmployees(sortByNome(eRes, (emp) => emp.nome))
       setCourses(cRes)
       setEmployeeItems(itemsRes)
       setEmployeeAtestados(atestRes)
@@ -636,7 +643,7 @@ export default function EmployeesModule() {
       }
     }
 
-    return baseList.filter((emp) => {
+    const filtered = baseList.filter((emp) => {
       // Filtro de status exato: Ativo, Férias, Desligado ou Todos
       if (statusFilter !== 'Todos' && emp.status !== statusFilter) {
         return false
@@ -650,6 +657,8 @@ export default function EmployeesModule() {
       }
       return true
     })
+
+    return sortByNome(filtered, (emp) => emp.nome)
   }, [employees, isFuncionarioOnly, loggedEmployee, user, statusFilter, searchTerm])
 
   // Contadores de status para visualização rápida

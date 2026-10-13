@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
+import { sortByNome } from '@/lib/sortUtils'
 import {
   ArrowLeft,
   Plus,
@@ -101,8 +102,8 @@ export default function ProductGroups() {
         pb.collection('systems').getFullList<SystemModel>({ sort: 'ordem,nome' }),
         pb.collection('units').getFullList<UnitModel>({ sort: 'ordem,nome' }),
       ])
-      setGroups(grps)
-      setSubgroups(subs)
+      setGroups(sortByNome(grps, (g) => g.nome))
+      setSubgroups(sortByNome(subs, (s) => s.nome))
       setSystems(syss)
       setUnits(unts)
     } catch (err: any) {

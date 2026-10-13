@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
 import { UserPlus, Search, Edit2, Trash2, Building, User, Mail, Phone } from 'lucide-react'
+import { sortByNome } from '@/lib/sortUtils'
 
 export default function CustomersList() {
   const [customers, setCustomers] = useState<CustomerModel[]>([])
@@ -40,9 +41,10 @@ export default function CustomersList() {
 
       const res = await pb.collection('customers').getList<CustomerModel>(page, pageSize, {
         filter,
-        sort: '-created',
+        sort: 'nome_razao',
       })
-      setCustomers(res.items)
+      // Garante ordenação alfabética com regras pt-BR sensíveis a acentos
+      setCustomers(sortByNome(res.items, (c) => c.nome_razao))
       setTotalItems(res.totalItems)
     } catch (err) {
       console.error('Erro ao carregar clientes:', err)

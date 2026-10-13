@@ -42,6 +42,7 @@ import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { CepSmartInput } from '@/components/common/CepSmartInput'
 import { CepAddressResult } from '@/services/cepService'
 import { useAuth } from '@/contexts/AuthContext'
+import { sortByNome } from '@/lib/sortUtils'
 
 export default function SuppliersList() {
   const { hasPermission } = useAuth()
@@ -85,7 +86,7 @@ export default function SuppliersList() {
       const res = await pb.collection('suppliers').getFullList<SupplierModel>({
         sort: 'nome_razao',
       })
-      setSuppliers(res)
+      setSuppliers(sortByNome(res, (s) => s.nome_razao))
     } catch (err) {
       console.error(err)
       toast({
@@ -269,11 +270,14 @@ export default function SuppliersList() {
     }
   }
 
-  const filtered = suppliers.filter(
-    (s) =>
-      s.nome_razao?.toLowerCase().includes(search.toLowerCase()) ||
-      s.nome_fantasia?.toLowerCase().includes(search.toLowerCase()) ||
-      s.documento?.includes(search),
+  const filtered = sortByNome(
+    suppliers.filter(
+      (s) =>
+        s.nome_razao?.toLowerCase().includes(search.toLowerCase()) ||
+        s.nome_fantasia?.toLowerCase().includes(search.toLowerCase()) ||
+        s.documento?.includes(search),
+    ),
+    (s) => s.nome_razao,
   )
 
   return (

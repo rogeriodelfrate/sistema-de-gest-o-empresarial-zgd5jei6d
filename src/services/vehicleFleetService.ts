@@ -280,11 +280,14 @@ export function getVehicleInsuranceStatus(
 /**
  * Retorna os veículos cadastrados (com expansão de usuário_em_uso)
  */
+import { sortByNome } from '@/lib/sortUtils'
+
 export async function listVehicles(): Promise<VehicleModel[]> {
-  return pb.collection('vehicles').getFullList<VehicleModel>({
-    sort: 'placa',
+  const list = await pb.collection('vehicles').getFullList<VehicleModel>({
+    sort: 'modelo,placa',
     expand: 'usuario_em_uso',
   })
+  return sortByNome(list, (v) => `${v.modelo || ''} ${v.placa || ''}`.trim() || v.placa)
 }
 
 /**

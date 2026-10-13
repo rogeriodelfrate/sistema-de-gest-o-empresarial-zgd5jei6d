@@ -42,6 +42,7 @@ import {
   isServiceFiscalIncomplete,
 } from '@/services/fiscalImportExportService'
 import { ImportFiscalDialog } from '@/components/products/ImportFiscalDialog'
+import { sortByNome } from '@/lib/sortUtils'
 
 export default function ProductsList() {
   const [products, setProducts] = useState<ProductModel[]>([])
@@ -103,8 +104,8 @@ export default function ProductsList() {
         else map[m.produto] -= m.quantidade
       })
 
-      setProducts(prodsRes)
-      setGroups(groupsRes)
+      setProducts(sortByNome(prodsRes, (p) => p.nome))
+      setGroups(sortByNome(groupsRes, (g) => g.nome))
       setStockMap(map)
       setProductsWithEntry(hasEntryMap)
     } catch (err) {
@@ -218,6 +219,8 @@ export default function ProductsList() {
 
     return matchesSearch && matchesGroup && matchesType && matchesFiscal
   })
+
+  const sortedFilteredProducts = sortByNome(filteredProducts, (p) => p.nome)
 
   const canSeeCost = role === 'Admin' || role === 'Financeiro'
 
@@ -439,7 +442,7 @@ export default function ProductsList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredProducts.map((p) => {
+                {sortedFilteredProducts.map((p) => {
                   const hasEntry = Boolean(productsWithEntry[p.id])
                   const currentStock = stockMap[p.id] ?? 0
                   const isLow =

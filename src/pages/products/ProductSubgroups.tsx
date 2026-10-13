@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import { Plus, Tags, Edit2, Trash2 } from 'lucide-react'
+import { sortByNome } from '@/lib/sortUtils'
 
 export default function ProductSubgroups() {
   const [subgroups, setSubgroups] = useState<ProductSubgroupModel[]>([])
@@ -49,8 +50,8 @@ export default function ProductSubgroups() {
         }),
         pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
       ])
-      setSubgroups(sgRes)
-      setGroups(gRes)
+      setSubgroups(sortByNome(sgRes, (s) => s.nome))
+      setGroups(sortByNome(gRes, (g) => g.nome))
     } catch (err) {
       console.error(err)
       toast({
