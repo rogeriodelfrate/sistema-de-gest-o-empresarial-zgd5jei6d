@@ -954,6 +954,9 @@ export interface AuthContextType {
   isTecnico: boolean
   isConsultor: boolean
   isFuncionarioOnly: boolean
+  isContratado: boolean
+  isTecnicoContratado: boolean
+  loggedEmployee: EmployeeModel | null
   canMoveStock: boolean
   canManagePonto: boolean
   canManageDpRh: boolean
@@ -973,6 +976,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [nivelAcesso, setNivelAcesso] = useState<AccessLevel | null>(null)
   const [userRolesList, setUserRolesList] = useState<AccessLevel[]>([])
   const [permissionsMatrix, setPermissionsMatrix] = useState<PermissionsMatrix | null>(null)
+  const [loggedEmployee, setLoggedEmployee] = useState<EmployeeModel | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
 
   // LGPD Privacy Policy Acceptance state
@@ -1047,17 +1051,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [])
 
+  const fetchEmployee = async (userId: string) => {
+    try {
+      const res = await pb.collection('employees').getList<EmployeeModel>(1, 1, {
+        filter: `user = "${userId}"`,
+      })
+      if (res.items.length > 0) {
+        setLoggedEmployee(res.items[0])
+      } else {
+        setLoggedEmployee(null)
+      }
+    } catch {
+      setLoggedEmployee(null)
+    }
+  }
+
   const refreshUser = async () => {
     if (pb.authStore.isValid && pb.authStore.record) {
       setUser(pb.authStore.record)
-      await fetchRole(pb.authStore.record.id)
-      await checkPrivacyStatus(pb.authStore.record.id)
+      await Promise.all([
+        fetchRole(pb.authStore.record.id),
+        fetchEmployee(pb.authStore.record.id),
+        checkPrivacyStatus(pb.authStore.record.id),
+      ])
     } else {
       setUser(null)
       setRole('Operador')
       setNivelAcesso(null)
       setUserRolesList([])
       setPermissionsMatrix(null)
+      setLoggedEmployee(null)
       setShowPrivacyModal(false)
       setPendingPolicy(null)
       setHasCheckedPrivacy(false)
@@ -1092,6 +1115,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setNivelAcesso(null)
     setUserRolesList([])
     setPermissionsMatrix(null)
+    setLoggedEmployee(null)
     setShowPrivacyModal(false)
     setPendingPolicy(null)
     setHasCheckedPrivacy(false)
@@ -1119,6 +1143,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     !isGestor &&
     !isSupervisor &&
     (nivelAcesso === 'Funcionário' || userRolesList.includes('Funcionário'))
+
+  // Técnico Contratado: colaborador com tipo_contrato = 'Contratado'
+  const isContratado = loggedEmployee?.tipo_contrato === 'Contratado'
+  const isTecnicoContratado = !isAdmin && (isContratado || (isTecnico && isContratado))
 
   // Regra de Estoque Multi-Localização:
   // A transferência manual e atendimento de solicitações de materiais é permitida
@@ -1242,6 +1270,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const normMod = normalizeModule(module)
     const normAct = normalizeAction(action)
 
+    // Regra Estrita: Técnico Contratado NÃO tem acesso ao módulo de Frota
+    // sob nenhuma hipótese (nem mesmo com permissão marcada)
+    if (normMod === 'frota' && isTecnicoContratado) {
+      return false
+    }
+
     // Gestores e Administradores possuem acesso garantido de consulta à frota
     // ANTES de qualquer verificação na matriz gravada (evita bloqueio caso a matriz salva
     // não contenha a chave 'frota' criada após a v0.0.191)
@@ -1294,11 +1328,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Permissão de gestão da frota (adicionar/editar veículos e despesas)
   const canManageFrota =
-    isAdmin ||
-    isGestor ||
-    isSupervisor ||
-    !!permissionsMatrix?.frota?.editar ||
-    !!permissionsMatrix?.frota?.incluir
+    !isTecnicoContratado &&
+    (isAdmin ||
+      isGestor ||
+      isSupervisor ||
+      !!permissionsMatrix?.frota?.editar ||
+      !!permissionsMatrix?.frota?.incluir)
 
   // Retorna a primeira rota navegável permitida para o usuário (redirecionamento da raiz '/')
   const getFirstAllowedPath = (): string => {
@@ -1337,6 +1372,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isTecnico,
         isConsultor,
         isFuncionarioOnly,
+        isContratado,
+        isTecnicoContratado,
+        loggedEmployee,
         canMoveStock,
         canManagePonto,
         canManageDpRh,

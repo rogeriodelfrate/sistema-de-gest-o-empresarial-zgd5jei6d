@@ -231,7 +231,7 @@ cronAdd('daily_email_alerts_job', '0 7 * * *', () => {
     try {
       const veics = $app.findRecordsByFilter(
         'vehicles',
-        `tem_seguro = true && validade_apolice != "" && validade_apolice <= "${limitDateStr}"`,
+        `tem_seguro = true && validade_apolice != "" && validade_apolice <= "${limitDateStr}" && (categoria_propriedade = "" || categoria_propriedade = null || categoria_propriedade != "Particular")`,
         'validade_apolice',
         500,
         0,
@@ -675,7 +675,7 @@ routerAdd(
       const fleetRes = { totalChecked: 0, alertsFound: 0, emailsSent: 0 }
       const veics = $app.findRecordsByFilter(
         'vehicles',
-        `tem_seguro = true && validade_apolice != "" && validade_apolice <= "${limitDateStr}"`,
+        `tem_seguro = true && validade_apolice != "" && validade_apolice <= "${limitDateStr}" && (categoria_propriedade = "" || categoria_propriedade = null || categoria_propriedade != "Particular")`,
         'validade_apolice',
         500,
         0,

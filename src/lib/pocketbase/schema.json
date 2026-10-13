@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-13T09:51:43.016Z",
+  "generatedAt": "2026-10-13T10:27:38.159Z",
   "collections": [
     {
       "name": "users",
@@ -3032,6 +3032,20 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "categoria_propriedade",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Proprio", "Particular", "Alugado", "Leasing"]
+        },
+        {
+          "name": "funcionario_vinculado",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "employees"
         }
       ],
       "indexes": [
@@ -6659,6 +6673,24 @@
         {
           "name": "avarias_pontos_json",
           "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dentro_rodizio",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_rodizio",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "km_manual_motivo",
+          "type": "text",
           "required": false,
           "system": false
         }
