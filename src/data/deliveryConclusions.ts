@@ -9,6 +9,15 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-199',
+    version: 'v0.0.199',
+    title: 'Cadastro do Cliente Ocupação 9 de Julho (PROJETCH) com Unidade Matriz e Geolocalização',
+    conclusion:
+      'Cadastro completo do novo cliente via migração backend no PocketBase (1741500030_seed_customer_ocupacao_9_de_julho.js): 1) Registro criado na collection customers com Razão Social "PROJETCH - PROJETOS TECNICOS E SOCIAIS", Nome Fantasia "Ocupação 9 de Julho", CNPJ 08.218.640/0001-84, e-mail projetch.org@gmail.com, telefone +55 (11) 94594-5195, contato "Kellen", observações "Origem do cliente: Indicação", endereço "Rua São Domingos, 211, Conj 02 — Bela Vista, São Paulo - SP, CEP 01326-000", código IBGE 3550308 e coordenadas GPS geocodificadas (-23.5528631, -46.6452022); 2) Unidade vinculada na collection client_addresses criada como "Matriz / Principal" (e_principal: true) com o mesmo endereço e contato; 3) Sincronização rigorosa da versão v0.0.199 em version.json, sw-0.0.199.js, sw.js, index.html, pwa-register.ts e package.json, garantindo a atualização do bundle no PWA mobile.',
+    date: '2026-10-14',
+    category: 'Cadastros & Clientes',
+  },
+  {
     id: 'v0-0-196',
     version: 'v0.0.196',
     title: 'Correção Cadastral de Endereço do Cliente Condomínio Ed Mirante do Tatuapé',
@@ -886,4 +895,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.196'
+export const CURRENT_BUILD_VERSION = 'v0.0.199'
