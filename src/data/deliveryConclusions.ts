@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-218',
+    version: 'v0.0.218',
+    title:
+      'Correção de Emissão de NFS-e para São Paulo/SP (Focus NFe): Código Municipal (07498) no item_lista_servico e Desbloqueio da REC-003',
+    conclusion:
+      'Correção definitiva da rejeição SEFAZ 306 ("Código de Serviço informado (1402) da NFS-e inexistente"): 1) O endpoint de emissão Focus NFe (/backend/v1/fiscal/emit no hook route_provider_emit.js) agora detecta o município de São Paulo (código IBGE 3550308) e envia estritamente o Código Municipal do serviço (ex.: "07498") no campo item_lista_servico, conforme exigência específica da prefeitura paulistana e documentação oficial da Focus NFe, em vez de enviar o código LC 116 nacional ("1402"); 2) Preenchimento de conformidade municipal: servico.item_lista_servico = "07498", servico.codigo_tributario_municipio = "07498", base_calculo = valor_servicos, aliquota = 0 e iss_retido = "0", sem inclusão de blocos IBS/CBS para o Simples Nacional em SP; 3) Fatura de teste REC-003 revertida com segurança para "Rascunho" (migração 1741500037) com limpeza do número rejeitado e histórico auditável, permitindo ao usuário reemitir a nota fiscal diretamente pela interface em Financeiro → Faturas → REC-003 → Emitir NF sem precisar recriá-la; 4) Sincronização integral do build PWA (sw.js, version.json, index.html, pwa-register).',
+    date: '2026-10-14',
+    category: 'Fiscal & Faturamento',
+  },
+  {
     id: 'v0-0-205',
     version: 'v0.0.205',
     title:
@@ -935,4 +945,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.205'
+export const CURRENT_BUILD_VERSION = 'v0.0.218'

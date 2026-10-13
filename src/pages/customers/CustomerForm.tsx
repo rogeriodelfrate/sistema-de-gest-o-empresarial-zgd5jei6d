@@ -613,10 +613,8 @@ export default function CustomerForm() {
       console.error('Erro ao salvar cliente:', err)
       const extracted = extractFieldErrors(err)
       setFieldErrors(extracted)
-      const friendlyMsg = getErrorMessage(
-        err,
-        'Falha ao salvar cliente. Verifique os dados informados.',
-      )
+      const friendlyMsg =
+        getErrorMessage(err) || 'Falha ao salvar cliente. Verifique os dados informados.'
       setFormError(friendlyMsg)
       toast({
         title: 'Erro ao salvar cliente',

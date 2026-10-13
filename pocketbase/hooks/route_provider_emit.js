@@ -281,14 +281,35 @@ routerAdd(
             `Prestação de serviços de engenharia e segurança eletrônica ref. fatura ${invoice.getString('numero')}`
         }
 
-        const codLc116Padrao =
-          itensFiscalPayload.find((it) => it.lc116)?.lc116 ||
-          fs.getString('codigo_municipal') ||
-          '14.01'
-        const codMunTrib =
+        // Resolução do código do serviço para NFS-e na Focus NFe:
+        // Na prefeitura de São Paulo (código IBGE 3550308), o código de serviço municipal
+        // (ex: '07498' para manutenção e reparação de aparelhos elétricos/eletrônicos/CFTV)
+        // DEVE ser informado tanto em codigo_tributario_municipio quanto em item_lista_servico.
+        // O envio de códigos genéricos da LC 116 (ex: '14.02' ou '1402') gera rejeição 306 na SEFAZ/Prefeitura:
+        // "Código de Serviço informado (1402) da NFS-e inexistente".
+        const codMunicipalItem = (
           itensFiscalPayload.find((it) => it.codigo_servico_municipal)?.codigo_servico_municipal ||
-          fs.getString('codigo_municipal') ||
-          codLc116Padrao.replace(/\D/g, '')
+          ''
+        ).trim()
+        const codMunicipalFs = (fs.getString('codigo_municipal') || '').trim()
+        const codLc116Item = (itensFiscalPayload.find((it) => it.lc116)?.lc116 || '').trim()
+        const codEmissaoItem = (
+          itensFiscalPayload.find((it) => it.codigo_emissao)?.codigo_emissao || ''
+        ).trim()
+
+        const codigoMunPrestador = '3550308' // São Paulo/SP (sede da RD)
+        const isSaoPaulo = codigoMunPrestador === '3550308'
+
+        // Código municipal limpo (5 dígitos em SP, ex: 07498)
+        const codMunicipalFinal = codMunicipalItem || codMunicipalFs || '07498'
+
+        // Código LC 116 com ponto (ex: 14.02)
+        const codLc116Final = codLc116Item || codEmissaoItem || '14.02'
+
+        // Em São Paulo, tanto item_lista_servico quanto codigo_tributario_municipio usam o CÓDIGO MUNICIPAL.
+        // Em outros municípios, item_lista_servico usa LC 116 e codigo_tributario_municipio usa o código municipal/CNAE.
+        const itemListaServicoEnvio = isSaoPaulo ? codMunicipalFinal : codLc116Final
+        const codMunTribEnvio = codMunicipalFinal
 
         let postEndpoint = ''
         let requestPayload = {}
@@ -304,14 +325,14 @@ routerAdd(
             prestador: {
               cnpj: cnpjEmitente,
               inscricao_municipal: imEmitente,
-              codigo_municipio: '3550308', // São Paulo/SP
+              codigo_municipio: codigoMunPrestador, // São Paulo/SP
             },
             tomador: tomadorPayload,
             servico: {
               valor_servicos: valorNota,
               iss_retido: false,
-              item_lista_servico: codLc116Padrao,
-              codigo_tributario_municipio: codMunTrib,
+              item_lista_servico: itemListaServicoEnvio,
+              codigo_tributario_municipio: codMunTribEnvio,
               discriminacao: discriminacao.substring(0, 2000),
               codigo_municipio: tomadorPayload.endereco.codigo_municipio || '3550308',
             },
