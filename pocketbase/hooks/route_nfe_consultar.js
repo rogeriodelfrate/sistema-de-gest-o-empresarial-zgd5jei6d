@@ -527,10 +527,22 @@ routerAdd(
             } else if (focusData.status === 'processando_autorizacao') {
               situacaoNota = 'Emitida'
               consultaMensagem = 'Nota em processamento de autorização na SEFAZ/Prefeitura.'
-            } else if (focusData.status === 'erro_autorizacao') {
+            } else if (
+              focusData.status === 'erro_autorizacao' ||
+              focusData.status === 'rejeitado' ||
+              focusData.status === 'erro'
+            ) {
+              // Rejeição na SEFAZ: NÃO manter como emitida se a SEFAZ rejeitou
+              situacaoNota = 'Rascunho'
+              const codSefaz = focusData.codigo_sefaz || focusData.codigo_status || ''
+              const msgSefaz = focusData.mensagem_sefaz || focusData.mensagem || ''
+              const corrSefaz = focusData.correcao ? ` Sugestão: ${focusData.correcao}` : ''
               consultaMensagem =
-                'Rejeição na SEFAZ: ' +
-                (focusData.mensagem_sefaz || focusData.erros || 'Erro de validação fiscal.')
+                'Rejeição na SEFAZ' +
+                (codSefaz ? ` [Código ${codSefaz}]` : '') +
+                ': ' +
+                (msgSefaz || JSON.stringify(focusData.erros || '') || 'Erro de validação fiscal.') +
+                corrSefaz
             } else {
               consultaMensagem = 'Situação na Focus: ' + (focusData.status || 'Registrada')
             }

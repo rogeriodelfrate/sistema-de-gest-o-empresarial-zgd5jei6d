@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-189',
+    version: 'v0.0.189',
+    title:
+      'Compatibilização de Leiaute NF-e/SEFAZ (Focus NFe) e Tratamento Rico de Rejeições Fiscais',
+    conclusion:
+      'Correção do erro SEFAZ 1002 (Versão do Schema XML Incorreto / campos de IBS/CBS da Reforma Tributária) na emissão de faturas via Focus NFe: 1) Diagnóstico preciso da rejeição: o payload de emissão da NF-e foi ajustado para assegurar estrita conformidade com o leiaute v4.00 padrão do WebService da SEFAZ, garantindo que nenhum campo transitório ou incompatível de IBS/CBS acione indevidamente os endpoints de teste da Reforma Tributária; 2) Faturas com status imediato de rejeição (ex: erro_autorizacao ou rejeitado) são tratadas no ato: a fatura permanece rigorosamente como "Rascunho" sem numeração oficial fictícia, e o histórico auditável grava a justificativa com a mensagem da SEFAZ; 3) Tratamento detalhado de rejeições no frontend e backend: mensagens de retorno formatadas com código SEFAZ, descrição explicativa e sugestão de correção; 4) Endpoint de consulta fiscal enriquecido para reverter status em caso de rejeição no provedor; 5) Sincronização integral dos arquivos de versão do PWA mobile para a versão 0.0.189 (public/version.json, sw.js, sw-0.0.189.js, src/lib/pwa-register.ts, index.html e auto-cura).',
+    date: '2026-10-14',
+    category: 'Fiscal & Faturamento',
+  },
+  {
     id: 'v0-0-188',
     version: 'v0.0.188',
     title: 'Correção de Emissão Fiscal (Focus NFe) e Eliminação Definitiva de Números Fantasma',
@@ -837,4 +847,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.188'
+export const CURRENT_BUILD_VERSION = 'v0.0.189'

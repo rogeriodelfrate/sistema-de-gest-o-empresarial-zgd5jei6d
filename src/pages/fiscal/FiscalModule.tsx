@@ -215,7 +215,13 @@ export default function FiscalModule() {
         })
       }
     } catch (err: any) {
-      toast({ title: 'Erro', description: err?.message, variant: 'destructive' })
+      const errDetail =
+        err?.response?.error ||
+        err?.data?.error ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Não foi possível se comunicar com o servidor fiscal.'
+      toast({ title: 'Erro na emissão fiscal', description: errDetail, variant: 'destructive' })
     } finally {
       setEmittingId(null)
     }

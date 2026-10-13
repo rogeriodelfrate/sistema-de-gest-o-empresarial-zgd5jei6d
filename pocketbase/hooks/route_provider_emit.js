@@ -317,7 +317,8 @@ routerAdd(
             },
           }
         } else {
-          // NF-e (Produto) na Focus NFe
+          // NF-e (Produto) na Focus NFe — Leiaute padrão SEFAZ v4.00 (sem campos IBS/CBS da versão 2)
+          // A Focus NFe direciona para v4.00 padrão do WebService da SEFAZ
           postEndpoint = '/v2/nfe?ref=' + encodeURIComponent(refFocus)
           const itemsNfe = itensFiscalPayload.map((it, idx) => ({
             numero_item: idx + 1,
@@ -413,23 +414,47 @@ routerAdd(
         // 200: Sucesso / Já processado
         const isSuccessHttp = statusCode === 200 || statusCode === 201 || statusCode === 202
 
+        // Função auxiliar para montar mensagem de erro rica (código, mensagem e correção)
+        function formatFocusError(data, defaultMsg) {
+          if (!data) return defaultMsg
+          const parts = []
+          if (data.codigo_sefaz || data.codigo_status || data.codigo) {
+            const cod = data.codigo_sefaz || data.codigo_status || data.codigo
+            parts.push(`[Código SEFAZ ${cod}]`)
+          }
+          if (data.mensagem_sefaz) {
+            parts.push(data.mensagem_sefaz)
+          } else if (data.mensagem) {
+            parts.push(data.mensagem)
+          } else if (data.error) {
+            parts.push(data.error)
+          }
+          if (data.correcao) {
+            parts.push(`Correção sugerida: ${data.correcao}`)
+          }
+          if (Array.isArray(data.erros) && data.erros.length > 0) {
+            const lista = data.erros
+              .map((er) => {
+                if (typeof er === 'string') return er
+                const campo = er.campo ? `Campo '${er.campo}': ` : ''
+                const cod = er.codigo ? `(${er.codigo}) ` : ''
+                const msg = er.mensagem || er.descricao || er.correcao || 'Erro'
+                const corr =
+                  er.correcao && er.correcao !== er.mensagem ? ` -> Sugestão: ${er.correcao}` : ''
+                return `${campo}${cod}${msg}${corr}`
+              })
+              .join('; ')
+            parts.push(lista)
+          }
+          return parts.length > 0 ? parts.join(' — ') : defaultMsg
+        }
+
         if (!isSuccessHttp) {
           // Extrair mensagem de erro amigável da Focus
-          let erroMsg = 'Erro retornado pela Focus NFe (HTTP ' + statusCode + ')'
-          if (respData) {
-            if (respData.mensagem) {
-              erroMsg = respData.mensagem
-            } else if (respData.error) {
-              erroMsg = respData.error
-            } else if (Array.isArray(respData.erros) && respData.erros.length > 0) {
-              erroMsg = respData.erros
-                .map(
-                  (er) =>
-                    (er.campo ? `[${er.campo}] ` : '') + (er.mensagem || er.correcao || 'Erro'),
-                )
-                .join('; ')
-            }
-          }
+          let erroMsg = formatFocusError(
+            respData,
+            'Erro retornado pela Focus NFe (HTTP ' + statusCode + ')',
+          )
 
           if (statusCode === 401 || statusCode === 403) {
             erroMsg =
@@ -447,10 +472,53 @@ routerAdd(
           })
         }
 
+        // Se HTTP foi 200/201/202, verificar se a Focus NFe já respondeu com status imediato de rejeição
+        // (ex: status: 'erro_autorizacao', 'rejeitado', etc.)
+        const statusProvedor = (respData && respData.status) || 'processando_autorizacao'
+        if (
+          statusProvedor === 'erro_autorizacao' ||
+          statusProvedor === 'rejeitado' ||
+          statusProvedor === 'erro'
+        ) {
+          const rejeicaoMsg = formatFocusError(
+            respData,
+            'Rejeição na SEFAZ: ' +
+              (respData?.mensagem_sefaz || respData?.status || 'Erro de validação'),
+          )
+
+          // Registrar no histórico auditável sem mudar status (permanece Rascunho)
+          let existingHistory = []
+          try {
+            const rawHist = invoice.getString('historico_status')
+            if (rawHist) existingHistory = JSON.parse(rawHist)
+          } catch (_) {}
+          if (!Array.isArray(existingHistory)) existingHistory = []
+
+          existingHistory.unshift({
+            data: new Date().toISOString(),
+            usuario: e.auth ? e.auth.id : 'sistema',
+            usuario_nome: e.auth
+              ? e.auth.getString('name') || e.auth.getString('email')
+              : 'Emissão Fiscal',
+            status_anterior: invoice.getString('status') || 'Rascunho',
+            novo_status: 'Rascunho',
+            motivo: `Tentativa de emissão recusada pela SEFAZ/Focus (${ambiente}): ${rejeicaoMsg}`,
+          })
+
+          invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
+          $app.save(invoice)
+
+          return e.json(400, {
+            ok: false,
+            error: `Focus NFe retornou status "${statusProvedor}": ${rejeicaoMsg}. A fatura permaneceu como Rascunho.`,
+            status_provedor: statusProvedor,
+            detalhes: respData,
+          })
+        }
+
         // Sucesso no envio ao provedor
         // O identificador oficial no sistema é a referência enviada ou número retornado
         const numeroOficialProvedor = (respData && (respData.numero || respData.ref)) || refFocus
-        const statusProvedor = (respData && respData.status) || 'processando_autorizacao'
         const danfeUrl =
           (respData && (respData.url_danfse || respData.caminho_danfe || respData.url)) ||
           `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`

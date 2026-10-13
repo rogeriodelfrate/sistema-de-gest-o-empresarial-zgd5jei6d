@@ -130,9 +130,15 @@ export default function InvoicesList() {
         })
       }
     } catch (err: any) {
+      const errDetail =
+        err?.response?.error ||
+        err?.data?.error ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Falha ao comunicar com backend fiscal.'
       toast({
-        title: 'Erro na requisição',
-        description: err?.message || 'Falha ao comunicar com backend fiscal.',
+        title: 'Falha na emissão da NF-e',
+        description: errDetail,
         variant: 'destructive',
       })
     } finally {
