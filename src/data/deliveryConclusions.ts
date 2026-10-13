@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-183',
+    version: 'v0.0.183',
+    title:
+      'Automações de E-mail: Aviso de Vencimento de CNH, Alerta de Apólices da Frota e Envio de Propostas Comerciais',
+    conclusion:
+      'Entrega oficial da versão v0.0.183 com ativação de 3 automações transacionais de e-mail operando sobre o SMTP corporativo do Google Workspace já configurado e validado: 1) Alerta Diário e Mensal de Vencimento de CNH — verificação de habilitações vencidas ou com vencimento próximo (30 dias) de motoristas ativos, com disparo de alerta visual e e-mail formal contendo dados do colaborador e link direto para o módulo; 2) Alerta de Apólices de Seguro da Frota — monitoramento preventivo de seguros de veículos com envio de notificação por e-mail para a gestão e link para o painel da frota; 3) Envio Oficial de Propostas Comerciais por E-mail — diálogo integrado na listagem e edição de propostas (ProposalEmailDialog) e suporte no Assistente IA, com geração de PDF oficial em anexo/download, template HTML responsivo, link público seguro de aprovação online e registro auditável de histórico de envios com status e destinatários; 4) Migração 1741500021 aplicada e sincronização integral da versão 0.0.183 em todo o ecossistema PWA mobile e Service Worker.',
+    date: '2026-10-14',
+    category: 'E-mail & Automações',
+  },
+  {
     id: 'v0-0-181',
     version: 'v0.0.181',
     title:
@@ -789,4 +799,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.182'
+export const CURRENT_BUILD_VERSION = 'v0.0.183'

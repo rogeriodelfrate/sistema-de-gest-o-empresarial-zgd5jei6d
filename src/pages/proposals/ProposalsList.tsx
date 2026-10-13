@@ -46,6 +46,7 @@ import {
   User,
   ArchiveX,
   Share2,
+  Mail,
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'

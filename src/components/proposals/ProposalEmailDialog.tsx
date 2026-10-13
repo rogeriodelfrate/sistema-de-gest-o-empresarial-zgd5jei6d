@@ -91,7 +91,7 @@ export function ProposalEmailDialog({
   const handleDownloadPdf = async () => {
     try {
       setGeneratingPdf(true)
-      const blob = await generateProposalPdfBlob(proposal)
+      const blob = await generateProposalPdfBlob(proposal.id)
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
