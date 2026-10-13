@@ -13,6 +13,7 @@ import {
   calculateLocacaoPricing,
 } from '@/types/erp'
 import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone, formatCEP } from '@/lib/formatters'
+import { calculateProposalTotals } from '@/lib/proposalDiscounts'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { Button } from '@/components/ui/button'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
@@ -96,7 +97,35 @@ export default function RDDocumentLayout({
 
   const totalProdutos = produtos.reduce((acc, it) => acc + (it.subtotal || 0), 0)
   const totalServicos = servicos.reduce((acc, it) => acc + (it.subtotal || 0), 0)
-  const totalGeral = proposal?.valor || totalProdutos + totalServicos || 0
+
+  // Descontos de Serviços e Materiais
+  const discountsCalculated = calculateProposalTotals(totalServicos, totalProdutos, {
+    desconto_servicos_valor:
+      Number(proposal?.desconto_servicos_valor ?? (quote as any)?.desconto_servicos_valor) || 0,
+    desconto_servicos_tipo:
+      (proposal?.desconto_servicos_tipo ?? (quote as any)?.desconto_servicos_tipo) || 'percentual',
+    desconto_materiais_valor:
+      Number(proposal?.desconto_materiais_valor ?? (quote as any)?.desconto_materiais_valor) || 0,
+    desconto_materiais_tipo:
+      (proposal?.desconto_materiais_tipo ?? (quote as any)?.desconto_materiais_tipo) ||
+      'percentual',
+  })
+
+  const descServicosValor =
+    Number(proposal?.desconto_servicos_valor ?? (quote as any)?.desconto_servicos_valor) || 0
+  const descServicosTipo =
+    (proposal?.desconto_servicos_tipo ?? (quote as any)?.desconto_servicos_tipo) || 'percentual'
+  const descMateriaisValor =
+    Number(proposal?.desconto_materiais_valor ?? (quote as any)?.desconto_materiais_valor) || 0
+  const descMateriaisTipo =
+    (proposal?.desconto_materiais_tipo ?? (quote as any)?.desconto_materiais_tipo) || 'percentual'
+
+  const hasDescontoServicos = discountsCalculated.descontoServicosCalculado > 0
+  const hasDescontoMateriais = discountsCalculated.descontoMateriaisCalculado > 0
+  const hasDescontos = hasDescontoServicos || hasDescontoMateriais
+
+  const totalGeral =
+    proposal?.valor || discountsCalculated.totalGeral || totalProdutos + totalServicos || 0
 
   // Item 3: Opção de ocultar valores por serviço no documento / impressão
   const deveOcultarValoresServicos =
@@ -640,6 +669,33 @@ export default function RDDocumentLayout({
                       {formatCurrency(totalServicos)}
                     </td>
                   </tr>
+                  {hasDescontoServicos && (
+                    <tr className="bg-rose-50/70 border-t border-rose-200 font-semibold text-xs text-rose-900">
+                      <td
+                        colSpan={deveOcultarValoresServicos ? 2 : 4}
+                        className="py-1.5 px-3.5 text-right uppercase"
+                      >
+                        Desconto Serviços (
+                        {descServicosTipo === 'percentual' ? `${descServicosValor}%` : 'R$'}):
+                      </td>
+                      <td className="py-1.5 px-3.5 text-right font-mono text-rose-700 font-bold">
+                        -{formatCurrency(discountsCalculated.descontoServicosCalculado)}
+                      </td>
+                    </tr>
+                  )}
+                  {hasDescontoServicos && (
+                    <tr className="bg-slate-100/60 border-t border-slate-200 font-bold text-xs">
+                      <td
+                        colSpan={deveOcultarValoresServicos ? 2 : 4}
+                        className="py-1.5 px-3.5 text-right text-slate-800 uppercase"
+                      >
+                        Líquido Serviços:
+                      </td>
+                      <td className="py-1.5 px-3.5 text-right font-mono text-blue-950 font-black">
+                        {formatCurrency(discountsCalculated.liquidoServicos)}
+                      </td>
+                    </tr>
+                  )}
                 </tfoot>
               </table>
             </div>
@@ -756,6 +812,27 @@ export default function RDDocumentLayout({
                       {formatCurrency(totalProdutos)}
                     </td>
                   </tr>
+                  {hasDescontoMateriais && (
+                    <tr className="bg-rose-50/70 border-t border-rose-200 font-semibold text-xs text-rose-900">
+                      <td colSpan={5} className="py-1.5 px-3 text-right uppercase">
+                        Desconto Materiais (
+                        {descMateriaisTipo === 'percentual' ? `${descMateriaisValor}%` : 'R$'}):
+                      </td>
+                      <td className="py-1.5 px-3.5 text-right font-mono text-rose-700 font-bold">
+                        -{formatCurrency(discountsCalculated.descontoMateriaisCalculado)}
+                      </td>
+                    </tr>
+                  )}
+                  {hasDescontoMateriais && (
+                    <tr className="bg-slate-100/60 border-t border-slate-200 font-bold text-xs">
+                      <td colSpan={5} className="py-1.5 px-3 text-right text-slate-800 uppercase">
+                        Líquido Materiais:
+                      </td>
+                      <td className="py-1.5 px-3.5 text-right font-mono text-blue-950 font-black">
+                        {formatCurrency(discountsCalculated.liquidoMateriais)}
+                      </td>
+                    </tr>
+                  )}
                 </tfoot>
               </table>
             </div>
@@ -778,17 +855,53 @@ export default function RDDocumentLayout({
             <div className="divide-y divide-slate-100 text-xs px-4 py-1">
               {servicos.length > 0 && (
                 <div className="flex justify-between py-2 text-slate-700">
-                  <span className="font-medium">Total de Serviços</span>
+                  <span className="font-medium">
+                    {hasDescontoServicos ? 'Subtotal Serviços' : 'Total de Serviços'}
+                  </span>
                   <span className="font-mono font-bold text-slate-900">
                     {formatCurrency(totalServicos)}
                   </span>
                 </div>
               )}
+              {hasDescontoServicos && (
+                <div className="flex justify-between py-1.5 text-rose-700 bg-rose-50/50 -mx-4 px-4 font-medium">
+                  <span>
+                    Desconto Serviços (
+                    {descServicosTipo === 'percentual' ? `${descServicosValor}%` : 'R$'})
+                  </span>
+                  <span className="font-mono font-bold">
+                    -{formatCurrency(discountsCalculated.descontoServicosCalculado)}
+                  </span>
+                </div>
+              )}
               {produtos.length > 0 && (
                 <div className="flex justify-between py-2 text-slate-700">
-                  <span className="font-medium">Total de Produtos & Materiais</span>
+                  <span className="font-medium">
+                    {hasDescontoMateriais
+                      ? 'Subtotal Materiais & Equipamentos'
+                      : 'Total de Produtos & Materiais'}
+                  </span>
                   <span className="font-mono font-bold text-slate-900">
                     {formatCurrency(totalProdutos)}
+                  </span>
+                </div>
+              )}
+              {hasDescontoMateriais && (
+                <div className="flex justify-between py-1.5 text-rose-700 bg-rose-50/50 -mx-4 px-4 font-medium">
+                  <span>
+                    Desconto Materiais/Mão de Obra (
+                    {descMateriaisTipo === 'percentual' ? `${descMateriaisValor}%` : 'R$'})
+                  </span>
+                  <span className="font-mono font-bold">
+                    -{formatCurrency(discountsCalculated.descontoMateriaisCalculado)}
+                  </span>
+                </div>
+              )}
+              {hasDescontos && (
+                <div className="flex justify-between py-1.5 text-emerald-800 bg-emerald-50/40 -mx-4 px-4 font-bold border-t border-slate-200">
+                  <span>Economia Total (Descontos)</span>
+                  <span className="font-mono text-emerald-700">
+                    -{formatCurrency(discountsCalculated.totalDescontos)}
                   </span>
                 </div>
               )}

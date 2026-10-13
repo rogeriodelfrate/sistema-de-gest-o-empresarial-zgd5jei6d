@@ -77,7 +77,16 @@ export async function generateReceivablesForProposal(
   const baseDate = proposal.data ? new Date(proposal.data) : new Date()
   // Se a data da proposta for inválida, usar data de hoje
   const acceptanceDate = isNaN(baseDate.getTime()) ? new Date() : baseDate
-  const totalValue = options?.customTotal ?? proposal.valor ?? 0
+  // Se options.customTotal não foi passado, usar proposal.valor (já gravado como líquido).
+  // Se proposal.valor estiver zerado mas houver itens / descontos, calcular líquido
+  let computedTotal = options?.customTotal ?? proposal.valor ?? 0
+  if (!computedTotal && (proposal.desconto_servicos_valor || proposal.desconto_materiais_valor)) {
+    const srvDesc = Number(proposal.desconto_servicos_valor) || 0
+    const matDesc = Number(proposal.desconto_materiais_valor) || 0
+    // Manter o total líquido coerente
+    computedTotal = Math.max(0, computedTotal - srvDesc - matDesc)
+  }
+  const totalValue = computedTotal
 
   const formaTipo = (proposal.forma_pagamento_tipo || '50% Sinal + 50% ao Término').trim()
   const formaDetalhe = (proposal.forma_pagamento_detalhe || '').trim()

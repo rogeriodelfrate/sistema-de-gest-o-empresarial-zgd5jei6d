@@ -122,6 +122,10 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
       contato_aos_cuidados: proposal.getString('contato_aos_cuidados'),
       prazo_execucao: proposal.getString('prazo_execucao'),
       ocultar_valores_servicos: proposal.getBool('ocultar_valores_servicos'),
+      desconto_servicos_valor: proposal.getFloat('desconto_servicos_valor') || 0,
+      desconto_servicos_tipo: proposal.getString('desconto_servicos_tipo') || 'percentual',
+      desconto_materiais_valor: proposal.getFloat('desconto_materiais_valor') || 0,
+      desconto_materiais_tipo: proposal.getString('desconto_materiais_tipo') || 'percentual',
       modalidade: proposal.getString('modalidade') || 'Venda',
       meses_locacao: proposal.getFloat('meses_locacao') || 0,
       taxa_implantacao: proposal.getFloat('taxa_implantacao') || 0,
@@ -401,6 +405,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
   let generatedInvoicesCount = 0
   let valorSinal = 0
   let invoiceSinalCriada = null
+  // proposal.getFloat('valor') contém o valor final líquido da proposta gravado no formulário
   const valorTotal = proposal.getFloat('valor') || 0
   const clienteId = proposal.getString('cliente')
   const formaPagamentoTipo =

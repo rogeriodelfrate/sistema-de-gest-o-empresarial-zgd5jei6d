@@ -31,6 +31,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone } from '@/lib/formatters'
+import { calculateProposalTotals } from '@/lib/proposalDiscounts'
 import pb from '@/lib/pocketbase/client'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { rdLogoUrl } from '@/assets/logo'
@@ -110,6 +111,10 @@ interface ProposalPublicData {
     subtotal: number
     tipo_item: 'produto' | 'servico'
   }>
+  desconto_servicos_valor?: number
+  desconto_servicos_tipo?: 'percentual' | 'valor'
+  desconto_materiais_valor?: number
+  desconto_materiais_tipo?: 'percentual' | 'valor'
 }
 
 export const PublicProposalApprovalPage: React.FC = () => {
@@ -348,7 +353,24 @@ export const PublicProposalApprovalPage: React.FC = () => {
   const servicos = items.filter((i) => i.tipo_item === 'servico')
   const totalProdutos = produtos.reduce((acc, it) => acc + (it.subtotal || 0), 0)
   const totalServicos = servicos.reduce((acc, it) => acc + (it.subtotal || 0), 0)
-  const totalGeral = valor || totalProdutos + totalServicos
+
+  const descServicosValor = Number(proposalData.desconto_servicos_valor) || 0
+  const descServicosTipo = proposalData.desconto_servicos_tipo || 'percentual'
+  const descMateriaisValor = Number(proposalData.desconto_materiais_valor) || 0
+  const descMateriaisTipo = proposalData.desconto_materiais_tipo || 'percentual'
+
+  const discountsCalc = calculateProposalTotals(totalServicos, totalProdutos, {
+    desconto_servicos_valor: descServicosValor,
+    desconto_servicos_tipo: descServicosTipo,
+    desconto_materiais_valor: descMateriaisValor,
+    desconto_materiais_tipo: descMateriaisTipo,
+  })
+
+  const hasDescontoServicos = discountsCalc.descontoServicosCalculado > 0
+  const hasDescontoMateriais = discountsCalc.descontoMateriaisCalculado > 0
+  const hasDescontos = hasDescontoServicos || hasDescontoMateriais
+
+  const totalGeral = valor || discountsCalc.totalGeral || totalProdutos + totalServicos
 
   const isFinalized = status === 'Aceita' || status === 'Rejeitada'
 
@@ -667,14 +689,64 @@ export const PublicProposalApprovalPage: React.FC = () => {
           </section>
         )}
 
-        {/* Totalizador Comercial */}
+        {/* Totalizador Comercial e Detalhamento de Descontos */}
+        {hasDescontos && (
+          <div className="mb-4 bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs space-y-1.5">
+            <div className="text-slate-700 font-bold uppercase text-[11px] border-b border-slate-200 pb-1 mb-2">
+              Resumo Financeiro & Descontos Concedidos
+            </div>
+            {servicos.length > 0 && (
+              <div className="flex justify-between text-slate-600">
+                <span>Subtotal Serviços:</span>
+                <span className="font-mono font-semibold">{formatCurrency(totalServicos)}</span>
+              </div>
+            )}
+            {hasDescontoServicos && (
+              <div className="flex justify-between text-rose-700 font-medium">
+                <span>
+                  Desconto Serviços (
+                  {descServicosTipo === 'percentual' ? `${descServicosValor}%` : 'R$'}):
+                </span>
+                <span className="font-mono font-bold">
+                  -{formatCurrency(discountsCalc.descontoServicosCalculado)}
+                </span>
+              </div>
+            )}
+            {produtos.length > 0 && (
+              <div className="flex justify-between text-slate-600">
+                <span>Subtotal Materiais & Equipamentos:</span>
+                <span className="font-mono font-semibold">{formatCurrency(totalProdutos)}</span>
+              </div>
+            )}
+            {hasDescontoMateriais && (
+              <div className="flex justify-between text-rose-700 font-medium">
+                <span>
+                  Desconto Materiais/Mão de Obra (
+                  {descMateriaisTipo === 'percentual' ? `${descMateriaisValor}%` : 'R$'}):
+                </span>
+                <span className="font-mono font-bold">
+                  -{formatCurrency(discountsCalc.descontoMateriaisCalculado)}
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between text-emerald-800 font-bold pt-1.5 border-t border-slate-200">
+              <span>Economia Total em Descontos:</span>
+              <span className="font-mono text-emerald-700">
+                -{formatCurrency(discountsCalc.totalDescontos)}
+              </span>
+            </div>
+          </div>
+        )}
+
         <div className="mb-8 p-4 rounded-lg bg-blue-950 text-white flex flex-col sm:flex-row items-center justify-between gap-3 shadow-sm">
           <div>
             <div className="text-[10px] uppercase tracking-widest text-amber-400 font-bold">
-              Investimento Total
+              {hasDescontos ? 'Investimento Total Líquido' : 'Investimento Total'}
             </div>
             <div className="text-xs text-blue-200">
-              Fornecimento de materiais, equipamentos e serviços conforme escopo
+              {hasDescontos
+                ? 'Fornecimento de materiais, equipamentos e serviços com descontos aplicados'
+                : 'Fornecimento de materiais, equipamentos e serviços conforme escopo'}
             </div>
           </div>
           <div className="text-xl sm:text-2xl font-black font-mono text-amber-300">

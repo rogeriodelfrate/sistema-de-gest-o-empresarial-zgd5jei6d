@@ -1,5 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { formatCurrency, formatDate, formatPhone, formatCPFCNPJ } from '@/lib/formatters'
+import { calculateProposalTotals } from '@/lib/proposalDiscounts'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { CustomerModel, ProposalModel, QuoteItemModel, CompanySettingsModel } from '@/types/erp'
 import { resolveCompanyLogoUrl } from '@/lib/companyLogo'
@@ -46,6 +47,8 @@ const PALETTE = {
   white: { r: 255, g: 255, b: 255 },
   emeraldDark: { r: 6, g: 95, b: 70 }, // #065f46
   emeraldBg: { r: 209, g: 250, b: 229 }, // #d1fae5
+  roseDark: { r: 190, g: 18, b: 60 }, // #be123c (rose-700)
+  roseBg: { r: 255, g: 241, b: 242 }, // #fff1f2
 }
 
 /**
@@ -300,6 +303,14 @@ class ProposalPdfDocumentBuilder {
     garantia: string
     publicUrl: string
     ocultarValoresServicos?: boolean
+    subtotalServicos?: number
+    subtotalMateriais?: number
+    descontoServicosCalculado?: number
+    descontoMateriaisCalculado?: number
+    descontoServicosValor?: number
+    descontoServicosTipo?: 'percentual' | 'valor'
+    descontoMateriaisValor?: number
+    descontoMateriaisTipo?: 'percentual' | 'valor'
     logoImage?: LoadedPdfImage | null
     empresa?: {
       nome?: string
@@ -833,52 +844,217 @@ class ProposalPdfDocumentBuilder {
       curY = curY - miniH - 12
     }
 
-    // 1. Bloco de Total da Proposta em destaque (Azul Marinho com Âmbar)
-    const totalBoxH = 34
-    currentPage.addRect(
-      this.margin + this.contentWidth - 250,
-      curY - totalBoxH,
-      250,
-      totalBoxH,
-      PALETTE.navyDark,
-      PALETTE.amber,
-      1,
+    // 1. Bloco de Total da Proposta e Descontos em destaque
+    const hasDescServ = Boolean(
+      data.descontoServicosCalculado && data.descontoServicosCalculado > 0,
     )
-    // Friso âmbar no totalizador
-    currentPage.addRect(
-      this.margin + this.contentWidth - 250,
-      curY - 2.5,
-      250,
-      2.5,
-      PALETTE.amber,
-      PALETTE.amber,
+    const hasDescMat = Boolean(
+      data.descontoMateriaisCalculado && data.descontoMateriaisCalculado > 0,
     )
-    currentPage.addText(
-      this.margin + this.contentWidth - 240,
-      curY - 15,
-      'INVESTIMENTO TOTAL:',
-      8.5,
-      '/F2',
-      PALETTE.amberLight,
-    )
-    currentPage.addText(
-      this.margin + this.contentWidth - 240,
-      curY - 27,
-      'Materiais, equipamentos e servicos inclusos',
-      6.8,
-      '/F1',
-      PALETTE.slateHeaderBg,
-    )
-    currentPage.addTextRight(
-      this.margin + this.contentWidth - 10,
-      curY - 22,
-      formatCurrency(data.valorTotal),
-      13,
-      '/F2',
-      PALETTE.white,
-    )
+    const hasDescontos = hasDescServ || hasDescMat
 
-    curY = curY - totalBoxH - 10
+    // Se houver descontos, desenha caixa detalhada de subtotais e deduções
+    if (hasDescontos) {
+      const summaryBoxW = 270
+      const summaryBoxX = this.margin + this.contentWidth - summaryBoxW
+      let numLinhasDesc = 0
+      if (hasDescServ) numLinhasDesc += 2 // linha desconto + subtotal líquido
+      if (hasDescMat) numLinhasDesc += 2
+      const descCardH = 18 + numLinhasDesc * 13 + 34
+
+      currentPage.addRect(
+        summaryBoxX,
+        curY - descCardH,
+        summaryBoxW,
+        descCardH,
+        PALETTE.white,
+        PALETTE.slateBorder,
+        0.5,
+      )
+
+      // Cabeçalho da caixinha
+      currentPage.addRect(
+        summaryBoxX,
+        curY - 14,
+        summaryBoxW,
+        14,
+        PALETTE.slateHeaderBg,
+        PALETTE.slateBorder,
+        0.5,
+      )
+      currentPage.addText(
+        summaryBoxX + 8,
+        curY - 10.5,
+        'RESUMO DE SUBTOTAIS E DESCONTOS',
+        7.2,
+        '/F2',
+        PALETTE.navyPrimary,
+      )
+
+      let lineY = curY - 25
+
+      if (hasDescServ && typeof data.subtotalServicos === 'number') {
+        currentPage.addText(
+          summaryBoxX + 8,
+          lineY,
+          'Subtotal Servicos:',
+          7.2,
+          '/F1',
+          PALETTE.slateDark,
+        )
+        currentPage.addTextRight(
+          summaryBoxX + summaryBoxW - 8,
+          lineY,
+          formatCurrency(data.subtotalServicos),
+          7.2,
+          '/F2',
+          PALETTE.slateDark,
+        )
+        lineY -= 12
+
+        const rotuloServ =
+          data.descontoServicosTipo === 'percentual'
+            ? `Desconto Servicos (${data.descontoServicosValor}%):`
+            : 'Desconto Servicos (R$):'
+        currentPage.addText(summaryBoxX + 8, lineY, rotuloServ, 7.2, '/F1', PALETTE.roseDark)
+        currentPage.addTextRight(
+          summaryBoxX + summaryBoxW - 8,
+          lineY,
+          `-${formatCurrency(data.descontoServicosCalculado || 0)}`,
+          7.2,
+          '/F2',
+          PALETTE.roseDark,
+        )
+        lineY -= 12
+      }
+
+      if (hasDescMat && typeof data.subtotalMateriais === 'number') {
+        currentPage.addText(
+          summaryBoxX + 8,
+          lineY,
+          'Subtotal Materiais/Mao de Obra:',
+          7.2,
+          '/F1',
+          PALETTE.slateDark,
+        )
+        currentPage.addTextRight(
+          summaryBoxX + summaryBoxW - 8,
+          lineY,
+          formatCurrency(data.subtotalMateriais),
+          7.2,
+          '/F2',
+          PALETTE.slateDark,
+        )
+        lineY -= 12
+
+        const rotuloMat =
+          data.descontoMateriaisTipo === 'percentual'
+            ? `Desconto Materiais/Mao de Obra (${data.descontoMateriaisValor}%):`
+            : 'Desconto Materiais/Mao de Obra (R$):'
+        currentPage.addText(summaryBoxX + 8, lineY, rotuloMat, 7.2, '/F1', PALETTE.roseDark)
+        currentPage.addTextRight(
+          summaryBoxX + summaryBoxW - 8,
+          lineY,
+          `-${formatCurrency(data.descontoMateriaisCalculado || 0)}`,
+          7.2,
+          '/F2',
+          PALETTE.roseDark,
+        )
+        lineY -= 12
+      }
+
+      // Totalizador final destacado
+      const finalBarH = 30
+      currentPage.addRect(
+        summaryBoxX,
+        curY - descCardH,
+        summaryBoxW,
+        finalBarH,
+        PALETTE.navyDark,
+        PALETTE.amber,
+        1,
+      )
+      currentPage.addRect(
+        summaryBoxX,
+        curY - descCardH + finalBarH - 2,
+        summaryBoxW,
+        2,
+        PALETTE.amber,
+        PALETTE.amber,
+      )
+      currentPage.addText(
+        summaryBoxX + 8,
+        curY - descCardH + 17,
+        'VALOR TOTAL LIQUIDO:',
+        8,
+        '/F2',
+        PALETTE.amberLight,
+      )
+      currentPage.addText(
+        summaryBoxX + 8,
+        curY - descCardH + 7,
+        'Impostos e descontos deduzidos',
+        6.5,
+        '/F1',
+        PALETTE.slateHeaderBg,
+      )
+      currentPage.addTextRight(
+        summaryBoxX + summaryBoxW - 8,
+        curY - descCardH + 11,
+        formatCurrency(data.valorTotal),
+        12,
+        '/F2',
+        PALETTE.white,
+      )
+
+      curY = curY - descCardH - 10
+    } else {
+      const totalBoxH = 34
+      currentPage.addRect(
+        this.margin + this.contentWidth - 250,
+        curY - totalBoxH,
+        250,
+        totalBoxH,
+        PALETTE.navyDark,
+        PALETTE.amber,
+        1,
+      )
+      // Friso âmbar no totalizador
+      currentPage.addRect(
+        this.margin + this.contentWidth - 250,
+        curY - 2.5,
+        250,
+        2.5,
+        PALETTE.amber,
+        PALETTE.amber,
+      )
+      currentPage.addText(
+        this.margin + this.contentWidth - 240,
+        curY - 15,
+        'INVESTIMENTO TOTAL:',
+        8.5,
+        '/F2',
+        PALETTE.amberLight,
+      )
+      currentPage.addText(
+        this.margin + this.contentWidth - 240,
+        curY - 27,
+        'Materiais, equipamentos e servicos inclusos',
+        6.8,
+        '/F1',
+        PALETTE.slateHeaderBg,
+      )
+      currentPage.addTextRight(
+        this.margin + this.contentWidth - 10,
+        curY - 22,
+        formatCurrency(data.valorTotal),
+        13,
+        '/F2',
+        PALETTE.white,
+      )
+
+      curY = curY - totalBoxH - 10
+    }
 
     // 2. Condições de Pagamento e Prazo de Execução (em duas colunas elegantes)
     const conditionsH = 46
@@ -1384,6 +1560,39 @@ export async function generateProposalPdfBlob(
     console.warn('[proposalPdfExport] Erro ao obter logo da empresa:', err)
   }
 
+  const subtotalServicos = items
+    .filter((it) => it.tipo === 'servico' || (it as any).tipo_item === 'servico')
+    .reduce(
+      (acc, it) =>
+        acc +
+        (Number(it.total) ||
+          Number(it.subtotal) ||
+          (Number(it.quantidade) || 0) * (Number(it.preco_unitario) || 0) ||
+          0),
+      0,
+    )
+
+  const subtotalMateriais = items
+    .filter((it) => it.tipo !== 'servico' && (it as any).tipo_item !== 'servico')
+    .reduce(
+      (acc, it) =>
+        acc +
+        (Number(it.total) ||
+          Number(it.subtotal) ||
+          (Number(it.quantidade) || 0) * (Number(it.preco_unitario) || 0) ||
+          0),
+      0,
+    )
+
+  const discountsCalc = calculateProposalTotals(subtotalServicos, subtotalMateriais, {
+    desconto_servicos_valor: Number(proposal.desconto_servicos_valor) || 0,
+    desconto_servicos_tipo: proposal.desconto_servicos_tipo || 'percentual',
+    desconto_materiais_valor: Number(proposal.desconto_materiais_valor) || 0,
+    desconto_materiais_tipo: proposal.desconto_materiais_tipo || 'percentual',
+  })
+
+  const valorTotalFinal = proposal.valor ? Number(proposal.valor) : discountsCalc.totalGeral
+
   const pdfDoc = new ProposalPdfDocumentBuilder()
   const bytes = pdfDoc.build({
     numero: formatProposalNumberDisplay(proposal.numero),
@@ -1398,7 +1607,15 @@ export async function generateProposalPdfBlob(
     vendedorNome: proposal.expand?.vendedor?.name || 'Comercial RD',
     status: proposal.status || 'Rascunho',
     descricao: proposal.descricao || 'Proposta Comercial Técnica',
-    valorTotal: Number(proposal.valor) || 0,
+    valorTotal: valorTotalFinal,
+    subtotalServicos,
+    subtotalMateriais,
+    descontoServicosCalculado: discountsCalc.descontoServicosCalculado,
+    descontoMateriaisCalculado: discountsCalc.descontoMateriaisCalculado,
+    descontoServicosValor: Number(proposal.desconto_servicos_valor) || 0,
+    descontoServicosTipo: proposal.desconto_servicos_tipo || 'percentual',
+    descontoMateriaisValor: Number(proposal.desconto_materiais_valor) || 0,
+    descontoMateriaisTipo: proposal.desconto_materiais_tipo || 'percentual',
     itens: items,
     meiosPagamento: Array.isArray(proposal.meios_pagamento) ? proposal.meios_pagamento : [],
     formaPagamentoTipo: (() => {
