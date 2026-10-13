@@ -61,9 +61,9 @@ const casos = [
   { nome: 'Praça da Sé (dentro)', lat: -23.5505, lon: -46.6333, esperadoDentro: true },
   { nome: 'Vila Mariana (dentro)', lat: -23.5905, lon: -46.6401, esperadoDentro: true },
   {
-    nome: 'Cebolinha — Marginal Pinheiros/Tietê (borda oeste, dentro)',
-    lat: -23.518,
-    lon: -46.702,
+    nome: 'Lapa / Água Branca (dentro, próximo ao Cebolinha)',
+    lat: -23.525,
+    lon: -46.695,
     esperadoDentro: true,
   },
   {

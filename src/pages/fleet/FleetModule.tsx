@@ -55,6 +55,7 @@ import {
   getVehicleInsuranceStatus,
 } from '@/services/vehicleFleetService'
 import { EmployeeModel, VehicleOwnershipCategory } from '@/types/erp'
+import { sortByNome } from '@/lib/sortUtils'
 import { Switch } from '@/components/ui/switch'
 import { ShieldCheck, ShieldAlert, Shield, Phone, FileText, Calendar } from 'lucide-react'
 import { formatDateTime } from '@/lib/formatters'
@@ -161,7 +162,7 @@ export default function FleetModule() {
       setActiveSession(sRes)
       setConsumptionStats(statsRes)
       // Ordenação alfabética pt-BR (acentos/pontuação corretos) para o seletor de funcionários
-      setEmployees(sortByNome(empRes))
+      setEmployees(sortByNome(empRes, (e) => e.nome))
 
       if (vRes.length > 0 && !expenseForm.veiculo) {
         setExpenseForm((prev) => ({ ...prev, veiculo: vRes[0].id }))
