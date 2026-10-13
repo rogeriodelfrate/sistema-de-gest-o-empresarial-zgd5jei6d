@@ -23,7 +23,18 @@ import { EmployeeItemsDialog } from './EmployeeItemsDialog'
 import { EmployeeAtestadosDialog } from './EmployeeAtestadosDialog'
 import { CnhFinesModule } from '@/components/employees/CnhFinesModule'
 import { PartnerCompaniesTab } from '@/components/dprh/PartnerCompaniesTab'
-import { VehicleModel } from '@/types/erp'
+import {
+  PartnerCompanyModel,
+  PartnerEmployeeModel,
+  PartnerDocumentModel,
+  UserModel,
+  VehicleModel,
+} from '@/types/erp'
+import {
+  listPartnerCompanies,
+  listPartnerEmployees,
+  listPartnerDocuments,
+} from '@/services/partnerService'
 import { formatCurrency, formatDate, formatCPFCNPJ } from '@/lib/formatters'
 import { calculateCltVacation } from '@/lib/cltVacation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -176,16 +187,16 @@ export default function EmployeesModule() {
 
   // Se o usuário pode ver todos os históricos ou apenas o próprio
   const canViewAllHistories =
-    isAdmin ||
-    isGestor ||
-    isSupervisor ||
-    isCoordenador ||
-    canEditEmployees
+    isAdmin || isGestor || isSupervisor || isCoordenador || canEditEmployees
 
   // Aba Mestre: "Funcionários" vs "Contratados (Terceirizados)"
   const [masterTab, setMasterTab] = useState<'funcionarios' | 'terceirizados'>('funcionarios')
 
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
+  const [partnerCompanies, setPartnerCompanies] = useState<PartnerCompanyModel[]>([])
+  const [partnerEmployees, setPartnerEmployees] = useState<PartnerEmployeeModel[]>([])
+  const [partnerDocuments, setPartnerDocuments] = useState<PartnerDocumentModel[]>([])
+  const [fullSystemUsers, setFullSystemUsers] = useState<UserModel[]>([])
   const [systemUsers, setSystemUsers] = useState<
     Array<{ id: string; name: string; email: string }>
   >([])
@@ -569,6 +580,32 @@ export default function EmployeesModule() {
     observacoes: '',
   })
 
+  const loadPartnerData = async () => {
+    try {
+      const companies = await listPartnerCompanies()
+      setPartnerCompanies(companies)
+
+      const [allEmps, allDocs] = await Promise.all([
+        pb
+          .collection('partner_employees')
+          .getFullList<PartnerEmployeeModel>({ sort: 'nome_completo', requestKey: null })
+          .catch(() => [] as PartnerEmployeeModel[]),
+        pb
+          .collection('partner_documents')
+          .getFullList<PartnerDocumentModel>({
+            sort: '-created',
+            expand: 'colaborador,empresa',
+            requestKey: null,
+          })
+          .catch(() => [] as PartnerDocumentModel[]),
+      ])
+      setPartnerEmployees(sortByNome(allEmps, (e) => e.nome_completo))
+      setPartnerDocuments(allDocs)
+    } catch (err) {
+      console.error('Erro ao carregar dados de parceiras:', err)
+    }
+  }
+
   const loadData = async () => {
     try {
       setLoading(true)
@@ -594,14 +631,9 @@ export default function EmployeesModule() {
           .catch(() => [] as EmployeeAtestadoModel[]),
         pb
           .collection('users')
-          .getFullList({ sort: 'name' })
-          .then((list) =>
-            sortByNome(
-              list.map((u: any) => ({ id: u.id, name: u.name || '', email: u.email || '' })),
-              (u) => u.name,
-            ),
-          )
-          .catch(() => []),
+          .getFullList<UserModel>({ sort: 'name' })
+          .then((list) => sortByNome(list, (u) => u.name || u.email))
+          .catch(() => [] as UserModel[]),
         pb
           .collection('vehicles')
           .getFullList<VehicleModel>({ sort: 'modelo,placa' })
@@ -619,11 +651,14 @@ export default function EmployeesModule() {
       setCourses(cRes)
       setEmployeeItems(itemsRes)
       setEmployeeAtestados(atestRes)
-      setSystemUsers(uRes)
+      setFullSystemUsers(uRes)
+      setSystemUsers(uRes.map((u) => ({ id: u.id, name: u.name || '', email: u.email || '' })))
       setVehicles(vRes)
       if (eRes.length > 0 && !courseForm.funcionario) {
         setCourseForm((prev) => ({ ...prev, funcionario: eRes[0].id }))
       }
+
+      await loadPartnerData()
     } catch (err) {
       console.error(err)
       toast({
@@ -1522,7 +1557,8 @@ export default function EmployeesModule() {
             <Users className="h-6 w-6 text-blue-900" /> Área de Colaboradores
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Gestão integrada da equipe própria (CLT / Efetivos) e empresas parceiras contratadas (Terceirizados).
+            Gestão integrada da equipe própria (CLT / Efetivos) e empresas parceiras contratadas
+            (Terceirizados).
           </p>
           {isFuncionarioOnly && (
             <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-blue-50 border border-blue-200 text-xs text-blue-900 font-medium">
@@ -1566,18 +1602,20 @@ export default function EmployeesModule() {
       </div>
 
       {/* ABAS MESTRES: "Funcionários" vs "Contratados (Terceirizados)" */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 border-b border-slate-200 pb-2">
         <button
           type="button"
           onClick={() => setMasterTab('funcionarios')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+          className={`flex items-center justify-between sm:justify-start gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all ${
             masterTab === 'funcionarios'
               ? 'bg-blue-900 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent'
           }`}
         >
-          <Users className="h-4 w-4" />
-          <span>Funcionários</span>
+          <span className="flex items-center gap-2">
+            <Users className="h-4 w-4 shrink-0" />
+            <span>Funcionários</span>
+          </span>
           <Badge
             className={`text-[10px] px-1.5 py-0 ${
               masterTab === 'funcionarios'
@@ -1592,22 +1630,24 @@ export default function EmployeesModule() {
         <button
           type="button"
           onClick={() => setMasterTab('terceirizados')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+          className={`flex items-center justify-between sm:justify-start gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all ${
             masterTab === 'terceirizados'
-              ? 'bg-blue-900 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-teal-800 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent'
           }`}
         >
-          <Wrench className="h-4 w-4" />
-          <span>Contratados (Terceirizados)</span>
+          <span className="flex items-center gap-2">
+            <Wrench className="h-4 w-4 shrink-0" />
+            <span>Contratados (Terceirizados)</span>
+          </span>
           <Badge
             className={`text-[10px] px-1.5 py-0 ${
               masterTab === 'terceirizados'
-                ? 'bg-amber-400 text-amber-950 font-black'
+                ? 'bg-amber-300 text-amber-950 font-black'
                 : 'bg-slate-200 text-slate-700'
             }`}
           >
-            Empresas Parceiras
+            Parceiras ({partnerCompanies.length})
           </Badge>
         </button>
       </div>
@@ -1615,717 +1655,741 @@ export default function EmployeesModule() {
       {/* CONTEÚDO DA ABA MESTRE: CONTRATADOS (TERCEIRIZADOS) */}
       {masterTab === 'terceirizados' && (
         <div className="space-y-4 pt-1">
-          <PartnerCompaniesTab canManage={canEditEmployees} />
+          <PartnerCompaniesTab
+            companies={partnerCompanies}
+            employees={partnerEmployees}
+            documents={partnerDocuments}
+            systemUsers={fullSystemUsers}
+            currentUserId={user?.id}
+            canManage={canEditEmployees}
+            onRefresh={loadPartnerData}
+          />
         </div>
       )}
 
       {/* CONTEÚDO DA ABA MESTRE: FUNCIONÁRIOS (Preservado integralmente) */}
       {masterTab === 'funcionarios' && (
         <div className="space-y-6">
-
-      {/* CARDS COM MÉTRICAS RÁPIDAS DE STATUS (Requisito 5 e 6) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Card
-          onClick={() => setStatusFilter('Todos')}
-          className={`cursor-pointer transition-all border ${
-            statusFilter === 'Todos'
-              ? 'border-blue-600 bg-blue-50/50 shadow-xs'
-              : 'border-slate-200 hover:bg-slate-50/60'
-          }`}
-        >
-          <CardContent className="p-3">
-            <div className="text-[11px] font-medium text-slate-500 uppercase">
-              Total de Funcionários
-            </div>
-            <div className="text-xl font-bold text-slate-900 mt-0.5">{statusCounts.total}</div>
-          </CardContent>
-        </Card>
-
-        <Card
-          onClick={() => setStatusFilter('Ativo')}
-          className={`cursor-pointer transition-all border ${
-            statusFilter === 'Ativo'
-              ? 'border-emerald-600 bg-emerald-50/60 shadow-xs'
-              : 'border-slate-200 hover:bg-slate-50/60'
-          }`}
-        >
-          <CardContent className="p-3">
-            <div className="text-[11px] font-medium text-emerald-700 uppercase flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 inline-block" /> Ativo
-            </div>
-            <div className="text-xl font-bold text-emerald-900 mt-0.5">{statusCounts.ativo}</div>
-          </CardContent>
-        </Card>
-
-        <Card
-          onClick={() => setStatusFilter('Férias')}
-          className={`cursor-pointer transition-all border ${
-            statusFilter === 'Férias'
-              ? 'border-amber-600 bg-amber-50/60 shadow-xs'
-              : 'border-slate-200 hover:bg-slate-50/60'
-          }`}
-        >
-          <CardContent className="p-3">
-            <div className="text-[11px] font-medium text-amber-700 uppercase flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-amber-500 inline-block" /> Férias
-            </div>
-            <div className="text-xl font-bold text-amber-900 mt-0.5">{statusCounts.ferias}</div>
-          </CardContent>
-        </Card>
-
-        <Card
-          onClick={() => setStatusFilter('Desligado')}
-          className={`cursor-pointer transition-all border ${
-            statusFilter === 'Desligado'
-              ? 'border-rose-600 bg-rose-50/60 shadow-xs'
-              : 'border-slate-200 hover:bg-slate-50/60'
-          }`}
-        >
-          <CardContent className="p-3">
-            <div className="text-[11px] font-medium text-rose-700 uppercase flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-rose-500 inline-block" /> Desligado
-            </div>
-            <div className="text-xl font-bold text-rose-900 mt-0.5">{statusCounts.desligado}</div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* TABS PRINCIPAIS */}
-      <Tabs
-        value={activeTab}
-        onValueChange={(val: any) => setActiveTab(val)}
-        className="w-full space-y-4"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <TabsList className="bg-slate-100 p-1 w-full sm:w-auto">
-            <TabsTrigger value="funcionarios" className="text-xs font-semibold px-4">
-              <Users className="h-3.5 w-3.5 mr-1.5" /> Funcionários ({filteredEmployees.length})
-            </TabsTrigger>
-            <TabsTrigger value="cursos" className="text-xs font-semibold px-4">
-              <Award className="h-3.5 w-3.5 mr-1.5" /> Cursos & Treinamentos ({courses.length})
-            </TabsTrigger>
-            <TabsTrigger value="multas-cnh" className="text-xs font-semibold px-4">
-              <Car className="h-3.5 w-3.5 mr-1.5 text-rose-600" /> Multas &amp; Pontuação
-            </TabsTrigger>
-          </TabsList>
-
-          {/* Requisito 6: Botão de filtro por status na listagem com opções Ativo, Férias, Desligado e Todos */}
-          {activeTab === 'funcionarios' && (
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg p-1 text-xs">
-                <Filter className="h-3.5 w-3.5 text-slate-400 ml-1.5 mr-0.5" />
-                <span className="text-[11px] font-medium text-slate-500 mr-1">Status:</span>
-                {(['Todos', 'Ativo', 'Férias', 'Desligado'] as const).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setStatusFilter(st)}
-                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                      statusFilter === st
-                        ? st === 'Ativo'
-                          ? 'bg-emerald-600 text-white'
-                          : st === 'Férias'
-                            ? 'bg-amber-600 text-white'
-                            : st === 'Desligado'
-                              ? 'bg-rose-600 text-white'
-                              : 'bg-blue-900 text-white'
-                        : 'text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    {st}
-                  </button>
-                ))}
-              </div>
-
-              <Input
-                placeholder="Buscar funcionário ou cargo..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="h-8 text-xs w-48 lg:w-60 bg-white"
-              />
-            </div>
-          )}
-        </div>
-
-        {/* ========================================================= */}
-        {/* TAB 1: LISTAGEM DE FUNCIONÁRIOS */}
-        {/* ========================================================= */}
-        <TabsContent value="funcionarios" className="m-0 space-y-4">
-          <Card className="border-slate-200 shadow-sm overflow-hidden">
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-3">Funcionário / Cargo</th>
-                      <th className="px-4 py-3">Datas (Admissão / Saída)</th>
-                      <th className="px-4 py-3">EPIs &amp; Ferramentas</th>
-                      <th className="px-4 py-3">Férias &amp; Benefícios</th>
-                      <th className="px-4 py-3 text-center">Status</th>
-                      <th className="px-4 py-3 text-right">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredEmployees.map((emp) => {
-                      const vacationCalc = calculateCltVacation(emp.data_admissao)
-                      const isDesligado = emp.status === 'Desligado'
-                      const isFerias = emp.status === 'Férias'
-                      const sancoesCount = Array.isArray(emp.sancoes) ? emp.sancoes.length : 0
-                      const historicoCargoCount = Array.isArray(emp.historico_cargos)
-                        ? emp.historico_cargos.length
-                        : 0
-                      const beneficiosList = Array.isArray(emp.beneficios) ? emp.beneficios : []
-
-                      // Itens do funcionário
-                      const empItems = employeeItems.filter((it) => it.funcionario === emp.id)
-                      const empEpis = empItems.filter((it) => it.categoria === 'EPI')
-                      const empToolsUniforms = empItems.filter(
-                        (it) => it.categoria === 'Ferramenta' || it.categoria === 'Uniforme',
-                      )
-                      const empAtestados = employeeAtestados.filter(
-                        (at) => at.funcionario === emp.id,
-                      )
-
-                      // Alertas de reposição (30 dias antes do vencimento ou vencido)
-                      const todayMs = new Date().setHours(0, 0, 0, 0)
-                      const itensAlertaReposicao = empItems.filter((it) => {
-                        if (!it.data_validade_reposicao) return false
-                        const valMs = new Date(
-                          it.data_validade_reposicao.split('T')[0] + 'T00:00:00',
-                        ).getTime()
-                        const diffDias = Math.ceil((valMs - todayMs) / (1000 * 60 * 60 * 24))
-                        return diffDias <= 30
-                      })
-
-                      // Alerta de itens pendentes de confirmação de ciência de recebimento
-                      const itensPendentesCiencia = empItems.filter((it) => !it.ciencia_recebimento)
-                      // Alerta de itens pendentes de ciência de desconto (Mau Uso / Extravio)
-                      const itensPendentesDesconto = empItems.filter(
-                        (it) =>
-                          (it.motivo_reposicao === 'Mau Uso' ||
-                            it.motivo_reposicao === 'Extravio') &&
-                          !it.ciencia_desconto,
-                      )
-
-                      const isSelf =
-                        (user && emp.user === user.id) ||
-                        (user &&
-                          emp.email &&
-                          user.email &&
-                          emp.email.toLowerCase() === user.email.toLowerCase())
-
-                      return (
-                        <tr
-                          key={emp.id}
-                          className={`hover:bg-slate-50/80 transition-colors ${
-                            isDesligado ? 'bg-slate-50/60 opacity-80' : ''
-                          }`}
-                        >
-                          {/* Nome e Cargo */}
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-2">
-                              <div className="font-semibold text-slate-900 text-sm">{emp.nome}</div>
-                              {isDesligado && (
-                                <Badge
-                                  variant="outline"
-                                  className="text-[10px] bg-rose-50 text-rose-700 border-rose-200 font-medium"
-                                >
-                                  Desligado
-                                </Badge>
-                              )}
-                              {isSelf && (
-                                <Badge className="bg-blue-100 text-blue-900 text-[10px] hover:bg-blue-100 border border-blue-200">
-                                  Seu Cadastro
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="text-[11px] font-medium text-blue-900 mt-0.5">
-                              {emp.cargo}
-                            </div>
-                            <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
-                              {emp.cpf && (
-                                <span className="font-mono">{formatCPFCNPJ(emp.cpf)}</span>
-                              )}
-                              {emp.tipo_contrato && <span>• {emp.tipo_contrato}</span>}
-                            </div>
-                          </td>
-
-                          {/* Datas: Admissão e Desligamento (Requisito 7) */}
-                          <td className="px-4 py-3 space-y-1">
-                            <div className="text-[11px]">
-                              <span className="text-slate-400 font-medium">Admissão: </span>
-                              <span className="font-semibold text-slate-800">
-                                {emp.data_admissao ? formatDate(emp.data_admissao) : '-'}
-                              </span>
-                            </div>
-                            {emp.data_desligamento ? (
-                              <div className="text-[11px] text-rose-700">
-                                <span className="font-medium text-slate-400">Desligamento: </span>
-                                <span className="font-semibold font-mono">
-                                  {formatDate(emp.data_desligamento)}
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="text-[10px] text-slate-400">Contrato ativo</div>
-                            )}
-                          </td>
-
-                          {/* EPIs, Ferramentas, Uniformes e Alertas de Reposição (Requisito da tarefa) */}
-                          <td className="px-4 py-3">
-                            <div className="space-y-1.5">
-                              {/* Alerta Visual de Reposição a 30 dias do vencimento */}
-                              {itensAlertaReposicao.length > 0 && (
-                                <div className="flex items-center gap-1.5 p-1 bg-amber-50 rounded border border-amber-300 text-[10px] text-amber-900 font-semibold animate-pulse">
-                                  <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0" />
-                                  <span>
-                                    {itensAlertaReposicao.length} item(ns) com reposição pendente/em
-                                    30 dias!
-                                  </span>
-                                </div>
-                              )}
-
-                              {/* Alertas de ciência pendente do colaborador */}
-                              {itensPendentesCiencia.length > 0 && (
-                                <div className="text-[10px] text-blue-800 font-medium flex items-center gap-1">
-                                  <span className="h-1.5 w-1.5 rounded-full bg-blue-600 inline-block" />
-                                  <span>
-                                    {itensPendentesCiencia.length} recebimento(s) pendente(s) de
-                                    ciência
-                                  </span>
-                                </div>
-                              )}
-                              {itensPendentesDesconto.length > 0 && (
-                                <div className="text-[10px] text-rose-700 font-medium flex items-center gap-1">
-                                  <span className="h-1.5 w-1.5 rounded-full bg-rose-600 inline-block" />
-                                  <span>
-                                    {itensPendentesDesconto.length} ciência(s) de desconto
-                                    pendente(s)
-                                  </span>
-                                </div>
-                              )}
-
-                              {/* Atalhos rápidos para diálogos */}
-                              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleOpenItemsDialog(emp, 'epi')}
-                                  className="h-6 px-1.5 text-[10px] font-medium text-blue-900 border-blue-200 hover:bg-blue-50"
-                                  title="Ver e gerenciar EPIs do funcionário"
-                                >
-                                  <Shield className="h-3 w-3 mr-1 text-blue-700" />
-                                  EPIs ({empEpis.length})
-                                </Button>
-
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleOpenItemsDialog(emp, 'tools_uniforms')}
-                                  className="h-6 px-1.5 text-[10px] font-medium text-amber-900 border-amber-200 hover:bg-amber-50"
-                                  title="Ver e gerenciar Ferramentas e Uniformes"
-                                >
-                                  <Wrench className="h-3 w-3 mr-1 text-amber-700" />
-                                  Ferram./Unif. ({empToolsUniforms.length})
-                                </Button>
-
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleOpenAtestadosDialog(emp)}
-                                  className="h-6 px-1.5 text-[10px] font-medium text-slate-800 border-slate-300 hover:bg-slate-50"
-                                  title="Ver atestados e afastamentos médicos"
-                                >
-                                  <FileText className="h-3 w-3 mr-1 text-slate-600" />
-                                  Atestados ({empAtestados.length})
-                                </Button>
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* Férias CLT e Benefícios */}
-                          <td className="px-4 py-3">
-                            <div className="space-y-1">
-                              {emp.tipo_contrato === 'Contratado' ? (
-                                <Badge
-                                  variant="outline"
-                                  className="text-[10px] bg-amber-50 text-amber-800 border-amber-300"
-                                >
-                                  Regime Livre / Prestador Terceirizado — sem vínculo CLT
-                                </Badge>
-                              ) : vacationCalc && !isDesligado ? (
-                                <div className="flex items-center gap-1.5">
-                                  <Palmtree className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                                  <span className="text-[11px] font-medium text-slate-700">
-                                    Limite:
-                                  </span>
-                                  <span
-                                    className={`font-semibold font-mono text-[11px] ${
-                                      vacationCalc.isVencido
-                                        ? 'text-rose-700 bg-rose-50 px-1 rounded'
-                                        : vacationCalc.isAlertaProximo
-                                          ? 'text-amber-800 bg-amber-50 px-1 rounded'
-                                          : 'text-slate-900'
-                                    }`}
-                                  >
-                                    {formatDate(vacationCalc.prazoLimiteGozo)}
-                                  </span>
-                                </div>
-                              ) : isDesligado ? (
-                                <span className="text-slate-400 text-[10px]">
-                                  Rescisão finalizada
-                                </span>
-                              ) : (
-                                <span className="text-slate-400 text-[10px]">
-                                  Sem data de admissão
-                                </span>
-                              )}
-
-                              <div className="flex flex-wrap gap-1 max-w-[200px] pt-0.5">
-                                {beneficiosList.length > 0 ? (
-                                  beneficiosList.slice(0, 3).map((b) => (
-                                    <Badge
-                                      key={b.id || b.tipo}
-                                      variant="outline"
-                                      className="text-[9px] bg-blue-50/50 text-blue-900 border-blue-200 py-0"
-                                    >
-                                      {b.tipo}
-                                    </Badge>
-                                  ))
-                                ) : (
-                                  <span className="text-[10px] text-slate-400">Sem benefícios</span>
-                                )}
-                                {beneficiosList.length > 3 && (
-                                  <span className="text-[9px] text-slate-400">
-                                    +{beneficiosList.length - 3}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* Status do Funcionário Editável ou Somente Leitura */}
-                          <td className="px-4 py-3 text-center">
-                            {canEditEmployees ? (
-                              <Select
-                                value={
-                                  emp.status === 'Férias' || emp.status === 'Desligado'
-                                    ? emp.status
-                                    : 'Ativo'
-                                }
-                                onValueChange={(val: EmployeeStatus) =>
-                                  handleQuickStatusChange(emp, val)
-                                }
-                              >
-                                <SelectTrigger
-                                  className={`h-7 text-xs font-semibold px-2 border ${
-                                    emp.status === 'Ativo'
-                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                      : emp.status === 'Férias'
-                                        ? 'bg-amber-50 text-amber-800 border-amber-300'
-                                        : 'bg-rose-50 text-rose-800 border-rose-300'
-                                  }`}
-                                >
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem
-                                    value="Ativo"
-                                    className="text-xs text-emerald-700 font-medium"
-                                  >
-                                    Ativo
-                                  </SelectItem>
-                                  <SelectItem
-                                    value="Férias"
-                                    className="text-xs text-amber-700 font-medium"
-                                  >
-                                    Férias
-                                  </SelectItem>
-                                  <SelectItem
-                                    value="Desligado"
-                                    className="text-xs text-rose-700 font-medium"
-                                  >
-                                    Desligado
-                                  </SelectItem>
-                                </SelectContent>
-                              </Select>
-                            ) : (
-                              <Badge
-                                variant="outline"
-                                className={
-                                  emp.status === 'Ativo'
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300 text-xs font-semibold'
-                                    : emp.status === 'Férias'
-                                      ? 'bg-amber-50 text-amber-800 border-amber-300 text-xs font-semibold'
-                                      : 'bg-rose-50 text-rose-800 border-rose-300 text-xs font-semibold'
-                                }
-                              >
-                                {emp.status || 'Ativo'}
-                              </Badge>
-                            )}
-                          </td>
-
-                          {/* Ações da linha do Funcionário */}
-                          <td className="px-4 py-3 text-right">
-                            <div className="flex items-center justify-end gap-1 flex-wrap">
-                              {/* Botões EPIs, Ferramentas e Atestados com destaque */}
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleOpenItemsDialog(emp, 'epi')}
-                                className="h-7 px-2 text-[11px] font-medium text-blue-900 border-blue-300 hover:bg-blue-50"
-                                title="Abrir ficha e termo de EPIs"
-                              >
-                                <Shield className="h-3 w-3 mr-1 text-blue-800" />
-                                EPIs
-                              </Button>
-
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleOpenItemsDialog(emp, 'tools_uniforms')}
-                                className="h-7 px-2 text-[11px] font-medium text-amber-900 border-amber-300 hover:bg-amber-50"
-                                title="Abrir ficha de Ferramentas e Uniformes"
-                              >
-                                <Wrench className="h-3 w-3 mr-1 text-amber-700" />
-                                Ferramentas / Uniformes
-                              </Button>
-
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleOpenAtestadosDialog(emp)}
-                                className="h-7 px-2 text-[11px] font-medium text-slate-700 border-slate-300 hover:bg-slate-50"
-                                title="Atestados Médicos e Afastamentos"
-                              >
-                                <FileText className="h-3 w-3 mr-1 text-slate-700" />
-                                Atestados Médicos
-                              </Button>
-
-                              {/* Sanção Disciplinar (apenas gestão) */}
-                              {canEditEmployees && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleOpenSancao(emp)}
-                                  className="h-7 px-2 text-[11px] font-medium text-rose-700 border-rose-200 hover:bg-rose-50"
-                                  title="Disciplina / Sanção Disciplinar"
-                                >
-                                  <ShieldAlert className="h-3 w-3 mr-1 text-rose-600" />
-                                  Disciplina
-                                </Button>
-                              )}
-
-                              {/* Requisito 9: Botão de Férias */}
-                              {canEditEmployees && emp.tipo_contrato !== 'Contratado' && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleOpenFerias(emp)}
-                                  className="h-7 px-2 text-[11px] font-medium text-amber-800 border-amber-200 hover:bg-amber-50"
-                                  title="Controle de Férias CLT"
-                                >
-                                  <Palmtree className="h-3 w-3 mr-1 text-amber-600" />
-                                  Férias
-                                </Button>
-                              )}
-
-                              {/* Ver detalhes e histórico (Funcionário comum vê SOMENTE o próprio; Gestores/Admin/Líderes veem todos) */}
-                              {(canViewAllHistories || isSelf) && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => {
-                                    setSelectedEmpForDetails(emp)
-                                    setDetailsDialogOpen(true)
-                                  }}
-                                  className="h-7 px-2 text-[11px] text-slate-700 hover:bg-slate-100"
-                                  title="Ver Histórico Completo e Ciências"
-                                >
-                                  <History className="h-3 w-3 mr-1 text-slate-500" />
-                                  Histórico
-                                </Button>
-                              )}
-
-                              {/* Editar dados gerais (apenas gestão) */}
-                              {canEditEmployees && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleOpenEmpDialog(emp)}
-                                  className="h-7 px-2 text-[11px] text-blue-900 border-blue-900/40 hover:bg-blue-50 font-medium"
-                                >
-                                  <Edit2 className="h-3 w-3 mr-1" />
-                                  Editar
-                                </Button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
-
-                    {filteredEmployees.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="py-12 text-center text-slate-400">
-                          <Users className="h-8 w-8 mx-auto text-slate-300 mb-2" />
-                          Nenhum funcionário encontrado com os filtros atuais.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* ========================================================= */}
-        {/* TAB 3: SEÇÃO DE MULTAS E PONTUAÇÃO CNH                    */}
-        {/* ========================================================= */}
-        <TabsContent value="multas-cnh" className="m-0 space-y-4">
-          <CnhFinesModule
-            canManage={canEditEmployees}
-            currentUserId={user?.id}
-            currentEmployee={loggedEmployee}
-            employees={employees}
-            vehicles={vehicles}
-            onDataChanged={loadData}
-          />
-        </TabsContent>
-
-        {/* ========================================================= */}
-        {/* TAB 2: SEÇÃO DE CURSOS / TREINAMENTOS (Requisitos 2, 3, 4) */}
-        {/* ========================================================= */}
-        <TabsContent value="cursos" className="m-0 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-lg border border-slate-200">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Award className="h-5 w-5 text-blue-900" /> Gestão de Cursos & Certificações
-                Técnicas
-              </h3>
-              <p className="text-xs text-slate-500">
-                Monitore reciclagens e validades de normas regulamentadoras (NR-10, NR-35, CFTV,
-                etc).
-              </p>
-            </div>
-
-            {/* Requisito 3: Dentro da área de cursos, colocar o botão "Registrar Curso / Treinamento" */}
-            <Button
-              size="sm"
-              onClick={() => handleOpenCourseDialog()}
-              className="bg-blue-900 hover:bg-blue-950 text-white font-medium text-xs shadow-xs"
+          {/* CARDS COM MÉTRICAS RÁPIDAS DE STATUS (Requisito 5 e 6) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Card
+              onClick={() => setStatusFilter('Todos')}
+              className={`cursor-pointer transition-all border ${
+                statusFilter === 'Todos'
+                  ? 'border-blue-600 bg-blue-50/50 shadow-xs'
+                  : 'border-slate-200 hover:bg-slate-50/60'
+              }`}
             >
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> Registrar Curso / Treinamento
-            </Button>
+              <CardContent className="p-3">
+                <div className="text-[11px] font-medium text-slate-500 uppercase">
+                  Total de Funcionários
+                </div>
+                <div className="text-xl font-bold text-slate-900 mt-0.5">{statusCounts.total}</div>
+              </CardContent>
+            </Card>
+
+            <Card
+              onClick={() => setStatusFilter('Ativo')}
+              className={`cursor-pointer transition-all border ${
+                statusFilter === 'Ativo'
+                  ? 'border-emerald-600 bg-emerald-50/60 shadow-xs'
+                  : 'border-slate-200 hover:bg-slate-50/60'
+              }`}
+            >
+              <CardContent className="p-3">
+                <div className="text-[11px] font-medium text-emerald-700 uppercase flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 inline-block" /> Ativo
+                </div>
+                <div className="text-xl font-bold text-emerald-900 mt-0.5">
+                  {statusCounts.ativo}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card
+              onClick={() => setStatusFilter('Férias')}
+              className={`cursor-pointer transition-all border ${
+                statusFilter === 'Férias'
+                  ? 'border-amber-600 bg-amber-50/60 shadow-xs'
+                  : 'border-slate-200 hover:bg-slate-50/60'
+              }`}
+            >
+              <CardContent className="p-3">
+                <div className="text-[11px] font-medium text-amber-700 uppercase flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-amber-500 inline-block" /> Férias
+                </div>
+                <div className="text-xl font-bold text-amber-900 mt-0.5">{statusCounts.ferias}</div>
+              </CardContent>
+            </Card>
+
+            <Card
+              onClick={() => setStatusFilter('Desligado')}
+              className={`cursor-pointer transition-all border ${
+                statusFilter === 'Desligado'
+                  ? 'border-rose-600 bg-rose-50/60 shadow-xs'
+                  : 'border-slate-200 hover:bg-slate-50/60'
+              }`}
+            >
+              <CardContent className="p-3">
+                <div className="text-[11px] font-medium text-rose-700 uppercase flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-rose-500 inline-block" /> Desligado
+                </div>
+                <div className="text-xl font-bold text-rose-900 mt-0.5">
+                  {statusCounts.desligado}
+                </div>
+              </CardContent>
+            </Card>
           </div>
 
-          <Card className="border-slate-200 shadow-sm overflow-hidden">
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-3">Funcionário</th>
-                      <th className="px-4 py-3">Curso / Treinamento</th>
-                      <th className="px-4 py-3">Instituição</th>
-                      <th className="px-4 py-3">Conclusão</th>
-                      <th className="px-4 py-3">Validade</th>
-                      <th className="px-4 py-3 text-center">Status Validade</th>
-                      <th className="px-4 py-3 text-right">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {courses.map((c) => {
-                      const isExpired = c.data_validade && new Date(c.data_validade) < new Date()
-                      return (
-                        <tr key={c.id} className="hover:bg-slate-50/80">
-                          <td className="px-4 py-3 font-semibold text-slate-900">
-                            {c.expand?.funcionario?.nome || '-'}
-                            {c.expand?.funcionario?.cargo && (
-                              <div className="text-[10px] text-slate-400 font-normal">
-                                {c.expand?.funcionario?.cargo}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="font-bold text-blue-900">{c.nome_curso}</div>
-                            {c.carga_horaria && (
-                              <div className="text-[10px] text-slate-400">
-                                Carga horária: {c.carga_horaria}h
-                              </div>
-                            )}
-                            {c.numero_certificado && (
-                              <div className="text-[10px] font-mono text-slate-400">
-                                Cert.: {c.numero_certificado}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-slate-600">{c.instituicao || '-'}</td>
-                          <td className="px-4 py-3 text-slate-600 font-mono">
-                            {formatDate(c.data_conclusao)}
-                          </td>
-                          <td className="px-4 py-3 font-mono font-medium">
-                            {c.data_validade ? (
-                              <span
-                                className={isExpired ? 'text-rose-600 font-bold' : 'text-slate-800'}
-                              >
-                                {formatDate(c.data_validade)}
-                              </span>
-                            ) : (
-                              <span className="text-slate-400">Sem expiração</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <Badge
-                              className={
-                                isExpired || c.status === 'Vencido'
-                                  ? 'bg-rose-100 text-rose-800'
-                                  : 'bg-emerald-100 text-emerald-800'
-                              }
-                            >
-                              {isExpired ? 'Vencido' : c.status || 'Válido'}
-                            </Badge>
-                          </td>
+          {/* TABS PRINCIPAIS */}
+          <Tabs
+            value={activeTab}
+            onValueChange={(val: any) => setActiveTab(val)}
+            className="w-full space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <TabsList className="bg-slate-100 p-1 w-full sm:w-auto">
+                <TabsTrigger value="funcionarios" className="text-xs font-semibold px-4">
+                  <Users className="h-3.5 w-3.5 mr-1.5" /> Funcionários ({filteredEmployees.length})
+                </TabsTrigger>
+                <TabsTrigger value="cursos" className="text-xs font-semibold px-4">
+                  <Award className="h-3.5 w-3.5 mr-1.5" /> Cursos & Treinamentos ({courses.length})
+                </TabsTrigger>
+                <TabsTrigger value="multas-cnh" className="text-xs font-semibold px-4">
+                  <Car className="h-3.5 w-3.5 mr-1.5 text-rose-600" /> Multas &amp; Pontuação
+                </TabsTrigger>
+              </TabsList>
 
-                          {/* Requisito 4: botão "Editar/Atualizar" para cada linha de curso da listagem */}
-                          <td className="px-4 py-3 text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleOpenCourseDialog(c)}
-                                className="h-7 px-2 text-xs text-blue-900 border-blue-200 hover:bg-blue-50 font-medium"
-                              >
-                                <Edit2 className="h-3 w-3 mr-1" /> Editar/Atualizar
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleDeleteCourse(c.id)}
-                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
-                                title="Excluir curso"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
-                          </td>
+              {/* Requisito 6: Botão de filtro por status na listagem com opções Ativo, Férias, Desligado e Todos */}
+              {activeTab === 'funcionarios' && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg p-1 text-xs">
+                    <Filter className="h-3.5 w-3.5 text-slate-400 ml-1.5 mr-0.5" />
+                    <span className="text-[11px] font-medium text-slate-500 mr-1">Status:</span>
+                    {(['Todos', 'Ativo', 'Férias', 'Desligado'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setStatusFilter(st)}
+                        className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                          statusFilter === st
+                            ? st === 'Ativo'
+                              ? 'bg-emerald-600 text-white'
+                              : st === 'Férias'
+                                ? 'bg-amber-600 text-white'
+                                : st === 'Desligado'
+                                  ? 'bg-rose-600 text-white'
+                                  : 'bg-blue-900 text-white'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+
+                  <Input
+                    placeholder="Buscar funcionário ou cargo..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="h-8 text-xs w-48 lg:w-60 bg-white"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* ========================================================= */}
+            {/* TAB 1: LISTAGEM DE FUNCIONÁRIOS */}
+            {/* ========================================================= */}
+            <TabsContent value="funcionarios" className="m-0 space-y-4">
+              <Card className="border-slate-200 shadow-sm overflow-hidden">
+                <CardContent className="p-0">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-3">Funcionário / Cargo</th>
+                          <th className="px-4 py-3">Datas (Admissão / Saída)</th>
+                          <th className="px-4 py-3">EPIs &amp; Ferramentas</th>
+                          <th className="px-4 py-3">Férias &amp; Benefícios</th>
+                          <th className="px-4 py-3 text-center">Status</th>
+                          <th className="px-4 py-3 text-right">Ações</th>
                         </tr>
-                      )
-                    })}
-                    {courses.length === 0 && (
-                      <tr>
-                        <td colSpan={7} className="py-12 text-center text-slate-400">
-                          Nenhum treinamento ou curso técnico cadastrado.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredEmployees.map((emp) => {
+                          const vacationCalc = calculateCltVacation(emp.data_admissao)
+                          const isDesligado = emp.status === 'Desligado'
+                          const isFerias = emp.status === 'Férias'
+                          const sancoesCount = Array.isArray(emp.sancoes) ? emp.sancoes.length : 0
+                          const historicoCargoCount = Array.isArray(emp.historico_cargos)
+                            ? emp.historico_cargos.length
+                            : 0
+                          const beneficiosList = Array.isArray(emp.beneficios) ? emp.beneficios : []
+
+                          // Itens do funcionário
+                          const empItems = employeeItems.filter((it) => it.funcionario === emp.id)
+                          const empEpis = empItems.filter((it) => it.categoria === 'EPI')
+                          const empToolsUniforms = empItems.filter(
+                            (it) => it.categoria === 'Ferramenta' || it.categoria === 'Uniforme',
+                          )
+                          const empAtestados = employeeAtestados.filter(
+                            (at) => at.funcionario === emp.id,
+                          )
+
+                          // Alertas de reposição (30 dias antes do vencimento ou vencido)
+                          const todayMs = new Date().setHours(0, 0, 0, 0)
+                          const itensAlertaReposicao = empItems.filter((it) => {
+                            if (!it.data_validade_reposicao) return false
+                            const valMs = new Date(
+                              it.data_validade_reposicao.split('T')[0] + 'T00:00:00',
+                            ).getTime()
+                            const diffDias = Math.ceil((valMs - todayMs) / (1000 * 60 * 60 * 24))
+                            return diffDias <= 30
+                          })
+
+                          // Alerta de itens pendentes de confirmação de ciência de recebimento
+                          const itensPendentesCiencia = empItems.filter(
+                            (it) => !it.ciencia_recebimento,
+                          )
+                          // Alerta de itens pendentes de ciência de desconto (Mau Uso / Extravio)
+                          const itensPendentesDesconto = empItems.filter(
+                            (it) =>
+                              (it.motivo_reposicao === 'Mau Uso' ||
+                                it.motivo_reposicao === 'Extravio') &&
+                              !it.ciencia_desconto,
+                          )
+
+                          const isSelf =
+                            (user && emp.user === user.id) ||
+                            (user &&
+                              emp.email &&
+                              user.email &&
+                              emp.email.toLowerCase() === user.email.toLowerCase())
+
+                          return (
+                            <tr
+                              key={emp.id}
+                              className={`hover:bg-slate-50/80 transition-colors ${
+                                isDesligado ? 'bg-slate-50/60 opacity-80' : ''
+                              }`}
+                            >
+                              {/* Nome e Cargo */}
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-2">
+                                  <div className="font-semibold text-slate-900 text-sm">
+                                    {emp.nome}
+                                  </div>
+                                  {isDesligado && (
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] bg-rose-50 text-rose-700 border-rose-200 font-medium"
+                                    >
+                                      Desligado
+                                    </Badge>
+                                  )}
+                                  {isSelf && (
+                                    <Badge className="bg-blue-100 text-blue-900 text-[10px] hover:bg-blue-100 border border-blue-200">
+                                      Seu Cadastro
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className="text-[11px] font-medium text-blue-900 mt-0.5">
+                                  {emp.cargo}
+                                </div>
+                                <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
+                                  {emp.cpf && (
+                                    <span className="font-mono">{formatCPFCNPJ(emp.cpf)}</span>
+                                  )}
+                                  {emp.tipo_contrato && <span>• {emp.tipo_contrato}</span>}
+                                </div>
+                              </td>
+
+                              {/* Datas: Admissão e Desligamento (Requisito 7) */}
+                              <td className="px-4 py-3 space-y-1">
+                                <div className="text-[11px]">
+                                  <span className="text-slate-400 font-medium">Admissão: </span>
+                                  <span className="font-semibold text-slate-800">
+                                    {emp.data_admissao ? formatDate(emp.data_admissao) : '-'}
+                                  </span>
+                                </div>
+                                {emp.data_desligamento ? (
+                                  <div className="text-[11px] text-rose-700">
+                                    <span className="font-medium text-slate-400">
+                                      Desligamento:{' '}
+                                    </span>
+                                    <span className="font-semibold font-mono">
+                                      {formatDate(emp.data_desligamento)}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div className="text-[10px] text-slate-400">Contrato ativo</div>
+                                )}
+                              </td>
+
+                              {/* EPIs, Ferramentas, Uniformes e Alertas de Reposição (Requisito da tarefa) */}
+                              <td className="px-4 py-3">
+                                <div className="space-y-1.5">
+                                  {/* Alerta Visual de Reposição a 30 dias do vencimento */}
+                                  {itensAlertaReposicao.length > 0 && (
+                                    <div className="flex items-center gap-1.5 p-1 bg-amber-50 rounded border border-amber-300 text-[10px] text-amber-900 font-semibold animate-pulse">
+                                      <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0" />
+                                      <span>
+                                        {itensAlertaReposicao.length} item(ns) com reposição
+                                        pendente/em 30 dias!
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  {/* Alertas de ciência pendente do colaborador */}
+                                  {itensPendentesCiencia.length > 0 && (
+                                    <div className="text-[10px] text-blue-800 font-medium flex items-center gap-1">
+                                      <span className="h-1.5 w-1.5 rounded-full bg-blue-600 inline-block" />
+                                      <span>
+                                        {itensPendentesCiencia.length} recebimento(s) pendente(s) de
+                                        ciência
+                                      </span>
+                                    </div>
+                                  )}
+                                  {itensPendentesDesconto.length > 0 && (
+                                    <div className="text-[10px] text-rose-700 font-medium flex items-center gap-1">
+                                      <span className="h-1.5 w-1.5 rounded-full bg-rose-600 inline-block" />
+                                      <span>
+                                        {itensPendentesDesconto.length} ciência(s) de desconto
+                                        pendente(s)
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  {/* Atalhos rápidos para diálogos */}
+                                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleOpenItemsDialog(emp, 'epi')}
+                                      className="h-6 px-1.5 text-[10px] font-medium text-blue-900 border-blue-200 hover:bg-blue-50"
+                                      title="Ver e gerenciar EPIs do funcionário"
+                                    >
+                                      <Shield className="h-3 w-3 mr-1 text-blue-700" />
+                                      EPIs ({empEpis.length})
+                                    </Button>
+
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleOpenItemsDialog(emp, 'tools_uniforms')}
+                                      className="h-6 px-1.5 text-[10px] font-medium text-amber-900 border-amber-200 hover:bg-amber-50"
+                                      title="Ver e gerenciar Ferramentas e Uniformes"
+                                    >
+                                      <Wrench className="h-3 w-3 mr-1 text-amber-700" />
+                                      Ferram./Unif. ({empToolsUniforms.length})
+                                    </Button>
+
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleOpenAtestadosDialog(emp)}
+                                      className="h-6 px-1.5 text-[10px] font-medium text-slate-800 border-slate-300 hover:bg-slate-50"
+                                      title="Ver atestados e afastamentos médicos"
+                                    >
+                                      <FileText className="h-3 w-3 mr-1 text-slate-600" />
+                                      Atestados ({empAtestados.length})
+                                    </Button>
+                                  </div>
+                                </div>
+                              </td>
+
+                              {/* Férias CLT e Benefícios */}
+                              <td className="px-4 py-3">
+                                <div className="space-y-1">
+                                  {emp.tipo_contrato === 'Contratado' ? (
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] bg-amber-50 text-amber-800 border-amber-300"
+                                    >
+                                      Regime Livre / Prestador Terceirizado — sem vínculo CLT
+                                    </Badge>
+                                  ) : vacationCalc && !isDesligado ? (
+                                    <div className="flex items-center gap-1.5">
+                                      <Palmtree className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                      <span className="text-[11px] font-medium text-slate-700">
+                                        Limite:
+                                      </span>
+                                      <span
+                                        className={`font-semibold font-mono text-[11px] ${
+                                          vacationCalc.isVencido
+                                            ? 'text-rose-700 bg-rose-50 px-1 rounded'
+                                            : vacationCalc.isAlertaProximo
+                                              ? 'text-amber-800 bg-amber-50 px-1 rounded'
+                                              : 'text-slate-900'
+                                        }`}
+                                      >
+                                        {formatDate(vacationCalc.prazoLimiteGozo)}
+                                      </span>
+                                    </div>
+                                  ) : isDesligado ? (
+                                    <span className="text-slate-400 text-[10px]">
+                                      Rescisão finalizada
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400 text-[10px]">
+                                      Sem data de admissão
+                                    </span>
+                                  )}
+
+                                  <div className="flex flex-wrap gap-1 max-w-[200px] pt-0.5">
+                                    {beneficiosList.length > 0 ? (
+                                      beneficiosList.slice(0, 3).map((b) => (
+                                        <Badge
+                                          key={b.id || b.tipo}
+                                          variant="outline"
+                                          className="text-[9px] bg-blue-50/50 text-blue-900 border-blue-200 py-0"
+                                        >
+                                          {b.tipo}
+                                        </Badge>
+                                      ))
+                                    ) : (
+                                      <span className="text-[10px] text-slate-400">
+                                        Sem benefícios
+                                      </span>
+                                    )}
+                                    {beneficiosList.length > 3 && (
+                                      <span className="text-[9px] text-slate-400">
+                                        +{beneficiosList.length - 3}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+
+                              {/* Status do Funcionário Editável ou Somente Leitura */}
+                              <td className="px-4 py-3 text-center">
+                                {canEditEmployees ? (
+                                  <Select
+                                    value={
+                                      emp.status === 'Férias' || emp.status === 'Desligado'
+                                        ? emp.status
+                                        : 'Ativo'
+                                    }
+                                    onValueChange={(val: EmployeeStatus) =>
+                                      handleQuickStatusChange(emp, val)
+                                    }
+                                  >
+                                    <SelectTrigger
+                                      className={`h-7 text-xs font-semibold px-2 border ${
+                                        emp.status === 'Ativo'
+                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                          : emp.status === 'Férias'
+                                            ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                            : 'bg-rose-50 text-rose-800 border-rose-300'
+                                      }`}
+                                    >
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem
+                                        value="Ativo"
+                                        className="text-xs text-emerald-700 font-medium"
+                                      >
+                                        Ativo
+                                      </SelectItem>
+                                      <SelectItem
+                                        value="Férias"
+                                        className="text-xs text-amber-700 font-medium"
+                                      >
+                                        Férias
+                                      </SelectItem>
+                                      <SelectItem
+                                        value="Desligado"
+                                        className="text-xs text-rose-700 font-medium"
+                                      >
+                                        Desligado
+                                      </SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                ) : (
+                                  <Badge
+                                    variant="outline"
+                                    className={
+                                      emp.status === 'Ativo'
+                                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300 text-xs font-semibold'
+                                        : emp.status === 'Férias'
+                                          ? 'bg-amber-50 text-amber-800 border-amber-300 text-xs font-semibold'
+                                          : 'bg-rose-50 text-rose-800 border-rose-300 text-xs font-semibold'
+                                    }
+                                  >
+                                    {emp.status || 'Ativo'}
+                                  </Badge>
+                                )}
+                              </td>
+
+                              {/* Ações da linha do Funcionário */}
+                              <td className="px-4 py-3 text-right">
+                                <div className="flex items-center justify-end gap-1 flex-wrap">
+                                  {/* Botões EPIs, Ferramentas e Atestados com destaque */}
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleOpenItemsDialog(emp, 'epi')}
+                                    className="h-7 px-2 text-[11px] font-medium text-blue-900 border-blue-300 hover:bg-blue-50"
+                                    title="Abrir ficha e termo de EPIs"
+                                  >
+                                    <Shield className="h-3 w-3 mr-1 text-blue-800" />
+                                    EPIs
+                                  </Button>
+
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleOpenItemsDialog(emp, 'tools_uniforms')}
+                                    className="h-7 px-2 text-[11px] font-medium text-amber-900 border-amber-300 hover:bg-amber-50"
+                                    title="Abrir ficha de Ferramentas e Uniformes"
+                                  >
+                                    <Wrench className="h-3 w-3 mr-1 text-amber-700" />
+                                    Ferramentas / Uniformes
+                                  </Button>
+
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleOpenAtestadosDialog(emp)}
+                                    className="h-7 px-2 text-[11px] font-medium text-slate-700 border-slate-300 hover:bg-slate-50"
+                                    title="Atestados Médicos e Afastamentos"
+                                  >
+                                    <FileText className="h-3 w-3 mr-1 text-slate-700" />
+                                    Atestados Médicos
+                                  </Button>
+
+                                  {/* Sanção Disciplinar (apenas gestão) */}
+                                  {canEditEmployees && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleOpenSancao(emp)}
+                                      className="h-7 px-2 text-[11px] font-medium text-rose-700 border-rose-200 hover:bg-rose-50"
+                                      title="Disciplina / Sanção Disciplinar"
+                                    >
+                                      <ShieldAlert className="h-3 w-3 mr-1 text-rose-600" />
+                                      Disciplina
+                                    </Button>
+                                  )}
+
+                                  {/* Requisito 9: Botão de Férias */}
+                                  {canEditEmployees && emp.tipo_contrato !== 'Contratado' && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleOpenFerias(emp)}
+                                      className="h-7 px-2 text-[11px] font-medium text-amber-800 border-amber-200 hover:bg-amber-50"
+                                      title="Controle de Férias CLT"
+                                    >
+                                      <Palmtree className="h-3 w-3 mr-1 text-amber-600" />
+                                      Férias
+                                    </Button>
+                                  )}
+
+                                  {/* Ver detalhes e histórico (Funcionário comum vê SOMENTE o próprio; Gestores/Admin/Líderes veem todos) */}
+                                  {(canViewAllHistories || isSelf) && (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => {
+                                        setSelectedEmpForDetails(emp)
+                                        setDetailsDialogOpen(true)
+                                      }}
+                                      className="h-7 px-2 text-[11px] text-slate-700 hover:bg-slate-100"
+                                      title="Ver Histórico Completo e Ciências"
+                                    >
+                                      <History className="h-3 w-3 mr-1 text-slate-500" />
+                                      Histórico
+                                    </Button>
+                                  )}
+
+                                  {/* Editar dados gerais (apenas gestão) */}
+                                  {canEditEmployees && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleOpenEmpDialog(emp)}
+                                      className="h-7 px-2 text-[11px] text-blue-900 border-blue-900/40 hover:bg-blue-50 font-medium"
+                                    >
+                                      <Edit2 className="h-3 w-3 mr-1" />
+                                      Editar
+                                    </Button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        })}
+
+                        {filteredEmployees.length === 0 && (
+                          <tr>
+                            <td colSpan={6} className="py-12 text-center text-slate-400">
+                              <Users className="h-8 w-8 mx-auto text-slate-300 mb-2" />
+                              Nenhum funcionário encontrado com os filtros atuais.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            {/* ========================================================= */}
+            {/* TAB 3: SEÇÃO DE MULTAS E PONTUAÇÃO CNH                    */}
+            {/* ========================================================= */}
+            <TabsContent value="multas-cnh" className="m-0 space-y-4">
+              <CnhFinesModule
+                canManage={canEditEmployees}
+                currentUserId={user?.id}
+                currentEmployee={loggedEmployee}
+                employees={employees}
+                vehicles={vehicles}
+                onDataChanged={loadData}
+              />
+            </TabsContent>
+
+            {/* ========================================================= */}
+            {/* TAB 2: SEÇÃO DE CURSOS / TREINAMENTOS (Requisitos 2, 3, 4) */}
+            {/* ========================================================= */}
+            <TabsContent value="cursos" className="m-0 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-lg border border-slate-200">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Award className="h-5 w-5 text-blue-900" /> Gestão de Cursos & Certificações
+                    Técnicas
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Monitore reciclagens e validades de normas regulamentadoras (NR-10, NR-35, CFTV,
+                    etc).
+                  </p>
+                </div>
+
+                {/* Requisito 3: Dentro da área de cursos, colocar o botão "Registrar Curso / Treinamento" */}
+                <Button
+                  size="sm"
+                  onClick={() => handleOpenCourseDialog()}
+                  className="bg-blue-900 hover:bg-blue-950 text-white font-medium text-xs shadow-xs"
+                >
+                  <Plus className="mr-1.5 h-3.5 w-3.5" /> Registrar Curso / Treinamento
+                </Button>
               </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+
+              <Card className="border-slate-200 shadow-sm overflow-hidden">
+                <CardContent className="p-0">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-3">Funcionário</th>
+                          <th className="px-4 py-3">Curso / Treinamento</th>
+                          <th className="px-4 py-3">Instituição</th>
+                          <th className="px-4 py-3">Conclusão</th>
+                          <th className="px-4 py-3">Validade</th>
+                          <th className="px-4 py-3 text-center">Status Validade</th>
+                          <th className="px-4 py-3 text-right">Ações</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {courses.map((c) => {
+                          const isExpired =
+                            c.data_validade && new Date(c.data_validade) < new Date()
+                          return (
+                            <tr key={c.id} className="hover:bg-slate-50/80">
+                              <td className="px-4 py-3 font-semibold text-slate-900">
+                                {c.expand?.funcionario?.nome || '-'}
+                                {c.expand?.funcionario?.cargo && (
+                                  <div className="text-[10px] text-slate-400 font-normal">
+                                    {c.expand?.funcionario?.cargo}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="font-bold text-blue-900">{c.nome_curso}</div>
+                                {c.carga_horaria && (
+                                  <div className="text-[10px] text-slate-400">
+                                    Carga horária: {c.carga_horaria}h
+                                  </div>
+                                )}
+                                {c.numero_certificado && (
+                                  <div className="text-[10px] font-mono text-slate-400">
+                                    Cert.: {c.numero_certificado}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-slate-600">{c.instituicao || '-'}</td>
+                              <td className="px-4 py-3 text-slate-600 font-mono">
+                                {formatDate(c.data_conclusao)}
+                              </td>
+                              <td className="px-4 py-3 font-mono font-medium">
+                                {c.data_validade ? (
+                                  <span
+                                    className={
+                                      isExpired ? 'text-rose-600 font-bold' : 'text-slate-800'
+                                    }
+                                  >
+                                    {formatDate(c.data_validade)}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">Sem expiração</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-center">
+                                <Badge
+                                  className={
+                                    isExpired || c.status === 'Vencido'
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : 'bg-emerald-100 text-emerald-800'
+                                  }
+                                >
+                                  {isExpired ? 'Vencido' : c.status || 'Válido'}
+                                </Badge>
+                              </td>
+
+                              {/* Requisito 4: botão "Editar/Atualizar" para cada linha de curso da listagem */}
+                              <td className="px-4 py-3 text-right">
+                                <div className="flex items-center justify-end gap-1">
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleOpenCourseDialog(c)}
+                                    className="h-7 px-2 text-xs text-blue-900 border-blue-200 hover:bg-blue-50 font-medium"
+                                  >
+                                    <Edit2 className="h-3 w-3 mr-1" /> Editar/Atualizar
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => handleDeleteCourse(c.id)}
+                                    className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                                    title="Excluir curso"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                        {courses.length === 0 && (
+                          <tr>
+                            <td colSpan={7} className="py-12 text-center text-slate-400">
+                              Nenhum treinamento ou curso técnico cadastrado.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
+          </Tabs>
+        </div>
+      )}
 
       {/* ========================================================= */}
       {/* DIALOG: CADASTRO / EDIÇÃO DE FUNCIONÁRIO (Requisitos 5, 7, 9, 10) */}

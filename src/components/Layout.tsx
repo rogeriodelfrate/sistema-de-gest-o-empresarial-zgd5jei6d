@@ -28,6 +28,7 @@ import {
   Volume2,
   ShieldCheck,
   Sparkles,
+  Briefcase,
 } from 'lucide-react'
 import { rdLogoUrl } from '@/assets/logo'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
