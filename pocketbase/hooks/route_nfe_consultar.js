@@ -298,13 +298,17 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
           ' foi registrada no ERP. O DANFE oficial é gerado e disponibilizado pela SEFAZ assim que a nota é autorizada.'
     }
 
+    // Diagnóstico gravado pelo cron para verificação
+    const diagFsContent = fs ? fs.getString('motivo_conexao') || '' : ''
+    const diagFocusJson = focusData ? JSON.stringify(focusData, null, 2) : ''
+
     return e.html(
       200,
       '<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
         '<title>DANFE / Documento Fiscal - ' +
         invoiceNumProvedor +
         '</title>' +
-        '<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;padding:24px;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:90vh}.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;max-width:560px;box-shadow:0 10px 15px -3px rgba(0,0,0,0.1);text-align:center}.badge{display:inline-block;padding:4px 12px;border-radius:9999px;font-weight:700;font-size:12px;text-transform:uppercase;margin-bottom:12px;background:' +
+        '<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;padding:24px;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:90vh}.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;max-width:700px;box-shadow:0 10px 15px -3px rgba(0,0,0,0.1);text-align:center}.badge{display:inline-block;padding:4px 12px;border-radius:9999px;font-weight:700;font-size:12px;text-transform:uppercase;margin-bottom:12px;background:' +
         (isProducao ? '#ecfdf5;color:#065f46' : '#fef3c7;color:#92400e') +
         '}.btn{display:inline-block;margin:8px 4px 0;padding:10px 18px;background:#0f766e;color:#fff;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px}.btn-secondary{background:#475569}.alert-box{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin:16px 0;text-align:left;font-size:13px;color:#334155;line-height:1.5}</style></head><body>' +
         '<div class="card">' +
@@ -334,6 +338,16 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
             ' - ' +
             lastErrorDetail +
             '</p>'
+          : '') +
+        (diagFocusJson
+          ? '<details style="margin-top:12px;text-align:left;"><summary style="cursor:pointer;font-weight:600;color:#0369a1;">Resposta Completa da Focus NFe (JSON)</summary><pre style="white-space:pre-wrap;font-size:11px;background:#f8fafc;padding:8px;border:1px solid #cbd5e1;border-radius:4px;max-height:220px;overflow:auto;">' +
+            diagFocusJson +
+            '</pre></details>'
+          : '') +
+        (diagFsContent
+          ? '<details style="margin-top:8px;text-align:left;"><summary style="cursor:pointer;font-weight:600;color:#0369a1;">Diagnóstico Backend / Testes de Leiaute</summary><pre style="white-space:pre-wrap;font-size:11px;background:#f8fafc;padding:8px;border:1px solid #cbd5e1;border-radius:4px;max-height:220px;overflow:auto;">' +
+            diagFsContent +
+            '</pre></details>'
           : '') +
         '</div>' +
         '<div style="margin-top:20px;">' +
@@ -425,6 +439,11 @@ routerAdd(
       let consultaMensagem = ''
       let situacaoNota = invoice.getString('status') || 'Emitida'
 
+      // Inspecionar se temos diagnóstico recente gravado em fiscal_settings
+      let debugDiagFromFs = fs ? fs.getString('motivo_conexao') || '' : ''
+
+      // DIAGNOSTICO: devolver raw data da Focus
+      let debugFocusRaw = ''
       if (invoiceProvedor === 'focus_nfe' && token) {
         const baseUrl = isProducao
           ? 'https://api.focusnfe.com.br'
@@ -482,6 +501,7 @@ routerAdd(
 
             lastStatusCode = resFocus.statusCode
             if (resFocus.statusCode === 200) {
+              debugFocusRaw = String(resFocus.raw)
               try {
                 focusData = JSON.parse(resFocus.raw)
               } catch (_) {
@@ -619,6 +639,8 @@ routerAdd(
         status_sefaz: focusData ? focusData.status_sefaz || focusData.status || '' : '',
         mensagem_sefaz: consultaMensagem,
         ambiente: ambiente,
+        diag_cron: debugDiagFromFs,
+        raw_focus: debugFocusRaw ? debugFocusRaw.substring(0, 1500) : '',
         detalhes: focusData || {
           status: situacaoNota,
           numero_provedor: invoiceNumProvedor,

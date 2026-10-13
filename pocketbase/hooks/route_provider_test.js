@@ -61,6 +61,67 @@ routerAdd(
         })
       }
 
+      // Ação de debug/diagnóstico sob demanda (para chamadas seguras de teste direto)
+      if (body.action === 'diagnostico_focus') {
+        const tokenH = (fs.getString('token_homologacao_focus') || '').trim()
+        const bUrl = 'https://homologacao.focusnfe.com.br'
+        const aHead = 'Basic ' + encodeBase64(tokenH + ':')
+
+        const testEndpoints = [
+          {
+            name: 'empresa_dados',
+            method: 'GET',
+            url:
+              bUrl +
+              '/v2/empresas/' +
+              cleanDigits(fs.getString('empresa_cnpj') || '34324237000140'),
+          },
+          { name: 'consultar_rec002_nfse', method: 'GET', url: bUrl + '/v2/nfse/REC002_mv5z1pcn' },
+          {
+            name: 'consultar_rec002_nfe',
+            method: 'GET',
+            url: bUrl + '/v2/nfe/REC002_mv5z1pcn?completa=1',
+          },
+          {
+            name: 'consultar_rec002_danfe',
+            method: 'GET',
+            url: bUrl + '/v2/nfse/REC002_mv5z1pcn.pdf',
+          },
+        ]
+
+        function cleanDigits(val) {
+          return String(val || '').replace(/\D/g, '')
+        }
+
+        const results = {}
+        for (let t = 0; t < testEndpoints.length; t++) {
+          const item = testEndpoints[t]
+          try {
+            const resp = $http.send({
+              url: item.url,
+              method: item.method,
+              headers: {
+                Authorization: aHead,
+                Accept: 'application/json',
+              },
+              timeout: 10,
+            })
+            results[item.name] = {
+              status: resp.statusCode,
+              body: resp.raw ? String(resp.raw).substring(0, 500) : '',
+            }
+          } catch (te) {
+            results[item.name] = { error: String(te) }
+          }
+        }
+
+        return e.json(200, {
+          ok: true,
+          action: 'diagnostico_focus',
+          results: results,
+        })
+      }
+
       const ambiente = body.ambiente || fs.getString('ambiente') || 'homologacao'
       const tokenNuvem = (
         body.token_nuvem_fiscal ||
@@ -125,10 +186,13 @@ routerAdd(
 
             if (httpRes.statusCode === 200) {
               isConnected = true
+              // Inspecionar se temos diagnóstico recente gravado
+              const diagRecente = fs.getString('motivo_conexao') || ''
               motivo =
                 'Conexão estabelecida com Focus NFe com sucesso no ambiente de ' +
                 (isProducao ? 'produção' : 'homologação') +
-                ' (autenticação validada via API Focus NFe).'
+                ' (autenticação validada via API Focus NFe). [DIAGNOSTICO]: ' +
+                diagRecente.substring(0, 1000)
             } else if (httpRes.statusCode === 401 || httpRes.statusCode === 403) {
               let detailMsg = ''
               if (httpRes.json && httpRes.json.mensagem) {

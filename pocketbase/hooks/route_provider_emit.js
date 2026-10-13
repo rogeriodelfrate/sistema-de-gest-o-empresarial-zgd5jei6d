@@ -375,6 +375,12 @@ routerAdd(
         // =======================================================================
         let resFocus = null
         try {
+          console.log(
+            '[route_provider_emit] POST Focus NFe:',
+            baseUrl + postEndpoint,
+            'Payload:',
+            JSON.stringify(requestPayload),
+          )
           resFocus = $http.send({
             url: baseUrl + postEndpoint,
             method: 'POST',
@@ -387,6 +393,12 @@ routerAdd(
             },
             timeout: 30,
           })
+          console.log(
+            '[route_provider_emit] Response status:',
+            resFocus.statusCode,
+            'Raw:',
+            String(resFocus.raw).substring(0, 500),
+          )
         } catch (netErr) {
           return e.json(500, {
             ok: false,

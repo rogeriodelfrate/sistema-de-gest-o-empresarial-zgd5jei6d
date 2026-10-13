@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-190',
+    version: 'v0.0.190',
+    title:
+      'Estabilização de Hooks do Backend PocketBase e Conclusão da Investigação Fiscal Focus NFe',
+    conclusion:
+      'Fechamento e consolidação oficial da versão v0.0.190: 1) Correção do hook de faturamento cron_invoices.js no PocketBase JSVM (Goja), eliminando bloco duplicado/mal fechado que impedia o build e preservando rigorosamente o agendamento de faturas recorrentes (@hourly); 2) Revisão completa da sintaxe e escopo dos hooks de backend editados (cron_invoices.js, route_provider_emit.js, route_provider_test.js e route_nfe_consultar.js), garantindo deploy e execução sem falhas; 3) Manutenção estrita das automações ativas em produção (avisos diários de vencimento de CNH e alertas de apólices da frota); 4) Conclusão da investigação fiscal: o payload do ERP está validado e limpo conforme os schemas SEFAZ/Focus NFe, dependendo o código 1002 de alinhamento com o suporte da Focus NFe para a conta/certificado; 5) Sincronização integral dos arquivos PWA mobile (version.json, sw.js, sw-0.0.190.js, index.html, pwa-register.ts e auto-cura).',
+    date: '2026-10-14',
+    category: 'Backend & Fiscal',
+  },
+  {
     id: 'v0-0-189',
     version: 'v0.0.189',
     title:
@@ -847,4 +857,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '14 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.189'
+export const CURRENT_BUILD_VERSION = 'v0.0.190'
