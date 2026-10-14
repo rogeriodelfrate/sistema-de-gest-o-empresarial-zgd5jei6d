@@ -869,7 +869,10 @@ export interface RhJobPositionModel extends RecordModel {
   cbo?: string
   ordem?: number
   salario_piso?: number
+  salario_medio?: number
   salario_teto?: number
+  remuneracao_variavel?: string
+  status_faixa?: 'sugerida' | 'oficial'
   descricao_perfil?: string
   requisitos_qualificacao?: string
   competencias_esperadas?: string

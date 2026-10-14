@@ -1,5 +1,15 @@
 import React, { useState, useEffect } from 'react'
-import { Briefcase, Plus, Trash2, DollarSign, Edit2, Search, CheckCircle2 } from 'lucide-react'
+import {
+  Briefcase,
+  Plus,
+  Trash2,
+  DollarSign,
+  Edit2,
+  Search,
+  CheckCircle2,
+  Sparkles,
+  TrendingUp,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -37,7 +47,10 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
   const [nivel, setNivel] = useState('')
   const [cbo, setCbo] = useState('')
   const [salarioPiso, setSalarioPiso] = useState('')
+  const [salarioMedio, setSalarioMedio] = useState('')
   const [salarioTeto, setSalarioTeto] = useState('')
+  const [remuneracaoVariavel, setRemuneracaoVariavel] = useState('')
+  const [statusFaixa, setStatusFaixa] = useState<'sugerida' | 'oficial'>('sugerida')
   const [descricaoPerfil, setDescricaoPerfil] = useState('')
   const [requisitos, setRequisitos] = useState('')
   const [competencias, setCompetencias] = useState('')
@@ -74,7 +87,10 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
     setNivel('Pleno')
     setCbo('')
     setSalarioPiso('')
+    setSalarioMedio('')
     setSalarioTeto('')
+    setRemuneracaoVariavel('')
+    setStatusFaixa('oficial')
     setDescricaoPerfil('')
     setRequisitos('')
     setCompetencias('')
@@ -88,7 +104,11 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
     setNivel(pos.nivel || '')
     setCbo(pos.cbo || '')
     setSalarioPiso(pos.salario_piso ? String(pos.salario_piso) : '')
+    setSalarioMedio(pos.salario_medio ? String(pos.salario_medio) : '')
     setSalarioTeto(pos.salario_teto ? String(pos.salario_teto) : '')
+    setRemuneracaoVariavel(pos.remuneracao_variavel || '')
+    // Ao editar manualmente, por padrão a faixa é promovida a 'oficial' caso queira aprovar
+    setStatusFaixa(pos.status_faixa === 'sugerida' ? 'oficial' : pos.status_faixa || 'oficial')
     setDescricaoPerfil(pos.descricao_perfil || '')
     setRequisitos(pos.requisitos_qualificacao || '')
     setCompetencias(pos.competencias_esperadas || '')
@@ -113,8 +133,11 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
         departamento: departamento.trim() || undefined,
         nivel: nivel.trim() || undefined,
         cbo: cbo.trim() || undefined,
-        salario_piso: salarioPiso ? Number(salarioPiso) : undefined,
-        salario_teto: salarioTeto ? Number(salarioTeto) : undefined,
+        salario_piso: salarioPiso ? Number(salarioPiso) : 0,
+        salario_medio: salarioMedio ? Number(salarioMedio) : 0,
+        salario_teto: salarioTeto ? Number(salarioTeto) : 0,
+        remuneracao_variavel: remuneracaoVariavel.trim() || '',
+        status_faixa: statusFaixa,
         descricao_perfil: descricaoPerfil.trim() || undefined,
         requisitos_qualificacao: requisitos.trim() || undefined,
         competencias_esperadas: competencias.trim() || undefined,
@@ -300,14 +323,43 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
                   >
                     <div className="space-y-2.5">
                       <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
-                        <div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800">
-                            {pos.departamento || 'Geral'}
-                          </span>
-                          <h4 className="font-bold text-slate-900 text-sm mt-0.5">{pos.titulo}</h4>
-                          <div className="flex items-center gap-1.5 mt-1">
+                        <div className="flex-1 min-w-0 pr-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800">
+                              {pos.departamento || 'Geral'}
+                            </span>
+
+                            {pos.status_faixa === 'sugerida' ? (
+                              <Badge
+                                variant="secondary"
+                                className="text-[9px] px-1.5 py-0 h-4 bg-amber-50 text-amber-800 border border-amber-200/80 flex items-center gap-1 font-semibold"
+                                title="Faixa salarial sugerida por pesquisa de mercado SP 2025/2026. Edite para aprovar ou alterar."
+                              >
+                                <Sparkles className="h-2.5 w-2.5 text-amber-600" />
+                                Sugerida
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="secondary"
+                                className="text-[9px] px-1.5 py-0 h-4 bg-emerald-50 text-emerald-800 border border-emerald-200/80 flex items-center gap-1 font-semibold"
+                                title="Faixa salarial oficial aprovada pela diretoria"
+                              >
+                                <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" />
+                                Oficial
+                              </Badge>
+                            )}
+                          </div>
+
+                          <h4 className="font-bold text-slate-900 text-sm mt-0.5 leading-snug break-words">
+                            {pos.titulo}
+                          </h4>
+
+                          <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                             {pos.nivel && (
-                              <Badge variant="outline" className="text-[10px] bg-slate-50">
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] bg-slate-50 font-medium"
+                              >
                                 {pos.nivel}
                               </Badge>
                             )}
@@ -319,24 +371,26 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
                           </div>
                         </div>
 
+                        {/* Botão de Edição sempre acessível em qualquer dispositivo */}
                         {canManage && (
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1 shrink-0">
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="outline"
                               size="sm"
                               onClick={() => handleOpenEdit(pos)}
-                              className="h-7 w-7 p-0 text-slate-400 hover:text-teal-700"
-                              title="Editar cargo"
+                              className="h-8 px-2 text-xs font-semibold text-teal-700 hover:text-teal-800 hover:bg-teal-50 border-teal-200/80 flex items-center gap-1 shadow-2xs"
+                              title="Editar cargo e faixa salarial"
                             >
                               <Edit2 className="h-3.5 w-3.5" />
+                              <span className="hidden sm:inline">Editar</span>
                             </Button>
                             <Button
                               type="button"
                               variant="ghost"
                               size="sm"
                               onClick={() => handleDeletePosition(pos.id)}
-                              className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                              className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                               title="Excluir cargo"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -345,16 +399,61 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
                         )}
                       </div>
 
-                      {/* Faixa Salarial */}
-                      <div className="p-2.5 rounded-lg bg-teal-50/60 border border-teal-100 text-xs flex items-center justify-between">
-                        <span className="text-teal-900 font-semibold flex items-center gap-1">
-                          <DollarSign className="h-3.5 w-3.5 text-teal-700" />
-                          Faixa Salarial:
-                        </span>
-                        <span className="font-mono font-bold text-teal-950">
-                          {pos.salario_piso ? formatCurrency(pos.salario_piso) : 'R$ —'} a{' '}
-                          {pos.salario_teto ? formatCurrency(pos.salario_teto) : 'R$ —'}
-                        </span>
+                      {/* Faixa Salarial: Mínimo / Médio / Teto */}
+                      <div className="p-2.5 rounded-lg bg-teal-50/70 border border-teal-100/80 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-teal-900 font-semibold flex items-center gap-1">
+                            <DollarSign className="h-3.5 w-3.5 text-teal-700" />
+                            Faixa Salarial (Mês):
+                          </span>
+                          <span className="text-[10px] uppercase tracking-wider font-semibold text-teal-700">
+                            Piso → Médio → Teto
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-teal-200/50 text-center font-mono">
+                          <div className="bg-white/80 rounded p-1 border border-teal-100">
+                            <div className="text-[9px] uppercase font-sans text-slate-500 font-semibold">
+                              Mínimo
+                            </div>
+                            <div className="text-xs font-bold text-slate-800">
+                              {pos.salario_piso ? formatCurrency(pos.salario_piso) : '—'}
+                            </div>
+                          </div>
+                          <div className="bg-teal-100/60 rounded p-1 border border-teal-200">
+                            <div className="text-[9px] uppercase font-sans text-teal-800 font-bold">
+                              Médio
+                            </div>
+                            <div className="text-xs font-bold text-teal-950">
+                              {pos.salario_medio
+                                ? formatCurrency(pos.salario_medio)
+                                : pos.salario_piso && pos.salario_teto
+                                  ? formatCurrency((pos.salario_piso + pos.salario_teto) / 2)
+                                  : '—'}
+                            </div>
+                          </div>
+                          <div className="bg-white/80 rounded p-1 border border-teal-100">
+                            <div className="text-[9px] uppercase font-sans text-slate-500 font-semibold">
+                              Teto
+                            </div>
+                            <div className="text-xs font-bold text-slate-800">
+                              {pos.salario_teto ? formatCurrency(pos.salario_teto) : '—'}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Remuneração Variável / Comissão (especial Comercial e cargos com comissão) */}
+                        {pos.remuneracao_variavel && (
+                          <div className="mt-2 pt-1.5 border-t border-teal-200/50 flex items-start gap-1.5 text-[11px] text-teal-900 font-medium bg-emerald-50/70 p-1.5 rounded border border-emerald-200/60">
+                            <TrendingUp className="h-3.5 w-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                            <div>
+                              <span className="font-bold text-emerald-950">
+                                Variável / Comissão:{' '}
+                              </span>
+                              <span>{pos.remuneracao_variavel}</span>
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       {pos.descricao_perfil && (
@@ -438,7 +537,9 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
               </div>
 
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">Salário Piso (R$)</Label>
+                <Label className="text-xs font-semibold text-slate-700">
+                  Salário Piso / Mínimo (R$)
+                </Label>
                 <Input
                   type="number"
                   step="0.01"
@@ -449,15 +550,73 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
                 />
               </div>
 
-              <div className="space-y-1 sm:col-span-2">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Salário Médio (R$)</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={salarioMedio}
+                  onChange={(e) => setSalarioMedio(e.target.value)}
+                  placeholder="Ex: 3000.00"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
                 <Label className="text-xs font-semibold text-slate-700">Salário Teto (R$)</Label>
                 <Input
                   type="number"
                   step="0.01"
                   value={salarioTeto}
                   onChange={(e) => setSalarioTeto(e.target.value)}
-                  placeholder="Ex: 3800.00"
+                  placeholder="Ex: 3500.00"
                   className="h-9 text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Status da Faixa Salarial
+                </Label>
+                <div className="flex items-center gap-4 text-xs pt-1">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="status_faixa"
+                      value="sugerida"
+                      checked={statusFaixa === 'sugerida'}
+                      onChange={() => setStatusFaixa('sugerida')}
+                      className="text-teal-600 focus:ring-teal-500"
+                    />
+                    <span className="text-amber-800 font-medium">
+                      Sugerida (Pesquisa de mercado)
+                    </span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="status_faixa"
+                      value="oficial"
+                      checked={statusFaixa === 'oficial'}
+                      onChange={() => setStatusFaixa('oficial')}
+                      className="text-teal-600 focus:ring-teal-500"
+                    />
+                    <span className="text-emerald-800 font-semibold">
+                      Oficial (Aprovada pela empresa)
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Remuneração Variável / Comissão (Opcional)
+                </Label>
+                <Input
+                  value={remuneracaoVariavel}
+                  onChange={(e) => setRemuneracaoVariavel(e.target.value)}
+                  placeholder="Ex: Comissão 1–3% sobre contrato, ou bônus por meta"
+                  className="h-9 text-xs"
                 />
               </div>
 

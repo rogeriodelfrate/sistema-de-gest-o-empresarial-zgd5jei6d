@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-14T13:36:35.988Z",
+  "generatedAt": "2026-10-14T13:44:24.648Z",
   "collections": [
     {
       "name": "users",
@@ -5600,6 +5600,25 @@
           "type": "number",
           "required": false,
           "system": false
+        },
+        {
+          "name": "salario_medio",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "remuneracao_variavel",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_faixa",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["sugerida", "oficial"]
         }
       ],
       "indexes": []
