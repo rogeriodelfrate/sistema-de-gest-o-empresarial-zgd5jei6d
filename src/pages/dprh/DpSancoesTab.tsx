@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
+import { useAuth } from '@/contexts/AuthContext'
 import { EmployeeModel, SancaoAdministrativa } from '@/types/erp'
 import { formatDate } from '@/lib/formatters'
 import { submitSancaoWorkflow } from '@/services/sanctionsWorkflowService'
