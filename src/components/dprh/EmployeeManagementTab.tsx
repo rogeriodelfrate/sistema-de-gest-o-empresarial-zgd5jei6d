@@ -1826,12 +1826,14 @@ export function EmployeeManagementTab({
             {/* Datas Contratuais, Salário e Regime */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">Admissão *</Label>
+                <Label className="text-xs font-semibold text-slate-700">
+                  Admissão {editingEmp ? '(opcional na edição)' : '*'}
+                </Label>
                 <Input
                   type="date"
                   value={empForm.data_admissao}
                   onChange={(e) => setEmpForm({ ...empForm, data_admissao: e.target.value })}
-                  required
+                  required={!editingEmp}
                   className="h-9 text-xs"
                 />
               </div>

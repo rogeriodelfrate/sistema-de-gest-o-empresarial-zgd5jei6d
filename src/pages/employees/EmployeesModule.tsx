@@ -2790,16 +2790,19 @@ export default function EmployeesModule() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-slate-700">Data de Admissão *</Label>
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Data de Admissão {editingEmp ? '(opcional na edição)' : '*'}
+                  </Label>
                   <Input
                     type="date"
                     value={empForm.data_admissao}
                     onChange={(e) => setEmpForm({ ...empForm, data_admissao: e.target.value })}
-                    required
+                    required={!editingEmp}
                     className="h-9 text-xs"
                   />
                   <p className="text-[10px] text-slate-400">
-                    Base de cálculo para o período aquisitivo e concessivo de férias (CLT).
+                    Base de cálculo para o período aquisitivo e concessivo de férias (CLT). Não é
+                    exigida novamente ao editar outros dados.
                   </p>
                 </div>
 
