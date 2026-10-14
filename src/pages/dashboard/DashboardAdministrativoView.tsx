@@ -199,16 +199,17 @@ export function DashboardAdministrativoView() {
       const deptId = (emp as any).departamento || 'sem_dept'
       const target = map.get(deptId) || map.get('sem_dept')!
 
-      // Férias CLT agendadas ou em andamento
-      if (Array.isArray(emp.ferias_historico)) {
-        emp.ferias_historico.forEach((f: any) => {
+      // Férias CLT agendadas ou em andamento (historico_ferias no schema)
+      const feriasArr = (emp as any).historico_ferias || (emp as any).ferias_historico
+      if (Array.isArray(feriasArr)) {
+        feriasArr.forEach((f: any) => {
           if (f.data_fim >= today) {
             target.programadas.push({
               empNome: emp.nome,
               cargo: emp.cargo,
               inicio: f.data_inicio,
               fim: f.data_fim,
-              dias: f.dias_gozo,
+              dias: f.dias_gozo || f.dias,
               status: f.status || 'Agendadas',
             })
           }

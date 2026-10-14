@@ -867,6 +867,7 @@ export interface RhJobPositionModel extends RecordModel {
   departamento_id?: string
   nivel?: string
   cbo?: string
+  ordem?: number
   salario_piso?: number
   salario_teto?: number
   descricao_perfil?: string

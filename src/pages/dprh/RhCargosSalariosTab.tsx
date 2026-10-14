@@ -42,11 +42,13 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
   const [requisitos, setRequisitos] = useState('')
   const [competencias, setCompetencias] = useState('')
 
+  const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>('todos')
+
   const loadPositions = async () => {
     setLoading(true)
     try {
       const records = await pb.collection('rh_job_positions').getFullList<RhJobPositionModel>({
-        sort: 'departamento,titulo',
+        sort: 'ordem,departamento,titulo',
       })
       setPositions(records)
     } catch (err) {
@@ -68,7 +70,7 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
   const handleOpenCreate = () => {
     setEditingPosition(null)
     setTitulo('')
-    setDepartamento('Operações Técnicas')
+    setDepartamento(selectedDeptFilter !== 'todos' ? selectedDeptFilter : 'Departamento Técnico')
     setNivel('Pleno')
     setCbo('')
     setSalarioPiso('')
@@ -161,44 +163,108 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
     }
   }
 
+  const departmentsList = React.useMemo(() => {
+    const set = new Set<string>()
+    positions.forEach((p) => {
+      if (p.departamento) set.add(p.departamento)
+    })
+    return Array.from(set).sort()
+  }, [positions])
+
   const filteredPositions = positions.filter((p) => {
-    return (
+    const matchesSearch =
       !search.trim() ||
       p.titulo.toLowerCase().includes(search.toLowerCase()) ||
       (p.departamento && p.departamento.toLowerCase().includes(search.toLowerCase())) ||
       (p.cbo && p.cbo.includes(search))
-    )
+
+    const matchesDept =
+      selectedDeptFilter === 'todos' ||
+      (p.departamento || '').toLowerCase() === selectedDeptFilter.toLowerCase()
+
+    return matchesSearch && matchesDept
   })
+
+  // Agrupamento por departamento ordenado
+  const groupedPositions = React.useMemo(() => {
+    const groups: Record<string, RhJobPositionModel[]> = {}
+    filteredPositions.forEach((pos) => {
+      const dept = pos.departamento || 'Geral / Outros'
+      if (!groups[dept]) groups[dept] = []
+      groups[dept].push(pos)
+    })
+    return groups
+  }, [filteredPositions])
 
   return (
     <div className="space-y-4">
-      {/* Topo com ações e pesquisa */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <Input
-            type="text"
-            placeholder="Buscar por título do cargo, CBO, departamento..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9 h-9 text-xs"
-          />
+      {/* Topo com ações, pesquisa e filtros por departamento */}
+      <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Input
+              type="text"
+              placeholder="Buscar por título do cargo, CBO, departamento..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9 h-9 text-xs"
+            />
+          </div>
+
+          {canManage && (
+            <Button
+              type="button"
+              onClick={handleOpenCreate}
+              size="sm"
+              className="h-9 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold shrink-0"
+            >
+              <Plus className="h-4 w-4 mr-1.5" />
+              Novo Cargo / Faixa Salarial
+            </Button>
+          )}
         </div>
 
-        {canManage && (
+        {/* Abas / Filtro rápido de departamentos */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+          <span className="text-xs font-semibold text-slate-500 mr-1">Filtrar por:</span>
           <Button
             type="button"
-            onClick={handleOpenCreate}
             size="sm"
-            className="h-9 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold shrink-0"
+            variant={selectedDeptFilter === 'todos' ? 'default' : 'outline'}
+            onClick={() => setSelectedDeptFilter('todos')}
+            className={`h-7 px-2.5 text-xs rounded-full ${
+              selectedDeptFilter === 'todos'
+                ? 'bg-teal-700 hover:bg-teal-800 text-white'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
           >
-            <Plus className="h-4 w-4 mr-1.5" />
-            Novo Cargo / Faixa Salarial
+            Todos ({positions.length})
           </Button>
-        )}
+          {departmentsList.map((dept) => {
+            const count = positions.filter((p) => p.departamento === dept).length
+            const isSelected = selectedDeptFilter.toLowerCase() === dept.toLowerCase()
+            return (
+              <Button
+                key={dept}
+                type="button"
+                size="sm"
+                variant={isSelected ? 'default' : 'outline'}
+                onClick={() => setSelectedDeptFilter(dept)}
+                className={`h-7 px-2.5 text-xs rounded-full ${
+                  isSelected
+                    ? 'bg-teal-700 hover:bg-teal-800 text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {dept} ({count})
+              </Button>
+            )
+          })}
+        </div>
       </div>
 
-      {/* Grid de Cargos */}
+      {/* Grid de Cargos agrupados por Departamento */}
       {loading ? (
         <div className="p-8 text-center text-xs text-slate-500 bg-white rounded-xl border border-slate-200">
           Carregando cargos e salários...
@@ -206,91 +272,109 @@ export function RhCargosSalariosTab({ canManage }: RhCargosSalariosTabProps) {
       ) : filteredPositions.length === 0 ? (
         <div className="p-12 text-center bg-white rounded-xl border border-slate-200 space-y-2">
           <Briefcase className="h-10 w-10 text-slate-300 mx-auto" />
-          <h4 className="text-sm font-semibold text-slate-700">Nenhum cargo cadastrado</h4>
+          <h4 className="text-sm font-semibold text-slate-700">Nenhum cargo encontrado</h4>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
             Cadastre os cargos, requisitos de contratação e faixas salariais para orientar novas
             admissões e promoções.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredPositions.map((pos) => (
-            <div
-              key={pos.id}
-              className="p-4 rounded-xl border border-slate-200 bg-white shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between space-y-3"
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800">
-                      {pos.departamento || 'Geral'}
-                    </span>
-                    <h4 className="font-bold text-slate-900 text-sm mt-0.5">{pos.titulo}</h4>
-                    <div className="flex items-center gap-1.5 mt-1">
-                      {pos.nivel && (
-                        <Badge variant="outline" className="text-[10px] bg-slate-50">
-                          {pos.nivel}
-                        </Badge>
-                      )}
-                      {pos.cbo && (
-                        <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1 py-0.2 rounded border border-slate-200">
-                          CBO: {pos.cbo}
+        <div className="space-y-6">
+          {Object.entries(groupedPositions).map(([deptName, deptPositions]) => (
+            <div key={deptName} className="space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-teal-600" />
+                  <h3 className="font-bold text-sm text-slate-900">{deptName}</h3>
+                  <Badge variant="outline" className="text-[10px] text-teal-800 bg-teal-50/50">
+                    {deptPositions.length} cargo(s)
+                  </Badge>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {deptPositions.map((pos) => (
+                  <div
+                    key={pos.id}
+                    className="p-4 rounded-xl border border-slate-200 bg-white shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between space-y-3"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800">
+                            {pos.departamento || 'Geral'}
+                          </span>
+                          <h4 className="font-bold text-slate-900 text-sm mt-0.5">{pos.titulo}</h4>
+                          <div className="flex items-center gap-1.5 mt-1">
+                            {pos.nivel && (
+                              <Badge variant="outline" className="text-[10px] bg-slate-50">
+                                {pos.nivel}
+                              </Badge>
+                            )}
+                            {pos.cbo && (
+                              <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1 py-0.2 rounded border border-slate-200">
+                                CBO: {pos.cbo}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {canManage && (
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleOpenEdit(pos)}
+                              className="h-7 w-7 p-0 text-slate-400 hover:text-teal-700"
+                              title="Editar cargo"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDeletePosition(pos.id)}
+                              className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                              title="Excluir cargo"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Faixa Salarial */}
+                      <div className="p-2.5 rounded-lg bg-teal-50/60 border border-teal-100 text-xs flex items-center justify-between">
+                        <span className="text-teal-900 font-semibold flex items-center gap-1">
+                          <DollarSign className="h-3.5 w-3.5 text-teal-700" />
+                          Faixa Salarial:
                         </span>
+                        <span className="font-mono font-bold text-teal-950">
+                          {pos.salario_piso ? formatCurrency(pos.salario_piso) : 'R$ —'} a{' '}
+                          {pos.salario_teto ? formatCurrency(pos.salario_teto) : 'R$ —'}
+                        </span>
+                      </div>
+
+                      {pos.descricao_perfil && (
+                        <div className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                          <span className="font-semibold text-slate-700 block mb-0.5">
+                            Descrição:
+                          </span>
+                          {pos.descricao_perfil}
+                        </div>
+                      )}
+
+                      {pos.requisitos_qualificacao && (
+                        <div className="text-[11px] text-slate-600">
+                          <span className="text-slate-400 font-normal">Requisitos: </span>
+                          <span>{pos.requisitos_qualificacao}</span>
+                        </div>
                       )}
                     </div>
                   </div>
-
-                  {canManage && (
-                    <div className="flex items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleOpenEdit(pos)}
-                        className="h-7 w-7 p-0 text-slate-400 hover:text-teal-700"
-                        title="Editar cargo"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDeletePosition(pos.id)}
-                        className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
-                        title="Excluir cargo"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Faixa Salarial */}
-                <div className="p-2.5 rounded-lg bg-teal-50/60 border border-teal-100 text-xs flex items-center justify-between">
-                  <span className="text-teal-900 font-semibold flex items-center gap-1">
-                    <DollarSign className="h-3.5 w-3.5 text-teal-700" />
-                    Faixa Salarial:
-                  </span>
-                  <span className="font-mono font-bold text-teal-950">
-                    {pos.salario_piso ? formatCurrency(pos.salario_piso) : 'R$ —'} a{' '}
-                    {pos.salario_teto ? formatCurrency(pos.salario_teto) : 'R$ —'}
-                  </span>
-                </div>
-
-                {pos.descricao_perfil && (
-                  <div className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                    <span className="font-semibold text-slate-700 block mb-0.5">Descrição:</span>
-                    {pos.descricao_perfil}
-                  </div>
-                )}
-
-                {pos.requisitos_qualificacao && (
-                  <div className="text-[11px] text-slate-600">
-                    <span className="text-slate-400 font-normal">Requisitos: </span>
-                    <span>{pos.requisitos_qualificacao}</span>
-                  </div>
-                )}
+                ))}
               </div>
             </div>
           ))}
