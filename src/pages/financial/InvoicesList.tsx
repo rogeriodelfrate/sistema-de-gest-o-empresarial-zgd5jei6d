@@ -139,7 +139,9 @@ export default function InvoicesList() {
           .map((r) => r.trim())
           .filter(Boolean)
         for (const ref of refs) {
-          pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/consultar`)
+          pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/consultar`, {
+            method: 'GET',
+          })
             .then((r) => {
               if (r && r.ok) {
                 const isAuto =
