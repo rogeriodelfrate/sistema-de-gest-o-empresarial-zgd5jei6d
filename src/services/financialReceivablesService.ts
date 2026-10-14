@@ -309,12 +309,121 @@ export async function generateReceivablesForProposal(
   let createdCount = 0
   const totalInstallments = installments.length
 
+  if (isMisto) {
+    // PROPOSTA MISTA (PRODUTOS + SERVIÇOS):
+    // Gerar DOIS blocos independentes de recebíveis:
+    // Bloco 1: "Recebimento NF-e Materiais" (desdobrada_produto, tipo='produto') sobre valor_produtos
+    // Bloco 2: "Recebimento NFS-e Serviços" (desdobrada_servico, tipo='servico') sobre valor_servicos
+    // Proporção de cada bloco para que a soma = total da fatura
+    const ratioProd =
+      totalValue > 0 ? orcProdutosTotal / (orcProdutosTotal + orcServicosTotal) : 0.5
+    const ratioServ = 1 - ratioProd
+
+    let accProd = 0
+    let accServ = 0
+
+    for (let idx = 0; idx < totalInstallments; idx++) {
+      const item = installments[idx]
+      const isLast = idx === totalInstallments - 1
+
+      const valProd = isLast
+        ? Math.round((orcProdutosTotal - accProd) * 100) / 100
+        : Math.round(item.value * ratioProd * 100) / 100
+      accProd += valProd
+
+      const valServ = isLast
+        ? Math.round((orcServicosTotal - accServ) * 100) / 100
+        : Math.round(item.value * ratioServ * 100) / 100
+      accServ += valServ
+
+      // 3.1 Bloco NF-e Materiais
+      if (valProd > 0) {
+        const seqProd = await getNextSequence('invoices', 'REC')
+        const obsProd =
+          `Recebimento NF-e Materiais — Proposta ${proposal.numero} — ${item.label} (${idx + 1}/${totalInstallments}). ${
+            proposal.descricao ? `Assunto: ${proposal.descricao}` : ''
+          }`.trim()
+
+        await pb.collection('invoices').create({
+          numero: seqProd,
+          cliente: proposal.cliente,
+          tipo: 'produto',
+          data_emissao: acceptanceDate.toISOString().slice(0, 10),
+          data_vencimento: item.dueDate,
+          status: 'Emitida',
+          valor: valProd,
+          custo_total: 0,
+          margem: 100,
+          provedor: 'manual',
+          link_proposta: proposal.id,
+          link_orcamento: proposal.orcamento_origem || null,
+          observacoes: obsProd,
+          nota_divisao: 'desdobrada_produto',
+          valor_produtos: valProd,
+          historico_status: [
+            {
+              data: new Date().toISOString(),
+              status_anterior: '',
+              novo_status: 'Emitida',
+              motivo: `Programação Recebimento NF-e Materiais — Proposta ${proposal.numero} (${item.label})`,
+            },
+          ],
+        })
+        createdCount++
+      }
+
+      // 3.2 Bloco NFS-e Serviços
+      if (valServ > 0) {
+        const seqServ = await getNextSequence('invoices', 'REC')
+        const obsServ =
+          `Recebimento NFS-e Serviços — Proposta ${proposal.numero} — ${item.label} (${idx + 1}/${totalInstallments}). ${
+            proposal.descricao ? `Assunto: ${proposal.descricao}` : ''
+          }`.trim()
+
+        await pb.collection('invoices').create({
+          numero: seqServ,
+          cliente: proposal.cliente,
+          tipo: 'servico',
+          data_emissao: acceptanceDate.toISOString().slice(0, 10),
+          data_vencimento: item.dueDate,
+          status: 'Emitida',
+          valor: valServ,
+          custo_total: 0,
+          margem: 100,
+          provedor: 'manual',
+          link_proposta: proposal.id,
+          link_orcamento: proposal.orcamento_origem || null,
+          observacoes: obsServ,
+          nota_divisao: 'desdobrada_servico',
+          valor_servicos: valServ,
+          historico_status: [
+            {
+              data: new Date().toISOString(),
+              status_anterior: '',
+              novo_status: 'Emitida',
+              motivo: `Programação Recebimento NFS-e Serviços — Proposta ${proposal.numero} (${item.label})`,
+            },
+          ],
+        })
+        createdCount++
+      }
+    }
+
+    return {
+      generated: true,
+      count: createdCount,
+      total: totalValue,
+      message: `Financeiro gerado com separação fiscal: ${createdCount} parcelas criadas (NF-e Materiais R$ ${orcProdutosTotal.toFixed(2)} e NFS-e Serviços R$ ${orcServicosTotal.toFixed(2)}).`,
+    }
+  }
+
+  // FLUXO UNIFICADO (apenas produtos OU apenas serviços)
   for (let idx = 0; idx < totalInstallments; idx++) {
     const item = installments[idx]
     const seq = await getNextSequence('invoices', 'REC')
     const obs = `Proposta ${proposal.numero} — ${item.label} (${idx + 1}/${totalInstallments}). ${
       proposal.descricao ? `Assunto: ${proposal.descricao}` : ''
-    }${isMisto ? ' [Itens mistos: produto e serviço]' : ''}`.trim()
+    }`.trim()
 
     await pb.collection('invoices').create({
       numero: seq,
@@ -330,7 +439,7 @@ export async function generateReceivablesForProposal(
       link_proposta: proposal.id,
       link_orcamento: proposal.orcamento_origem || null,
       observacoes: obs,
-      nota_divisao: isMisto ? 'mae' : 'unica',
+      nota_divisao: 'unica',
       valor_produtos: orcProdutosTotal > 0 ? orcProdutosTotal : undefined,
       valor_servicos: orcServicosTotal > 0 ? orcServicosTotal : undefined,
       historico_status: [
@@ -338,9 +447,7 @@ export async function generateReceivablesForProposal(
           data: new Date().toISOString(),
           status_anterior: '',
           novo_status: 'Emitida',
-          motivo: `Gerada automaticamente na aceitação da Proposta ${proposal.numero} (${item.label})${
-            isMisto ? ' — Contém itens de produto e serviço' : ''
-          }`,
+          motivo: `Gerada automaticamente na aceitação da Proposta ${proposal.numero} (${item.label})`,
         },
       ],
     })

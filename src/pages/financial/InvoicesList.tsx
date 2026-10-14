@@ -582,7 +582,24 @@ export default function InvoicesList() {
                 {filtered.map((inv) => (
                   <tr key={inv.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
-                      {inv.numero}
+                      <div className="flex flex-col gap-1 items-start">
+                        <span>{inv.numero}</span>
+                        {inv.nota_divisao === 'desdobrada_produto' && (
+                          <Badge className="bg-amber-100 text-amber-800 text-[10px] font-semibold border border-amber-300">
+                            NF-e Materiais
+                          </Badge>
+                        )}
+                        {inv.nota_divisao === 'desdobrada_servico' && (
+                          <Badge className="bg-blue-100 text-blue-800 text-[10px] font-semibold border border-blue-300">
+                            NFS-e Serviços
+                          </Badge>
+                        )}
+                        {inv.nota_divisao === 'mae' && (
+                          <Badge className="bg-purple-100 text-purple-800 text-[10px] font-semibold border border-purple-300">
+                            Fatura Mista (Bipartida)
+                          </Badge>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3.5 font-medium text-slate-800">
                       {inv.expand?.cliente?.nome_razao || '-'}
@@ -594,7 +611,18 @@ export default function InvoicesList() {
                       </div>
                     </td>
                     <td className="px-4 py-3.5 text-right font-bold text-slate-900 font-mono">
-                      {formatCurrency(inv.valor)}
+                      <div>{formatCurrency(inv.valor)}</div>
+                      {inv.nota_divisao === 'mae' &&
+                        Boolean(inv.valor_produtos && inv.valor_servicos) && (
+                          <div className="text-[10px] font-normal text-slate-500 mt-0.5 space-y-0.5">
+                            <div className="text-amber-700">
+                              Mat: {formatCurrency(inv.valor_produtos || 0)}
+                            </div>
+                            <div className="text-blue-700">
+                              Serv: {formatCurrency(inv.valor_servicos || 0)}
+                            </div>
+                          </div>
+                        )}
                     </td>
                     <td className="px-4 py-3.5 text-center">
                       <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">

@@ -41,6 +41,7 @@ import {
   FileEdit,
   Download,
   AlertTriangle,
+  FileSpreadsheet,
 } from 'lucide-react'
 import {
   Dialog,
@@ -259,7 +260,11 @@ export default function InvoiceForm() {
         importedItems = qItems.map((qi) => {
           const matchedProd =
             qi.expand?.produto || (qi.produto ? prodMap.get(qi.produto) : undefined)
-          const isServico = qi.tipo_item === 'servico' || matchedProd?.tipo === 'servico'
+          const matchedTipo = String(matchedProd?.tipo ?? '')
+            .toLowerCase()
+            .trim()
+          const isServico =
+            qi.tipo_item === 'servico' || matchedTipo === 'serviço' || matchedTipo === 'servico'
           if (isServico) hasSrv = true
           else hasProd = true
 
@@ -364,7 +369,11 @@ export default function InvoiceForm() {
 
       soItems.forEach((si) => {
         const matchedProd = si.expand?.produto || (si.produto ? prodMap.get(si.produto) : undefined)
-        const isServico = si.tipo_item === 'servico' || matchedProd?.tipo === 'servico'
+        const matchedTipo = String(matchedProd?.tipo ?? '')
+          .toLowerCase()
+          .trim()
+        const isServico =
+          si.tipo_item === 'servico' || matchedTipo === 'serviço' || matchedTipo === 'servico'
         if (isServico) hasSrv = true
         else hasProd = true
 
@@ -666,8 +675,13 @@ export default function InvoiceForm() {
       let calcValorServicos = 0
       for (const it of items) {
         const prod = it.produtoId ? products.find((p) => p.id === it.produtoId) : undefined
+        const prodTipo = String(prod?.tipo ?? '')
+          .toLowerCase()
+          .trim()
         const isSrv =
-          prod?.tipo === 'servico' || (!it.ncm && Boolean(it.codigo_municipal || it.lc116))
+          prodTipo === 'serviço' ||
+          prodTipo === 'servico' ||
+          (!it.ncm && Boolean(it.codigo_municipal || it.lc116))
         if (isSrv) calcValorServicos += it.subtotal
         else calcValorProdutos += it.subtotal
       }
@@ -725,6 +739,83 @@ export default function InvoiceForm() {
           aliquota_icms: it.aliquota_icms !== undefined ? Number(it.aliquota_icms) : null,
           aliquota_ipi: it.aliquota_ipi !== undefined ? Number(it.aliquota_ipi) : null,
         })
+      }
+
+      // Se for fatura mista (produtos E serviços) com nota_divisao='mae',
+      // criar/sincronizar os dois blocos de contas a receber filhos vinculados à fatura pai
+      if (isMista && invoiceId) {
+        try {
+          const existingChildren = await pb.collection('invoices').getList(1, 20, {
+            filter: `fatura_pai = "${invoiceId}"`,
+          })
+
+          if (existingChildren.totalItems === 0) {
+            const seqPrd = `${numero.trim()}-PRD`
+            const seqSrv = `${numero.trim()}-SRV`
+
+            // Filho 1: NF-e Materiais
+            await pb.collection('invoices').create({
+              numero: seqPrd,
+              cliente: sanitizeRelation(cliente),
+              tipo: 'produto',
+              data_emissao: sanitizeDate(dataEmissao),
+              data_vencimento: sanitizeDate(dataVencimento),
+              status: status === 'Rascunho' ? 'Rascunho' : 'Emitida',
+              valor: calcValorProdutos,
+              custo_total: 0,
+              margem: 100,
+              provedor: 'manual',
+              link_proposta:
+                origemTipo === 'proposta' && selectedPropostaId ? selectedPropostaId : null,
+              link_os: origemTipo === 'os' && selectedOsId ? selectedOsId : null,
+              link_orcamento: linkOrcamento || null,
+              fatura_pai: invoiceId,
+              nota_divisao: 'desdobrada_produto',
+              valor_produtos: calcValorProdutos,
+              observacoes: `Recebimento NF-e Materiais — Desdobramento da fatura mãe ${numero.trim()}`,
+              historico_status: [
+                {
+                  data: new Date().toISOString(),
+                  status_anterior: '',
+                  novo_status: status === 'Rascunho' ? 'Rascunho' : 'Emitida',
+                  motivo: `Criada automaticamente a partir da fatura mãe ${numero.trim()} (NF-e Materiais)`,
+                },
+              ],
+            })
+
+            // Filho 2: NFS-e Serviços
+            await pb.collection('invoices').create({
+              numero: seqSrv,
+              cliente: sanitizeRelation(cliente),
+              tipo: 'servico',
+              data_emissao: sanitizeDate(dataEmissao),
+              data_vencimento: sanitizeDate(dataVencimento),
+              status: status === 'Rascunho' ? 'Rascunho' : 'Emitida',
+              valor: calcValorServicos,
+              custo_total: 0,
+              margem: 100,
+              provedor: 'manual',
+              link_proposta:
+                origemTipo === 'proposta' && selectedPropostaId ? selectedPropostaId : null,
+              link_os: origemTipo === 'os' && selectedOsId ? selectedOsId : null,
+              link_orcamento: linkOrcamento || null,
+              fatura_pai: invoiceId,
+              nota_divisao: 'desdobrada_servico',
+              valor_servicos: calcValorServicos,
+              observacoes: `Recebimento NFS-e Serviços — Desdobramento da fatura mãe ${numero.trim()}`,
+              historico_status: [
+                {
+                  data: new Date().toISOString(),
+                  status_anterior: '',
+                  novo_status: status === 'Rascunho' ? 'Rascunho' : 'Emitida',
+                  motivo: `Criada automaticamente a partir da fatura mãe ${numero.trim()} (NFS-e Serviços)`,
+                },
+              ],
+            })
+          }
+        } catch (childErr) {
+          console.warn('Não foi possível gerar filhos da fatura mista:', childErr)
+        }
       }
 
       toast({ title: 'Fatura salva com sucesso!' })
