@@ -23,6 +23,65 @@ export async function listDepartments(): Promise<DepartmentModel[]> {
   }
 }
 
+/**
+ * Nomes oficiais da estrutura vigente (4 departamentos ativos):
+ * - Departamento Administrativo (ADM)
+ * - Departamento Técnico (TEC)
+ * - Departamento Operacional (OPER)
+ * - Departamento Comercial (COM)
+ *
+ * Departamentos anteriores ("Administrativo / Financeiro", "Diretoria / Gestão", etc.)
+ * são dados legados mantidos no banco para auditoria.
+ */
+export const OFFICIAL_DEPARTMENT_NAMES = [
+  'Departamento Administrativo',
+  'Departamento Técnico',
+  'Departamento Operacional',
+  'Departamento Comercial',
+] as const
+
+export function isOfficialDepartment(dept: DepartmentModel | { nome?: string }): boolean {
+  const nome = (dept?.nome || '').trim().toLowerCase()
+  return OFFICIAL_DEPARTMENT_NAMES.some((oficial) => oficial.toLowerCase() === nome)
+}
+
+/**
+ * Retorna os departamentos para alocação de colaboradores, priorizando a estrutura
+ * atual de 4 departamentos oficiais ativos (ordenados por nome).
+ * Caso existam departamentos legados cadastrados, eles são rotulados/separados.
+ */
+export async function listActiveAllocationDepartments(): Promise<{
+  active: DepartmentModel[]
+  all: DepartmentModel[]
+  legacy: DepartmentModel[]
+}> {
+  const all = await listDepartments()
+  const active: DepartmentModel[] = []
+  const legacy: DepartmentModel[] = []
+
+  all.forEach((d) => {
+    if (d.ativo !== false && isOfficialDepartment(d)) {
+      active.push(d)
+    } else {
+      legacy.push(d)
+    }
+  })
+
+  // Se por algum motivo nenhum bateu o nome oficial, cai para os que estão marcados ativo !== false
+  if (active.length === 0) {
+    return {
+      active: all.filter((d) => d.ativo !== false),
+      all,
+      legacy: all.filter((d) => d.ativo === false),
+    }
+  }
+
+  active.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+  legacy.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+
+  return { active, all, legacy }
+}
+
 export async function saveDepartment(
   data: Partial<DepartmentModel> & { id?: string },
 ): Promise<DepartmentModel> {

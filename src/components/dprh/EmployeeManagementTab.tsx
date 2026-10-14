@@ -74,7 +74,9 @@ import {
   SancaoTipo,
   FeriasItem,
   EmployeeDocumentModel,
+  DepartmentModel,
 } from '@/types/erp'
+import { listActiveAllocationDepartments } from '@/services/dashboardDataService'
 import { formatCPFCNPJ, formatDate } from '@/lib/formatters'
 import { calculateCltVacation } from '@/lib/cltVacation'
 import { sortByNome } from '@/lib/sortUtils'
@@ -138,6 +140,11 @@ export function EmployeeManagementTab({
   const [employeeAtestados, setEmployeeAtestados] = useState<EmployeeAtestadoModel[]>([])
   const [courses, setCourses] = useState<EmployeeCourseModel[]>([])
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
+  const [departments, setDepartments] = useState<DepartmentModel[]>([])
+  const [allDepartments, setAllDepartments] = useState<DepartmentModel[]>([])
+  const [jobPositions, setJobPositions] = useState<
+    Array<{ id: string; titulo: string; departamento?: string }>
+  >([])
   const [loading, setLoading] = useState(true)
 
   // Filtros de listagem de colaboradores
@@ -145,6 +152,7 @@ export function EmployeeManagementTab({
   const [statusFilter, setStatusFilter] = useState<'Todos' | 'Ativo' | 'Férias' | 'Desligado'>(
     'Todos',
   )
+  const [departmentFilter, setDepartmentFilter] = useState<string>('all')
 
   // Modais de Cadastro / Edição
   const [empDialogOpen, setEmpDialogOpen] = useState(false)
@@ -204,6 +212,7 @@ export function EmployeeManagementTab({
   const [empForm, setEmpForm] = useState<{
     nome: string
     cargo: string
+    departamentoId: string
     cpf: string
     rg: string
     email: string
@@ -237,6 +246,7 @@ export function EmployeeManagementTab({
   }>({
     nome: '',
     cargo: '',
+    departamentoId: '',
     cpf: '',
     rg: '',
     email: '',
@@ -330,6 +340,26 @@ export function EmployeeManagementTab({
       ]
 
       const [eRes, uRes, itemsRes, atestRes, cRes, vRes] = await Promise.all(promises)
+
+      // Carregar departamentos ativos e legados + cargos de rh_job_positions
+      try {
+        const deptAllocation = await listActiveAllocationDepartments()
+        setDepartments(deptAllocation.active)
+        setAllDepartments(deptAllocation.all)
+      } catch (errDept) {
+        console.warn('Erro ao carregar departamentos:', errDept)
+      }
+
+      try {
+        const jobsRes = await pb
+          .collection('rh_job_positions')
+          .getFullList<{ id: string; titulo: string; departamento?: string }>({
+            sort: 'titulo',
+          })
+        setJobPositions(jobsRes)
+      } catch (errJobs) {
+        console.warn('Erro ao carregar rh_job_positions:', errJobs)
+      }
 
       setEmployees(sortByNome(eRes, (e) => e.nome))
       if (uRes && uRes.length > 0) {
@@ -426,6 +456,7 @@ export function EmployeeManagementTab({
       setEmpForm({
         nome: emp.nome || '',
         cargo: emp.cargo || '',
+        departamentoId: emp.departamento || '',
         cpf: emp.cpf || '',
         rg: emp.rg || '',
         email: emp.email || '',
@@ -468,6 +499,7 @@ export function EmployeeManagementTab({
       setEmpForm({
         nome: '',
         cargo: '',
+        departamentoId: '',
         cpf: '',
         rg: '',
         email: '',
@@ -557,6 +589,7 @@ export function EmployeeManagementTab({
       const payload: any = {
         nome: empForm.nome.trim(),
         cargo: empForm.cargo.trim(),
+        departamento: empForm.departamentoId || null,
         cpf: empForm.cpf.trim(),
         rg: empForm.rg.trim(),
         email: empForm.email.trim(),
@@ -809,20 +842,37 @@ export function EmployeeManagementTab({
     }
   }
 
+  // Mapa de departamentos por ID para consulta rápida e renderização de badge
+  const deptMap = useMemo(() => {
+    const map = new Map<string, DepartmentModel>()
+    allDepartments.forEach((d) => map.set(d.id, d))
+    departments.forEach((d) => map.set(d.id, d))
+    return map
+  }, [departments, allDepartments])
+
   // Filtragem da lista
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
       if (statusFilter !== 'Todos' && emp.status !== statusFilter) return false
+      if (departmentFilter !== 'all') {
+        if (departmentFilter === 'unallocated') {
+          if (emp.departamento) return false
+        } else if (emp.departamento !== departmentFilter) {
+          return false
+        }
+      }
       if (searchTerm.trim()) {
         const term = searchTerm.toLowerCase()
         const matchName = emp.nome?.toLowerCase().includes(term)
         const matchCargo = emp.cargo?.toLowerCase().includes(term)
         const matchCpf = emp.cpf?.includes(term)
-        return matchName || matchCargo || matchCpf
+        const deptName = emp.departamento ? deptMap.get(emp.departamento)?.nome?.toLowerCase() : ''
+        const matchDept = deptName ? deptName.includes(term) : false
+        return matchName || matchCargo || matchCpf || matchDept
       }
       return true
     })
-  }, [employees, statusFilter, searchTerm])
+  }, [employees, statusFilter, departmentFilter, searchTerm, deptMap])
 
   const statusCounts = useMemo(
     () => ({
@@ -999,10 +1049,40 @@ export function EmployeeManagementTab({
                 ))}
               </div>
 
+              {/* Filtro por Departamento */}
+              <div className="flex items-center gap-1">
+                <Building2 className="h-3.5 w-3.5 text-slate-400 ml-1" />
+                <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+                  <SelectTrigger className="h-8 text-xs bg-white border-slate-200 min-w-[170px]">
+                    <SelectValue placeholder="Filtrar por Departamento" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all" className="text-xs">
+                      Todos os Departamentos
+                    </SelectItem>
+                    <SelectItem value="unallocated" className="text-xs text-amber-700 font-medium">
+                      ⚠️ Sem departamento alocado
+                    </SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.id} value={d.id} className="text-xs">
+                        {d.nome} {d.codigo ? `(${d.codigo})` : ''}
+                      </SelectItem>
+                    ))}
+                    {allDepartments
+                      .filter((d) => !departments.some((act) => act.id === d.id))
+                      .map((d) => (
+                        <SelectItem key={d.id} value={d.id} className="text-xs text-slate-400">
+                          {d.nome} (Legado)
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
               <div className="relative flex-1 min-w-[200px]">
                 <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                 <Input
-                  placeholder="Buscar colaborador por nome, cargo, CPF..."
+                  placeholder="Buscar colaborador por nome, cargo, departamento, CPF..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="h-8 pl-8 text-xs bg-white"
@@ -1046,9 +1126,38 @@ export function EmployeeManagementTab({
                           <td className="px-4 py-3">
                             <div className="font-semibold text-slate-900 text-sm">{emp.nome}</div>
                             <div className="text-[11px] font-medium text-blue-900 mt-0.5">
-                              {emp.cargo}
+                              {emp.cargo || 'Cargo não informado'}
                             </div>
-                            <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
+                            <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-1 flex-wrap">
+                              {emp.departamento ? (
+                                (() => {
+                                  const d = deptMap.get(emp.departamento)
+                                  const isOficial = departments.some(
+                                    (act) => act.id === emp.departamento,
+                                  )
+                                  return (
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] font-semibold px-1.5 py-0 border"
+                                      style={{
+                                        backgroundColor: d?.cor ? `${d.cor}18` : '#f1f5f9',
+                                        borderColor: d?.cor ? `${d.cor}60` : '#cbd5e1',
+                                        color: d?.cor || '#1e293b',
+                                      }}
+                                    >
+                                      <Building2 className="h-2.5 w-2.5 mr-1" />
+                                      {d?.nome || 'Departamento'} {!isOficial && '(Legado)'}
+                                    </Badge>
+                                  )
+                                })()
+                              ) : (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] font-normal text-amber-700 bg-amber-50 border-amber-300 py-0"
+                                >
+                                  Sem departamento
+                                </Badge>
+                              )}
                               {emp.cpf && (
                                 <span className="font-mono">{formatCPFCNPJ(emp.cpf)}</span>
                               )}
@@ -1331,32 +1440,66 @@ export function EmployeeManagementTab({
                 />
               </div>
 
+              {/* Departamento com vínculo na relação departments */}
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Cargo / Função Atual *
+                <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Building2 className="h-3.5 w-3.5 text-blue-900" />
+                  Departamento *
                 </Label>
-                <Input
-                  value={empForm.cargo}
-                  onChange={(e) => setEmpForm({ ...empForm, cargo: e.target.value })}
-                  placeholder="Ex: Técnico de CFTV"
-                  required
-                  className="h-9 text-xs"
-                />
-                {editingEmp && editingEmp.cargo !== empForm.cargo && (
-                  <div className="p-2 bg-amber-50 rounded border border-amber-200 mt-1">
-                    <p className="text-[10px] text-amber-800 font-semibold">
-                      Mudança de cargo: "{editingEmp.cargo}" &rarr; "{empForm.cargo}"
-                    </p>
-                    <Input
-                      type="date"
-                      value={empForm.data_mudanca_cargo}
-                      onChange={(e) =>
-                        setEmpForm({ ...empForm, data_mudanca_cargo: e.target.value })
-                      }
-                      required
-                      className="h-7 text-xs bg-white border-amber-300 mt-1"
-                    />
-                  </div>
+                <Select
+                  value={empForm.departamentoId || 'none'}
+                  onValueChange={(val) =>
+                    setEmpForm((prev) => ({
+                      ...prev,
+                      departamentoId: val === 'none' ? '' : val,
+                    }))
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs font-medium">
+                    <SelectValue placeholder="Selecione o departamento" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none" className="text-xs text-slate-400">
+                      (Nenhum departamento alocado)
+                    </SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.id} value={d.id} className="text-xs font-medium">
+                        {d.nome} {d.codigo ? `(${d.codigo})` : ''}
+                      </SelectItem>
+                    ))}
+                    {/* Se o funcionário editado tiver um departamento legado, exibir com rótulo "(Legado)" */}
+                    {allDepartments
+                      .filter(
+                        (d) =>
+                          !departments.some((act) => act.id === d.id) &&
+                          (empForm.departamentoId === d.id || !d.ativo),
+                      )
+                      .map((d) => (
+                        <SelectItem
+                          key={d.id}
+                          value={d.id}
+                          className="text-xs text-slate-500 italic"
+                        >
+                          {d.nome} (Legado)
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+                {empForm.departamentoId ? (
+                  (() => {
+                    const selectedDept = deptMap.get(empForm.departamentoId)
+                    return selectedDept ? (
+                      <p className="text-[11px] text-slate-500">
+                        Alocado em: <strong>{selectedDept.nome}</strong>
+                        {selectedDept.codigo && ` • Código: ${selectedDept.codigo}`}
+                      </p>
+                    ) : null
+                  })()
+                ) : (
+                  <p className="text-[10px] text-amber-700 font-medium">
+                    ⚠️ Selecione um dos 4 departamentos da empresa para organizar relatórios e
+                    dashboards.
+                  </p>
                 )}
               </div>
 
@@ -1377,6 +1520,74 @@ export function EmployeeManagementTab({
                     <SelectItem value="Desligado">Desligado</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <Label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                  <span>Cargo / Função Atual *</span>
+                  {empForm.departamentoId && (
+                    <span className="text-[10px] text-blue-900 font-normal">
+                      Sugestões do departamento disponíveis
+                    </span>
+                  )}
+                </Label>
+                <Input
+                  list="cargos-sugestoes-dprh"
+                  value={empForm.cargo}
+                  onChange={(e) => setEmpForm({ ...empForm, cargo: e.target.value })}
+                  placeholder="Ex: Técnico de CFTV, Assistente Administrativo..."
+                  required
+                  className="h-9 text-xs"
+                />
+                <datalist id="cargos-sugestoes-dprh">
+                  {(() => {
+                    const selectedDept = deptMap.get(empForm.departamentoId)
+                    const deptNome = (selectedDept?.nome || '').toLowerCase()
+                    const deptCode = (selectedDept?.codigo || '').toLowerCase()
+
+                    // Filtrar cargos sugeridos vinculados ao departamento selecionado (ou todos se nada filtrado)
+                    const matched = jobPositions.filter((pos) => {
+                      if (!deptNome) return true
+                      const posDept = (pos.departamento || '').toLowerCase()
+                      if (!posDept) return true
+                      return (
+                        posDept.includes(deptNome) ||
+                        deptNome.includes(posDept) ||
+                        (deptCode && posDept.includes(deptCode)) ||
+                        (deptNome.includes('administrativo') && posDept.includes('adm')) ||
+                        (deptNome.includes('técnico') &&
+                          (posDept.includes('téc') || posDept.includes('tec'))) ||
+                        (deptNome.includes('operacional') &&
+                          (posDept.includes('oper') || posDept.includes('op'))) ||
+                        (deptNome.includes('comercial') &&
+                          (posDept.includes('com') || posDept.includes('vend')))
+                      )
+                    })
+
+                    const suggestions = matched.length > 0 ? matched : jobPositions
+                    return suggestions.map((j) => (
+                      <option key={j.id} value={j.titulo}>
+                        {j.departamento ? `${j.titulo} (${j.departamento})` : j.titulo}
+                      </option>
+                    ))
+                  })()}
+                </datalist>
+                {editingEmp && editingEmp.cargo !== empForm.cargo && (
+                  <div className="p-2 bg-amber-50 rounded border border-amber-200 mt-1">
+                    <p className="text-[10px] text-amber-800 font-semibold">
+                      Mudança de cargo: "{editingEmp.cargo}" &rarr; "{empForm.cargo}"
+                    </p>
+                    <Input
+                      type="date"
+                      value={empForm.data_mudanca_cargo}
+                      onChange={(e) =>
+                        setEmpForm({ ...empForm, data_mudanca_cargo: e.target.value })
+                      }
+                      required
+                      className="h-7 text-xs bg-white border-amber-300 mt-1"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1994,6 +2205,49 @@ export function EmployeeManagementTab({
 
           {selectedEmpForDetails && (
             <div className="space-y-4 pt-2 text-xs">
+              {/* Resumo do Colaborador: Cargo e Departamento */}
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-slate-400 text-[10px] uppercase font-bold block">
+                    Cargo Atual
+                  </span>
+                  <span className="font-semibold text-slate-900 text-sm">
+                    {selectedEmpForDetails.cargo || 'Não informado'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 text-[10px] uppercase font-bold block">
+                    Departamento Alocado
+                  </span>
+                  {selectedEmpForDetails.departamento ? (
+                    (() => {
+                      const d = deptMap.get(selectedEmpForDetails.departamento)
+                      return (
+                        <Badge
+                          variant="outline"
+                          className="text-xs font-semibold px-2 py-0.5 border"
+                          style={{
+                            backgroundColor: d?.cor ? `${d.cor}18` : '#f1f5f9',
+                            borderColor: d?.cor ? `${d.cor}60` : '#cbd5e1',
+                            color: d?.cor || '#1e293b',
+                          }}
+                        >
+                          <Building2 className="h-3 w-3 mr-1" />
+                          {d?.nome || 'Departamento'}
+                        </Badge>
+                      )
+                    })()
+                  ) : (
+                    <Badge
+                      variant="outline"
+                      className="text-xs text-amber-700 bg-amber-50 border-amber-300"
+                    >
+                      Não alocado
+                    </Badge>
+                  )}
+                </div>
+              </div>
+
               {/* Histórico de Cargos */}
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
                 <span className="font-bold text-slate-900 block">
