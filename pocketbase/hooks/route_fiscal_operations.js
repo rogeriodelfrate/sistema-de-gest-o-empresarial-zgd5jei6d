@@ -32,7 +32,7 @@ routerAdd(
         })
       }
 
-      // 1. Localizar fatura
+      // 1. Localizar fatura (suporta match exato, busca por id, por número ou por substring no par bipartido 'PRD;SRV')
       let invoice = null
       try {
         invoice = $app.findFirstRecordByData('invoices', 'numero_provedor', numProvedorParam)
@@ -42,7 +42,20 @@ routerAdd(
         } catch (_) {
           try {
             invoice = $app.findFirstRecordByData('invoices', 'numero', numProvedorParam)
-          } catch (_) {}
+          } catch (_) {
+            try {
+              const matchedInvs = $app.findRecordsByFilter(
+                'invoices',
+                "numero_provedor ~ '" + numProvedorParam + "'",
+                '-created',
+                1,
+                0,
+              )
+              if (matchedInvs.length > 0) {
+                invoice = matchedInvs[0]
+              }
+            } catch (_) {}
+          }
         }
       }
 
@@ -55,8 +68,14 @@ routerAdd(
       }
 
       const invoiceNumProvedor = invoice.getString('numero_provedor') || numProvedorParam
+      // Detectar se está cancelando apenas uma ref específica
+      const isIndividualPart =
+        numProvedorParam.includes('_PRD_') || numProvedorParam.includes('_SRV_')
+      const targetCancelRef = isIndividualPart ? numProvedorParam : invoiceNumProvedor
       const isServico =
-        invoice.getString('tipo') === 'servico' || invoiceNumProvedor.indexOf('NFS') >= 0
+        targetCancelRef.indexOf('_SRV_') >= 0 ||
+        targetCancelRef.indexOf('NFS') >= 0 ||
+        (invoice.getString('tipo') === 'servico' && targetCancelRef.indexOf('_PRD_') < 0)
 
       // 2. Carregar configurações fiscais
       let fs = null
@@ -109,8 +128,8 @@ routerAdd(
       // NF-e: DELETE /v2/nfe/{ref} com body { justificativa }
       // NFS-e: DELETE /v2/nfse/{ref} com body { justificativa }
       const endpoint = isServico
-        ? '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor)
-        : '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor)
+        ? '/v2/nfse/' + encodeURIComponent(targetCancelRef)
+        : '/v2/nfe/' + encodeURIComponent(targetCancelRef)
 
       const cancelPayload = { justificativa: justificativa }
 
@@ -190,30 +209,51 @@ routerAdd(
       const userNome = e.auth
         ? e.auth.getString('name') || e.auth.getString('email')
         : 'Cancelamento Fiscal'
+
+      const isBipartida =
+        invoice.getString('nota_divisao') === 'mae' ||
+        (invoice.getString('numero_provedor') || '').includes(';')
+
+      let finalInvoiceStatus = 'Cancelada'
+      let cancellationTypeNote = ''
+
+      if (isBipartida && isIndividualPart) {
+        // Se cancelou só uma parte, a outra parte continua ativa! Mantém a fatura como 'Emitida'
+        finalInvoiceStatus = 'Emitida'
+        cancellationTypeNote = `Cancelamento INDIVIDUAL de ${isServico ? 'NFS-e de Serviços' : 'NF-e de Materiais'} (ref ${targetCancelRef}). A outra nota do par permanece ATIVA.`
+      } else {
+        cancellationTypeNote = `Cancelamento da nota fiscal ref ${targetCancelRef}.`
+      }
+
       existingHistory.unshift({
         data: new Date().toISOString(),
         usuario: e.auth ? e.auth.id : 'sistema',
         usuario_nome: userNome,
         status_anterior: invoice.getString('status') || 'Emitida',
-        novo_status: 'Cancelada',
-        motivo: `Cancelamento de nota fiscal solicitado via Focus NFe (${ambiente}). Motivo SEFAZ/Prefeitura: "${justificativa}". Retorno: ${respData?.status || 'cancelado'}.`,
+        novo_status: finalInvoiceStatus,
+        motivo: `${cancellationTypeNote} Via Focus NFe (${ambiente}). Motivo SEFAZ/Prefeitura: "${justificativa}". Retorno: ${respData?.status || 'cancelado'}.`,
       })
 
-      invoice.set('status', 'Cancelada')
+      invoice.set('status', finalInvoiceStatus)
       invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
       invoice.set(
         'observacoes',
         (invoice.getString('observacoes') || '') +
-          ` | Nota CANCELADA em ${new Date().toISOString()} por ${userNome}. Motivo: ${justificativa}.`,
+          ` | [CANCELAMENTO ${targetCancelRef}] em ${new Date().toISOString()} por ${userNome}: ${justificativa}`,
       )
       $app.save(invoice)
 
       return e.json(200, {
         ok: true,
-        message: 'Nota fiscal cancelada com sucesso junto à SEFAZ/Prefeitura!',
+        message:
+          isBipartida && isIndividualPart
+            ? `Nota individual (${isServico ? 'NFS-e Serviços' : 'NF-e Materiais'}) cancelada com sucesso! A outra nota do par permanece ativa.`
+            : 'Nota fiscal cancelada com sucesso junto à SEFAZ/Prefeitura!',
         fatura_id: invoice.id,
         numero_fatura: invoice.getString('numero'),
-        status: 'Cancelada',
+        ref_cancelada: targetCancelRef,
+        is_individual: isBipartida && isIndividualPart,
+        status: finalInvoiceStatus,
         status_provedor: respData?.status || 'cancelado',
         detalhes: respData,
       })

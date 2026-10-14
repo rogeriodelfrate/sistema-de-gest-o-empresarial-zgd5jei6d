@@ -67,8 +67,25 @@ export default function InvoicesList() {
   // Operações Fiscais: Cancelamento e CC-e
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
   const [invoiceToCancel, setInvoiceToCancel] = useState<InvoiceModel | null>(null)
+  const [cancelTargetRef, setCancelTargetRef] = useState<string>('')
+  const [cancelTargetTipo, setCancelTargetTipo] = useState<'produto' | 'servico' | 'todas'>('todas')
   const [cancelReason, setCancelReason] = useState('')
   const [canceling, setCanceling] = useState(false)
+
+  // Cache/estado de consulta de notas filhas bipartidas
+  const [subNotesStatus, setSubNotesStatus] = useState<
+    Record<
+      string,
+      {
+        status?: string
+        status_sefaz?: string
+        mensagem_sefaz?: string
+        autorizada?: boolean
+        rejeitada?: boolean
+        cancelada?: boolean
+      }
+    >
+  >({})
 
   const [cceModalOpen, setCceModalOpen] = useState(false)
   const [invoiceForCce, setInvoiceForCce] = useState<InvoiceModel | null>(null)
@@ -111,6 +128,47 @@ export default function InvoicesList() {
       ])
       setInvoices(invRes)
       if (fsRes.length > 0) setFiscalSettings(fsRes[0])
+
+      // Consulta status em tempo real de cada metade das notas bipartidas
+      const splitInvs = invRes.filter(
+        (i) => i.nota_divisao === 'mae' || (i.numero_provedor && i.numero_provedor.includes(';')),
+      )
+      for (const sInv of splitInvs) {
+        const refs = (sInv.numero_provedor || '')
+          .split(';')
+          .map((r) => r.trim())
+          .filter(Boolean)
+        for (const ref of refs) {
+          pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/consultar`)
+            .then((r) => {
+              if (r && r.ok) {
+                const isAuto =
+                  r.status === 'autorizado' ||
+                  r.status_sefaz === '100' ||
+                  r.detalhes?.status === 'autorizado'
+                const isRejeit =
+                  r.status === 'erro_autorizacao' ||
+                  r.status === 'rejeitado' ||
+                  r.status === 'denegado' ||
+                  r.status_sefaz === 'erro_autorizacao'
+                const isCanc = r.status === 'cancelado' || r.detalhes?.status === 'cancelado'
+
+                setSubNotesStatus((prev) => ({
+                  ...prev,
+                  [ref]: {
+                    status: r.status,
+                    status_sefaz: r.status_sefaz,
+                    mensagem_sefaz: r.mensagem_sefaz || r.detalhes?.mensagem_sefaz,
+                    autorizada: isAuto,
+                    rejeitada: isRejeit,
+                    cancelada: isCanc,
+                  },
+                }))
+              }
+            })
+            .catch(() => {})
+        }
+      }
     } catch (err) {
       console.error(err)
       toast({ title: 'Erro ao carregar faturas', variant: 'destructive' })
@@ -123,7 +181,10 @@ export default function InvoicesList() {
     loadData()
   }, [])
 
-  const handleEmitInvoice = async (inv: InvoiceModel) => {
+  const handleEmitInvoice = async (
+    inv: InvoiceModel,
+    targetTipo?: 'produto' | 'servico' | 'ambos',
+  ) => {
     // Verificar se provedor está conectado
     if (!fiscalSettings || fiscalSettings.provedor === 'nenhum' || !fiscalSettings.conectado) {
       setWarningModalOpen(true)
@@ -134,7 +195,10 @@ export default function InvoicesList() {
     try {
       const res = await pb.send('/backend/v1/fiscal/emit', {
         method: 'POST',
-        body: { invoice_id: inv.id },
+        body: {
+          invoice_id: inv.id,
+          target_tipo: targetTipo || 'auto',
+        },
       })
 
       if (res.ok) {
@@ -174,15 +238,25 @@ export default function InvoicesList() {
     }
   }
 
-  const handleOpenCancelModal = (inv: InvoiceModel) => {
+  const handleOpenCancelModal = (
+    inv: InvoiceModel,
+    targetRef?: string,
+    tipo?: 'produto' | 'servico' | 'todas',
+  ) => {
     setInvoiceToCancel(inv)
+    setCancelTargetRef(targetRef || '')
+    setCancelTargetTipo(tipo || 'todas')
     setCancelReason('')
     setCancelModalOpen(true)
   }
 
   const handleConfirmCancel = async () => {
     if (!invoiceToCancel) return
-    const ident = invoiceToCancel.numero_provedor || invoiceToCancel.numero || invoiceToCancel.id
+    const ident =
+      cancelTargetRef ||
+      invoiceToCancel.numero_provedor ||
+      invoiceToCancel.numero ||
+      invoiceToCancel.id
     if (!cancelReason || cancelReason.trim().length < 15) {
       toast({
         title: 'Justificativa muito curta',
@@ -709,7 +783,7 @@ export default function InvoicesList() {
                       {/* GRUPO DE OPERAÇÕES FISCAIS: Notas Emitidas ou com número no provedor */}
                       {((inv.provedor && inv.provedor !== 'manual') || inv.numero_provedor) && (
                         <>
-                          {/* 1. Baixar DANFE / Recarregar PDF (Suporta notas divididas) */}
+                          {/* OPERAÇÕES FISCAIS BIPARTIDAS (Par de notas independentes: NF-e Materiais e NFS-e Serviços) */}
                           {(() => {
                             const backendBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(
                               /\/$/,
@@ -719,40 +793,171 @@ export default function InvoicesList() {
                               .split(';')
                               .map((r) => r.trim())
                               .filter(Boolean)
-                            const isMista = rawRefs.length > 1
+                            const isMista =
+                              rawRefs.length > 1 ||
+                              inv.nota_divisao === 'mae' ||
+                              rawRefs.some((r) => r.includes('_PRD_') || r.includes('_SRV_'))
 
-                            if (isMista) {
+                            if (isMista && rawRefs.length > 0) {
                               return (
-                                <span className="inline-flex flex-col gap-1 items-end">
+                                <div className="inline-flex flex-col gap-1.5 items-end bg-slate-50 p-1.5 rounded border border-slate-200 shadow-2xs text-[11px]">
                                   {rawRefs.map((r, rIndex) => {
                                     const isProd = r.includes('_PRD_')
+                                    const sInfo = subNotesStatus[r]
+                                    const isRejeitada =
+                                      sInfo?.rejeitada ||
+                                      sInfo?.status === 'erro_autorizacao' ||
+                                      sInfo?.status_sefaz === 'erro_autorizacao'
+                                    const isCancelada =
+                                      sInfo?.cancelada || sInfo?.status === 'cancelado'
+                                    const isAutorizada =
+                                      sInfo?.autorizada ||
+                                      (!isRejeitada &&
+                                        !isCancelada &&
+                                        sInfo?.status === 'autorizado')
+
                                     const danfeHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(r)}/danfe`
+                                    const xmlHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(r)}/xml`
+
                                     return (
-                                      <a
+                                      <div
                                         key={rIndex}
-                                        href={danfeHref}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className={`inline-flex items-center gap-1 h-6 px-1.5 text-[10px] font-semibold rounded border transition-colors shadow-2xs ${
+                                        className={`flex flex-wrap items-center gap-1 justify-end px-1.5 py-0.5 rounded border ${
                                           isProd
-                                            ? 'text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-300'
-                                            : 'text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-300'
+                                            ? 'bg-amber-50/70 border-amber-200'
+                                            : 'bg-blue-50/70 border-blue-200'
                                         }`}
-                                        title={
-                                          isProd
-                                            ? `DANFE NF-e Materiais (${r})`
-                                            : `DANFSe NFS-e Serviços (${r})`
-                                        }
                                       >
-                                        <ExternalLink className="h-2.5 w-2.5" />
-                                        <span>{isProd ? 'DANFE NF-e' : 'NFS-e Serv.'}</span>
-                                      </a>
+                                        <span
+                                          className={`font-semibold text-[10px] px-1 py-0.2 rounded ${
+                                            isProd
+                                              ? 'bg-amber-200 text-amber-900'
+                                              : 'bg-blue-200 text-blue-900'
+                                          }`}
+                                          title={r}
+                                        >
+                                          {isProd ? 'NF-e MATERIAIS' : 'NFS-e SERVIÇOS'}
+                                        </span>
+
+                                        {/* Status visual da parte */}
+                                        {isRejeitada ? (
+                                          <span
+                                            className="text-[10px] text-rose-700 bg-rose-100 font-bold px-1.5 py-0.5 rounded border border-rose-300"
+                                            title={
+                                              sInfo?.mensagem_sefaz || 'Nota rejeitada pela SEFAZ'
+                                            }
+                                          >
+                                            Rejeitada SEFAZ
+                                          </span>
+                                        ) : isCancelada ? (
+                                          <span className="text-[10px] text-slate-600 bg-slate-200 font-semibold px-1.5 py-0.5 rounded border border-slate-300">
+                                            Cancelada
+                                          </span>
+                                        ) : isAutorizada ? (
+                                          <span className="text-[10px] text-emerald-800 bg-emerald-100 font-semibold px-1.5 py-0.5 rounded border border-emerald-300 flex items-center gap-0.5">
+                                            <CheckCircle className="h-2.5 w-2.5 text-emerald-600" />
+                                            Autorizada
+                                          </span>
+                                        ) : (
+                                          <span className="text-[10px] text-slate-500 bg-white px-1 py-0.5 rounded border border-slate-200">
+                                            {sInfo?.status || 'Processando'}
+                                          </span>
+                                        )}
+
+                                        {/* Ações da parte: DANFE/PDF apenas se autorizada (não exibir DANFE para rejeitada) */}
+                                        {isAutorizada && (
+                                          <>
+                                            <a
+                                              href={danfeHref}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="inline-flex items-center gap-0.5 h-5 px-1.5 text-[10px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-300 transition-colors"
+                                              title={`Ver DANFE (${r})`}
+                                            >
+                                              <ExternalLink className="h-2.5 w-2.5" />
+                                              <span>{isProd ? 'DANFE' : 'PDF'}</span>
+                                            </a>
+                                            <a
+                                              href={xmlHref}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="inline-flex items-center gap-0.5 h-5 px-1 text-[10px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300"
+                                              title="Baixar XML"
+                                            >
+                                              <FileCode2 className="h-2.5 w-2.5" />
+                                            </a>
+                                          </>
+                                        )}
+
+                                        {/* Consultar parte individual */}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleConsultarSituacao(inv, r)}
+                                          disabled={consultingId === inv.id}
+                                          className="h-5 px-1 text-[10px] font-medium text-sky-800 bg-sky-50 hover:bg-sky-100 rounded border border-sky-300 flex items-center gap-0.5"
+                                          title="Consultar situação desta nota"
+                                        >
+                                          <RefreshCw
+                                            className={`h-2.5 w-2.5 ${consultingId === inv.id ? 'animate-spin' : ''}`}
+                                          />
+                                        </button>
+
+                                        {/* Reemitir somente esta metade (se rejeitada ou cancelada) */}
+                                        {(isRejeitada || isCancelada) &&
+                                          hasPermission('financeiro', 'editar') && (
+                                            <Button
+                                              size="sm"
+                                              variant="outline"
+                                              onClick={() =>
+                                                handleEmitInvoice(
+                                                  inv,
+                                                  isProd ? 'produto' : 'servico',
+                                                )
+                                              }
+                                              disabled={emittingId === inv.id}
+                                              className={`h-5 px-1.5 text-[10px] font-bold ${
+                                                isProd
+                                                  ? 'border-amber-400 text-amber-900 bg-amber-100 hover:bg-amber-200'
+                                                  : 'border-blue-400 text-blue-900 bg-blue-100 hover:bg-blue-200'
+                                              }`}
+                                              title={`Reemitir apenas ${isProd ? 'NF-e Materiais' : 'NFS-e Serviços'} com dados atualizados`}
+                                            >
+                                              {emittingId === inv.id ? (
+                                                <Loader2 className="h-2.5 w-2.5 animate-spin mr-1" />
+                                              ) : (
+                                                <RotateCcw className="h-2.5 w-2.5 mr-0.5" />
+                                              )}
+                                              Reemitir {isProd ? 'NF-e' : 'NFS-e'}
+                                            </Button>
+                                          )}
+
+                                        {/* Cancelar somente esta metade (se autorizada) */}
+                                        {isAutorizada &&
+                                          hasPermission('financeiro', 'alterar_status') && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handleOpenCancelModal(
+                                                  inv,
+                                                  r,
+                                                  isProd ? 'produto' : 'servico',
+                                                )
+                                              }
+                                              className="h-5 px-1.5 text-[10px] font-semibold text-rose-800 bg-rose-50 hover:bg-rose-100 rounded border border-rose-300 flex items-center gap-0.5"
+                                              title={`Cancelar apenas ${isProd ? 'NF-e Materiais' : 'NFS-e Serviços'}`}
+                                            >
+                                              <Ban className="h-2.5 w-2.5" />
+                                              Cancelar {isProd ? 'NF-e' : 'NFS-e'}
+                                            </button>
+                                          )}
+                                      </div>
                                     )
                                   })}
-                                </span>
+                                </div>
                               )
                             }
 
+                            // FLUXO NORMAL (NOTA ÚNICA NÃO BIPARTIDA)
                             const identRef = rawRefs[0] || inv.numero
                             const danfeProxyHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(identRef)}/danfe`
                             const hasPrefeituraUrl =
@@ -790,8 +995,14 @@ export default function InvoicesList() {
                             )
                           })()}
 
-                          {/* 2. Baixar XML da nota autorizada */}
+                          {/* 2. Baixar XML da nota autorizada (quando não for mista) */}
                           {(() => {
+                            const rawRefs = (inv.numero_provedor || inv.numero || '')
+                              .split(';')
+                              .map((r) => r.trim())
+                              .filter(Boolean)
+                            if (rawRefs.length > 1) return null
+
                             const backendBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(
                               /\/$/,
                               '',
@@ -814,20 +1025,22 @@ export default function InvoicesList() {
                             )
                           })()}
 
-                          {/* 3. Consultar Situação da Nota em Tempo Real */}
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleConsultarSituacao(inv)}
-                            disabled={consultingId === inv.id}
-                            className="h-7 px-2 text-xs border-sky-300 text-sky-800 bg-sky-50 hover:bg-sky-100"
-                            title="Consultar situação em tempo real na SEFAZ/Prefeitura via Focus NFe"
-                          >
-                            <RefreshCw
-                              className={`h-3 w-3 mr-1 ${consultingId === inv.id ? 'animate-spin text-sky-600' : 'text-sky-700'}`}
-                            />
-                            <span className="hidden xl:inline">Consultar</span>
-                          </Button>
+                          {/* 3. Consultar Situação da Nota em Tempo Real (quando não for mista) */}
+                          {!(inv.numero_provedor && inv.numero_provedor.includes(';')) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleConsultarSituacao(inv)}
+                              disabled={consultingId === inv.id}
+                              className="h-7 px-2 text-xs border-sky-300 text-sky-800 bg-sky-50 hover:bg-sky-100"
+                              title="Consultar situação em tempo real na SEFAZ/Prefeitura via Focus NFe"
+                            >
+                              <RefreshCw
+                                className={`h-3 w-3 mr-1 ${consultingId === inv.id ? 'animate-spin text-sky-600' : 'text-sky-700'}`}
+                              />
+                              <span className="hidden xl:inline">Consultar</span>
+                            </Button>
+                          )}
 
                           {/* 3.1 Botão de Ajuda / Reemissão Dividida (especialmente útil para faturas mistas como REC-002) */}
                           {inv.status !== 'Cancelada' &&
@@ -851,6 +1064,7 @@ export default function InvoicesList() {
 
                           {/* 4. Carta de Correção (CC-e) — Apenas NF-e de Produto (modelo 55) */}
                           {inv.status !== 'Cancelada' &&
+                            !(inv.numero_provedor && inv.numero_provedor.includes(';')) &&
                             (inv.tipo === 'produto' ? (
                               <Button
                                 size="sm"
@@ -875,8 +1089,9 @@ export default function InvoicesList() {
                               </Button>
                             ))}
 
-                          {/* 5. Cancelar Nota Fiscal (com modal de prazo legal e motivo) */}
+                          {/* 5. Cancelar Nota Fiscal Inteira (para notas normais) */}
                           {inv.status !== 'Cancelada' &&
+                            !(inv.numero_provedor && inv.numero_provedor.includes(';')) &&
                             hasPermission('financeiro', 'alterar_status') && (
                               <Button
                                 size="sm"
@@ -1134,17 +1349,26 @@ export default function InvoicesList() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-rose-700">
               <Ban className="h-5 w-5 text-rose-600" />
-              Cancelar Nota Fiscal {invoiceToCancel?.numero_provedor || invoiceToCancel?.numero}
+              Cancelar{' '}
+              {cancelTargetTipo === 'produto'
+                ? 'NF-e Materiais'
+                : cancelTargetTipo === 'servico'
+                  ? 'NFS-e Serviços'
+                  : 'Nota Fiscal'}{' '}
+              {cancelTargetRef || invoiceToCancel?.numero_provedor || invoiceToCancel?.numero}
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
-              Esta ação enviará o evento de cancelamento oficial para a SEFAZ / Prefeitura através
-              da Focus NFe e atualizará a fatura para "Cancelada".
+              {cancelTargetRef && cancelTargetRef.includes('_')
+                ? `Esta ação cancelará apenas a nota selecionada (${cancelTargetRef}) na Focus NFe/SEFAZ. A outra nota do par permanecerá válida.`
+                : 'Esta ação enviará o evento de cancelamento oficial para a SEFAZ / Prefeitura através da Focus NFe.'}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3 py-2 text-xs">
             {/* Aviso de Prazo Legal */}
-            {invoiceToCancel?.tipo === 'produto' ? (
+            {cancelTargetTipo === 'produto' ||
+            (!cancelTargetRef && invoiceToCancel?.tipo === 'produto') ||
+            (cancelTargetRef && cancelTargetRef.includes('_PRD_')) ? (
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-amber-900 space-y-1">
                 <span className="font-bold flex items-center gap-1.5">
                   <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />

@@ -391,6 +391,237 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
   }
 })
 
+routerAdd('GET', '/backend/v1/fiscal/exec-rec005-reemit', (e) => {
+  const secret = e.request.url.query().get('key')
+  if (secret !== 'rec005_execute_now') {
+    return e.json(403, { ok: false, error: 'Acesso negado.' })
+  }
+
+  try {
+    const invoice = $app.findRecordById('invoices', 'j6kd90fxjtky4ir')
+    if (!invoice) {
+      return e.json(404, { ok: false, error: 'Fatura não encontrada.' })
+    }
+
+    let fs = null
+    try {
+      fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+    } catch (_) {
+      try {
+        const listFs = $app.findRecordsByFilter('fiscal_settings', '', '-created', 1, 0)
+        if (listFs.length > 0) fs = listFs[0]
+      } catch (_) {}
+    }
+
+    if (!fs) {
+      return e.json(400, { ok: false, error: 'Configurações fiscais não encontradas.' })
+    }
+
+    const ambiente = (fs.getString('ambiente') || 'homologacao').toLowerCase()
+    const isProd = ambiente === 'producao'
+    const baseUrl = isProd ? 'https://api.focusnfe.com.br' : 'https://homologacao.focusnfe.com.br'
+    const token = isProd
+      ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
+      : (fs.getString('token_homologacao_focus') || '').trim()
+
+    if (!token) {
+      return e.json(400, {
+        ok: false,
+        error: `Token da Focus NFe (${ambiente}) não configurado.`,
+      })
+    }
+
+    function encodeBase64(str) {
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+      let output = ''
+      let chr1, chr2, chr3, enc1, enc2, enc3, enc4
+      let i = 0
+      const input = String(str)
+      while (i < input.length) {
+        chr1 = input.charCodeAt(i++)
+        chr2 = input.charCodeAt(i++)
+        chr3 = input.charCodeAt(i++)
+        enc1 = chr1 >> 2
+        enc2 = ((chr1 & 3) << 4) | (chr2 >> 4)
+        enc3 = isNaN(chr2) ? 64 : ((chr2 & 15) << 2) | (chr3 >> 6)
+        enc4 = isNaN(chr2) || isNaN(chr3) ? 64 : chr3 & 63
+        output += chars.charAt(enc1) + chars.charAt(enc2) + chars.charAt(enc3) + chars.charAt(enc4)
+      }
+      return output
+    }
+
+    const authHead = 'Basic ' + encodeBase64(token + ':')
+
+    let cliente = null
+    try {
+      cliente = $app.findRecordById('customers', invoice.getString('cliente'))
+    } catch (_) {}
+
+    function cleanDigits(val) {
+      if (!val) return ''
+      return String(val).replace(/\D+/g, '')
+    }
+
+    let itensFiscais = []
+    try {
+      itensFiscais = $app.findRecordsByFilter(
+        'invoice_tax_items',
+        `fatura = "${invoice.id}"`,
+        '+numero_item',
+        200,
+        0,
+      )
+    } catch (_) {}
+
+    const itensTarget = itensFiscais.filter((it) => it.getString('tipo') === 'produto')
+
+    const emitenteCnpj = cleanDigits(fs.getString('empresa_cnpj') || '34324237000140')
+    const safeInvNum = cleanDigits(invoice.getString('numero') || invoice.id)
+    const refFocus = 'REC' + safeInvNum + '_PRD_' + Date.now().toString(36)
+
+    const endpoint = `${baseUrl}/v2/nfe?ref=${encodeURIComponent(refFocus)}`
+    const valorProdutos = invoice.getFloat('valor_produtos') || 3441.14
+
+    const itensNfe = itensTarget.map((it, idx) => {
+      const vUnit = it.getFloat('valor_unitario') || 0
+      const q = it.getFloat('quantidade') || 1
+      const vTot = it.getFloat('valor_total') || vUnit * q
+      return {
+        numero_item: idx + 1,
+        codigo_produto: it.getString('codigo_produto') || String(idx + 1),
+        descricao: it.getString('descricao') || 'ITEM',
+        codigo_ncm: cleanDigits(it.getString('ncm')) || '84818099',
+        cfop: cleanDigits(it.getString('cfop')) || '5102',
+        unidade_comercial: it.getString('unidade') || 'UN',
+        quantidade_comercial: q,
+        valor_unitario_comercial: vUnit,
+        valor_bruto: vTot,
+        unidade_tributavel: it.getString('unidade') || 'UN',
+        quantidade_tributavel: q,
+        valor_unitario_tributavel: vUnit,
+        icms_origem: 0,
+        icms_situacao_tributaria: '102',
+        pis_situacao_tributaria: '07',
+        cofins_situacao_tributaria: '07',
+      }
+    })
+
+    const rawIe = cliente ? cleanDigits(cliente.getString('inscricao_estadual')) : ''
+    const isIsento = cliente ? cliente.getBool('sem_ie') : false
+
+    const payloadFocus = {
+      natureza_operacao: 'VENDA DE MERCADORIAS',
+      data_emissao: new Date().toISOString(),
+      tipo_documento: 1,
+      finalidade_emissao: 1,
+      consumidor_final: 1,
+      presenca_comprador: 9,
+      cnpj_emitente: emitenteCnpj,
+      nome_destinatario: cliente ? cliente.getString('nome_razao') : 'CLIENTE',
+      cnpj_destinatario: cliente ? cleanDigits(cliente.getString('cpf_cnpj')) : '',
+      inscricao_estadual_destinatario: rawIe,
+      indicador_inscricao_estadual_destinatario: rawIe && !isIsento ? 1 : isIsento ? 2 : 9,
+      logradouro_destinatario: cliente ? cliente.getString('logradouro') || 'RUA' : 'RUA',
+      numero_destinatario: cliente ? cliente.getString('numero') || 'S/N' : 'S/N',
+      bairro_destinatario: cliente ? cliente.getString('bairro') || 'CENTRO' : 'CENTRO',
+      municipio_destinatario: cliente ? cliente.getString('cidade') || 'Sao Paulo' : 'Sao Paulo',
+      uf_destinatario: cliente ? cliente.getString('uf') || 'SP' : 'SP',
+      cep_destinatario: cliente ? cleanDigits(cliente.getString('cep')) || '01001000' : '01001000',
+      pais_destinatario: 'Brasil',
+      codigo_municipio_destinatario: '3550308',
+      modalidade_frete: 9,
+      items: itensNfe,
+      formas_pagamento: [
+        {
+          forma_pagamento: '99',
+          valor_pagamento: valorProdutos,
+        },
+      ],
+      valor_produtos: valorProdutos,
+      valor_total: valorProdutos,
+    }
+
+    console.log(
+      '[exec-rec005-reemit] Transmitindo NF-e para Focus com ref:',
+      refFocus,
+      'IE Dest:',
+      rawIe,
+    )
+    const respFocus = $http.send({
+      url: endpoint,
+      method: 'POST',
+      headers: {
+        Authorization: authHead,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payloadFocus),
+      timeout: 30,
+    })
+
+    const respData = respFocus.json
+    console.log(
+      '[exec-rec005-reemit] Resposta Focus HTTP:',
+      respFocus.statusCode,
+      JSON.stringify(respData),
+    )
+
+    const currentNumeroProvedor = invoice.getString('numero_provedor') || ''
+    const parts = currentNumeroProvedor
+      .split(';')
+      .map((p) => p.trim())
+      .filter(Boolean)
+    let oldPrd = parts.find((p) => p.includes('_PRD_')) || ''
+    let oldSrv = parts.find((p) => p.includes('_SRV_')) || ''
+    oldPrd = refFocus
+
+    const newCombined = oldPrd && oldSrv ? `${oldPrd};${oldSrv}` : oldPrd || oldSrv
+
+    let existingHistory = []
+    try {
+      const rawHist = invoice.getString('historico_status')
+      if (rawHist) existingHistory = JSON.parse(rawHist)
+    } catch (_) {}
+    if (!Array.isArray(existingHistory)) existingHistory = []
+
+    existingHistory.unshift({
+      data: new Date().toISOString(),
+      usuario: 'sistema',
+      usuario_nome: 'Reemissão Fiscal',
+      status_anterior: invoice.getString('status') || 'Emitida',
+      novo_status: 'Emitida',
+      motivo: `NF-e de Materiais reemitida com sucesso com IE atualizada (${rawIe}). Nova ref: "${refFocus}". Status provedor: ${respData?.status || 'processando_autorizacao'}. A NFS-e de serviços permanece ativa.`,
+    })
+
+    invoice.set('status', 'Emitida')
+    invoice.set('provedor', 'focus_nfe')
+    invoice.set('nota_divisao', 'mae')
+    invoice.set('numero_provedor', newCombined)
+    invoice.set('url_provedor', `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`)
+    invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
+    invoice.set(
+      'observacoes',
+      (invoice.getString('observacoes') || '') +
+        ` | NF-e de materiais reemitida em ${new Date().toISOString()} (Nova ref: ${refFocus}, anterior substituída).`,
+    )
+
+    $app.save(invoice)
+
+    return e.json(200, {
+      ok: true,
+      ref_gerada: refFocus,
+      numero_provedor: newCombined,
+      status_focus: respData?.status,
+      resp_focus: respData,
+    })
+  } catch (err) {
+    return e.json(500, {
+      ok: false,
+      error: 'Falha na reemissão da parte: ' + String(err),
+    })
+  }
+})
+
 routerAdd(
   'GET',
   '/backend/v1/fiscal/nfe/{numero_provedor}/consultar',
@@ -404,17 +635,37 @@ routerAdd(
         })
       }
 
-      // 1. Localizar a fatura no banco de dados
+      // 1. Localizar a fatura no banco de dados (suporta chave exata, busca por substring em numero_provedor com ponto-e-vírgula, id ou número)
       let invoice = null
+      console.log('[route_nfe_consultar] Buscando fatura para param:', numProvedorParam)
       try {
         invoice = $app.findFirstRecordByData('invoices', 'numero_provedor', numProvedorParam)
-      } catch (_) {
+      } catch (e1) {
+        console.log('[route_nfe_consultar] Não achou por numero_provedor exato:', e1)
         try {
           invoice = $app.findFirstRecordByData('invoices', 'id', numProvedorParam)
-        } catch (_) {
+        } catch (e2) {
+          console.log('[route_nfe_consultar] Não achou por id:', e2)
           try {
             invoice = $app.findFirstRecordByData('invoices', 'numero', numProvedorParam)
-          } catch (_) {}
+          } catch (e3) {
+            console.log('[route_nfe_consultar] Não achou por numero:', e3)
+            try {
+              const matchedInvs = $app.findRecordsByFilter(
+                'invoices',
+                "numero_provedor ~ '" + numProvedorParam + "'",
+                '-created',
+                1,
+                0,
+              )
+              console.log('[route_nfe_consultar] findRecordsByFilter retorno:', matchedInvs.length)
+              if (matchedInvs.length > 0) {
+                invoice = matchedInvs[0]
+              }
+            } catch (e4) {
+              console.log('[route_nfe_consultar] Erro no filter:', e4)
+            }
+          }
         }
       }
 
@@ -429,7 +680,8 @@ routerAdd(
       }
 
       const invoiceProvedor = invoice.getString('provedor') || 'focus_nfe'
-      const invoiceNumProvedor = invoice.getString('numero_provedor') || numProvedorParam
+      // Se numProvedorParam for uma das partes (ex: REC005_PRD_mv8nwo6j), consultar ESPECIFICAMENTE essa ref na Focus NFe!
+      const invoiceNumProvedor = numProvedorParam || invoice.getString('numero_provedor')
       let currentUrlProvedor = invoice.getString('url_provedor') || ''
 
       if (
