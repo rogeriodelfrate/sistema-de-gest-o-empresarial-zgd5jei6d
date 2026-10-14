@@ -99,6 +99,7 @@ import {
   MapPin,
   Navigation,
   Loader2,
+  Building2,
 } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
@@ -215,6 +216,21 @@ export default function EmployeesModule() {
   const [courses, setCourses] = useState<EmployeeCourseModel[]>([])
   const [loading, setLoading] = useState(true)
 
+  // Departamentos cadastrados (Item 3)
+  interface DeptItem {
+    id: string
+    nome: string
+    codigo?: string
+    cor?: string
+    ativo?: boolean
+  }
+  const [departmentsList, setDepartmentsList] = useState<DeptItem[]>([])
+  const deptMap = useMemo(() => {
+    const map = new Map<string, DeptItem>()
+    departmentsList.forEach((d) => map.set(d.id, d))
+    return map
+  }, [departmentsList])
+
   // Filtro de status na listagem: 'Todos' | 'Ativo' | 'Férias' | 'Desligado' (Requisito 6)
   const [statusFilter, setStatusFilter] = useState<'Todos' | 'Ativo' | 'Férias' | 'Desligado'>(
     'Todos',
@@ -304,6 +320,7 @@ export default function EmployeesModule() {
     cnh_numero: string
     cnh_categoria: string
     cnh_validade: string
+    departamento: string // ID do departamento (Item 3)
     data_mudanca_cargo: string // Data real (retroativa) caso haja alteração de cargo
     beneficios: BeneficioItem[]
     escala_semanal: EscalaSemanal
@@ -336,6 +353,7 @@ export default function EmployeesModule() {
     userId: '',
     cnh_numero: '',
     cnh_categoria: '',
+    departamento: '',
     cnh_validade: '',
     data_mudanca_cargo: '',
     beneficios: [],
@@ -611,7 +629,7 @@ export default function EmployeesModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [eRes, cRes, itemsRes, atestRes, uRes, vRes] = await Promise.all([
+      const [eRes, cRes, itemsRes, atestRes, uRes, vRes, dRes] = await Promise.all([
         pb.collection('employees').getFullList<EmployeeModel>({ sort: 'nome' }),
         pb.collection('employee_courses').getFullList<EmployeeCourseModel>({
           sort: 'data_validade',
@@ -648,8 +666,13 @@ export default function EmployeesModule() {
             ),
           )
           .catch(() => [] as VehicleModel[]),
+        pb
+          .collection('departments')
+          .getFullList<DeptItem>({ sort: 'created' })
+          .catch(() => [] as DeptItem[]),
       ])
       setEmployees(sortByNome(eRes, (emp) => emp.nome))
+      setDepartmentsList(dRes || [])
       setCourses(cRes)
       setEmployeeItems(itemsRes)
       setEmployeeAtestados(atestRes)
@@ -763,6 +786,7 @@ export default function EmployeesModule() {
         userId: emp.user || '',
         cnh_numero: emp.cnh_numero || '',
         cnh_categoria: emp.cnh_categoria || '',
+        departamento: emp.departamento || '',
         cnh_validade: emp.cnh_validade ? emp.cnh_validade.split('T')[0] : '',
         data_mudanca_cargo: new Date().toISOString().split('T')[0],
         beneficios: benefs,
@@ -805,6 +829,7 @@ export default function EmployeesModule() {
         userId: '',
         cnh_numero: '',
         cnh_categoria: '',
+        departamento: '',
         cnh_validade: '',
         data_mudanca_cargo: new Date().toISOString().split('T')[0],
         beneficios: [],
@@ -894,6 +919,7 @@ export default function EmployeesModule() {
         status: empForm.status,
         observacoes: empForm.observacoes || '',
         user: empForm.userId || null,
+        departamento: empForm.departamento || null,
         cnh_numero: empForm.cnh_numero.trim() || null,
         cnh_categoria: empForm.cnh_categoria.trim() || null,
         cnh_validade: empForm.cnh_validade || null,
@@ -1897,7 +1923,34 @@ export default function EmployeesModule() {
                                 <div className="text-[11px] font-medium text-blue-900 mt-0.5">
                                   {emp.cargo}
                                 </div>
-                                <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
+                                <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-1 flex-wrap">
+                                  {/* Badge de Departamento (Item 3) */}
+                                  {emp.departamento ? (
+                                    (() => {
+                                      const d = deptMap.get(emp.departamento)
+                                      return (
+                                        <Badge
+                                          variant="outline"
+                                          className="text-[10px] font-semibold px-1.5 py-0 border"
+                                          style={{
+                                            backgroundColor: d?.cor ? `${d.cor}18` : '#f1f5f9',
+                                            borderColor: d?.cor ? `${d.cor}60` : '#cbd5e1',
+                                            color: d?.cor || '#1e293b',
+                                          }}
+                                        >
+                                          <Building2 className="h-2.5 w-2.5 mr-1" />
+                                          {d?.nome || 'Departamento'}
+                                        </Badge>
+                                      )
+                                    })()
+                                  ) : (
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] font-normal text-amber-700 bg-amber-50 border-amber-300 py-0"
+                                    >
+                                      Sem departamento
+                                    </Badge>
+                                  )}
                                   {emp.cpf && (
                                     <span className="font-mono">{formatCPFCNPJ(emp.cpf)}</span>
                                   )}
@@ -2477,6 +2530,85 @@ export default function EmployeesModule() {
                     <SelectItem value="Desligado">Desligado</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+
+              {/* Seletor de Departamento com os 4 Oficiais (Item 3) */}
+              <div className="space-y-1 sm:col-span-2">
+                <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Building2 className="h-3.5 w-3.5 text-teal-700" />
+                  Departamento da Empresa
+                </Label>
+                <Select
+                  value={empForm.departamento || 'none'}
+                  onValueChange={(val) =>
+                    setEmpForm({ ...empForm, departamento: val === 'none' ? '' : val })
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs font-medium">
+                    <SelectValue placeholder="Selecione o departamento" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none" className="text-xs text-slate-400">
+                      (Nenhum departamento vinculado)
+                    </SelectItem>
+                    {/* 4 Oficiais com destaque */}
+                    {departmentsList
+                      .filter(
+                        (d) =>
+                          d.nome.startsWith('Departamento ') ||
+                          (['ADM', 'COM', 'OPER', 'TEC'].includes(d.codigo || '') &&
+                            ['#8b5cf6', '#10b981', '#0d9488', '#0284c7'].includes(d.cor || '')),
+                      )
+                      .map((d) => (
+                        <SelectItem key={d.id} value={d.id} className="text-xs font-semibold">
+                          <span
+                            className="inline-block w-2.5 h-2.5 rounded-full mr-1.5 align-middle"
+                            style={{ backgroundColor: d.cor || '#0d9488' }}
+                          />
+                          {d.nome} {d.codigo ? `(${d.codigo})` : ''}
+                        </SelectItem>
+                      ))}
+                    {/* Departamentos adicionais / legados */}
+                    {departmentsList
+                      .filter(
+                        (d) =>
+                          !(
+                            d.nome.startsWith('Departamento ') ||
+                            (['ADM', 'COM', 'OPER', 'TEC'].includes(d.codigo || '') &&
+                              ['#8b5cf6', '#10b981', '#0d9488', '#0284c7'].includes(d.cor || ''))
+                          ),
+                      )
+                      .map((d) => (
+                        <SelectItem key={d.id} value={d.id} className="text-xs text-slate-600">
+                          <span
+                            className="inline-block w-2.5 h-2.5 rounded-full mr-1.5 align-middle"
+                            style={{ backgroundColor: d.cor || '#94a3b8' }}
+                          />
+                          {d.nome} {d.codigo ? `(${d.codigo})` : ''} (Legado)
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+                {empForm.departamento ? (
+                  (() => {
+                    const sel = deptMap.get(empForm.departamento)
+                    return sel ? (
+                      <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                        <span
+                          className="w-2 h-2 rounded-full inline-block"
+                          style={{ backgroundColor: sel.cor || '#0d9488' }}
+                        />
+                        Vinculado a: <strong>{sel.nome}</strong>
+                        {sel.codigo && <span className="font-mono">({sel.codigo})</span>}
+                      </p>
+                    ) : null
+                  })()
+                ) : (
+                  <p className="text-[10px] text-amber-700 font-medium">
+                    ⚠️ Selecione um departamento para organizar os colaboradores em relatórios e
+                    espelho de ponto.
+                  </p>
+                )}
               </div>
             </div>
 

@@ -304,16 +304,11 @@ export default function InvoicesList() {
     } catch (err: any) {
       const identRef = inv.numero_provedor || inv.numero
       const backendBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(/\/$/, '')
-      const fallbackUrl = inv.url_provedor?.startsWith('http')
-        ? inv.url_provedor
-        : `${backendBase}${
-            inv.url_provedor || `/backend/v1/fiscal/nfe/${encodeURIComponent(identRef)}/danfe`
-          }`
       setConsultResult({
         invoice: inv,
         status: inv.status,
         numero_provedor: inv.numero_provedor || 'N/A',
-        url_provedor: fallbackUrl,
+        url_provedor: inv.url_provedor || '',
         provedor: inv.provedor || 'focus_nfe',
         mensagem_sefaz: `Nota registrada no ERP com número ${inv.numero_provedor || inv.numero}. Caso necessário, consulte o documento emitido pelo link abaixo. (${err?.message || 'Sem conexão com SEFAZ'})`,
       })
@@ -641,35 +636,46 @@ export default function InvoicesList() {
                       {/* GRUPO DE OPERAÇÕES FISCAIS: Notas Emitidas ou com número no provedor */}
                       {((inv.provedor && inv.provedor !== 'manual') || inv.numero_provedor) && (
                         <>
-                          {/* 1. Baixar DANFE / Recarregar PDF */}
+                          {/* 1. Baixar DANFE / Recarregar PDF (SEMPRE via proxy oficial interno) */}
                           {(() => {
                             const backendBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(
                               /\/$/,
                               '',
                             )
                             const identRef = inv.numero_provedor || inv.numero
-                            const danfeHref = inv.url_provedor?.startsWith('http')
-                              ? inv.url_provedor
-                              : `${backendBase}${
-                                  inv.url_provedor ||
-                                  `/backend/v1/fiscal/nfe/${encodeURIComponent(identRef)}/danfe`
-                                }`
+                            const danfeProxyHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(identRef)}/danfe`
+                            const hasPrefeituraUrl =
+                              inv.url_provedor && inv.url_provedor.startsWith('http')
                             const isProduto = inv.tipo === 'produto'
                             return (
-                              <a
-                                href={danfeHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 h-7 px-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-300 transition-colors shadow-2xs"
-                                title={
-                                  isProduto
-                                    ? 'Baixar DANFE / PDF da NF-e'
-                                    : 'Abrir PDF oficial da NFS-e'
-                                }
-                              >
-                                <ExternalLink className="h-3 w-3 text-emerald-700" />
-                                <span>{isProduto ? 'DANFE' : 'PDF NF'}</span>
-                              </a>
+                              <span className="inline-flex items-center gap-1">
+                                <a
+                                  href={danfeProxyHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 h-7 px-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-300 transition-colors shadow-2xs"
+                                  title={
+                                    isProduto
+                                      ? 'Baixar DANFE / PDF oficial da NF-e via proxy'
+                                      : 'Abrir PDF oficial da NFS-e (DANFSe via proxy oficial)'
+                                  }
+                                >
+                                  <ExternalLink className="h-3 w-3 text-emerald-700" />
+                                  <span>{isProduto ? 'DANFE' : 'Ver PDF Oficial'}</span>
+                                </a>
+                                {hasPrefeituraUrl && !isProduto && (
+                                  <a
+                                    href={inv.url_provedor}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 h-7 px-1.5 text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 transition-colors"
+                                    title="Acessar espelho no Portal da Prefeitura de SP"
+                                  >
+                                    <ExternalLink className="h-2.5 w-2.5 text-slate-500" />
+                                    <span>Portal da Prefeitura</span>
+                                  </a>
+                                )}
+                              </span>
                             )
                           })()}
 
@@ -927,24 +933,37 @@ export default function InvoicesList() {
           <DialogFooter className="flex flex-col sm:flex-row gap-2">
             {consultResult?.numero_provedor && (
               <>
+                {/* Botão Principal SEMPRE aponta para o proxy interno que serve o PDF */}
                 <a
-                  href={
-                    consultResult.url_provedor?.startsWith('http')
-                      ? consultResult.url_provedor
-                      : `${(import.meta.env.VITE_POCKETBASE_URL || '').replace(/\/$/, '')}${
-                          consultResult.url_provedor ||
-                          `/backend/v1/fiscal/nfe/${encodeURIComponent(
-                            consultResult.numero_provedor || consultResult.invoice.numero,
-                          )}/danfe`
-                        }`
-                  }
+                  href={`${(import.meta.env.VITE_POCKETBASE_URL || '').replace(
+                    /\/$/,
+                    '',
+                  )}/backend/v1/fiscal/nfe/${encodeURIComponent(
+                    consultResult.numero_provedor || consultResult.invoice.numero,
+                  )}/danfe`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-md font-semibold text-xs transition-colors shadow-xs"
                 >
                   <ExternalLink className="h-4 w-4" />
-                  {consultResult.invoice.tipo === 'produto' ? 'Ver DANFE (PDF)' : 'Ver PDF Oficial'}
+                  {consultResult.invoice.tipo === 'produto'
+                    ? 'Ver DANFE (PDF)'
+                    : 'Ver DANFE / PDF Oficial'}
                 </a>
+
+                {/* Opção Secundária: Portal da Prefeitura se houver link externo */}
+                {consultResult.url_provedor && consultResult.url_provedor.startsWith('http') && (
+                  <a
+                    href={consultResult.url_provedor}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-semibold text-xs transition-colors border border-slate-300"
+                    title="Acessar página de consulta no portal da Prefeitura"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-slate-500" />
+                    Portal da Prefeitura
+                  </a>
+                )}
 
                 <a
                   href={`${(import.meta.env.VITE_POCKETBASE_URL || '').replace(

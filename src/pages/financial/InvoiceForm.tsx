@@ -726,28 +726,38 @@ export default function InvoiceForm() {
                     {consultingFocus ? 'Consultando...' : 'Consultar Situação'}
                   </Button>
 
-                  {/* 2. Baixar DANFE / Recarregar PDF */}
+                  {/* 2. Baixar DANFE / Recarregar PDF (SEMPRE via proxy oficial interno) */}
                   <a
-                    href={
-                      urlProvedor?.startsWith('http')
-                        ? urlProvedor
-                        : `${(import.meta.env.VITE_POCKETBASE_URL || '').replace(/\/$/, '')}${
-                            urlProvedor ||
-                            `/backend/v1/fiscal/nfe/${encodeURIComponent(numeroProvedor || numero)}/danfe`
-                          }`
-                    }
+                    href={`${(import.meta.env.VITE_POCKETBASE_URL || '').replace(
+                      /\/$/,
+                      '',
+                    )}/backend/v1/fiscal/nfe/${encodeURIComponent(numeroProvedor || numero)}/danfe`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors shadow-xs"
                     title={
                       tipo === 'produto'
-                        ? 'Baixar DANFE / PDF da NF-e'
-                        : 'Abrir PDF oficial da NFS-e'
+                        ? 'Baixar DANFE / PDF da NF-e via proxy'
+                        : 'Abrir DANFSe / PDF oficial da NFS-e via proxy'
                     }
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    {tipo === 'produto' ? 'Baixar DANFE' : 'Ver PDF Oficial'}
+                    {tipo === 'produto' ? 'Baixar DANFE' : 'Ver DANFE / PDF Oficial'}
                   </a>
+
+                  {/* 2.1 Link Secundário para Portal da Prefeitura (quando existir url_provedor externa) */}
+                  {urlProvedor && urlProvedor.startsWith('http') && tipo !== 'produto' && (
+                    <a
+                      href={urlProvedor}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 rounded-md transition-colors border border-slate-300 shadow-2xs"
+                      title="Abrir página no Portal da Prefeitura de SP"
+                    >
+                      <ExternalLink className="h-3 w-3 text-slate-500" />
+                      Portal da Prefeitura
+                    </a>
+                  )}
 
                   {/* 3. Baixar XML oficial */}
                   <a

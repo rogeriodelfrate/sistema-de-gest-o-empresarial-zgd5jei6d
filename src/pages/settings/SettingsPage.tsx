@@ -58,6 +58,11 @@ import {
   ListTodo,
   Package,
   Check,
+  Network,
+  Plus,
+  AlertCircle,
+  Briefcase,
+  UserCheck,
 } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
@@ -162,6 +167,192 @@ export default function SettingsPage() {
       JSON.stringify(DEFAULT_PERMISSIONS_BY_LEVEL['Operacional']),
     ) as PermissionsMatrix,
   })
+
+  // Departments Management (Item 2)
+  interface DepartmentItem {
+    id: string
+    nome: string
+    codigo?: string
+    cor?: string
+    descricao?: string
+    ativo?: boolean
+    created?: string
+    updated?: string
+  }
+  const [departments, setDepartments] = useState<DepartmentItem[]>([])
+  const [loadingDepartments, setLoadingDepartments] = useState(false)
+  const [departmentCounts, setDepartmentCounts] = useState<
+    Record<string, { employees: number; positions: number }>
+  >({})
+  const [deptModalOpen, setDeptModalOpen] = useState(false)
+  const [editingDept, setEditingDept] = useState<DepartmentItem | null>(null)
+  const [deptForm, setDeptForm] = useState({
+    nome: '',
+    codigo: '',
+    cor: '#0d9488',
+    descricao: '',
+    ativo: true,
+  })
+  const [savingDept, setSavingDept] = useState(false)
+  const [deptToDelete, setDeptToDelete] = useState<DepartmentItem | null>(null)
+  const [deleteDeptModalOpen, setDeleteDeptModalOpen] = useState(false)
+  const [deletingDept, setDeletingDept] = useState(false)
+
+  const loadDepartmentsData = async () => {
+    setLoadingDepartments(true)
+    try {
+      const [deptList, empList, posList] = await Promise.all([
+        pb.collection('departments').getFullList<DepartmentItem>({ sort: 'created' }),
+        pb
+          .collection('employees')
+          .getFullList<{ id: string; departamento?: string }>({
+            fields: 'id,departamento',
+          })
+          .catch(() => []),
+        pb
+          .collection('rh_job_positions')
+          .getFullList<{ id: string; departamento?: string }>({
+            fields: 'id,departamento',
+          })
+          .catch(() => []),
+      ])
+
+      setDepartments(deptList)
+
+      // Calcular vínculos com colaboradores e cargos
+      const counts: Record<string, { employees: number; positions: number }> = {}
+      deptList.forEach((d) => {
+        counts[d.id] = { employees: 0, positions: 0 }
+      })
+
+      empList.forEach((emp) => {
+        if (emp.departamento && counts[emp.departamento]) {
+          counts[emp.departamento].employees += 1
+        }
+      })
+
+      posList.forEach((pos) => {
+        const dVal = (pos.departamento || '').trim().toLowerCase()
+        if (!dVal) return
+        // Pode ser vinculado por ID ou pelo nome do departamento
+        deptList.forEach((d) => {
+          if (
+            d.id === pos.departamento ||
+            d.nome.toLowerCase() === dVal ||
+            (d.codigo && d.codigo.toLowerCase() === dVal)
+          ) {
+            counts[d.id].positions += 1
+          }
+        })
+      })
+
+      setDepartmentCounts(counts)
+    } catch (err) {
+      console.error('Erro ao carregar departamentos:', err)
+    } finally {
+      setLoadingDepartments(false)
+    }
+  }
+
+  const handleOpenCreateDept = () => {
+    setEditingDept(null)
+    setDeptForm({
+      nome: '',
+      codigo: '',
+      cor: '#0d9488',
+      descricao: '',
+      ativo: true,
+    })
+    setDeptModalOpen(true)
+  }
+
+  const handleOpenEditDept = (dept: DepartmentItem) => {
+    setEditingDept(dept)
+    setDeptForm({
+      nome: dept.nome || '',
+      codigo: dept.codigo || '',
+      cor: dept.cor || '#0d9488',
+      descricao: dept.descricao || '',
+      ativo: dept.ativo !== false,
+    })
+    setDeptModalOpen(true)
+  }
+
+  const handleSaveDept = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!deptForm.nome.trim()) {
+      toast({
+        title: 'Nome obrigatório',
+        description: 'Informe o nome do departamento.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setSavingDept(true)
+    try {
+      const payload = {
+        nome: deptForm.nome.trim(),
+        codigo: deptForm.codigo.trim().toUpperCase() || null,
+        cor: deptForm.cor || '#0d9488',
+        descricao: deptForm.descricao.trim(),
+        ativo: deptForm.ativo,
+      }
+
+      if (editingDept) {
+        await pb.collection('departments').update(editingDept.id, payload)
+        toast({ title: 'Departamento atualizado com sucesso!' })
+      } else {
+        await pb.collection('departments').create(payload)
+        toast({ title: 'Departamento criado com sucesso!' })
+      }
+      setDeptModalOpen(false)
+      loadDepartmentsData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao salvar departamento',
+        description: getErrorMessage(err),
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingDept(false)
+    }
+  }
+
+  const handlePromptDeleteDept = (dept: DepartmentItem) => {
+    setDeptToDelete(dept)
+    setDeleteDeptModalOpen(true)
+  }
+
+  const handleConfirmDeleteDept = async () => {
+    if (!deptToDelete) return
+    const v = departmentCounts[deptToDelete.id] || { employees: 0, positions: 0 }
+    if (v.employees > 0 || v.positions > 0) {
+      toast({
+        title: 'Exclusão bloqueada',
+        description: `O departamento possui vínculos ativos (${v.employees} colaboradores, ${v.positions} cargos). Realavanque ou desvincule antes de excluir.`,
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setDeletingDept(true)
+    try {
+      await pb.collection('departments').delete(deptToDelete.id)
+      toast({ title: 'Departamento excluído com sucesso!' })
+      setDeleteDeptModalOpen(false)
+      setDeptToDelete(null)
+      loadDepartmentsData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao excluir departamento',
+        description: getErrorMessage(err),
+        variant: 'destructive',
+      })
+    } finally {
+      setDeletingDept(false)
+    }
+  }
 
   // Carregar dados gerais da empresa
   const loadCompanyData = async () => {
@@ -274,6 +465,7 @@ export default function SettingsPage() {
   useEffect(() => {
     loadCompanyData()
     loadUsersData()
+    loadDepartmentsData()
   }, [])
 
   // Geocodificação automática para sede da empresa
@@ -1036,6 +1228,170 @@ export default function SettingsPage() {
                   )}
                 </div>
 
+                {/* Gestão Completa de Departamentos da Empresa (Item 2) */}
+                <div className="md:col-span-2 p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3.5 shadow-2xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200/80">
+                    <div className="flex items-center gap-2.5">
+                      <div className="h-8 w-8 rounded-lg bg-teal-100 flex items-center justify-center text-teal-800">
+                        <Network className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900 flex items-center gap-2">
+                          Departamentos da Empresa
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] bg-white border-slate-300"
+                          >
+                            {departments.length} cadastrados
+                          </Badge>
+                        </h4>
+                        <p className="text-[11px] text-slate-500">
+                          Estrutura organizacional usada no DP/RH, apontamento de colaboradores e
+                          faixas salariais.
+                        </p>
+                      </div>
+                    </div>
+                    {hasPermission('empresa', 'editar') && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleOpenCreateDept}
+                        className="h-8 text-xs bg-teal-700 hover:bg-teal-800 text-white font-medium"
+                      >
+                        <Plus className="h-3.5 w-3.5 mr-1" /> Novo Departamento
+                      </Button>
+                    )}
+                  </div>
+
+                  {loadingDepartments ? (
+                    <div className="py-6 flex items-center justify-center gap-2 text-xs text-slate-500">
+                      <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
+                      Carregando departamentos...
+                    </div>
+                  ) : departments.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-400">
+                      Nenhum departamento cadastrado.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {departments.map((dept) => {
+                        const counts = departmentCounts[dept.id] || { employees: 0, positions: 0 }
+                        const isOficial =
+                          dept.nome.startsWith('Departamento ') ||
+                          (['ADM', 'COM', 'OPER', 'TEC'].includes(dept.codigo || '') &&
+                            ['#8b5cf6', '#10b981', '#0d9488', '#0284c7'].includes(dept.cor || '') &&
+                            dept.nome.includes('Departamento'))
+                        const hasLinks = counts.employees > 0 || counts.positions > 0
+
+                        return (
+                          <div
+                            key={dept.id}
+                            className="bg-white border border-slate-200 rounded-lg p-3 flex flex-col justify-between shadow-2xs hover:border-slate-300 transition-colors"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span
+                                    className="h-3 w-3 rounded-full shrink-0 border border-black/10"
+                                    style={{ backgroundColor: dept.cor || '#0d9488' }}
+                                  />
+                                  <span
+                                    className="font-bold text-xs text-slate-900 truncate"
+                                    title={dept.nome}
+                                  >
+                                    {dept.nome}
+                                  </span>
+                                </div>
+                                <span
+                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${
+                                    isOficial
+                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                      : 'bg-amber-100 text-amber-800 border border-amber-200'
+                                  }`}
+                                >
+                                  {isOficial ? 'Oficial' : 'Legado'}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                                {dept.codigo && (
+                                  <span className="font-mono font-bold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200 text-[10px]">
+                                    {dept.codigo}
+                                  </span>
+                                )}
+                                <span
+                                  className="text-[10px] font-mono"
+                                  style={{ color: dept.cor || '#0d9488' }}
+                                >
+                                  {dept.cor || '#0d9488'}
+                                </span>
+                              </div>
+
+                              {dept.descricao && (
+                                <p className="text-[10px] text-slate-500 line-clamp-2 leading-relaxed">
+                                  {dept.descricao}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="pt-2.5 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                              <div className="flex items-center gap-2 text-slate-600">
+                                <span
+                                  className="inline-flex items-center gap-0.5 font-medium"
+                                  title={`${counts.employees} colaborador(es) vinculado(s)`}
+                                >
+                                  <UserCheck className="h-3 w-3 text-slate-500" />
+                                  <span>{counts.employees}</span>
+                                </span>
+                                <span
+                                  className="inline-flex items-center gap-0.5 font-medium"
+                                  title={`${counts.positions} cargo(s) vinculado(s)`}
+                                >
+                                  <Briefcase className="h-3 w-3 text-slate-500" />
+                                  <span>{counts.positions}</span>
+                                </span>
+                              </div>
+
+                              {hasPermission('empresa', 'editar') && (
+                                <div className="flex items-center gap-1">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-6 w-6 text-slate-600 hover:text-teal-700"
+                                    onClick={() => handleOpenEditDept(dept)}
+                                    title="Editar departamento"
+                                  >
+                                    <Edit2 className="h-3 w-3" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className={`h-6 w-6 ${
+                                      hasLinks
+                                        ? 'text-slate-300 hover:text-slate-400 cursor-not-allowed'
+                                        : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                                    }`}
+                                    onClick={() => handlePromptDeleteDept(dept)}
+                                    title={
+                                      hasLinks
+                                        ? `Exclusão bloqueada: possui ${counts.employees} colaboradores e ${counts.positions} cargos vinculados`
+                                        : 'Excluir departamento'
+                                    }
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+
                 {/* Tipo de Operação do Sistema (Preparação SaaS: Produtos / Serviços / Ambos) */}
                 <div className="md:col-span-2 p-3.5 bg-teal-50/60 border border-teal-200 rounded-lg space-y-2">
                   <div className="flex items-center justify-between">
@@ -1545,6 +1901,244 @@ export default function SettingsPage() {
           <EmailSmtpSettingsCard isAdminOrGestor={isAdmin || isGestor} />
         </TabsContent>
       </Tabs>
+
+      {/* Modal de Criação / Edição de Departamento (Item 2) */}
+      <Dialog open={deptModalOpen} onOpenChange={setDeptModalOpen}>
+        <DialogContent className="max-w-md">
+          <form onSubmit={handleSaveDept}>
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Network className="h-5 w-5 text-teal-700" />
+                {editingDept ? `Editar Departamento: ${editingDept.nome}` : 'Novo Departamento'}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-500">
+                Cadastre o nome, código mnemônico e a cor de identificação do departamento para uso
+                nos cadastros de colaboradores e relatórios.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-3.5 py-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Nome do Departamento *
+                </Label>
+                <Input
+                  value={deptForm.nome}
+                  onChange={(e) => setDeptForm({ ...deptForm, nome: e.target.value })}
+                  placeholder="Ex: Departamento Comercial"
+                  required
+                  className="h-8 text-xs font-medium"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">Código</Label>
+                  <Input
+                    value={deptForm.codigo}
+                    onChange={(e) =>
+                      setDeptForm({ ...deptForm, codigo: e.target.value.toUpperCase() })
+                    }
+                    placeholder="Ex: COM, ADM, OPER"
+                    maxLength={10}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Cor de Identificação
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={deptForm.cor}
+                      onChange={(e) => setDeptForm({ ...deptForm, cor: e.target.value })}
+                      className="h-8 w-10 p-0 border border-slate-300 rounded cursor-pointer bg-white"
+                    />
+                    <Input
+                      value={deptForm.cor}
+                      onChange={(e) => setDeptForm({ ...deptForm, cor: e.target.value })}
+                      placeholder="#0d9488"
+                      className="h-8 text-xs font-mono flex-1"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Cores sugeridas padrão */}
+              <div className="space-y-1">
+                <span className="text-[10px] font-medium text-slate-500">Paleta sugerida:</span>
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { label: 'Administrativo', color: '#8b5cf6' },
+                    { label: 'Comercial', color: '#10b981' },
+                    { label: 'Operacional', color: '#0d9488' },
+                    { label: 'Técnico', color: '#0284c7' },
+                    { label: 'Diretoria', color: '#f59e0b' },
+                    { label: 'Financeiro', color: '#ec4899' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.color}
+                      type="button"
+                      onClick={() => setDeptForm({ ...deptForm, cor: preset.color })}
+                      className="h-5 w-5 rounded-full border border-black/15 shadow-2xs hover:scale-110 transition-transform"
+                      style={{ backgroundColor: preset.color }}
+                      title={`${preset.label} (${preset.color})`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Descrição / Escopo</Label>
+                <Textarea
+                  value={deptForm.descricao}
+                  onChange={(e) => setDeptForm({ ...deptForm, descricao: e.target.value })}
+                  placeholder="Finalidade e atribuições deste departamento..."
+                  className="text-xs min-h-[60px]"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <Checkbox
+                  id="dept-ativo"
+                  checked={deptForm.ativo}
+                  onCheckedChange={(checked) =>
+                    setDeptForm({ ...deptForm, ativo: Boolean(checked) })
+                  }
+                />
+                <Label
+                  htmlFor="dept-ativo"
+                  className="text-xs text-slate-700 font-medium cursor-pointer"
+                >
+                  Departamento ativo para seleção
+                </Label>
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDeptModalOpen(false)}
+                disabled={savingDept}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={savingDept}
+                className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
+              >
+                {savingDept ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                {editingDept ? 'Salvar Alterações' : 'Criar Departamento'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Confirmação de Exclusão de Departamento (Item 2 - Bloqueio com Aviso) */}
+      <Dialog open={deleteDeptModalOpen} onOpenChange={setDeleteDeptModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-rose-700 flex items-center gap-2">
+              <Trash2 className="h-5 w-5 text-rose-600" />
+              Excluir Departamento
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Verificação de integridade e vínculos na base de dados.
+            </DialogDescription>
+          </DialogHeader>
+
+          {deptToDelete &&
+            (() => {
+              const counts = departmentCounts[deptToDelete.id] || { employees: 0, positions: 0 }
+              const hasLinks = counts.employees > 0 || counts.positions > 0
+
+              return (
+                <div className="space-y-3 py-2 text-xs">
+                  {hasLinks ? (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 space-y-2">
+                      <div className="flex items-center gap-2 font-bold text-amber-950">
+                        <AlertCircle className="h-4 w-4 text-amber-700 shrink-0" />
+                        Exclusão Bloqueada — Vínculos Ativos
+                      </div>
+                      <p className="text-slate-700 leading-relaxed text-[11px]">
+                        O departamento <strong>"{deptToDelete.nome}"</strong> não pode ser excluído
+                        porque está associado a registros em uso no sistema:
+                      </p>
+                      <ul className="list-disc pl-5 space-y-1 font-semibold text-slate-800 text-[11px]">
+                        {counts.employees > 0 && (
+                          <li>{counts.employees} colaborador(es) alocado(s) neste departamento</li>
+                        )}
+                        {counts.positions > 0 && (
+                          <li>
+                            {counts.positions} cargo(s) vinculado(s) à estrutura deste departamento
+                          </li>
+                        )}
+                      </ul>
+                      <p className="text-[11px] text-slate-600 pt-1 border-t border-amber-200">
+                        Para remover este departamento, transfira previamente os colaboradores e
+                        cargos para outro departamento na área de DP/RH.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 space-y-2">
+                      <p>
+                        Tem certeza que deseja excluir o departamento{' '}
+                        <strong>"{deptToDelete.nome}"</strong>?
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Nenhum colaborador ou cargo está vinculado a este registro no momento.
+                      </p>
+                    </div>
+                  )}
+
+                  <DialogFooter className="gap-2 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setDeleteDeptModalOpen(false)
+                        setDeptToDelete(null)
+                      }}
+                      disabled={deletingDept}
+                      className="text-xs"
+                    >
+                      {hasLinks ? 'Entendido / Fechar' : 'Cancelar'}
+                    </Button>
+                    {!hasLinks && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleConfirmDeleteDept}
+                        disabled={deletingDept}
+                        className="bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold"
+                      >
+                        {deletingDept ? (
+                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                        )}
+                        Confirmar Exclusão
+                      </Button>
+                    )}
+                  </DialogFooter>
+                </div>
+              )
+            })()}
+        </DialogContent>
+      </Dialog>
 
       {/* User Create/Edit Dialog com Matriz de Permissões e Multi-Perfis */}
       <Dialog open={userModalOpen} onOpenChange={setUserModalOpen}>

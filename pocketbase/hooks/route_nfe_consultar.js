@@ -84,13 +84,17 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
       authHeader = 'Basic ' + encoded
     }
 
-    // 3. Consultar a Focus NFe para obter o caminho_danfe, url_danfe ou chave da nota
+    // 3. Consultar a Focus NFe para obter o caminho_danfe, url_danfse, url_danfe ou chave da nota
     const isServico =
       (invoice && invoice.getString('tipo') === 'servico') || invoiceNumProvedor.indexOf('NFS') >= 0
 
     // Variações de endpoints para NF-e e NFS-e na Focus NFe
     const endpointCandidates = isServico
-      ? ['/v2/nfse/' + encodeURIComponent(invoiceNumProvedor)]
+      ? [
+          '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
+          '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor),
+          '/v2/nfses/' + encodeURIComponent(invoiceNumProvedor),
+        ]
       : [
           '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
           '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
@@ -125,7 +129,8 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
           }
           if (
             focusData &&
-            (focusData.caminho_danfe ||
+            (focusData.url_danfse ||
+              focusData.caminho_danfe ||
               focusData.url_danfe ||
               focusData.caminho_xml_nota_fiscal ||
               focusData.status)
@@ -147,46 +152,36 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
       }
     }
 
-    // Se temos URL ou caminho de DANFE nos dados da nota
+    // Priorizar PDF direto da Focus: url_danfse (NFS-e) e caminho_danfe (NF-e/NFS-e) antes de url_danfe ou url da prefeitura
     let directDanfeUrl = ''
+    let prefeituraUrl = ''
     if (focusData) {
-      if (focusData.url_danfe) {
-        directDanfeUrl = focusData.url_danfe
+      if (focusData.url_danfse && String(focusData.url_danfse).indexOf('http') === 0) {
+        directDanfeUrl = focusData.url_danfse
       } else if (focusData.caminho_danfe) {
         directDanfeUrl =
           focusData.caminho_danfe.indexOf('http') === 0
             ? focusData.caminho_danfe
             : baseUrl + focusData.caminho_danfe
-      } else if (focusData.url && focusData.url.indexOf('http') === 0) {
-        directDanfeUrl = focusData.url
+      } else if (focusData.url_danfe && String(focusData.url_danfe).indexOf('http') === 0) {
+        directDanfeUrl = focusData.url_danfe
+      }
+
+      // Se temos URL da prefeitura (ex: notaprint.aspx), guardamos como secundária
+      if (focusData.url && focusData.url.indexOf('http') === 0) {
+        prefeituraUrl = focusData.url
       }
     }
 
-    // Se a API ainda não retornou directDanfeUrl, testar endpoints diretos de PDF da Focus
+    // Candidatos para obter o binário do PDF (Focus NFe)
     const danfePdfCandidates = []
     if (directDanfeUrl) {
       danfePdfCandidates.push(directDanfeUrl)
     }
-    if (!isServico) {
+    if (isServico) {
       danfePdfCandidates.push(
-        baseUrl + '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '.pdf',
+        baseUrl + '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor) + '/danfe.pdf',
       )
-      danfePdfCandidates.push(
-        baseUrl + '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '.pdf',
-      )
-      danfePdfCandidates.push(
-        baseUrl + '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '/danfe.pdf',
-      )
-      danfePdfCandidates.push(
-        baseUrl + '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '/danfe.pdf',
-      )
-      danfePdfCandidates.push(
-        baseUrl + '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '/danfe',
-      )
-      danfePdfCandidates.push(
-        baseUrl + '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '/danfe',
-      )
-    } else {
       danfePdfCandidates.push(
         baseUrl + '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor) + '.pdf',
       )
@@ -195,6 +190,25 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
       )
       danfePdfCandidates.push(
         baseUrl + '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor) + '/danfe',
+      )
+    } else {
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '/danfe.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '/danfe.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '/danfe',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '/danfe',
       )
     }
 
@@ -261,6 +275,10 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
 
     if (directDanfeUrl) {
       return e.redirect(302, directDanfeUrl)
+    }
+
+    if (prefeituraUrl) {
+      return e.redirect(302, prefeituraUrl)
     }
 
     // Se o PDF ainda não puder ser obtido, diagnosticar claramente
@@ -510,7 +528,11 @@ routerAdd(
 
               if (
                 focusData &&
-                (focusData.caminho_danfe || focusData.url_danfe || focusData.status)
+                (focusData.url_danfse ||
+                  focusData.caminho_danfe ||
+                  focusData.url_danfe ||
+                  focusData.url ||
+                  focusData.status)
               ) {
                 break
               }
@@ -518,16 +540,21 @@ routerAdd(
           }
 
           if (focusData) {
-            if (focusData.url_danfe) {
+            // Preservar url da prefeitura se vier da Focus (focusData.url) ou já existir
+            if (focusData.url && focusData.url.indexOf('http') === 0) {
+              currentUrlProvedor = focusData.url
+              invoice.set('url_provedor', currentUrlProvedor)
+            } else if (focusData.url_danfse && focusData.url_danfse.indexOf('http') === 0) {
+              currentUrlProvedor = focusData.url_danfse
+              invoice.set('url_provedor', currentUrlProvedor)
+            } else if (focusData.url_danfe && focusData.url_danfe.indexOf('http') === 0) {
               currentUrlProvedor = focusData.url_danfe
               invoice.set('url_provedor', currentUrlProvedor)
             } else if (focusData.caminho_danfe) {
-              // Garantir URL do DANFE via nosso proxy robusto ou link Focus
               currentUrlProvedor =
-                '/backend/v1/fiscal/nfe/' + encodeURIComponent(invoiceNumProvedor) + '/danfe'
-              invoice.set('url_provedor', currentUrlProvedor)
-            } else if (focusData.url && focusData.url.indexOf('http') === 0) {
-              currentUrlProvedor = focusData.url
+                focusData.caminho_danfe.indexOf('http') === 0
+                  ? focusData.caminho_danfe
+                  : baseUrl + focusData.caminho_danfe
               invoice.set('url_provedor', currentUrlProvedor)
             }
 
@@ -634,6 +661,15 @@ routerAdd(
         numero_fatura: invoice.getString('numero'),
         provedor: invoiceProvedor,
         numero_provedor: invoiceNumProvedor,
+        url_danfe_proxy:
+          '/backend/v1/fiscal/nfe/' + encodeURIComponent(invoiceNumProvedor) + '/danfe',
+        url_danfse: focusData ? focusData.url_danfse || '' : '',
+        url_prefeitura:
+          focusData && focusData.url
+            ? focusData.url
+            : currentUrlProvedor.indexOf('http') === 0
+              ? currentUrlProvedor
+              : '',
         url_provedor: currentUrlProvedor,
         status: situacaoNota,
         status_sefaz: focusData ? focusData.status_sefaz || focusData.status || '' : '',
