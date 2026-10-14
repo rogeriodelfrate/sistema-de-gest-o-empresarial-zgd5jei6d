@@ -70,8 +70,12 @@ import { NavigationTarget } from '@/lib/fleetNavigation'
 import { KnownLocation, fetchAllKnownLocations } from '@/services/geolocationService'
 
 export default function FleetModule() {
-  const { user, role, isAdmin, isGestor, hasRole } = useAuth()
+  const { user, role, isAdmin, isGestor, isSupervisor, isCoordenador, hasRole, hasPermission } =
+    useAuth()
   const { toast } = useToast()
+
+  // Gestão da Frota: Admin, Gestor, Supervisor, Coordenador (mesmo padrão DpRhPage, EmployeesModule e ServiceOrderForm)
+  const isGestao = Boolean(isAdmin || isGestor || isSupervisor || isCoordenador)
 
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
   const [expenses, setExpenses] = useState<VehicleExpenseModel[]>([])
@@ -83,9 +87,18 @@ export default function FleetModule() {
   const [loading, setLoading] = useState(true)
   const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])
 
-  // Filtros
-  const [activeTab, setActiveTab] = useState<'diario' | 'veiculos' | 'despesas'>('diario')
+  // Filtros: funcionários/técnicos comuns não têm acesso ao diário de bordo/histórico geral
+  const [activeTab, setActiveTab] = useState<'diario' | 'veiculos' | 'despesas'>(() =>
+    isGestao ? 'diario' : 'veiculos',
+  )
   const [selectedVehicleFilter, setSelectedVehicleFilter] = useState<string>('todos')
+
+  // Se o estado de autenticação carregar e o usuário for comum mas a aba atual for 'diario', redireciona para 'veiculos'
+  useEffect(() => {
+    if (!isGestao && activeTab === 'diario') {
+      setActiveTab('veiculos')
+    }
+  }, [isGestao, activeTab])
 
   // Modais do Diário de Bordo (fluxo do funcionário)
   const [usageDialogOpen, setUsageDialogOpen] = useState(false)
@@ -136,10 +149,8 @@ export default function FleetModule() {
   const [expenseDialogOpen, setExpenseDialogOpen] = useState(false)
 
   // Permissão de gestão (Admin, Gestor, Supervisor ou permissão explícita no módulo 'frota')
-  const { hasPermission } = useAuth()
   const canManage =
-    isAdmin ||
-    isGestor ||
+    isGestao ||
     role === 'Admin' ||
     hasRole('Supervisor') ||
     hasPermission('frota', 'incluir') ||
@@ -743,68 +754,113 @@ export default function FleetModule() {
         </CardContent>
       </Card>
 
-      {/* KPI Cards Rápidos */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Card className="border-slate-200">
-          <CardContent className="p-3.5 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Frota Ativa</div>
-              <div className="text-xl font-black text-slate-900">{vehicles.length} veículos</div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                {timeline.length} logs registrados
+      {/* KPI Cards Rápidos: Gestão vê histórico/custos completos; Técnico comum vê apenas essencial operacional (frota e disponibilidade) */}
+      {isGestao ? (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Card className="border-slate-200">
+            <CardContent className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-medium text-slate-500">Frota Ativa</div>
+                <div className="text-xl font-black text-slate-900">{vehicles.length} veículos</div>
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  {timeline.length} logs registrados
+                </div>
               </div>
-            </div>
-            <Car className="h-7 w-7 text-blue-900/30" />
-          </CardContent>
-        </Card>
+              <Car className="h-7 w-7 text-blue-900/30" />
+            </CardContent>
+          </Card>
 
-        <Card className="border-slate-200">
-          <CardContent className="p-3.5 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">
-                Custo Desloc. Projetos (OS)
+          <Card className="border-slate-200">
+            <CardContent className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-medium text-slate-500">
+                  Custo Desloc. Projetos (OS)
+                </div>
+                <div className="text-lg font-black text-indigo-900">
+                  {formatCurrency(custoDeslocamentoProjetos)}
+                </div>
+                <div className="text-[10px] text-indigo-700 mt-0.5 font-medium">
+                  Alocado em projetos de OS
+                </div>
               </div>
-              <div className="text-lg font-black text-indigo-900">
-                {formatCurrency(custoDeslocamentoProjetos)}
-              </div>
-              <div className="text-[10px] text-indigo-700 mt-0.5 font-medium">
-                Alocado em projetos de OS
-              </div>
-            </div>
-            <History className="h-7 w-7 text-indigo-600/30" />
-          </CardContent>
-        </Card>
+              <History className="h-7 w-7 text-indigo-600/30" />
+            </CardContent>
+          </Card>
 
-        <Card className="border-slate-200">
-          <CardContent className="p-3.5 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Deslocamento Operacional</div>
-              <div className="text-lg font-bold text-amber-900">
-                {formatCurrency(custoDeslocamentoOperacional)}
+          <Card className="border-slate-200">
+            <CardContent className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-medium text-slate-500">
+                  Deslocamento Operacional
+                </div>
+                <div className="text-lg font-bold text-amber-900">
+                  {formatCurrency(custoDeslocamentoOperacional)}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  {totalKmSegmentos} km apontados
+                </div>
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                {totalKmSegmentos} km apontados
-              </div>
-            </div>
-            <Fuel className="h-7 w-7 text-amber-600/30" />
-          </CardContent>
-        </Card>
+              <Fuel className="h-7 w-7 text-amber-600/30" />
+            </CardContent>
+          </Card>
 
-        <Card className="border-slate-200">
-          <CardContent className="p-3.5 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Combustível Total</div>
-              <div className="text-lg font-bold text-slate-900">
-                {formatCurrency(gastosCombustivel)}
+          <Card className="border-slate-200">
+            <CardContent className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-medium text-slate-500">Combustível Total</div>
+                <div className="text-lg font-bold text-slate-900">
+                  {formatCurrency(gastosCombustivel)}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  Geral despesas: {formatCurrency(totalGastos)}
+                </div>
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                Geral despesas: {formatCurrency(totalGastos)}
+              <Wrench className="h-7 w-7 text-slate-600/30" />
+            </CardContent>
+          </Card>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+          <Card className="border-slate-200">
+            <CardContent className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-medium text-slate-500">Frota Cadastrada</div>
+                <div className="text-xl font-black text-slate-900">{vehicles.length} veículos</div>
+                <div className="text-[10px] text-slate-500 mt-0.5">Veículos da empresa</div>
               </div>
-            </div>
-            <Wrench className="h-7 w-7 text-slate-600/30" />
-          </CardContent>
-        </Card>
-      </div>
+              <Car className="h-7 w-7 text-blue-900/30" />
+            </CardContent>
+          </Card>
+
+          <Card className="border-slate-200">
+            <CardContent className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-medium text-slate-500">Disponíveis p/ Uso</div>
+                <div className="text-xl font-bold text-emerald-700">
+                  {vehicles.filter((v) => v.status === 'Disponível').length} livres
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5">Prontos para trajeto</div>
+              </div>
+              <CheckCircle2 className="h-7 w-7 text-emerald-600/30" />
+            </CardContent>
+          </Card>
+
+          <Card className="border-slate-200 col-span-2 md:col-span-1">
+            <CardContent className="p-3.5 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-medium text-slate-500">Em Uso / Campo</div>
+                <div className="text-xl font-bold text-blue-800">
+                  {vehicles.filter((v) => v.status === 'Em Uso').length} em rota
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  {activeSession ? 'Você está em trajeto' : 'Nenhum trajeto seu ativo'}
+                </div>
+              </div>
+              <Navigation className="h-7 w-7 text-blue-600/30" />
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {/* Abas de Navegação */}
       <Tabs
@@ -813,9 +869,12 @@ export default function FleetModule() {
         className="w-full space-y-4"
       >
         <TabsList className="bg-slate-100 p-1 w-full sm:w-auto flex">
-          <TabsTrigger value="diario" className="text-xs flex-1 sm:flex-none">
-            <History className="h-3.5 w-3.5 mr-1" /> Diário de Bordo ({timeline.length})
-          </TabsTrigger>
+          {/* Somente a Gestão tem acesso ao Diário de Bordo / Histórico completo */}
+          {isGestao && (
+            <TabsTrigger value="diario" className="text-xs flex-1 sm:flex-none">
+              <History className="h-3.5 w-3.5 mr-1" /> Diário de Bordo ({timeline.length})
+            </TabsTrigger>
+          )}
           <TabsTrigger value="veiculos" className="text-xs flex-1 sm:flex-none">
             <Car className="h-3.5 w-3.5 mr-1" /> Veículos da Frota ({vehicles.length})
           </TabsTrigger>
@@ -824,18 +883,20 @@ export default function FleetModule() {
           </TabsTrigger>
         </TabsList>
 
-        {/* TAB 1: DIÁRIO DE BORDO & HISTÓRICO DE USO */}
-        <TabsContent value="diario">
-          <VehicleTimelineView
-            timeline={timeline}
-            vehicles={vehicles}
-            selectedVehicleId={selectedVehicleFilter}
-            onSelectVehicleId={setSelectedVehicleFilter}
-            onRefresh={loadData}
-            canManage={canManage}
-            currentUserId={user?.id}
-          />
-        </TabsContent>
+        {/* TAB 1: DIÁRIO DE BORDO & HISTÓRICO DE USO (RESTRITO À GESTÃO) */}
+        {isGestao && (
+          <TabsContent value="diario">
+            <VehicleTimelineView
+              timeline={timeline}
+              vehicles={vehicles}
+              selectedVehicleId={selectedVehicleFilter}
+              onSelectVehicleId={setSelectedVehicleFilter}
+              onRefresh={loadData}
+              canManage={canManage}
+              currentUserId={user?.id}
+            />
+          </TabsContent>
+        )}
 
         {/* TAB 2: VEÍCULOS */}
         <TabsContent value="veiculos" className="pt-1">
