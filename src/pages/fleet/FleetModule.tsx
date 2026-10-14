@@ -53,6 +53,7 @@ import {
   ActiveVehicleSession,
   CombinedTimelineItem,
   getVehicleInsuranceStatus,
+  calculateFleetCostMetrics,
 } from '@/services/vehicleFleetService'
 import { EmployeeModel, VehicleOwnershipCategory } from '@/types/erp'
 import { sortByNome } from '@/lib/sortUtils'
@@ -394,25 +395,12 @@ export default function FleetModule() {
     }
   }
 
-  const totalGastos = expenses.reduce((acc, it) => acc + (it.valor || 0), 0)
-  const gastosCombustivel = expenses
-    .filter((e) => e.tipo === 'Combustível')
-    .reduce((acc, it) => acc + (it.valor || 0), 0)
-  const gastosManutencao = expenses
-    .filter((e) => e.tipo?.includes('Manutenção'))
-    .reduce((acc, it) => acc + (it.valor || 0), 0)
-
-  // Totalizadores de Deslocamento do Diário de Bordo
-  const logsComCusto = timeline.filter(
-    (i) => i.source === 'usage' && (i.km_rodado_segmento || i.custo_deslocamento),
-  )
-  const custoDeslocamentoProjetos = logsComCusto
-    .filter((i) => i.tipo_custo_deslocamento === 'projeto' || Boolean(i.os_vinculada))
-    .reduce((acc, it) => acc + (it.custo_deslocamento || 0), 0)
-  const custoDeslocamentoOperacional = logsComCusto
-    .filter((i) => i.tipo_custo_deslocamento !== 'projeto' && !i.os_vinculada)
-    .reduce((acc, it) => acc + (it.custo_deslocamento || 0), 0)
-  const totalKmSegmentos = logsComCusto.reduce((acc, it) => acc + (it.km_rodado_segmento || 0), 0)
+  const fleetCostSummary = calculateFleetCostMetrics(expenses, timeline)
+  const totalGastos = fleetCostSummary.totalGastosDiretos
+  const gastosCombustivel = fleetCostSummary.gastosCombustivel
+  const custoDeslocamentoProjetos = fleetCostSummary.custoDeslocamentoProjetos
+  const custoDeslocamentoOperacional = fleetCostSummary.custoDeslocamentoOperacional
+  const totalKmSegmentos = fleetCostSummary.totalKmSegmentos
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-16">

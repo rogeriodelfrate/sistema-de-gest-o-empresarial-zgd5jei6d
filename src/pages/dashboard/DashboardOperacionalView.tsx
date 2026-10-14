@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import {
   VehicleModel,
   VehicleUsageLogModel,
+  VehicleExpenseModel,
   EmployeeModel,
   ProductModel,
   StockMovementModel,
@@ -16,7 +17,13 @@ import {
   ServiceOrderModel,
 } from '@/types/erp'
 import { listPurchaseOrders } from '@/services/dashboardDataService'
-import { getVehicleInsuranceStatus } from '@/services/vehicleFleetService'
+import {
+  getVehicleInsuranceStatus,
+  listVehicleTimeline,
+  calculateFleetCostMetrics,
+  CombinedTimelineItem,
+  FleetCostSummary,
+} from '@/services/vehicleFleetService'
 import {
   Car,
   Wrench,
@@ -35,6 +42,8 @@ import {
 
 export function DashboardOperacionalView() {
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
+  const [expenses, setExpenses] = useState<VehicleExpenseModel[]>([])
+  const [timeline, setTimeline] = useState<CombinedTimelineItem[]>([])
   const [usageLogs, setUsageLogs] = useState<VehicleUsageLogModel[]>([])
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
@@ -47,8 +56,16 @@ export function DashboardOperacionalView() {
   const loadAll = async () => {
     try {
       setLoading(true)
-      const [vehs, logs, emps, prods, movs, pos, props, sos] = await Promise.all([
+      const [vehs, expRes, timeRes, logs, emps, prods, movs, pos, props, sos] = await Promise.all([
         pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa' }),
+        pb
+          .collection('vehicle_expenses')
+          .getFullList<VehicleExpenseModel>({
+            sort: '-data',
+            expand: 'veiculo',
+          })
+          .catch(() => [] as VehicleExpenseModel[]),
+        listVehicleTimeline().catch(() => [] as CombinedTimelineItem[]),
         pb
           .collection('vehicle_usage_logs')
           .getFullList<VehicleUsageLogModel>({
@@ -81,6 +98,8 @@ export function DashboardOperacionalView() {
       ])
 
       setVehicles(vehs)
+      setExpenses(expRes)
+      setTimeline(timeRes)
       setUsageLogs(logs)
       setEmployees(emps)
       setProducts(prods)
@@ -107,20 +126,18 @@ export function DashboardOperacionalView() {
     // Avarias reportadas recentes nos diários de bordo
     const avariasRecentes = usageLogs.slice(0, 10)
 
-    // Custos totais acumulados de abastecimento/manutenção da frota
-    const custoTotalFrota = vehicles.reduce(
-      (acc, v) => acc + (Number((v as any).custo_total_acumulado) || 0),
-      0,
-    )
+    // Métricas consolidadas de custos da frota (mesma fonte da aba Frota)
+    const metrics: FleetCostSummary = calculateFleetCostMetrics(expenses, timeline)
 
     return {
       totalVeiculos,
       ativos,
       avariasCount: usageLogs.length,
       avariasRecentes,
-      custoTotalFrota,
+      metrics,
+      custoTotalFrota: metrics.totalGeral,
     }
-  }, [vehicles, usageLogs])
+  }, [vehicles, usageLogs, expenses, timeline])
 
   // 2. Situação de Documentação com Validade (Semáforo de Veículos e CNH de Funcionários)
   const semaforoDocumentos = useMemo(() => {
@@ -138,25 +155,29 @@ export function DashboardOperacionalView() {
 
     // 1. Seguros e Licenciamentos de Veículos
     vehicles.forEach((v) => {
-      // Seguro
-      if (v.tem_seguro && v.seguro_vigencia_fim) {
+      const modeloLabel = v.marca_modelo || (v as any).modelo || 'Veículo'
+
+      // Seguro (delegado ao helper canônico getVehicleInsuranceStatus)
+      if (v.categoria_propriedade !== 'Particular') {
         const status = getVehicleInsuranceStatus(v)
-        if (status.isVencido) {
-          alertas.push({
-            tipo: 'Veículo (Seguro)',
-            identificacao: `${v.placa} - ${v.marca} ${v.modelo}`,
-            detalhe: `Apólice ${v.seguradora_nome || ''} vencida`,
-            vencimento: v.seguro_vigencia_fim,
-            nivel: 'vencido',
-          })
-        } else if (status.isAlerta30Dias) {
-          alertas.push({
-            tipo: 'Veículo (Seguro)',
-            identificacao: `${v.placa} - ${v.marca} ${v.modelo}`,
-            detalhe: `Vence em ${status.daysRemaining} dias`,
-            vencimento: v.seguro_vigencia_fim,
-            nivel: 'alerta',
-          })
+        if (status.hasInsurance) {
+          if (status.isVencido) {
+            alertas.push({
+              tipo: 'Veículo (Seguro)',
+              identificacao: `${v.placa} - ${modeloLabel}`,
+              detalhe: `Apólice ${status.seguradora || v.seguradora || ''} ${status.statusMessage}`,
+              vencimento: status.validadeStr || v.validade_apolice || '',
+              nivel: 'vencido',
+            })
+          } else if (status.isAlerta30Dias) {
+            alertas.push({
+              tipo: 'Veículo (Seguro)',
+              identificacao: `${v.placa} - ${modeloLabel}`,
+              detalhe: `Apólice ${status.seguradora || v.seguradora || ''} ${status.statusMessage}`,
+              vencimento: status.validadeStr || v.validade_apolice || '',
+              nivel: 'alerta',
+            })
+          }
         }
       }
 
@@ -166,7 +187,7 @@ export function DashboardOperacionalView() {
         if (licFim < hojeStr) {
           alertas.push({
             tipo: 'Veículo (Licenciamento)',
-            identificacao: `${v.placa} - ${v.marca} ${v.modelo}`,
+            identificacao: `${v.placa} - ${modeloLabel}`,
             detalhe: 'Licenciamento anual vencido',
             vencimento: licFim,
             nivel: 'vencido',
@@ -174,7 +195,7 @@ export function DashboardOperacionalView() {
         } else if (licFim <= em30Dias) {
           alertas.push({
             tipo: 'Veículo (Licenciamento)',
-            identificacao: `${v.placa} - ${v.marca} ${v.modelo}`,
+            identificacao: `${v.placa} - ${modeloLabel}`,
             detalhe: 'Licenciamento a vencer em breve',
             vencimento: licFim,
             nivel: 'alerta',
@@ -381,7 +402,34 @@ export function DashboardOperacionalView() {
               <p className="text-2xl font-bold text-slate-900 mt-0.5">
                 {formatCurrency(frotaStats.custoTotalFrota)}
               </p>
-              <p className="text-[11px] text-slate-500">Abastecimento/Manutenção</p>
+              <div className="text-[10px] text-slate-500 mt-0.5 leading-tight space-y-0.5">
+                <div title="Combustível direto + manutenção + outros">
+                  Combustível:{' '}
+                  <span className="font-semibold text-slate-700">
+                    {formatCurrency(frotaStats.metrics.gastosCombustivel)}
+                  </span>
+                  {frotaStats.metrics.gastosManutencao > 0 && (
+                    <span className="ml-1 text-slate-500">
+                      | Manut:{' '}
+                      <span className="font-semibold text-slate-700">
+                        {formatCurrency(frotaStats.metrics.gastosManutencao)}
+                      </span>
+                    </span>
+                  )}
+                </div>
+                <div title="Deslocamento apontado no diário de bordo (operacional + projetos)">
+                  Desloc.:{' '}
+                  <span className="font-semibold text-slate-700">
+                    {formatCurrency(
+                      frotaStats.metrics.custoDeslocamentoOperacional +
+                        frotaStats.metrics.custoDeslocamentoProjetos,
+                    )}
+                  </span>
+                  <span className="text-[9px] text-slate-400 ml-1">
+                    ({frotaStats.metrics.totalKmSegmentos} km)
+                  </span>
+                </div>
+              </div>
             </div>
 
             <div className="p-3 bg-white rounded-lg border border-slate-200">
@@ -408,46 +456,58 @@ export function DashboardOperacionalView() {
                 </span>
               </div>
               <div className="divide-y divide-rose-100 text-xs">
-                {frotaStats.avariasRecentes.map((log) => (
-                  <div key={log.id} className="p-3 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-900 font-mono">
-                          {log.expand?.veiculo?.placa || 'Veículo'}
-                        </span>
-                        <span className="text-slate-600">
-                          {log.expand?.veiculo?.marca} {log.expand?.veiculo?.modelo}
-                        </span>
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] bg-rose-50 border-rose-300 text-rose-700"
-                        >
-                          {(log as any).avaria_tipo || (log as any).tipoAvaria || 'Dano / Avaria'}
-                        </Badge>
-                      </div>
-                      <p className="text-slate-700 mt-1">
-                        <span className="font-semibold">Descrição:</span>{' '}
-                        {(log as any).avaria_descricao ||
-                          (log as any).descricaoAvaria ||
-                          'Avaria identificada no checklist'}
-                      </p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Condutor: {log.expand?.usuario?.name || 'Técnico'} • Data:{' '}
-                        {formatDate(log.created)}
-                      </p>
-                    </div>
+                {frotaStats.avariasRecentes.map((log) => {
+                  const modeloVeic =
+                    log.expand?.veiculo?.marca_modelo ||
+                    (log.expand?.veiculo as any)?.modelo ||
+                    'Veículo'
+                  const tipoAvariaLabel =
+                    log.tipo_avaria ||
+                    (log as any).avaria_tipo ||
+                    (log as any).tipoAvaria ||
+                    'Dano / Avaria'
+                  const descAvaria =
+                    log.observacoes_avarias ||
+                    (log as any).avaria_descricao ||
+                    (log as any).descricaoAvaria ||
+                    'Avaria identificada no checklist'
 
-                    <Link to="/frota">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-xs border-rose-300 text-rose-800 hover:bg-rose-50"
-                      >
-                        Tratar Avaria
-                      </Button>
-                    </Link>
-                  </div>
-                ))}
+                  return (
+                    <div key={log.id} className="p-3 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-900 font-mono">
+                            {log.expand?.veiculo?.placa || 'Veículo'}
+                          </span>
+                          <span className="text-slate-600">{modeloVeic}</span>
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] bg-rose-50 border-rose-300 text-rose-700"
+                          >
+                            {tipoAvariaLabel}
+                          </Badge>
+                        </div>
+                        <p className="text-slate-700 mt-1">
+                          <span className="font-semibold">Descrição:</span> {descAvaria}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Condutor: {log.expand?.usuario?.name || 'Técnico'} • Data:{' '}
+                          {formatDate(log.data_hora || log.created)}
+                        </p>
+                      </div>
+
+                      <Link to="/frota">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs border-rose-300 text-rose-800 hover:bg-rose-50"
+                        >
+                          Tratar Avaria
+                        </Button>
+                      </Link>
+                    </div>
+                  )
+                })}
               </div>
             </div>
           ) : (

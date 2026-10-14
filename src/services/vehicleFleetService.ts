@@ -1290,3 +1290,98 @@ export async function processMileageCostAllocation(params: {
     entryCreatedId: createdEntryId,
   }
 }
+
+export interface FleetCostSummary {
+  /** Soma de todos os gastos diretos + deslocamento operacional + deslocamento alocado em projetos */
+  totalGeral: number
+  /** Total de despesas diretas registradas em vehicle_expenses */
+  totalGastosDiretos: number
+  /** Despesas diretas do tipo Combustível */
+  gastosCombustivel: number
+  /** Despesas diretas de manutenção preventiva/corretiva */
+  gastosManutencao: number
+  /** Custo de deslocamento calculado do diário de bordo não alocado a projeto/OS */
+  custoDeslocamentoOperacional: number
+  /** Custo de deslocamento calculado do diário de bordo alocado a projeto ou OS */
+  custoDeslocamentoProjetos: number
+  /** Total de km rodados apontados nos segmentos de trajeto */
+  totalKmSegmentos: number
+}
+
+export interface ExpenseLikeItem {
+  veiculo?: string
+  tipo?: string
+  valor?: number
+}
+
+export interface TimelineLikeItem {
+  source?: 'usage' | 'refueling' | string
+  veiculoId?: string
+  km_rodado_segmento?: number
+  custo_deslocamento?: number
+  tipo_custo_deslocamento?: 'projeto' | 'operacional' | string
+  os_vinculada?: string
+}
+
+/**
+ * Calcula métricas consolidadas de custos da frota (despesas diretas + diário de bordo).
+ * Única fonte de verdade compartilhada entre a aba Frota e o Dashboard Operacional.
+ * Permite filtrar por veículo opcionalmente.
+ */
+export function calculateFleetCostMetrics(
+  expenses: ExpenseLikeItem[] = [],
+  timelineLogs: TimelineLikeItem[] = [],
+  filterVehicleId?: string,
+): FleetCostSummary {
+  const filteredExpenses = filterVehicleId
+    ? expenses.filter((e) => e.veiculo === filterVehicleId)
+    : expenses
+
+  const filteredTimeline = filterVehicleId
+    ? timelineLogs.filter((t) => t.veiculoId === filterVehicleId)
+    : timelineLogs
+
+  const totalGastosDiretos = filteredExpenses.reduce((acc, it) => acc + (Number(it.valor) || 0), 0)
+
+  const gastosCombustivel = filteredExpenses
+    .filter((e) => e.tipo === 'Combustível')
+    .reduce((acc, it) => acc + (Number(it.valor) || 0), 0)
+
+  const gastosManutencao = filteredExpenses
+    .filter((e) => Boolean(e.tipo?.includes('Manutenção')))
+    .reduce((acc, it) => acc + (Number(it.valor) || 0), 0)
+
+  // Segmentos de uso com custo ou km apontados
+  const logsComCusto = filteredTimeline.filter(
+    (i) => i.source === 'usage' && Boolean(i.km_rodado_segmento || i.custo_deslocamento),
+  )
+
+  const custoDeslocamentoProjetos = logsComCusto
+    .filter((i) => i.tipo_custo_deslocamento === 'projeto' || Boolean(i.os_vinculada))
+    .reduce((acc, it) => acc + (Number(it.custo_deslocamento) || 0), 0)
+
+  const custoDeslocamentoOperacional = logsComCusto
+    .filter((i) => i.tipo_custo_deslocamento !== 'projeto' && !i.os_vinculada)
+    .reduce((acc, it) => acc + (Number(it.custo_deslocamento) || 0), 0)
+
+  const totalKmSegmentos = logsComCusto.reduce(
+    (acc, it) => acc + (Number(it.km_rodado_segmento) || 0),
+    0,
+  )
+
+  const round2 = (num: number) => Math.round(num * 100) / 100
+
+  const totalGeral = round2(
+    totalGastosDiretos + custoDeslocamentoOperacional + custoDeslocamentoProjetos,
+  )
+
+  return {
+    totalGeral,
+    totalGastosDiretos: round2(totalGastosDiretos),
+    gastosCombustivel: round2(gastosCombustivel),
+    gastosManutencao: round2(gastosManutencao),
+    custoDeslocamentoOperacional: round2(custoDeslocamentoOperacional),
+    custoDeslocamentoProjetos: round2(custoDeslocamentoProjetos),
+    totalKmSegmentos,
+  }
+}
