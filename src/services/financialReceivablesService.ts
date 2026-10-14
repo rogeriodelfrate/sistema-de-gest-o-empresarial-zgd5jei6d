@@ -264,7 +264,48 @@ export async function generateReceivablesForProposal(
     })
   }
 
-  // 2. Gravar os lançamentos na coleção invoices (Contas a Receber)
+  // 2. Analisar se o orçamento/proposta tem produtos, serviços ou ambos
+  let hasProdutos = false
+  let hasServicos = false
+  let orcProdutosTotal = 0
+  let orcServicosTotal = 0
+
+  if (proposal.orcamento_origem) {
+    try {
+      const qItems = await pb.collection('quote_items').getFullList({
+        filter: `orcamento = "${proposal.orcamento_origem}"`,
+      })
+      for (const qi of qItems as any[]) {
+        const itemTipo = qi.tipo_item || 'produto'
+        const sub = qi.subtotal || (qi.quantidade || 1) * (qi.preco_unitario || 0)
+        if (itemTipo === 'servico') {
+          hasServicos = true
+          orcServicosTotal += sub
+        } else {
+          hasProdutos = true
+          orcProdutosTotal += sub
+        }
+      }
+    } catch (qErr) {
+      console.warn('Não foi possível carregar quote_items para determinar tipo da fatura:', qErr)
+    }
+  }
+
+  // Fallback com base em options
+  if (options?.valorServicos && options.valorServicos > 0) {
+    hasServicos = true
+    if (!orcServicosTotal) orcServicosTotal = options.valorServicos
+  }
+  if (options?.custoMateriais && options.custoMateriais > 0) {
+    hasProdutos = true
+    if (!orcProdutosTotal) orcProdutosTotal = options.custoMateriais
+  }
+
+  // Determinar tipo padrão: se tiver apenas produtos -> 'produto', caso contrário 'servico' (se for misto, tipo='servico' com nota_divisao='mae' para desdobramento na emissão fiscal)
+  const isMisto = hasProdutos && hasServicos
+  const defaultTipo: 'servico' | 'produto' = hasProdutos && !hasServicos ? 'produto' : 'servico'
+
+  // 3. Gravar os lançamentos na coleção invoices (Contas a Receber)
   let createdCount = 0
   const totalInstallments = installments.length
 
@@ -273,12 +314,12 @@ export async function generateReceivablesForProposal(
     const seq = await getNextSequence('invoices', 'REC')
     const obs = `Proposta ${proposal.numero} — ${item.label} (${idx + 1}/${totalInstallments}). ${
       proposal.descricao ? `Assunto: ${proposal.descricao}` : ''
-    }`.trim()
+    }${isMisto ? ' [Itens mistos: produto e serviço]' : ''}`.trim()
 
     await pb.collection('invoices').create({
       numero: seq,
       cliente: proposal.cliente,
-      tipo: 'servico',
+      tipo: defaultTipo,
       data_emissao: acceptanceDate.toISOString().slice(0, 10),
       data_vencimento: item.dueDate,
       status: 'Emitida', // Status ativo de conta a receber ("Emitida (Aguardando Pagamento)")
@@ -289,12 +330,17 @@ export async function generateReceivablesForProposal(
       link_proposta: proposal.id,
       link_orcamento: proposal.orcamento_origem || null,
       observacoes: obs,
+      nota_divisao: isMisto ? 'mae' : 'unica',
+      valor_produtos: orcProdutosTotal > 0 ? orcProdutosTotal : undefined,
+      valor_servicos: orcServicosTotal > 0 ? orcServicosTotal : undefined,
       historico_status: [
         {
           data: new Date().toISOString(),
           status_anterior: '',
           novo_status: 'Emitida',
-          motivo: `Gerada automaticamente na aceitação da Proposta ${proposal.numero} (${item.label})`,
+          motivo: `Gerada automaticamente na aceitação da Proposta ${proposal.numero} (${item.label})${
+            isMisto ? ' — Contém itens de produto e serviço' : ''
+          }`,
         },
       ],
     })

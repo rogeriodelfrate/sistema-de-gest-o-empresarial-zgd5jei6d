@@ -91,6 +91,9 @@ export default function InvoiceForm() {
   const [urlProvedor, setUrlProvedor] = useState<string>('')
   const [consultingFocus, setConsultingFocus] = useState(false)
   const [sefazMessage, setSefazMessage] = useState<string>('')
+  const [notaDivisao, setNotaDivisao] = useState<string>('')
+  const [valorProdutos, setValorProdutos] = useState<number>(0)
+  const [valorServicos, setValorServicos] = useState<number>(0)
 
   // Operações Fiscais na fatura individual
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
@@ -126,6 +129,9 @@ export default function InvoiceForm() {
           setProvedor(rec.provedor || '')
           setNumeroProvedor(rec.numero_provedor || '')
           setUrlProvedor(rec.url_provedor || '')
+          setNotaDivisao(rec.nota_divisao || '')
+          setValorProdutos(rec.valor_produtos || 0)
+          setValorServicos(rec.valor_servicos || 0)
 
           const invItems = await pb.collection('invoice_items').getFullList({
             filter: `fatura = "${id}"`,
@@ -726,24 +732,54 @@ export default function InvoiceForm() {
                     {consultingFocus ? 'Consultando...' : 'Consultar Situação'}
                   </Button>
 
-                  {/* 2. Baixar DANFE / Recarregar PDF (SEMPRE via proxy oficial interno) */}
-                  <a
-                    href={`${(import.meta.env.VITE_POCKETBASE_URL || '').replace(
-                      /\/$/,
-                      '',
-                    )}/backend/v1/fiscal/nfe/${encodeURIComponent(numeroProvedor || numero)}/danfe`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors shadow-xs"
-                    title={
-                      tipo === 'produto'
-                        ? 'Baixar DANFE / PDF da NF-e via proxy'
-                        : 'Abrir DANFSe / PDF oficial da NFS-e via proxy'
-                    }
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    {tipo === 'produto' ? 'Baixar DANFE' : 'Ver DANFE / PDF Oficial'}
-                  </a>
+                  {/* 2. Baixar DANFE / Recarregar PDF (com suporte a notas divididas) */}
+                  {numeroProvedor.includes(';') ? (
+                    numeroProvedor.split(';').map((refItem, idx) => {
+                      const isPrd = refItem.includes('_PRD_')
+                      return (
+                        <a
+                          key={idx}
+                          href={`${(import.meta.env.VITE_POCKETBASE_URL || '').replace(
+                            /\/$/,
+                            '',
+                          )}/backend/v1/fiscal/nfe/${encodeURIComponent(refItem.trim())}/danfe`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold rounded-md transition-colors shadow-xs text-white ${
+                            isPrd
+                              ? 'bg-amber-700 hover:bg-amber-800'
+                              : 'bg-blue-700 hover:bg-blue-800'
+                          }`}
+                          title={
+                            isPrd
+                              ? `Baixar DANFE NF-e Materiais (${refItem})`
+                              : `Abrir DANFSe NFS-e Serviços (${refItem})`
+                          }
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          {isPrd ? 'DANFE NF-e (Materiais)' : 'NFS-e (Serviços)'}
+                        </a>
+                      )
+                    })
+                  ) : (
+                    <a
+                      href={`${(import.meta.env.VITE_POCKETBASE_URL || '').replace(
+                        /\/$/,
+                        '',
+                      )}/backend/v1/fiscal/nfe/${encodeURIComponent(numeroProvedor || numero)}/danfe`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors shadow-xs"
+                      title={
+                        tipo === 'produto'
+                          ? 'Baixar DANFE / PDF da NF-e via proxy'
+                          : 'Abrir DANFSe / PDF oficial da NFS-e via proxy'
+                      }
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      {tipo === 'produto' ? 'Baixar DANFE' : 'Ver DANFE / PDF Oficial'}
+                    </a>
+                  )}
 
                   {/* 2.1 Link Secundário para Portal da Prefeitura (quando existir url_provedor externa) */}
                   {urlProvedor && urlProvedor.startsWith('http') && tipo !== 'produto' && (
@@ -832,6 +868,11 @@ export default function InvoiceForm() {
                   <div className="font-bold text-slate-800 uppercase">
                     {provedor || 'focus_nfe'}
                   </div>
+                  {notaDivisao === 'mae' && (
+                    <span className="inline-block mt-1 text-[10px] bg-purple-100 text-purple-800 font-bold px-1.5 py-0.5 rounded">
+                      Fatura Dividida (2 Notas)
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span className="text-[11px] text-slate-500 font-medium">
@@ -840,6 +881,12 @@ export default function InvoiceForm() {
                   <div className="font-mono font-bold text-sky-900 bg-sky-100/60 px-2 py-0.5 rounded inline-block mt-0.5">
                     {numeroProvedor || 'Não informado'}
                   </div>
+                  {valorProdutos > 0 && valorServicos > 0 && (
+                    <div className="text-[10px] text-slate-500 mt-1">
+                      Produtos: R$ {valorProdutos.toFixed(2)} | Serviços: R${' '}
+                      {valorServicos.toFixed(2)}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <span className="text-[11px] text-slate-500 font-medium">

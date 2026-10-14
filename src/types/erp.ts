@@ -1560,9 +1560,14 @@ export interface InvoiceModel extends RecordModel {
   link_proposta?: string
   observacoes?: string
   historico_status?: StatusChangeLog[]
+  fatura_pai?: string
+  nota_divisao?: 'unica' | 'desdobrada_produto' | 'desdobrada_servico' | 'mae'
+  valor_produtos?: number
+  valor_servicos?: number
   expand?: {
     cliente?: CustomerModel
     link_proposta?: ProposalModel
+    fatura_pai?: InvoiceModel
   }
 }
 

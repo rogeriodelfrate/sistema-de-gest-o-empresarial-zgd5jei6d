@@ -2,6 +2,12 @@
 // Endpoint oficial para emissão de notas fiscais via provedor (Focus NFe, Nuvem Fiscal, etc.)
 // POST /backend/v1/fiscal/emit
 // Autenticado com $apis.requireAuth()
+//
+// REGRA FISCAL DE PRODUTO & SERVIÇO:
+// Um orçamento/fatura com produtos E serviços DEVE gerar DUAS notas separadas:
+// - NF-e (materiais, modelo 55, NCM/CFOP, apenas itens de produto com seus totais)
+// - NFS-e (serviços municipais, apenas itens de serviço com seus totais)
+// Cada nota com seu total próprio, cálculo tributário isolado e status independente na Focus NFe.
 
 routerAdd(
   'POST',
@@ -38,9 +44,46 @@ routerAdd(
       return String(val || '').replace(/\D/g, '')
     }
 
+    // Função auxiliar para montar mensagem de erro rica
+    function formatFocusError(data, defaultMsg) {
+      if (!data) return defaultMsg
+      const parts = []
+      if (data.codigo_sefaz || data.codigo_status || data.codigo) {
+        const cod = data.codigo_sefaz || data.codigo_status || data.codigo
+        parts.push(`[Código SEFAZ ${cod}]`)
+      }
+      if (data.mensagem_sefaz) {
+        parts.push(data.mensagem_sefaz)
+      } else if (data.mensagem) {
+        parts.push(data.mensagem)
+      } else if (data.error) {
+        parts.push(data.error)
+      }
+      if (data.correcao) {
+        parts.push(`Correção sugerida: ${data.correcao}`)
+      }
+      if (Array.isArray(data.erros) && data.erros.length > 0) {
+        const lista = data.erros
+          .map((er) => {
+            if (typeof er === 'string') return er
+            const campo = er.campo ? `Campo '${er.campo}': ` : ''
+            const cod = er.codigo ? `(${er.codigo}) ` : ''
+            const msg = er.mensagem || er.descricao || er.correcao || 'Erro'
+            const corr =
+              er.correcao && er.correcao !== er.mensagem ? ` -> Sugestão: ${er.correcao}` : ''
+            return `${campo}${cod}${msg}${corr}`
+          })
+          .join('; ')
+        parts.push(lista)
+      }
+      return parts.length > 0 ? parts.join(' — ') : defaultMsg
+    }
+
     try {
       const body = e.requestInfo().body || {}
       const invoiceId = (body.invoice_id || '').trim()
+      // target_tipo opcional: 'produto', 'servico' ou 'ambos' / 'auto'
+      const targetTipo = (body.target_tipo || 'auto').trim().toLowerCase()
 
       if (!invoiceId) {
         return e.json(400, { ok: false, error: 'ID da fatura é obrigatório.' })
@@ -70,6 +113,35 @@ routerAdd(
       const ambiente = fs.getString('ambiente') || 'homologacao'
       const isProducao = String(ambiente).toLowerCase() === 'producao'
 
+      if (provedor !== 'focus_nfe') {
+        return e.json(400, {
+          ok: false,
+          error:
+            'Provedor "' +
+            provedor +
+            '" ainda não possui integração direta configurada para emissão automática. Utilize Focus NFe ou registre a emissão manualmente.',
+        })
+      }
+
+      const token = isProducao
+        ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
+        : (fs.getString('token_homologacao_focus') || '').trim()
+
+      if (!token) {
+        return e.json(400, {
+          ok: false,
+          error:
+            'Token da Focus NFe não informado para o ambiente de ' +
+            (isProducao ? 'Produção' : 'Homologação') +
+            '. Configure em Configurações > Fiscal antes de emitir.',
+        })
+      }
+
+      const baseUrl = isProducao
+        ? 'https://api.focusnfe.com.br'
+        : 'https://homologacao.focusnfe.com.br'
+      const authHeader = 'Basic ' + encodeBase64(token + ':')
+
       // Carregar dados da empresa emissora
       let cs = null
       try {
@@ -85,7 +157,46 @@ routerAdd(
         } catch (_) {}
       }
 
-      // Carregar itens da fatura (ou da proposta vinculada caso a fatura não tenha invoice_items)
+      // CNPJ emitente
+      const cnpjEmitente = cleanDigits(
+        fs.getString('empresa_cnpj') || (cs ? cs.getString('cnpj') : '') || '34324237000140',
+      )
+      const imEmitente = (
+        fs.getString('empresa_im') ||
+        (cs ? cs.getString('im') : '') ||
+        '554433'
+      ).trim()
+
+      // Tomador / Cliente
+      const docCliente = cliente ? cleanDigits(cliente.getString('documento')) : ''
+      const isCnpjTomador = docCliente.length === 14
+      const tomadorPayload = {
+        razao_social: cliente
+          ? (cliente.getString('nome_razao') || 'Tomador').substring(0, 115)
+          : 'Tomador do Serviço',
+        email: cliente ? (cliente.getString('email') || '').trim() : '',
+        telefone: cliente ? cleanDigits(cliente.getString('telefone')).substring(0, 11) : '',
+        endereco: {
+          logradouro: cliente
+            ? (cliente.getString('logradouro') || 'Logradouro').substring(0, 125)
+            : 'Logradouro',
+          numero: cliente ? (cliente.getString('numero') || 'S/N').substring(0, 10) : 'S/N',
+          complemento: cliente ? (cliente.getString('complemento') || '').substring(0, 60) : '',
+          bairro: cliente ? (cliente.getString('bairro') || 'Centro').substring(0, 60) : 'Centro',
+          codigo_municipio: cliente
+            ? (cliente.getString('codigo_municipio_ibge') || '3550308').trim()
+            : '3550308',
+          uf: cliente ? (cliente.getString('uf') || 'SP').substring(0, 2).toUpperCase() : 'SP',
+          cep: cliente ? cleanDigits(cliente.getString('cep')) || '01001000' : '01001000',
+        },
+      }
+      if (isCnpjTomador) {
+        tomadorPayload.cnpj = docCliente
+      } else if (docCliente.length === 11) {
+        tomadorPayload.cpf = docCliente
+      }
+
+      // Carregar itens da fatura (ou do orçamento vinculado)
       let items = $app.findRecordsByFilter(
         'invoice_items',
         `fatura = "${invoice.id}"`,
@@ -94,8 +205,33 @@ routerAdd(
         0,
       )
 
-      const itensFiscalPayload = []
-      let totalItems = 0
+      const itensProdutos = []
+      const itensServicos = []
+
+      function classifyItemIsServico(itName, prodRecord, explicitTipo) {
+        if (explicitTipo === 'servico') return true
+        if (explicitTipo === 'produto') return false
+        if (prodRecord) {
+          const pt = prodRecord.getString('tipo')
+          if (pt === 'servico') return true
+          if (pt === 'produto') return false
+        }
+        const lower = String(itName || '').toLowerCase()
+        if (
+          lower.startsWith('instala') ||
+          lower.startsWith('manuten') ||
+          lower.startsWith('configura') ||
+          lower.startsWith('serviço') ||
+          lower.startsWith('servico') ||
+          lower.startsWith('mão de obra') ||
+          lower.startsWith('mao de obra') ||
+          lower.includes('reparação') ||
+          lower.includes('reparacao')
+        ) {
+          return true
+        }
+        return false
+      }
 
       if (items.length > 0) {
         for (let i = 0; i < items.length; i++) {
@@ -104,7 +240,6 @@ routerAdd(
             it.getFloat('subtotal') ||
             it.getFloat('quantidade') * it.getFloat('preco_unitario') ||
             0
-          totalItems += sub
 
           let codMunicipal = it.getString('codigo_municipal') || ''
           let codLc116 = it.getString('lc116') || ''
@@ -112,24 +247,25 @@ routerAdd(
           let cnaeItem = it.getString('cnae') || ''
           let ncmItem = it.getString('ncm') || ''
           let cfopItem = it.getString('cfop') || ''
+          let prodRecord = null
 
           const prodId = it.getString('produto')
           if (prodId) {
             try {
-              const p = $app.findFirstRecordByData('products', 'id', prodId)
-              if (p) {
-                if (!codMunicipal) codMunicipal = p.getString('codigo_municipal') || ''
-                if (!codLc116) codLc116 = p.getString('lc116') || ''
-                if (!codEmissao) codEmissao = p.getString('codigo_emissao') || ''
-                if (!cnaeItem) cnaeItem = p.getString('cnae') || ''
-                if (!ncmItem) ncmItem = p.getString('ncm') || ''
-                if (!cfopItem) cfopItem = p.getString('cfop') || ''
+              prodRecord = $app.findFirstRecordByData('products', 'id', prodId)
+              if (prodRecord) {
+                if (!codMunicipal) codMunicipal = prodRecord.getString('codigo_municipal') || ''
+                if (!codLc116) codLc116 = prodRecord.getString('lc116') || ''
+                if (!codEmissao) codEmissao = prodRecord.getString('codigo_emissao') || ''
+                if (!cnaeItem) cnaeItem = prodRecord.getString('cnae') || ''
+                if (!ncmItem) ncmItem = prodRecord.getString('ncm') || ''
+                if (!cfopItem) cfopItem = prodRecord.getString('cfop') || ''
               }
             } catch (_) {}
           }
 
-          itensFiscalPayload.push({
-            item: it.getString('nome_item') || 'Item de serviço',
+          const itemObj = {
+            item: it.getString('nome_item') || 'Item',
             quantidade: it.getFloat('quantidade') || 1,
             preco_unitario: it.getFloat('preco_unitario') || sub,
             subtotal: sub,
@@ -139,10 +275,16 @@ routerAdd(
             codigo_servico_municipal: codMunicipal,
             lc116: codLc116,
             cnae: cnaeItem,
-          })
+          }
+
+          if (classifyItemIsServico(itemObj.item, prodRecord, null)) {
+            itensServicos.push(itemObj)
+          } else {
+            itensProdutos.push(itemObj)
+          }
         }
       } else {
-        // Fallback: buscar itens do orçamento vinculado
+        // Fallback: carregar itens do orçamento vinculado
         const orcamentoId = invoice.getString('link_orcamento')
         if (orcamentoId) {
           try {
@@ -159,30 +301,31 @@ routerAdd(
                 qi.getFloat('subtotal') ||
                 qi.getFloat('quantidade') * qi.getFloat('preco_unitario') ||
                 0
-              totalItems += sub
 
               let codMunicipal = ''
               let codLc116 = ''
               let cnaeItem = ''
               let ncmItem = ''
               let cfopItem = ''
+              let prodRecord = null
 
               const prodId = qi.getString('produto')
               if (prodId) {
                 try {
-                  const p = $app.findFirstRecordByData('products', 'id', prodId)
-                  if (p) {
-                    codMunicipal = p.getString('codigo_municipal') || ''
-                    codLc116 = p.getString('lc116') || ''
-                    cnaeItem = p.getString('cnae') || ''
-                    ncmItem = p.getString('ncm') || ''
-                    cfopItem = p.getString('cfop') || ''
+                  prodRecord = $app.findFirstRecordByData('products', 'id', prodId)
+                  if (prodRecord) {
+                    codMunicipal = prodRecord.getString('codigo_municipal') || ''
+                    codLc116 = prodRecord.getString('lc116') || ''
+                    cnaeItem = prodRecord.getString('cnae') || ''
+                    ncmItem = prodRecord.getString('ncm') || ''
+                    cfopItem = prodRecord.getString('cfop') || ''
                   }
                 } catch (_) {}
               }
 
-              itensFiscalPayload.push({
-                item: qi.getString('nome_item') || 'Item de serviço',
+              const itemTipoQi = qi.getString('tipo_item') || ''
+              const itemObj = {
+                item: qi.getString('nome_item') || 'Item',
                 quantidade: qi.getFloat('quantidade') || 1,
                 preco_unitario: qi.getFloat('preco_unitario') || sub,
                 subtotal: sub,
@@ -191,379 +334,397 @@ routerAdd(
                 codigo_servico_municipal: codMunicipal,
                 lc116: codLc116,
                 cnae: cnaeItem,
-              })
+              }
+
+              if (classifyItemIsServico(itemObj.item, prodRecord, itemTipoQi)) {
+                itensServicos.push(itemObj)
+              } else {
+                itensProdutos.push(itemObj)
+              }
             }
           } catch (_) {}
         }
       }
 
-      const valorNota = invoice.getFloat('valor') || totalItems || 0
-      const isServico = invoice.getString('tipo') === 'servico'
+      const totalProdutos = itensProdutos.reduce((acc, it) => acc + it.subtotal, 0)
+      const totalServicos = itensServicos.reduce((acc, it) => acc + it.subtotal, 0)
+      const hasAmbos = itensProdutos.length > 0 && itensServicos.length > 0
 
-      // =========================================================================
-      // TRATAMENTO FOCUS NFE (chamada HTTP real obrigatória)
-      // =========================================================================
-      if (provedor === 'focus_nfe') {
-        const token = isProducao
-          ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
-          : (fs.getString('token_homologacao_focus') || '').trim()
+      console.log(
+        '[route_provider_emit] Itens carregados:',
+        'Produtos:',
+        itensProdutos.length,
+        '(R$',
+        totalProdutos.toFixed(2),
+        ') | Serviços:',
+        itensServicos.length,
+        '(R$',
+        totalServicos.toFixed(2),
+        ') | hasAmbos:',
+        hasAmbos,
+        'targetTipo:',
+        targetTipo,
+      )
 
-        if (!token) {
-          return e.json(400, {
-            ok: false,
-            error:
-              'Token da Focus NFe não informado para o ambiente de ' +
-              (isProducao ? 'Produção' : 'Homologação') +
-              '. Configure em Configurações > Fiscal antes de emitir.',
-          })
-        }
-
-        const baseUrl = isProducao
-          ? 'https://api.focusnfe.com.br'
-          : 'https://homologacao.focusnfe.com.br'
-        const authHeader = 'Basic ' + encodeBase64(token + ':')
-
-        // Referência única da nota na Focus NFe.
-        // Formato: identificador limpo sem caracteres especiais (ex: REC002_<timestamp>)
-        // para permitir reemissões caso a fatura tenha sido revertida.
-        const safeInvNum = cleanDigits(invoice.getString('numero')) || invoice.id.slice(0, 8)
-        const refFocus = 'REC' + safeInvNum + '_' + Date.now().toString(36)
-
-        // CNPJ emitente
-        const cnpjEmitente = cleanDigits(
-          fs.getString('empresa_cnpj') || (cs ? cs.getString('cnpj') : '') || '34324237000140',
-        )
-        const imEmitente = (
-          fs.getString('empresa_im') ||
-          (cs ? cs.getString('im') : '') ||
-          '554433'
-        ).trim()
-
-        // Tomador / Cliente
-        const docCliente = cliente ? cleanDigits(cliente.getString('documento')) : ''
-        const isCnpjTomador = docCliente.length === 14
-        const tomadorPayload = {
-          razao_social: cliente
-            ? (cliente.getString('nome_razao') || 'Tomador').substring(0, 115)
-            : 'Tomador do Serviço',
-          email: cliente ? (cliente.getString('email') || '').trim() : '',
-          telefone: cliente ? cleanDigits(cliente.getString('telefone')).substring(0, 11) : '',
-          endereco: {
-            logradouro: cliente
-              ? (cliente.getString('logradouro') || 'Logradouro').substring(0, 125)
-              : 'Logradouro',
-            numero: cliente ? (cliente.getString('numero') || 'S/N').substring(0, 10) : 'S/N',
-            complemento: cliente ? (cliente.getString('complemento') || '').substring(0, 60) : '',
-            bairro: cliente ? (cliente.getString('bairro') || 'Centro').substring(0, 60) : 'Centro',
-            codigo_municipio: cliente
-              ? (cliente.getString('codigo_municipio_ibge') || '3550308').trim()
-              : '3550308',
-            uf: cliente ? (cliente.getString('uf') || 'SP').substring(0, 2).toUpperCase() : 'SP',
-            cep: cliente ? cleanDigits(cliente.getString('cep')) || '01001000' : '01001000',
-          },
-        }
-        if (isCnpjTomador) {
-          tomadorPayload.cnpj = docCliente
-        } else if (docCliente.length === 11) {
-          tomadorPayload.cpf = docCliente
-        }
-
-        // Discriminação dos itens
-        let discriminacao = ''
-        if (itensFiscalPayload.length > 0) {
-          discriminacao = itensFiscalPayload
-            .map((it) => `${it.quantidade}x ${it.item} (R$ ${it.subtotal.toFixed(2)})`)
-            .join(' | ')
-        }
-        if (!discriminacao) {
-          discriminacao =
-            invoice.getString('observacoes') ||
-            `Prestação de serviços de engenharia e segurança eletrônica ref. fatura ${invoice.getString('numero')}`
-        }
-
-        // Resolução do código do serviço para NFS-e na Focus NFe:
-        // Na prefeitura de São Paulo (código IBGE 3550308), o código de serviço municipal
-        // (ex: '07498' para manutenção e reparação de aparelhos elétricos/eletrônicos/CFTV)
-        // DEVE ser informado tanto em codigo_tributario_municipio quanto em item_lista_servico.
-        // O envio de códigos genéricos da LC 116 (ex: '14.02' ou '1402') gera rejeição 306 na SEFAZ/Prefeitura:
-        // "Código de Serviço informado (1402) da NFS-e inexistente".
+      // FUNÇÃO AUXILIAR DE EMISSÃO DE NFS-e NA FOCUS
+      function emitirNfseFocus(refNota, valorTotalSrv, listaSrv) {
         const codMunicipalItem = (
-          itensFiscalPayload.find((it) => it.codigo_servico_municipal)?.codigo_servico_municipal ||
-          ''
+          listaSrv.find((it) => it.codigo_servico_municipal)?.codigo_servico_municipal || ''
         ).trim()
         const codMunicipalFs = (fs.getString('codigo_municipal') || '').trim()
-        const codLc116Item = (itensFiscalPayload.find((it) => it.lc116)?.lc116 || '').trim()
-        const codEmissaoItem = (
-          itensFiscalPayload.find((it) => it.codigo_emissao)?.codigo_emissao || ''
-        ).trim()
-
-        const codigoMunPrestador = '3550308' // São Paulo/SP (sede da RD)
+        const codLc116Item = (listaSrv.find((it) => it.lc116)?.lc116 || '').trim()
+        const codigoMunPrestador = '3550308' // São Paulo/SP
         const isSaoPaulo = codigoMunPrestador === '3550308'
-
-        // Código municipal limpo (5 dígitos em SP, ex: 07498)
         const codMunicipalFinal = codMunicipalItem || codMunicipalFs || '07498'
-
-        // Código LC 116 com ponto (ex: 14.02)
-        const codLc116Final = codLc116Item || codEmissaoItem || '14.02'
-
-        // Em São Paulo, tanto item_lista_servico quanto codigo_tributario_municipio usam o CÓDIGO MUNICIPAL.
-        // Em outros municípios, item_lista_servico usa LC 116 e codigo_tributario_municipio usa o código municipal/CNAE.
+        const codLc116Final = codLc116Item || '14.02'
         const itemListaServicoEnvio = isSaoPaulo ? codMunicipalFinal : codLc116Final
         const codMunTribEnvio = codMunicipalFinal
 
-        let postEndpoint = ''
-        let requestPayload = {}
-
-        if (isServico) {
-          // NFS-e (Serviço) na Focus NFe
-          postEndpoint = '/v2/nfse?ref=' + encodeURIComponent(refFocus)
-          requestPayload = {
-            data_emissao: new Date().toISOString(),
-            natureza_operacao: '1', // 1: Tributação no município
-            optante_simples_nacional: true,
-            incentivador_cultural: false,
-            prestador: {
-              cnpj: cnpjEmitente,
-              inscricao_municipal: imEmitente,
-              codigo_municipio: codigoMunPrestador, // São Paulo/SP
-            },
-            tomador: tomadorPayload,
-            servico: {
-              valor_servicos: valorNota,
-              iss_retido: false,
-              item_lista_servico: itemListaServicoEnvio,
-              codigo_tributario_municipio: codMunTribEnvio,
-              discriminacao: discriminacao.substring(0, 2000),
-              codigo_municipio: tomadorPayload.endereco.codigo_municipio || '3550308',
-            },
-          }
-        } else {
-          // NF-e (Produto) na Focus NFe — Leiaute padrão SEFAZ v4.00 (sem campos IBS/CBS da versão 2)
-          // A Focus NFe direciona para v4.00 padrão do WebService da SEFAZ
-          postEndpoint = '/v2/nfe?ref=' + encodeURIComponent(refFocus)
-          const itemsNfe = itensFiscalPayload.map((it, idx) => ({
-            numero_item: idx + 1,
-            codigo_produto: 'PROD-' + (idx + 1),
-            descricao: it.item.substring(0, 120),
-            cfop: it.cfop || '5102',
-            quantidade_comercial: it.quantidade,
-            quantidade_tributavel: it.quantidade,
-            valor_unitario_comercial: it.preco_unitario,
-            valor_unitario_tributavel: it.preco_unitario,
-            unidade_comercial: 'UN',
-            unidade_tributavel: 'UN',
-            valor_bruto: it.subtotal,
-            codigo_ncm: cleanDigits(it.ncm) || '85258019',
-            inclui_no_total: 1,
-            icms_origem: 0,
-            icms_situacao_tributaria: '102', // Simples Nacional sem permissão de crédito
-            pis_situacao_tributaria: '07',
-            cofins_situacao_tributaria: '07',
-          }))
-
-          requestPayload = {
-            natureza_operacao: 'Venda de mercadoria',
-            data_emissao: new Date().toISOString(),
-            tipo_documento: 1, // 1: Saída
-            local_destino: 1, // 1: Operação interna
-            finalidade_emissao: 1, // 1: Normal
-            consumidor_final: 1, // 1: Consumidor final
-            presenca_comprador: 9, // 9: Operação não presencial, outros
-            cnpj_emitente: cnpjEmitente,
-            inscricao_estadual_emitente: cleanDigits(fs.getString('empresa_ie') || '126453909116'),
-            nome_emitente: fs.getString('empresa_razao_social') || 'RD ENGENHARIA E SEGURANCA LTDA',
-            regime_tributario_emitente: 1, // 1: Simples Nacional (CRT=1)
-            nome_destinatario: tomadorPayload.razao_social,
-            cnpj_destinatario: tomadorPayload.cnpj,
-            cpf_destinatario: tomadorPayload.cpf,
-            indicador_inscricao_estadual_destinatario: 9, // 9: Não Contribuinte
-            logradouro_destinatario: tomadorPayload.endereco.logradouro,
-            numero_destinatario: tomadorPayload.endereco.numero,
-            bairro_destinatario: tomadorPayload.endereco.bairro,
-            municipio_destinatario: cliente
-              ? cliente.getString('cidade') || 'Sao Paulo'
-              : 'Sao Paulo',
-            uf_destinatario: tomadorPayload.endereco.uf,
-            cep_destinatario: tomadorPayload.endereco.cep,
-            valor_total: valorNota,
-            valor_produtos: valorNota,
-            modalidade_frete: 9, // 9: Sem frete
-            formas_pagamento: [
-              {
-                forma_pagamento: '99', // 99: Outros
-                valor_pagamento: valorNota,
-              },
-            ],
-            items: itemsNfe,
-          }
+        let discriminacao = listaSrv
+          .map((it) => `${it.quantidade}x ${it.item} (R$ ${it.subtotal.toFixed(2)})`)
+          .join(' | ')
+        if (!discriminacao) {
+          discriminacao =
+            invoice.getString('observacoes') ||
+            `Prestação de serviços ref. fatura ${invoice.getString('numero')}`
         }
 
-        // =======================================================================
-        // EXECUÇÃO DA CHAMADA HTTP REAL À FOCUS NFE
-        // =======================================================================
-        let resFocus = null
-        try {
-          console.log(
-            '[route_provider_emit] POST Focus NFe:',
-            baseUrl + postEndpoint,
-            'Payload:',
-            JSON.stringify(requestPayload),
-          )
-          resFocus = $http.send({
-            url: baseUrl + postEndpoint,
-            method: 'POST',
-            body: JSON.stringify(requestPayload),
-            headers: {
-              Authorization: authHeader,
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-              'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe Emit)',
+        const endpoint = '/v2/nfse?ref=' + encodeURIComponent(refNota)
+        const payload = {
+          data_emissao: new Date().toISOString(),
+          natureza_operacao: '1',
+          optante_simples_nacional: true,
+          incentivador_cultural: false,
+          prestador: {
+            cnpj: cnpjEmitente,
+            inscricao_municipal: imEmitente,
+            codigo_municipio: codigoMunPrestador,
+          },
+          tomador: tomadorPayload,
+          servico: {
+            valor_servicos: valorTotalSrv,
+            iss_retido: false,
+            item_lista_servico: itemListaServicoEnvio,
+            codigo_tributario_municipio: codMunTribEnvio,
+            discriminacao: discriminacao.substring(0, 2000),
+            codigo_municipio: tomadorPayload.endereco.codigo_municipio || '3550308',
+          },
+        }
+
+        console.log('[route_provider_emit] POST Focus NFS-e:', baseUrl + endpoint)
+        const res = $http.send({
+          url: baseUrl + endpoint,
+          method: 'POST',
+          body: JSON.stringify(payload),
+          headers: {
+            Authorization: authHeader,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Emit)',
+          },
+          timeout: 30,
+        })
+        return res
+      }
+
+      // FUNÇÃO AUXILIAR DE EMISSÃO DE NF-e (PRODUTOS) NA FOCUS
+      function emitirNfeFocus(refNota, valorTotalProd, listaProd) {
+        const itemsNfe = listaProd.map((it, idx) => ({
+          numero_item: idx + 1,
+          codigo_produto: 'PROD-' + (idx + 1),
+          descricao: it.item.substring(0, 120),
+          cfop: it.cfop || '5102',
+          quantidade_comercial: it.quantidade,
+          quantidade_tributavel: it.quantidade,
+          valor_unitario_comercial: it.preco_unitario,
+          valor_unitario_tributavel: it.preco_unitario,
+          unidade_comercial: 'UN',
+          unidade_tributavel: 'UN',
+          valor_bruto: it.subtotal,
+          codigo_ncm: cleanDigits(it.ncm) || '85258019',
+          inclui_no_total: 1,
+          icms_origem: 0,
+          icms_situacao_tributaria: '102', // Simples Nacional sem crédito
+          pis_situacao_tributaria: '07',
+          cofins_situacao_tributaria: '07',
+        }))
+
+        const endpoint = '/v2/nfe?ref=' + encodeURIComponent(refNota)
+        const payload = {
+          natureza_operacao: 'Venda de mercadoria',
+          data_emissao: new Date().toISOString(),
+          tipo_documento: 1,
+          local_destino: 1,
+          finalidade_emissao: 1,
+          consumidor_final: 1,
+          presenca_comprador: 9,
+          cnpj_emitente: cnpjEmitente,
+          inscricao_estadual_emitente: cleanDigits(fs.getString('empresa_ie') || '126453909116'),
+          nome_emitente: fs.getString('empresa_razao_social') || 'RD ENGENHARIA E SEGURANCA LTDA',
+          regime_tributario_emitente: 1, // Simples Nacional CRT=1
+          nome_destinatario: tomadorPayload.razao_social,
+          cnpj_destinatario: tomadorPayload.cnpj,
+          cpf_destinatario: tomadorPayload.cpf,
+          indicador_inscricao_estadual_destinatario: 9,
+          logradouro_destinatario: tomadorPayload.endereco.logradouro,
+          numero_destinatario: tomadorPayload.endereco.numero,
+          bairro_destinatario: tomadorPayload.endereco.bairro,
+          municipio_destinatario: cliente
+            ? cliente.getString('cidade') || 'Sao Paulo'
+            : 'Sao Paulo',
+          uf_destinatario: tomadorPayload.endereco.uf,
+          cep_destinatario: tomadorPayload.endereco.cep,
+          valor_total: valorTotalProd,
+          valor_produtos: valorTotalProd,
+          modalidade_frete: 9,
+          formas_pagamento: [
+            {
+              forma_pagamento: '99',
+              valor_pagamento: valorTotalProd,
             },
-            timeout: 30,
-          })
-          console.log(
-            '[route_provider_emit] Response status:',
-            resFocus.statusCode,
-            'Raw:',
-            String(resFocus.raw).substring(0, 500),
-          )
+          ],
+          items: itemsNfe,
+        }
+
+        console.log('[route_provider_emit] POST Focus NF-e:', baseUrl + endpoint)
+        const res = $http.send({
+          url: baseUrl + endpoint,
+          method: 'POST',
+          body: JSON.stringify(payload),
+          headers: {
+            Authorization: authHeader,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NF-e Emit)',
+          },
+          timeout: 30,
+        })
+        return res
+      }
+
+      const safeInvNum = cleanDigits(invoice.getString('numero')) || invoice.id.slice(0, 8)
+      const baseRefNum = 'REC' + safeInvNum
+
+      // CASO 1: A FATURA POSSUI PRODUTOS E SERVIÇOS (MISTO)
+      // Deve gerar automaticamente duas notas distintas na Focus NFe:
+      // - NF-e (produtos): ref REC{num}_PRD_{ts}
+      // - NFS-e (serviços): ref REC{num}_SRV_{ts}
+      if (hasAmbos && (targetTipo === 'auto' || targetTipo === 'ambos')) {
+        const refNfeProd = baseRefNum + '_PRD_' + Date.now().toString(36)
+        const refNfseSrv = baseRefNum + '_SRV_' + (Date.now() + 1).toString(36)
+
+        let resNfe = null
+        let resNfse = null
+
+        // 1. Emissão da NF-e de Produtos
+        try {
+          resNfe = emitirNfeFocus(refNfeProd, totalProdutos, itensProdutos)
         } catch (netErr) {
           return e.json(500, {
             ok: false,
             error:
-              'Falha de rede ao conectar com a Focus NFe (' +
-              baseUrl +
-              '): ' +
-              String(netErr) +
-              '. A fatura permaneceu em Rascunho.',
+              'Falha de rede ao conectar com a Focus NFe para emissão da NF-e de materiais: ' +
+              String(netErr),
           })
         }
 
-        let respData = null
+        let respNfeData = null
         try {
-          respData = JSON.parse(resFocus.raw)
+          respNfeData = JSON.parse(resNfe.raw)
         } catch (_) {
-          respData = resFocus.json || {}
+          respNfeData = resNfe.json || {}
         }
 
-        const statusCode = resFocus.statusCode
+        const isSuccessNfe =
+          resNfe.statusCode === 200 || resNfe.statusCode === 201 || resNfe.statusCode === 202
 
-        // Focus NFe responde:
-        // 201: Aceito / Criado (emissão em processamento ou autorizada síncrona)
-        // 202: Em processamento assíncrono
-        // 200: Sucesso / Já processado
-        const isSuccessHttp = statusCode === 200 || statusCode === 201 || statusCode === 202
-
-        // Função auxiliar para montar mensagem de erro rica (código, mensagem e correção)
-        function formatFocusError(data, defaultMsg) {
-          if (!data) return defaultMsg
-          const parts = []
-          if (data.codigo_sefaz || data.codigo_status || data.codigo) {
-            const cod = data.codigo_sefaz || data.codigo_status || data.codigo
-            parts.push(`[Código SEFAZ ${cod}]`)
-          }
-          if (data.mensagem_sefaz) {
-            parts.push(data.mensagem_sefaz)
-          } else if (data.mensagem) {
-            parts.push(data.mensagem)
-          } else if (data.error) {
-            parts.push(data.error)
-          }
-          if (data.correcao) {
-            parts.push(`Correção sugerida: ${data.correcao}`)
-          }
-          if (Array.isArray(data.erros) && data.erros.length > 0) {
-            const lista = data.erros
-              .map((er) => {
-                if (typeof er === 'string') return er
-                const campo = er.campo ? `Campo '${er.campo}': ` : ''
-                const cod = er.codigo ? `(${er.codigo}) ` : ''
-                const msg = er.mensagem || er.descricao || er.correcao || 'Erro'
-                const corr =
-                  er.correcao && er.correcao !== er.mensagem ? ` -> Sugestão: ${er.correcao}` : ''
-                return `${campo}${cod}${msg}${corr}`
-              })
-              .join('; ')
-            parts.push(lista)
-          }
-          return parts.length > 0 ? parts.join(' — ') : defaultMsg
-        }
-
-        if (!isSuccessHttp) {
-          // Extrair mensagem de erro amigável da Focus
-          let erroMsg = formatFocusError(
-            respData,
-            'Erro retornado pela Focus NFe (HTTP ' + statusCode + ')',
+        if (!isSuccessNfe) {
+          const errDetail = formatFocusError(
+            respNfeData,
+            'Erro ao emitir NF-e de materiais (HTTP ' + resNfe.statusCode + ')',
           )
-
-          if (statusCode === 401 || statusCode === 403) {
-            erroMsg =
-              'Acesso não autorizado na Focus NFe (' +
-              (isProducao ? 'Produção' : 'Homologação') +
-              '). Verifique se o token cadastrado em Configurações > Fiscal está correto e ativo.'
-          }
-
-          // A fatura PERMANECE em Rascunho (não altera status nem gera numero fantasma)
           return e.json(400, {
             ok: false,
-            error: 'Focus NFe recusou a emissão: ' + erroMsg,
-            status_code: statusCode,
-            detalhes: respData,
+            error:
+              'Focus NFe recusou a NF-e de materiais (' +
+              itensProdutos.length +
+              ' itens, R$ ' +
+              totalProdutos.toFixed(2) +
+              '): ' +
+              errDetail +
+              '. Nenhuma nota foi gerada para manter integridade.',
+            detalhes: respNfeData,
           })
         }
 
-        // Se HTTP foi 200/201/202, verificar se a Focus NFe já respondeu com status imediato de rejeição
-        // (ex: status: 'erro_autorizacao', 'rejeitado', etc.)
-        const statusProvedor = (respData && respData.status) || 'processando_autorizacao'
-        if (
-          statusProvedor === 'erro_autorizacao' ||
-          statusProvedor === 'rejeitado' ||
-          statusProvedor === 'erro'
-        ) {
-          const rejeicaoMsg = formatFocusError(
-            respData,
-            'Rejeição na SEFAZ: ' +
-              (respData?.mensagem_sefaz || respData?.status || 'Erro de validação'),
-          )
-
-          // Registrar no histórico auditável sem mudar status (permanece Rascunho)
-          let existingHistory = []
-          try {
-            const rawHist = invoice.getString('historico_status')
-            if (rawHist) existingHistory = JSON.parse(rawHist)
-          } catch (_) {}
-          if (!Array.isArray(existingHistory)) existingHistory = []
-
-          existingHistory.unshift({
-            data: new Date().toISOString(),
-            usuario: e.auth ? e.auth.id : 'sistema',
-            usuario_nome: e.auth
-              ? e.auth.getString('name') || e.auth.getString('email')
-              : 'Emissão Fiscal',
-            status_anterior: invoice.getString('status') || 'Rascunho',
-            novo_status: 'Rascunho',
-            motivo: `Tentativa de emissão recusada pela SEFAZ/Focus (${ambiente}): ${rejeicaoMsg}`,
-          })
-
-          invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
-          $app.save(invoice)
-
-          return e.json(400, {
+        // 2. Emissão da NFS-e de Serviços
+        try {
+          resNfse = emitirNfseFocus(refNfseSrv, totalServicos, itensServicos)
+        } catch (netErr) {
+          return e.json(500, {
             ok: false,
-            error: `Focus NFe retornou status "${statusProvedor}": ${rejeicaoMsg}. A fatura permaneceu como Rascunho.`,
-            status_provedor: statusProvedor,
-            detalhes: respData,
+            error:
+              'NF-e de materiais foi enviada (' +
+              refNfeProd +
+              '), mas ocorreu falha de rede na NFS-e de serviços: ' +
+              String(netErr),
+            ref_nfe: refNfeProd,
           })
         }
 
-        // Sucesso no envio ao provedor
-        // O identificador oficial no sistema é a referência enviada ou número retornado
-        const numeroOficialProvedor = (respData && (respData.numero || respData.ref)) || refFocus
-        const danfeUrl =
-          (respData && (respData.url_danfse || respData.caminho_danfe || respData.url)) ||
-          `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`
+        let respNfseData = null
+        try {
+          respNfseData = JSON.parse(resNfse.raw)
+        } catch (_) {
+          respNfseData = resNfse.json || {}
+        }
 
-        // Gravar histórico auditável
+        const isSuccessNfse =
+          resNfse.statusCode === 200 || resNfse.statusCode === 201 || resNfse.statusCode === 202
+
+        // Atualizar a fatura principal como 'mae' e registrar referências
+        let existingHistory = []
+        try {
+          const rawHist = invoice.getString('historico_status')
+          if (rawHist) existingHistory = JSON.parse(rawHist)
+        } catch (_) {}
+        if (!Array.isArray(existingHistory)) existingHistory = []
+
+        existingHistory.unshift({
+          data: new Date().toISOString(),
+          usuario: e.auth ? e.auth.id : 'sistema',
+          usuario_nome: e.auth
+            ? e.auth.getString('name') || e.auth.getString('email')
+            : 'Emissão Dividida',
+          status_anterior: invoice.getString('status') || 'Rascunho',
+          novo_status: 'Emitida',
+          motivo: `Emissão dividida com sucesso via Focus NFe (${ambiente}): NF-e de materiais ref "${refNfeProd}" (R$ ${totalProdutos.toFixed(2)}) + NFS-e de serviços ref "${refNfseSrv}" (R$ ${totalServicos.toFixed(2)}). Total da fatura R$ ${(totalProdutos + totalServicos).toFixed(2)}.`,
+        })
+
+        invoice.set('status', 'Emitida')
+        invoice.set('provedor', 'focus_nfe')
+        // Salvar referências combinadas
+        invoice.set('numero_provedor', `${refNfeProd};${refNfseSrv}`)
+        invoice.set(
+          'url_provedor',
+          `/backend/v1/fiscal/nfe/${encodeURIComponent(refNfeProd)}/danfe`,
+        )
+        invoice.set('nota_divisao', 'mae')
+        invoice.set('valor_produtos', totalProdutos)
+        invoice.set('valor_servicos', totalServicos)
+        invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
+        invoice.set(
+          'observacoes',
+          (invoice.getString('observacoes') || '') +
+            ` | Emissão dividida Focus NFe (${ambiente}): NF-e Materiais ${refNfeProd} (R$ ${totalProdutos.toFixed(2)}) e NFS-e Serviços ${refNfseSrv} (R$ ${totalServicos.toFixed(2)}) em ${new Date().toISOString()}`,
+        )
+
+        $app.save(invoice)
+
+        // Criar ou atualizar faturas desdobradas filhas se desejado para controle autônomo
+        // ou retornar objeto rico com as duas notas
+        return e.json(200, {
+          ok: true,
+          divisao: true,
+          message: `Fatura dividida com sucesso em 2 notas fiscais na Focus NFe (${ambiente})!`,
+          nfe: {
+            tipo: 'produto',
+            documento: 'NF-e (Materiais)',
+            numero_provedor: refNfeProd,
+            url_danfe: `/backend/v1/fiscal/nfe/${encodeURIComponent(refNfeProd)}/danfe`,
+            valor: totalProdutos,
+            itens: itensProdutos.length,
+            status_provedor: respNfeData?.status || 'processando_autorizacao',
+          },
+          nfse: {
+            tipo: 'servico',
+            documento: 'NFS-e (Serviços)',
+            numero_provedor: refNfseSrv,
+            url_danfe: `/backend/v1/fiscal/nfe/${encodeURIComponent(refNfseSrv)}/danfe`,
+            valor: totalServicos,
+            itens: itensServicos.length,
+            status_provedor: respNfseData?.status || 'processando_autorizacao',
+          },
+        })
+      }
+
+      // CASO 2: APENAS UM DOS TIPOS (OU EMISSÃO ESPECÍFICA DE UM DOS TIPOS)
+      const isServico =
+        targetTipo === 'servico'
+          ? true
+          : targetTipo === 'produto'
+            ? false
+            : itensServicos.length > 0 && itensProdutos.length === 0
+              ? true
+              : itensProdutos.length > 0 && itensServicos.length === 0
+                ? false
+                : invoice.getString('tipo') === 'servico'
+
+      const itensPayloadFinal = isServico
+        ? itensServicos.length > 0
+          ? itensServicos
+          : itensProdutos
+        : itensProdutos.length > 0
+          ? itensProdutos
+          : itensServicos
+
+      const valorNotaFinal = isServico
+        ? totalServicos || invoice.getFloat('valor') || 0
+        : totalProdutos || invoice.getFloat('valor') || 0
+
+      const refFocus =
+        'REC' + safeInvNum + (isServico ? '_SRV_' : '_PRD_') + Date.now().toString(36)
+
+      let resFocus = null
+      if (isServico) {
+        resFocus = emitirNfseFocus(refFocus, valorNotaFinal, itensPayloadFinal)
+      } else {
+        resFocus = emitirNfeFocus(refFocus, valorNotaFinal, itensPayloadFinal)
+      }
+
+      let respData = null
+      try {
+        respData = JSON.parse(resFocus.raw)
+      } catch (_) {
+        respData = resFocus.json || {}
+      }
+
+      const statusCode = resFocus.statusCode
+      const isSuccessHttp = statusCode === 200 || statusCode === 201 || statusCode === 202
+
+      if (!isSuccessHttp) {
+        let erroMsg = formatFocusError(
+          respData,
+          'Erro retornado pela Focus NFe (HTTP ' + statusCode + ')',
+        )
+
+        if (statusCode === 401 || statusCode === 403) {
+          erroMsg =
+            'Acesso não autorizado na Focus NFe (' +
+            (isProducao ? 'Produção' : 'Homologação') +
+            '). Verifique se o token cadastrado em Configurações > Fiscal está correto e ativo.'
+        }
+
+        return e.json(400, {
+          ok: false,
+          error: 'Focus NFe recusou a emissão: ' + erroMsg,
+          status_code: statusCode,
+          detalhes: respData,
+        })
+      }
+
+      const statusProvedor = (respData && respData.status) || 'processando_autorizacao'
+      if (
+        statusProvedor === 'erro_autorizacao' ||
+        statusProvedor === 'rejeitado' ||
+        statusProvedor === 'erro'
+      ) {
+        const rejeicaoMsg = formatFocusError(
+          respData,
+          'Rejeição na SEFAZ: ' +
+            (respData?.mensagem_sefaz || respData?.status || 'Erro de validação'),
+        )
+
         let existingHistory = []
         try {
           const rawHist = invoice.getString('historico_status')
@@ -578,42 +739,64 @@ routerAdd(
             ? e.auth.getString('name') || e.auth.getString('email')
             : 'Emissão Fiscal',
           status_anterior: invoice.getString('status') || 'Rascunho',
-          novo_status: 'Emitida',
-          motivo: `Enviada com sucesso à Focus NFe (${ambiente}) com ref "${refFocus}". Status provedor: ${statusProvedor}.`,
+          novo_status: 'Rascunho',
+          motivo: `Tentativa de emissão recusada pela SEFAZ/Focus (${ambiente}): ${rejeicaoMsg}`,
         })
 
-        invoice.set('status', 'Emitida')
-        invoice.set('provedor', 'focus_nfe')
-        invoice.set('numero_provedor', refFocus)
-        invoice.set('url_provedor', `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`)
         invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
-        invoice.set(
-          'observacoes',
-          (invoice.getString('observacoes') || '') +
-            ` | Enviado com sucesso via Focus NFe (${ambiente}) em ${new Date().toISOString()} (Ref: ${refFocus})`,
-        )
-
         $app.save(invoice)
 
-        return e.json(200, {
-          ok: true,
-          message: `Nota enviada com sucesso à Focus NFe (${ambiente})!`,
-          numero_provedor: refFocus,
-          url_provedor: `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`,
+        return e.json(400, {
+          ok: false,
+          error: `Focus NFe retornou status "${statusProvedor}": ${rejeicaoMsg}. A fatura permaneceu como Rascunho.`,
           status_provedor: statusProvedor,
-          itens_processados: itensFiscalPayload.length,
+          detalhes: respData,
         })
       }
 
-      // =========================================================================
-      // OUTROS PROVEDORES (ex: nuvem_fiscal ou enotas)
-      // =========================================================================
-      return e.json(400, {
-        ok: false,
-        error:
-          'Provedor "' +
-          provedor +
-          '" ainda não possui integração direta configurada para emissão automática. Utilize Focus NFe ou registre a emissão manualmente.',
+      // Sucesso na emissão individual
+      let existingHistory = []
+      try {
+        const rawHist = invoice.getString('historico_status')
+        if (rawHist) existingHistory = JSON.parse(rawHist)
+      } catch (_) {}
+      if (!Array.isArray(existingHistory)) existingHistory = []
+
+      existingHistory.unshift({
+        data: new Date().toISOString(),
+        usuario: e.auth ? e.auth.id : 'sistema',
+        usuario_nome: e.auth
+          ? e.auth.getString('name') || e.auth.getString('email')
+          : 'Emissão Fiscal',
+        status_anterior: invoice.getString('status') || 'Rascunho',
+        novo_status: 'Emitida',
+        motivo: `Enviada com sucesso à Focus NFe (${ambiente}) com ref "${refFocus}". Tipo: ${isServico ? 'NFS-e' : 'NF-e'}. Status provedor: ${statusProvedor}.`,
+      })
+
+      invoice.set('status', 'Emitida')
+      invoice.set('provedor', 'focus_nfe')
+      invoice.set('tipo', isServico ? 'servico' : 'produto')
+      invoice.set('numero_provedor', refFocus)
+      invoice.set('url_provedor', `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`)
+      invoice.set('nota_divisao', 'unica')
+      invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
+      invoice.set(
+        'observacoes',
+        (invoice.getString('observacoes') || '') +
+          ` | Enviado com sucesso via Focus NFe (${ambiente}) em ${new Date().toISOString()} (Ref: ${refFocus})`,
+      )
+
+      $app.save(invoice)
+
+      return e.json(200, {
+        ok: true,
+        divisao: false,
+        message: `Nota (${isServico ? 'NFS-e de Serviços' : 'NF-e de Materiais'}) enviada com sucesso à Focus NFe (${ambiente})!`,
+        numero_provedor: refFocus,
+        url_provedor: `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`,
+        status_provedor: statusProvedor,
+        tipo: isServico ? 'servico' : 'produto',
+        itens_processados: itensPayloadFinal.length,
       })
     } catch (err) {
       return e.json(500, {

@@ -86,7 +86,11 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
 
     // 3. Consultar a Focus NFe para obter o caminho_danfe, url_danfse, url_danfe ou chave da nota
     const isServico =
-      (invoice && invoice.getString('tipo') === 'servico') || invoiceNumProvedor.indexOf('NFS') >= 0
+      invoiceNumProvedor.indexOf('_SRV_') >= 0 ||
+      invoiceNumProvedor.indexOf('NFS') >= 0 ||
+      (invoice &&
+        invoice.getString('tipo') === 'servico' &&
+        invoiceNumProvedor.indexOf('_PRD_') < 0)
 
     // Variações de endpoints para NF-e e NFS-e na Focus NFe
     const endpointCandidates = isServico
@@ -491,7 +495,9 @@ routerAdd(
         const authHeader = 'Basic ' + basicCredentials
 
         const isServico =
-          invoice.getString('tipo') === 'servico' || invoiceNumProvedor.indexOf('NFS') >= 0
+          invoiceNumProvedor.indexOf('_SRV_') >= 0 ||
+          invoiceNumProvedor.indexOf('NFS') >= 0 ||
+          (invoice.getString('tipo') === 'servico' && invoiceNumProvedor.indexOf('_PRD_') < 0)
 
         const consultCandidates = isServico
           ? ['/v2/nfse/' + encodeURIComponent(invoiceNumProvedor)]

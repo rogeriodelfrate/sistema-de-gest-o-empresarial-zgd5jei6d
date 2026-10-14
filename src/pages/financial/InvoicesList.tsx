@@ -37,6 +37,8 @@ import {
   FileEdit,
   Download,
   FileCode2,
+  Split,
+  AlertCircle,
 } from 'lucide-react'
 
 export default function InvoicesList() {
@@ -81,6 +83,10 @@ export default function InvoicesList() {
   const [targetStatus, setTargetStatus] = useState<string>('Rascunho')
   const [revertReason, setRevertReason] = useState<string>('')
   const [savingRevert, setSavingRevert] = useState(false)
+
+  // Modal Orientação / Reemissão Dividida (para REC-002 e faturas mistas)
+  const [splitModalOpen, setSplitModalOpen] = useState(false)
+  const [invoiceForSplit, setInvoiceForSplit] = useState<InvoiceModel | null>(null)
 
   // Visualização de histórico
   const [historyModalOpen, setHistoryModalOpen] = useState(false)
@@ -132,10 +138,17 @@ export default function InvoicesList() {
       })
 
       if (res.ok) {
-        toast({
-          title: 'Nota Fiscal Emitida!',
-          description: `Número retornado pelo provedor: ${res.numero_provedor}`,
-        })
+        if (res.divisao) {
+          toast({
+            title: 'Fatura Desdobrada e Emitida com Sucesso!',
+            description: `Geradas 2 notas separadas: NF-e Materiais (${res.nfe?.numero_provedor} - R$ ${res.nfe?.valor?.toFixed(2)}) e NFS-e Serviços (${res.nfse?.numero_provedor} - R$ ${res.nfse?.valor?.toFixed(2)}).`,
+          })
+        } else {
+          toast({
+            title: 'Nota Fiscal Emitida!',
+            description: `Número retornado pelo provedor: ${res.numero_provedor}`,
+          })
+        }
         loadData()
       } else {
         toast({
@@ -263,8 +276,9 @@ export default function InvoicesList() {
     }
   }
 
-  const handleConsultarSituacao = async (inv: InvoiceModel) => {
-    const numProvedor = inv.numero_provedor || inv.numero || inv.id
+  const handleConsultarSituacao = async (inv: InvoiceModel, customRef?: string) => {
+    const numProvedor =
+      customRef || (inv.numero_provedor ? inv.numero_provedor.split(';')[0] : inv.numero || inv.id)
     setConsultingId(inv.id)
     try {
       const res = await pb.send(
@@ -590,9 +604,40 @@ export default function InvoicesList() {
                     <td className="px-4 py-3.5 text-center">
                       {inv.numero_provedor ? (
                         <div className="flex flex-col items-center gap-1">
-                          <span className="font-mono text-[11px] font-bold text-teal-900 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
-                            {inv.numero_provedor}
-                          </span>
+                          {inv.numero_provedor.includes(';') ? (
+                            <div className="flex flex-col gap-1">
+                              {inv.numero_provedor.split(';').map((refItem, rIdx) => {
+                                const isPrd = refItem.includes('_PRD_')
+                                const isSrv = refItem.includes('_SRV_')
+                                return (
+                                  <span
+                                    key={rIdx}
+                                    className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                                      isPrd
+                                        ? 'text-amber-900 bg-amber-50 border-amber-200'
+                                        : isSrv
+                                          ? 'text-blue-900 bg-blue-50 border-blue-200'
+                                          : 'text-teal-900 bg-teal-50 border-teal-200'
+                                    }`}
+                                    title={
+                                      isPrd
+                                        ? 'NF-e Materiais'
+                                        : isSrv
+                                          ? 'NFS-e Serviços'
+                                          : 'Documento Fiscal'
+                                    }
+                                  >
+                                    {isPrd ? 'NF-e: ' : isSrv ? 'NFS-e: ' : ''}
+                                    {refItem}
+                                  </span>
+                                )
+                              })}
+                            </div>
+                          ) : (
+                            <span className="font-mono text-[11px] font-bold text-teal-900 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
+                              {inv.numero_provedor}
+                            </span>
+                          )}
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-slate-400 uppercase font-medium">
                               {inv.provedor || 'Focus NFe'}
@@ -636,17 +681,55 @@ export default function InvoicesList() {
                       {/* GRUPO DE OPERAÇÕES FISCAIS: Notas Emitidas ou com número no provedor */}
                       {((inv.provedor && inv.provedor !== 'manual') || inv.numero_provedor) && (
                         <>
-                          {/* 1. Baixar DANFE / Recarregar PDF (SEMPRE via proxy oficial interno) */}
+                          {/* 1. Baixar DANFE / Recarregar PDF (Suporta notas divididas) */}
                           {(() => {
                             const backendBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(
                               /\/$/,
                               '',
                             )
-                            const identRef = inv.numero_provedor || inv.numero
+                            const rawRefs = (inv.numero_provedor || inv.numero || '')
+                              .split(';')
+                              .map((r) => r.trim())
+                              .filter(Boolean)
+                            const isMista = rawRefs.length > 1
+
+                            if (isMista) {
+                              return (
+                                <span className="inline-flex flex-col gap-1 items-end">
+                                  {rawRefs.map((r, rIndex) => {
+                                    const isProd = r.includes('_PRD_')
+                                    const danfeHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(r)}/danfe`
+                                    return (
+                                      <a
+                                        key={rIndex}
+                                        href={danfeHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className={`inline-flex items-center gap-1 h-6 px-1.5 text-[10px] font-semibold rounded border transition-colors shadow-2xs ${
+                                          isProd
+                                            ? 'text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-300'
+                                            : 'text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-300'
+                                        }`}
+                                        title={
+                                          isProd
+                                            ? `DANFE NF-e Materiais (${r})`
+                                            : `DANFSe NFS-e Serviços (${r})`
+                                        }
+                                      >
+                                        <ExternalLink className="h-2.5 w-2.5" />
+                                        <span>{isProd ? 'DANFE NF-e' : 'NFS-e Serv.'}</span>
+                                      </a>
+                                    )
+                                  })}
+                                </span>
+                              )
+                            }
+
+                            const identRef = rawRefs[0] || inv.numero
                             const danfeProxyHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(identRef)}/danfe`
                             const hasPrefeituraUrl =
                               inv.url_provedor && inv.url_provedor.startsWith('http')
-                            const isProduto = inv.tipo === 'produto'
+                            const isProduto = inv.tipo === 'produto' || identRef.includes('_PRD_')
                             return (
                               <span className="inline-flex items-center gap-1">
                                 <a
@@ -717,6 +800,26 @@ export default function InvoicesList() {
                             />
                             <span className="hidden xl:inline">Consultar</span>
                           </Button>
+
+                          {/* 3.1 Botão de Ajuda / Reemissão Dividida (especialmente útil para faturas mistas como REC-002) */}
+                          {inv.status !== 'Cancelada' &&
+                            (inv.numero === 'REC-002' ||
+                              inv.nota_divisao === 'mae' ||
+                              (inv.valor_produtos && inv.valor_servicos)) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setInvoiceForSplit(inv)
+                                  setSplitModalOpen(true)
+                                }}
+                                className="h-7 px-2 text-xs border-purple-300 text-purple-800 bg-purple-50 hover:bg-purple-100"
+                                title="Instruções de divisão fiscal: emitir NF-e de materiais e NFS-e de serviços separadas"
+                              >
+                                <Split className="h-3 w-3 mr-1 text-purple-700" />
+                                <span className="hidden xl:inline">Divisão Fiscal</span>
+                              </Button>
+                            )}
 
                           {/* 4. Carta de Correção (CC-e) — Apenas NF-e de Produto (modelo 55) */}
                           {inv.status !== 'Cancelada' &&
@@ -1198,6 +1301,116 @@ export default function InvoicesList() {
                 Ir para Configurações Fiscais
               </Button>
             </Link>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Orientação para Reemissão Dividida (REC-002 e Faturas Mistas) */}
+      <Dialog open={splitModalOpen} onOpenChange={setSplitModalOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-purple-900">
+              <Split className="h-5 w-5 text-purple-700" />
+              Divisão de Fatura Mista (NF-e Materiais + NFS-e Serviços)
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Regra Fiscal Obrigatória: Orçamentos/Faturas com produtos e serviços devem gerar 2
+              notas distintas na Focus NFe.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3.5 py-2 text-xs">
+            <div className="p-3 bg-purple-50 border border-purple-200 rounded-lg text-purple-950 space-y-1.5">
+              <span className="font-bold flex items-center gap-1.5 text-purple-900">
+                <AlertCircle className="h-4 w-4 text-purple-700 shrink-0" />
+                Como funciona a divisão fiscal:
+              </span>
+              <p className="text-slate-700 leading-relaxed">
+                Cada tipo de operação possui legislação própria e cálculo tributário isolado:
+              </p>
+              <ul className="list-disc pl-4 text-slate-700 space-y-1">
+                <li>
+                  <strong>NF-e de Materiais (Modelo 55 - SEFAZ Estadual):</strong> Apenas os itens
+                  de produto/peças com NCM e CFOP próprios, Simples Nacional (CRT=1, CSOSN 102).
+                </li>
+                <li>
+                  <strong>NFS-e de Serviços (Prefeitura Municipal):</strong> Apenas as linhas de mão
+                  de obra/instalação/manutenção, com código tributário municipal (ex: 07498 em SP),
+                  sem tributação IBS/CBS.
+                </li>
+              </ul>
+            </div>
+
+            {invoiceForSplit && (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                <div className="flex justify-between font-bold text-slate-900 pb-1 border-b border-slate-200">
+                  <span>Fatura Analisada: {invoiceForSplit.numero}</span>
+                  <span>Total: {formatCurrency(invoiceForSplit.valor)}</span>
+                </div>
+                <div className="text-slate-600 text-[11px] space-y-1">
+                  <p>
+                    <strong>Status atual:</strong> {invoiceForSplit.status} |{' '}
+                    <strong>Provedor:</strong> {invoiceForSplit.provedor || 'manual'}
+                  </p>
+                  {invoiceForSplit.numero_provedor && (
+                    <p>
+                      <strong>Ref Focus NFe:</strong>{' '}
+                      <code className="bg-slate-200 px-1 rounded">
+                        {invoiceForSplit.numero_provedor}
+                      </code>
+                    </p>
+                  )}
+                  {invoiceForSplit.numero === 'REC-002' && (
+                    <div className="p-2.5 bg-amber-50 border border-amber-300 rounded text-amber-900 mt-2 space-y-1">
+                      <span className="font-bold block text-amber-950">
+                        📋 Orientação Específica para a REC-002:
+                      </span>
+                      <p className="leading-relaxed">
+                        A REC-002 foi emitida anteriormente como nota única mista. Para regularizar
+                        segundo a regra fiscal:
+                      </p>
+                      <ol className="list-decimal pl-4 space-y-1 text-amber-800">
+                        <li>
+                          Se a nota anterior ainda estiver no{' '}
+                          <strong>prazo legal de cancelamento</strong> na SEFAZ/Prefeitura (24h p/
+                          NF-e ou até 10º dia do mês subsequente p/ NFS-e SP), você pode clicar em{' '}
+                          <strong>"Cancelar NF"</strong> e fornecer a justificativa de
+                          duplicidade/reemissão dividida.
+                        </li>
+                        <li>
+                          Em seguida, reverta o status da fatura para <strong>"Rascunho"</strong>{' '}
+                          pelo botão <strong>"Reverter"</strong>.
+                        </li>
+                        <li>
+                          Ao clicar em <strong>"Emitir NF"</strong>, o sistema detectará
+                          automaticamente os itens de produto e serviço do orçamento de origem e
+                          transmitirá <strong>DUAS notas fiscais separadas</strong> (NF-e de
+                          materiais e NFS-e de serviços), cada uma com seu próprio DANFE/PDF oficial
+                          e protocolo SEFAZ!
+                        </li>
+                      </ol>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setSplitModalOpen(false)}>
+              Fechar
+            </Button>
+            {invoiceForSplit && invoiceForSplit.status === 'Rascunho' && (
+              <Button
+                className="bg-purple-700 hover:bg-purple-800 text-white font-semibold"
+                onClick={() => {
+                  setSplitModalOpen(false)
+                  handleEmitInvoice(invoiceForSplit)
+                }}
+              >
+                Emitir Dividida Agora (2 Notas)
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-14T18:57:31.850Z",
+  "generatedAt": "2026-10-14T19:31:55.431Z",
   "collections": [
     {
       "name": "users",
@@ -1977,13 +1977,40 @@
           "type": "json",
           "required": false,
           "system": false
+        },
+        {
+          "name": "fatura_pai",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "invoices"
+        },
+        {
+          "name": "nota_divisao",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["unica", "desdobrada_produto", "desdobrada_servico", "mae"]
+        },
+        {
+          "name": "valor_produtos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_servicos",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE UNIQUE INDEX idx_invoices_numero ON invoices (numero)",
         "CREATE INDEX idx_invoices_cliente ON invoices (cliente)",
         "CREATE INDEX idx_invoices_status ON invoices (status)",
-        "CREATE INDEX `idx_invoices_link_proposta` ON `invoices` (link_proposta)"
+        "CREATE INDEX `idx_invoices_link_proposta` ON `invoices` (link_proposta)",
+        "CREATE INDEX `idx_invoices_fatura_pai` ON `invoices` (fatura_pai)"
       ]
     },
     {
