@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import {
   ProposalModel,
@@ -47,6 +47,8 @@ import {
   ArchiveX,
   Share2,
   Mail,
+  Receipt,
+  MoreVertical,
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
@@ -80,8 +82,36 @@ export default function ProposalsList() {
   const [discarding, setDiscarding] = useState(false)
   const [showDiscarded, setShowDiscarded] = useState(false)
 
+  const navigate = useNavigate()
   const { user, isAdmin, isGestor, isSupervisor, isConsultor, hasPermission } = useAuth()
   const { toast } = useToast()
+  const [checkingInvoiceId, setCheckingInvoiceId] = useState<string | null>(null)
+
+  const canCreateInvoice = hasPermission('financeiro', 'create') || isAdmin || isGestor
+
+  const handleGerarFatura = async (prop: ProposalModel) => {
+    try {
+      setCheckingInvoiceId(prop.id)
+      const existing = await pb.collection('invoices').getList(1, 1, {
+        filter: `link_proposta = "${prop.id}"`,
+      })
+      if (existing.items.length > 0) {
+        const inv = existing.items[0]
+        toast({
+          title: 'Fatura já existente',
+          description: `Esta proposta já possui a fatura ${inv.numero || inv.id} gerada. Redirecionando para faturas...`,
+        })
+        navigate('/financeiro/faturas')
+        return
+      }
+      navigate(`/financeiro/faturas/novo?origem=proposta&propostaId=${prop.id}`)
+    } catch (err: any) {
+      console.warn('Erro ao verificar faturas vinculadas:', err)
+      navigate(`/financeiro/faturas/novo?origem=proposta&propostaId=${prop.id}`)
+    } finally {
+      setCheckingInvoiceId(null)
+    }
+  }
 
   const loadData = async () => {
     setLoading(true)
@@ -946,6 +976,34 @@ export default function ProposalsList() {
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
+                        )}
+
+                        {/* Menu de Ações Extras (Dropdown da Linha: Gerar Fatura) */}
+                        {!isDiscarded && canCreateInvoice && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-slate-500 hover:text-slate-800"
+                                title="Mais ações"
+                              >
+                                <MoreVertical className="h-3.5 w-3.5" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-48">
+                              <DropdownMenuItem
+                                onClick={() => handleGerarFatura(p)}
+                                disabled={checkingInvoiceId === p.id}
+                                className="text-xs cursor-pointer flex items-center gap-2 text-teal-800 font-medium"
+                              >
+                                <Receipt className="h-3.5 w-3.5 text-teal-700" />
+                                <span>
+                                  {checkingInvoiceId === p.id ? 'Verificando...' : 'Gerar Fatura'}
+                                </span>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         )}
                       </td>
                     </tr>

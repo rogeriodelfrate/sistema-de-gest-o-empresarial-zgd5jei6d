@@ -79,6 +79,7 @@ import {
   Package,
   Wrench,
   Tag,
+  Receipt,
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
@@ -132,7 +133,35 @@ export default function ProposalForm() {
   const isEditing = Boolean(id)
   const navigate = useNavigate()
   const { toast } = useToast()
-  const { user } = useAuth()
+  const { user, isAdmin, isGestor, hasPermission } = useAuth()
+  const [checkingInvoice, setCheckingInvoice] = useState(false)
+
+  const canCreateInvoice = hasPermission('financeiro', 'create') || isAdmin || isGestor
+
+  const handleGerarFaturaForm = async () => {
+    if (!id) return
+    try {
+      setCheckingInvoice(true)
+      const existing = await pb.collection('invoices').getList(1, 1, {
+        filter: `link_proposta = "${id}"`,
+      })
+      if (existing.items.length > 0) {
+        const inv = existing.items[0]
+        toast({
+          title: 'Fatura já existente',
+          description: `Esta proposta já possui a fatura ${inv.numero || inv.id} gerada. Redirecionando...`,
+        })
+        navigate('/financeiro/faturas')
+        return
+      }
+      navigate(`/financeiro/faturas/novo?origem=proposta&propostaId=${id}`)
+    } catch (err: any) {
+      console.warn('Erro ao verificar faturas da proposta:', err)
+      navigate(`/financeiro/faturas/novo?origem=proposta&propostaId=${id}`)
+    } finally {
+      setCheckingInvoice(false)
+    }
+  }
 
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
@@ -1392,6 +1421,30 @@ export default function ProposalForm() {
               </Badge>
             )}
           </Button>
+
+          {/* Botão Gerar Fatura (Item 2) */}
+          {isEditing && canCreateInvoice && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={checkingInvoice}
+              onClick={handleGerarFaturaForm}
+              className="text-xs border-teal-300 bg-teal-50/70 hover:bg-teal-100 text-teal-900 font-semibold shadow-2xs"
+              title="Gerar ou acessar fatura vinculada a esta proposta comercial"
+            >
+              {checkingInvoice ? (
+                <>
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin text-teal-700" />
+                  Verificando...
+                </>
+              ) : (
+                <>
+                  <Receipt className="mr-1.5 h-3.5 w-3.5 text-teal-700" />
+                  Gerar Fatura
+                </>
+              )}
+            </Button>
+          )}
 
           <Button
             type="button"

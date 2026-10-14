@@ -1,7 +1,13 @@
 import React, { useState, useEffect } from 'react'
-import { useNavigate, useParams, Link } from 'react-router-dom'
+import { useNavigate, useParams, Link, useSearchParams } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { CustomerModel, ProductModel, getNextSequence } from '@/types/erp'
+import {
+  CustomerModel,
+  ProductModel,
+  ProposalModel,
+  ServiceOrderModel,
+  getNextSequence,
+} from '@/types/erp'
 import { formatCurrency, formatPercent } from '@/lib/formatters'
 import { sortByNome } from '@/lib/sortUtils'
 import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/payload'
@@ -66,11 +72,21 @@ export default function InvoiceForm() {
   const { id } = useParams<{ id: string }>()
   const isEditing = Boolean(id)
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { toast } = useToast()
 
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
   const [loading, setLoading] = useState(false)
+
+  // Origem da Fatura: 'avulsa' | 'proposta' | 'os'
+  const [origemTipo, setOrigemTipo] = useState<'avulsa' | 'proposta' | 'os'>('avulsa')
+  const [propostasList, setPropostasList] = useState<ProposalModel[]>([])
+  const [osList, setOsList] = useState<ServiceOrderModel[]>([])
+  const [selectedPropostaId, setSelectedPropostaId] = useState<string>('')
+  const [selectedOsId, setSelectedOsId] = useState<string>('')
+  const [linkOrcamento, setLinkOrcamento] = useState<string>('')
+  const [loadingOrigemData, setLoadingOrigemData] = useState(false)
 
   const [numero, setNumero] = useState('')
   const [cliente, setCliente] = useState('')
@@ -117,6 +133,24 @@ export default function InvoiceForm() {
         setCustomers(sortByNome(custRes, (c) => c.nome_razao))
         setProducts(sortByNome(prodRes, (p) => p.nome))
 
+        // Carregar opções de propostas e OSs para vincular
+        try {
+          const [propRes, osRes] = await Promise.all([
+            pb.collection('proposals').getFullList<ProposalModel>({
+              sort: '-created',
+              expand: 'cliente,orcamento_origem',
+            }),
+            pb.collection('service_orders').getFullList<ServiceOrderModel>({
+              sort: '-created',
+              expand: 'cliente',
+            }),
+          ])
+          setPropostasList(propRes)
+          setOsList(osRes)
+        } catch (e) {
+          console.warn('Erro ao carregar propostas/OSs para vínculo:', e)
+        }
+
         if (id) {
           const rec = await pb.collection('invoices').getOne(id)
           setNumero(rec.numero)
@@ -132,6 +166,18 @@ export default function InvoiceForm() {
           setNotaDivisao(rec.nota_divisao || '')
           setValorProdutos(rec.valor_produtos || 0)
           setValorServicos(rec.valor_servicos || 0)
+          if (rec.link_proposta) {
+            setOrigemTipo('proposta')
+            setSelectedPropostaId(rec.link_proposta)
+          } else if (rec.link_os) {
+            setOrigemTipo('os')
+            setSelectedOsId(rec.link_os)
+          } else {
+            setOrigemTipo('avulsa')
+          }
+          if (rec.link_orcamento) {
+            setLinkOrcamento(rec.link_orcamento)
+          }
 
           const invItems = await pb.collection('invoice_items').getFullList({
             filter: `fatura = "${id}"`,
@@ -158,6 +204,21 @@ export default function InvoiceForm() {
         } else {
           const num = await getNextSequence('invoices', 'NFS')
           setNumero(num)
+
+          // Ler searchParams para pré-selecionar proposta ou OS
+          const paramOrigem = searchParams.get('origem')
+          const paramPropostaId = searchParams.get('propostaId')
+          const paramOsId = searchParams.get('osId')
+
+          if (paramOrigem === 'proposta' && paramPropostaId) {
+            setOrigemTipo('proposta')
+            setSelectedPropostaId(paramPropostaId)
+            await importProposalItems(paramPropostaId, prodRes)
+          } else if (paramOrigem === 'os' && paramOsId) {
+            setOrigemTipo('os')
+            setSelectedOsId(paramOsId)
+            await importOsItems(paramOsId, prodRes)
+          }
         }
       } catch (err) {
         console.error(err)
@@ -165,6 +226,249 @@ export default function InvoiceForm() {
     }
     init()
   }, [id])
+
+  // Importar itens da proposta
+  const importProposalItems = async (propostaId: string, currentProducts?: ProductModel[]) => {
+    if (!propostaId) return
+    setLoadingOrigemData(true)
+    try {
+      const prop = await pb.collection('proposals').getOne<ProposalModel>(propostaId, {
+        expand: 'cliente,orcamento_origem',
+      })
+      if (prop.cliente) {
+        setCliente(prop.cliente)
+      }
+      if (prop.orcamento_origem) {
+        setLinkOrcamento(prop.orcamento_origem)
+      }
+
+      const prods = currentProducts || products
+      const prodMap = new Map<string, ProductModel>()
+      prods.forEach((p) => prodMap.set(p.id, p))
+
+      let importedItems: InvItemForm[] = []
+      let hasProd = false
+      let hasSrv = false
+
+      if (prop.orcamento_origem) {
+        const qItems = await pb.collection('quote_items').getFullList<any>({
+          filter: `orcamento = "${prop.orcamento_origem}"`,
+          expand: 'produto',
+        })
+
+        importedItems = qItems.map((qi) => {
+          const matchedProd =
+            qi.expand?.produto || (qi.produto ? prodMap.get(qi.produto) : undefined)
+          const isServico = qi.tipo_item === 'servico' || matchedProd?.tipo === 'servico'
+          if (isServico) hasSrv = true
+          else hasProd = true
+
+          const qtd = Number(qi.quantidade) || 1
+          const unit = Number(qi.preco_unitario) || 0
+          const sub = Number(qi.subtotal) || qtd * unit
+          const custo = matchedProd?.custo_unitario || 0
+
+          return {
+            produtoId: qi.produto || '',
+            nome: qi.nome_item || matchedProd?.nome || 'Item da Proposta',
+            quantidade: qtd,
+            preco: unit,
+            custo: custo,
+            subtotal: sub,
+            ncm: matchedProd?.ncm || '',
+            cfop: matchedProd?.cfop || (isServico ? '' : '5.102'),
+            codigo_emissao:
+              matchedProd?.codigo_emissao || matchedProd?.codigo_servico_municipal || '',
+            codigo_municipal:
+              matchedProd?.codigo_servico_municipal || matchedProd?.codigo_municipal || '',
+            cnae: matchedProd?.cnae || '',
+            lc116: matchedProd?.lc116 || '',
+            aliquota_icms: matchedProd?.aliquota_icms || 0,
+            aliquota_ipi: matchedProd?.aliquota_ipi || 0,
+          }
+        })
+      }
+
+      // Se não havia quote_items ou se o orçamento não tinha itens cadastrados, cria item sintético com o valor da proposta
+      if (importedItems.length === 0 && (prop.valor || 0) > 0) {
+        importedItems.push({
+          produtoId: '',
+          nome: prop.descricao || `Serviços/Produtos conf. Proposta ${prop.numero}`,
+          quantidade: 1,
+          preco: prop.valor || 0,
+          custo: 0,
+          subtotal: prop.valor || 0,
+          ncm: '',
+          cfop: '',
+          codigo_emissao: '',
+          codigo_municipal: '',
+          cnae: '',
+          lc116: '',
+          aliquota_icms: 0,
+          aliquota_ipi: 0,
+        })
+        hasSrv = true
+      }
+
+      if (importedItems.length > 0) {
+        setItems(importedItems)
+        if (hasProd && !hasSrv) setTipo('produto')
+        else setTipo('servico')
+      }
+
+      setObservacoes(
+        (prev) =>
+          prev ||
+          `Referente à Proposta Comercial ${prop.numero}${prop.descricao ? ` — ${prop.descricao}` : ''}`,
+      )
+
+      toast({
+        title: 'Proposta Vinculada',
+        description: `Cliente e ${importedItems.length} itens importados da Proposta ${prop.numero}.`,
+      })
+    } catch (e: any) {
+      toast({
+        title: 'Erro ao carregar proposta',
+        description: e?.message || 'Não foi possível carregar os dados da proposta.',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoadingOrigemData(false)
+    }
+  }
+
+  // Importar itens da OS
+  const importOsItems = async (osId: string, currentProducts?: ProductModel[]) => {
+    if (!osId) return
+    setLoadingOrigemData(true)
+    try {
+      const osRec = await pb.collection('service_orders').getOne<ServiceOrderModel>(osId, {
+        expand: 'cliente',
+      })
+      if (osRec.cliente) {
+        setCliente(osRec.cliente)
+      }
+
+      const prods = currentProducts || products
+      const prodMap = new Map<string, ProductModel>()
+      prods.forEach((p) => prodMap.set(p.id, p))
+
+      const soItems = await pb.collection('service_order_items').getFullList<any>({
+        filter: `os = "${osId}"`,
+        expand: 'produto',
+      })
+
+      const importedItems: InvItemForm[] = []
+      let hasProd = false
+      let hasSrv = false
+
+      soItems.forEach((si) => {
+        const matchedProd = si.expand?.produto || (si.produto ? prodMap.get(si.produto) : undefined)
+        const isServico = si.tipo_item === 'servico' || matchedProd?.tipo === 'servico'
+        if (isServico) hasSrv = true
+        else hasProd = true
+
+        const qtd = Number(si.quantidade) || 1
+        const unit = Number(si.preco_unitario) || 0
+        const sub = Number(si.subtotal) || qtd * unit
+        const custo = matchedProd?.custo_unitario || 0
+
+        importedItems.push({
+          produtoId: si.produto || '',
+          nome: si.nome_item || matchedProd?.nome || 'Item da OS',
+          quantidade: qtd,
+          preco: unit,
+          custo: custo,
+          subtotal: sub,
+          ncm: matchedProd?.ncm || '',
+          cfop: matchedProd?.cfop || (isServico ? '' : '5.102'),
+          codigo_emissao:
+            matchedProd?.codigo_emissao || matchedProd?.codigo_servico_municipal || '',
+          codigo_municipal:
+            matchedProd?.codigo_servico_municipal || matchedProd?.codigo_municipal || '',
+          cnae: matchedProd?.cnae || '',
+          lc116: matchedProd?.lc116 || '',
+          aliquota_icms: matchedProd?.aliquota_icms || 0,
+          aliquota_ipi: matchedProd?.aliquota_ipi || 0,
+        })
+      })
+
+      // Também importar materiais_utilizados_json se existirem e não estiverem em service_order_items
+      if (
+        Array.isArray(osRec.materiais_utilizados_json) &&
+        osRec.materiais_utilizados_json.length > 0
+      ) {
+        osRec.materiais_utilizados_json.forEach((mat: any) => {
+          const matchedProd = mat.produto_id ? prodMap.get(mat.produto_id) : undefined
+          hasProd = true
+          const qtd = Number(mat.quantidade) || 1
+          const unit = Number(mat.preco_unitario || mat.preco || matchedProd?.preco_venda) || 0
+          importedItems.push({
+            produtoId: mat.produto_id || '',
+            nome: mat.nome || mat.descricao || matchedProd?.nome || 'Material Utilizado na OS',
+            quantidade: qtd,
+            preco: unit,
+            custo: matchedProd?.custo_unitario || 0,
+            subtotal: qtd * unit,
+            ncm: matchedProd?.ncm || '',
+            cfop: matchedProd?.cfop || '5.102',
+            codigo_emissao: matchedProd?.codigo_emissao || '',
+            codigo_municipal: '',
+            cnae: matchedProd?.cnae || '',
+            lc116: '',
+            aliquota_icms: matchedProd?.aliquota_icms || 0,
+            aliquota_ipi: matchedProd?.aliquota_ipi || 0,
+          })
+        })
+      }
+
+      // Se nada foi encontrado mas a OS tem total cadastrado
+      if (importedItems.length === 0 && (osRec.total || 0) > 0) {
+        importedItems.push({
+          produtoId: '',
+          nome: osRec.descricao || `Serviço prestado conf. OS ${osRec.numero}`,
+          quantidade: 1,
+          preco: osRec.total || 0,
+          custo: osRec.custo_atendimento || 0,
+          subtotal: osRec.total || 0,
+          ncm: '',
+          cfop: '',
+          codigo_emissao: '',
+          codigo_municipal: '',
+          cnae: '',
+          lc116: '',
+          aliquota_icms: 0,
+          aliquota_ipi: 0,
+        })
+        hasSrv = true
+      }
+
+      if (importedItems.length > 0) {
+        setItems(importedItems)
+        if (hasProd && !hasSrv) setTipo('produto')
+        else setTipo('servico')
+      }
+
+      setObservacoes(
+        (prev) =>
+          prev ||
+          `Referente à Ordem de Serviço ${osRec.numero}${osRec.descricao ? ` — ${osRec.descricao}` : ''}`,
+      )
+
+      toast({
+        title: 'OS Vinculada',
+        description: `Cliente e ${importedItems.length} itens importados da OS ${osRec.numero}.`,
+      })
+    } catch (e: any) {
+      toast({
+        title: 'Erro ao carregar OS',
+        description: e?.message || 'Não foi possível carregar os dados da OS.',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoadingOrigemData(false)
+    }
+  }
 
   const addItem = (pId: string) => {
     const p = products.find((prod) => prod.id === pId)
@@ -357,7 +661,19 @@ export default function InvoiceForm() {
 
     setLoading(true)
     try {
-      const payload = {
+      // Calcular divisões se houver itens mistos
+      let calcValorProdutos = 0
+      let calcValorServicos = 0
+      for (const it of items) {
+        const prod = it.produtoId ? products.find((p) => p.id === it.produtoId) : undefined
+        const isSrv =
+          prod?.tipo === 'servico' || (!it.ncm && Boolean(it.codigo_municipal || it.lc116))
+        if (isSrv) calcValorServicos += it.subtotal
+        else calcValorProdutos += it.subtotal
+      }
+      const isMista = calcValorProdutos > 0 && calcValorServicos > 0
+
+      const payload: any = {
         numero: numero.trim(),
         cliente: sanitizeRelation(cliente),
         tipo,
@@ -368,6 +684,12 @@ export default function InvoiceForm() {
         custo_total: custoTotal,
         margem: margemPercent,
         observacoes: sanitizeText(observacoes),
+        link_proposta: origemTipo === 'proposta' && selectedPropostaId ? selectedPropostaId : null,
+        link_os: origemTipo === 'os' && selectedOsId ? selectedOsId : null,
+        link_orcamento: linkOrcamento || null,
+        nota_divisao: isMista ? 'mae' : notaDivisao || 'unica',
+        valor_produtos: calcValorProdutos > 0 ? calcValorProdutos : undefined,
+        valor_servicos: calcValorServicos > 0 ? calcValorServicos : undefined,
       }
 
       let invoiceId = id
@@ -435,6 +757,153 @@ export default function InvoiceForm() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Bloco Seletor de Origem da Fatura */}
+        <Card className="border-slate-200 shadow-sm bg-slate-50/40">
+          <CardHeader className="pb-3 border-b border-slate-100">
+            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <FileSpreadsheet className="h-4 w-4 text-teal-700" />
+              Origem da Fatura (Vínculo Operacional)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">Selecione a Origem:</Label>
+              <RadioGroup
+                value={origemTipo}
+                onValueChange={(val: 'avulsa' | 'proposta' | 'os') => {
+                  setOrigemTipo(val)
+                  if (val === 'avulsa') {
+                    setSelectedPropostaId('')
+                    setSelectedOsId('')
+                    setLinkOrcamento('')
+                  }
+                }}
+                className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+              >
+                <div
+                  className={`flex items-center space-x-2.5 p-3 rounded-lg border cursor-pointer transition-all ${
+                    origemTipo === 'avulsa'
+                      ? 'bg-teal-50/60 border-teal-500 shadow-2xs'
+                      : 'bg-white border-slate-200 hover:border-slate-300'
+                  }`}
+                  onClick={() => {
+                    setOrigemTipo('avulsa')
+                    setSelectedPropostaId('')
+                    setSelectedOsId('')
+                    setLinkOrcamento('')
+                  }}
+                >
+                  <RadioGroupItem value="avulsa" id="origem-avulsa" />
+                  <Label htmlFor="origem-avulsa" className="text-xs cursor-pointer font-medium">
+                    Fatura Avulsa (Manual)
+                  </Label>
+                </div>
+                <div
+                  className={`flex items-center space-x-2.5 p-3 rounded-lg border cursor-pointer transition-all ${
+                    origemTipo === 'proposta'
+                      ? 'bg-teal-50/60 border-teal-500 shadow-2xs'
+                      : 'bg-white border-slate-200 hover:border-slate-300'
+                  }`}
+                  onClick={() => setOrigemTipo('proposta')}
+                >
+                  <RadioGroupItem value="proposta" id="origem-proposta" />
+                  <Label htmlFor="origem-proposta" className="text-xs cursor-pointer font-medium">
+                    Vincular Proposta Comercial
+                  </Label>
+                </div>
+                <div
+                  className={`flex items-center space-x-2.5 p-3 rounded-lg border cursor-pointer transition-all ${
+                    origemTipo === 'os'
+                      ? 'bg-teal-50/60 border-teal-500 shadow-2xs'
+                      : 'bg-white border-slate-200 hover:border-slate-300'
+                  }`}
+                  onClick={() => setOrigemTipo('os')}
+                >
+                  <RadioGroupItem value="os" id="origem-os" />
+                  <Label htmlFor="origem-os" className="text-xs cursor-pointer font-medium">
+                    Vincular Ordem de Serviço (OS)
+                  </Label>
+                </div>
+              </RadioGroup>
+            </div>
+
+            {/* Combobox de Proposta */}
+            {origemTipo === 'proposta' && (
+              <div className="p-3 bg-white border border-teal-200 rounded-lg space-y-2">
+                <Label className="text-xs font-semibold text-teal-950 flex items-center justify-between">
+                  <span>Selecione a Proposta Comercial:</span>
+                  {loadingOrigemData && (
+                    <span className="text-[11px] text-teal-600 flex items-center gap-1 font-normal">
+                      <Loader2 className="h-3 w-3 animate-spin" /> Carregando itens da proposta...
+                    </span>
+                  )}
+                </Label>
+                <Select
+                  value={selectedPropostaId}
+                  onValueChange={(val) => {
+                    setSelectedPropostaId(val)
+                    importProposalItems(val)
+                  }}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Selecione uma proposta da lista..." />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-72">
+                    {propostasList.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.numero} — {p.expand?.cliente?.nome_razao || 'Cliente sem nome'} (
+                        {formatCurrency(p.valor)}) — Status: {p.status || 'Rascunho'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-slate-500">
+                  Ao selecionar a proposta, o cliente é fixado automaticamente e os itens do
+                  orçamento (produtos e serviços) são importados com NCM, CFOP, LC116 e códigos
+                  fiscais.
+                </p>
+              </div>
+            )}
+
+            {/* Combobox de Ordem de Serviço */}
+            {origemTipo === 'os' && (
+              <div className="p-3 bg-white border border-teal-200 rounded-lg space-y-2">
+                <Label className="text-xs font-semibold text-teal-950 flex items-center justify-between">
+                  <span>Selecione a Ordem de Serviço (OS):</span>
+                  {loadingOrigemData && (
+                    <span className="text-[11px] text-teal-600 flex items-center gap-1 font-normal">
+                      <Loader2 className="h-3 w-3 animate-spin" /> Carregando itens da OS...
+                    </span>
+                  )}
+                </Label>
+                <Select
+                  value={selectedOsId}
+                  onValueChange={(val) => {
+                    setSelectedOsId(val)
+                    importOsItems(val)
+                  }}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Selecione uma Ordem de Serviço da lista..." />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-72">
+                    {osList.map((os) => (
+                      <SelectItem key={os.id} value={os.id}>
+                        {os.numero} — {os.expand?.cliente?.nome_razao || 'Cliente sem nome'}
+                        {os.total ? ` (${formatCurrency(os.total)})` : ''} — Status: {os.status}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-slate-500">
+                  Ao selecionar a OS, o cliente é fixado e os itens executados / materiais
+                  utilizados são importados automaticamente para o corpo da fatura.
+                </p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3 border-b border-slate-100">
             <CardTitle className="text-sm font-semibold text-slate-900">
@@ -505,12 +974,20 @@ export default function InvoiceForm() {
             </div>
 
             <div className="md:col-span-2 space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Cliente *</Label>
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold text-slate-700">Cliente *</Label>
+                {origemTipo !== 'avulsa' && (
+                  <span className="text-[10px] text-teal-700 font-semibold bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
+                    Fixado pela {origemTipo === 'proposta' ? 'Proposta' : 'OS'} selecionada
+                  </span>
+                )}
+              </div>
               <CustomerCombobox
                 customers={customers}
                 value={cliente}
                 onChange={(val) => setCliente(val)}
                 placeholder="Selecione o cliente (busque por nome fantasia, razão ou CNPJ)..."
+                disabled={origemTipo !== 'avulsa'}
                 required
               />
             </div>
