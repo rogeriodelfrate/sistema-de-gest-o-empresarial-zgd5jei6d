@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { ServiceOrderModel, CustomerModel, getNextSequence } from '@/types/erp'
 import { formatDate } from '@/lib/formatters'
@@ -44,15 +44,57 @@ import { ServiceQuoteRequestModel, listServiceQuoteRequests } from '@/services/s
 import { formatCurrency } from '@/lib/formatters'
 
 export default function ServiceOrdersList() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [orders, setOrders] = useState<ServiceOrderModel[]>([])
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [usersList, setUsersList] = useState<any[]>([])
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [priorityFilter, setPriorityFilter] = useState('all')
-  const [assignFilter, setAssignFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || 'all')
+  const [priorityFilter, setPriorityFilter] = useState(
+    () => searchParams.get('prioridade') || 'all',
+  )
+  const [prazoFilter, setPrazoFilter] = useState(() => searchParams.get('prazo') || 'all')
+  const [assignFilter, setAssignFilter] = useState(() => searchParams.get('atribuicao') || 'all')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+
+  // Sincronizar estados dos filtros com searchParams da URL quando a URL mudar
+  useEffect(() => {
+    const s = searchParams.get('status') || 'all'
+    const p = searchParams.get('prioridade') || 'all'
+    const prz = searchParams.get('prazo') || 'all'
+    const at = searchParams.get('atribuicao') || 'all'
+    setStatusFilter(s)
+    setPriorityFilter(p)
+    setPrazoFilter(prz)
+    setAssignFilter(at)
+  }, [searchParams])
+
+  const updateParamFilter = (paramKey: string, val: string, setter: (v: string) => void) => {
+    setter(val)
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (!val || val === 'all') {
+          next.delete(paramKey)
+        } else {
+          next.set(paramKey, val)
+        }
+        return next
+      },
+      { replace: true },
+    )
+  }
+
+  const isOrderDelayed = (o: ServiceOrderModel) => {
+    if (o.status === 'Concluida' || o.status === 'Cancelada') return false
+    const prazoStr = o.data_conclusao_prevista || o.data_fim_prevista
+    if (!prazoStr) return false
+    const dPrazo = new Date(prazoStr)
+    if (isNaN(dPrazo.getTime())) return false
+    const now = new Date()
+    return dPrazo < now
+  }
 
   // Modal para atribuir a um técnico diretamente pela lista
   const [quickAssignModalOpen, setQuickAssignModalOpen] = useState(false)
@@ -351,7 +393,14 @@ export default function ServiceOrdersList() {
             ? o.responsavel === user?.id
             : true
 
-    return matchesSearch && matchesStatus && matchesPriority && matchesAssign
+    let matchesPrazo = true
+    if (prazoFilter === 'atrasadas') {
+      matchesPrazo = isOrderDelayed(o)
+    } else if (prazoFilter === 'no_prazo') {
+      matchesPrazo = !isOrderDelayed(o)
+    }
+
+    return matchesSearch && matchesStatus && matchesPriority && matchesAssign && matchesPrazo
   })
 
   const getPriorityBadge = (p?: string) => {
@@ -647,7 +696,7 @@ export default function ServiceOrdersList() {
           {/* Filter Bar */}
           <Card className="border-slate-200 shadow-sm">
             <CardContent className="p-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                 <div className="relative">
                   <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                   <Input
@@ -661,7 +710,7 @@ export default function ServiceOrdersList() {
                   <select
                     className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs"
                     value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
+                    onChange={(e) => updateParamFilter('status', e.target.value, setStatusFilter)}
                   >
                     <option value="all">Todos os Status</option>
                     <option value="Aberta">Aberta</option>
@@ -675,7 +724,9 @@ export default function ServiceOrdersList() {
                   <select
                     className="h-9 w-full rounded-md border border-slate-200 bg-white px-3 text-xs"
                     value={priorityFilter}
-                    onChange={(e) => setPriorityFilter(e.target.value)}
+                    onChange={(e) =>
+                      updateParamFilter('prioridade', e.target.value, setPriorityFilter)
+                    }
                   >
                     <option value="all">Todas as Prioridades</option>
                     <option value="Urgente">Urgente</option>
@@ -684,16 +735,31 @@ export default function ServiceOrdersList() {
                     <option value="Baixa">Baixa</option>
                   </select>
                 </div>
+                <div>
+                  <select
+                    className={`h-9 w-full rounded-md border px-3 text-xs font-medium ${
+                      prazoFilter === 'atrasadas'
+                        ? 'border-rose-400 bg-rose-50 text-rose-900'
+                        : 'border-slate-200 bg-white text-slate-800'
+                    }`}
+                    value={prazoFilter}
+                    onChange={(e) => updateParamFilter('prazo', e.target.value, setPrazoFilter)}
+                  >
+                    <option value="all">Todos os Prazos</option>
+                    <option value="atrasadas">⚠️ Em Atraso (SLA Estourado)</option>
+                    <option value="no_prazo">No Prazo</option>
+                  </select>
+                </div>
                 {(isAdmin || isGestor || isSupervisor) && (
-                  <div className="sm:col-span-3">
-                    <div className="flex items-center gap-2">
+                  <div className="sm:col-span-2 md:col-span-4">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-slate-700">
                         Filtro de Atribuição:
                       </span>
-                      <div className="flex gap-1.5 text-xs">
+                      <div className="flex flex-wrap gap-1.5 text-xs">
                         <button
                           type="button"
-                          onClick={() => setAssignFilter('all')}
+                          onClick={() => updateParamFilter('atribuicao', 'all', setAssignFilter)}
                           className={`px-2.5 py-1 rounded text-xs font-medium border ${
                             assignFilter === 'all'
                               ? 'bg-teal-700 text-white border-teal-800'
@@ -704,7 +770,9 @@ export default function ServiceOrdersList() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setAssignFilter('unassigned')}
+                          onClick={() =>
+                            updateParamFilter('atribuicao', 'unassigned', setAssignFilter)
+                          }
                           className={`px-2.5 py-1 rounded text-xs font-medium border ${
                             assignFilter === 'unassigned'
                               ? 'bg-amber-600 text-white border-amber-700'
@@ -715,7 +783,7 @@ export default function ServiceOrdersList() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setAssignFilter('my')}
+                          onClick={() => updateParamFilter('atribuicao', 'my', setAssignFilter)}
                           className={`px-2.5 py-1 rounded text-xs font-medium border ${
                             assignFilter === 'my'
                               ? 'bg-blue-700 text-white border-blue-800'
@@ -726,6 +794,62 @@ export default function ServiceOrdersList() {
                         </button>
                       </div>
                     </div>
+                  </div>
+                )}
+                {/* Banner de filtro ativo quando vindo do dashboard */}
+                {(statusFilter !== 'all' ||
+                  priorityFilter !== 'all' ||
+                  prazoFilter !== 'all' ||
+                  assignFilter !== 'all') && (
+                  <div className="sm:col-span-2 md:col-span-4 flex flex-wrap items-center justify-between gap-2 p-2 bg-slate-50 border border-slate-200 rounded text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 text-slate-700">
+                      <span className="font-semibold">Filtros aplicados:</span>
+                      {prazoFilter === 'atrasadas' && (
+                        <Badge className="bg-rose-100 text-rose-800 border-rose-300 gap-1 text-[11px]">
+                          ⚠️ Apenas OSs em Atraso
+                        </Badge>
+                      )}
+                      {prazoFilter === 'no_prazo' && (
+                        <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[11px]">
+                          No Prazo
+                        </Badge>
+                      )}
+                      {statusFilter !== 'all' && (
+                        <Badge className="bg-blue-100 text-blue-800 border-blue-300 text-[11px]">
+                          Status: {statusFilter}
+                        </Badge>
+                      )}
+                      {priorityFilter !== 'all' && (
+                        <Badge className="bg-purple-100 text-purple-800 border-purple-300 text-[11px]">
+                          Prioridade: {priorityFilter}
+                        </Badge>
+                      )}
+                      {assignFilter === 'unassigned' && (
+                        <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[11px]">
+                          Não Atribuídas
+                        </Badge>
+                      )}
+                      {assignFilter === 'my' && (
+                        <Badge className="bg-sky-100 text-sky-800 border-sky-300 text-[11px]">
+                          Minhas OSs
+                        </Badge>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setStatusFilter('all')
+                        setPriorityFilter('all')
+                        setPrazoFilter('all')
+                        setAssignFilter('all')
+                        setSearchParams({}, { replace: true })
+                      }}
+                      className="h-7 text-xs text-slate-500 hover:text-slate-800"
+                    >
+                      Limpar filtros
+                    </Button>
                   </div>
                 )}
               </div>
@@ -745,6 +869,7 @@ export default function ServiceOrdersList() {
                       <th className="px-4 py-3">Responsável</th>
                       <th className="px-4 py-3 text-center">Prioridade</th>
                       <th className="px-4 py-3">Data Abertura</th>
+                      <th className="px-4 py-3">Término Previsto</th>
                       <th className="px-4 py-3 text-center">Status</th>
                       <th className="px-4 py-3 text-right">Ações</th>
                     </tr>
@@ -792,6 +917,29 @@ export default function ServiceOrdersList() {
                         </td>
                         <td className="px-4 py-3.5 text-slate-500">
                           {formatDate(o.data_abertura)}
+                        </td>
+                        <td className="px-4 py-3.5 text-slate-500 whitespace-nowrap">
+                          {(() => {
+                            const prazo = o.data_conclusao_prevista || o.data_fim_prevista
+                            const delayed = isOrderDelayed(o)
+                            if (!prazo) return <span className="text-slate-400">—</span>
+                            return (
+                              <div className="flex items-center gap-1">
+                                <span
+                                  className={
+                                    delayed ? 'text-rose-700 font-semibold' : 'text-slate-600'
+                                  }
+                                >
+                                  {formatDate(prazo)}
+                                </span>
+                                {delayed && (
+                                  <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[9px] px-1 py-0">
+                                    Atrasada
+                                  </Badge>
+                                )}
+                              </div>
+                            )
+                          })()}
                         </td>
                         <td className="px-4 py-3.5 text-center">{getStatusBadge(o.status)}</td>
                         <td className="px-4 py-3.5 text-right space-x-1">
@@ -886,8 +1034,8 @@ export default function ServiceOrdersList() {
                     ))}
                     {!loading && filtered.length === 0 && (
                       <tr>
-                        <td colSpan={8} className="py-8 text-center text-slate-400">
-                          Nenhuma ordem de serviço encontrada.
+                        <td colSpan={9} className="py-8 text-center text-slate-400">
+                          Nenhuma ordem de serviço encontrada com os filtros selecionados.
                         </td>
                       </tr>
                     )}

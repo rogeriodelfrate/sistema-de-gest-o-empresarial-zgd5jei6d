@@ -696,29 +696,56 @@ export function DashboardOperacionalView() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-center">
+              <Link
+                to="/ordens-servico"
+                className="p-3 bg-slate-50 hover:bg-slate-100/80 rounded-lg border border-slate-200 text-center transition-colors group cursor-pointer"
+                title="Ver todas as Ordens de Serviço"
+              >
                 <span className="text-[10px] font-bold text-slate-500 uppercase">Total Geral</span>
-                <p className="text-xl font-bold text-slate-900 mt-0.5">{osStats.total}</p>
-              </div>
-              <div className="p-3 bg-blue-50 rounded-lg border border-blue-200 text-center">
+                <p className="text-xl font-bold text-slate-900 mt-0.5 group-hover:underline">
+                  {osStats.total}
+                </p>
+              </Link>
+              <Link
+                to="/ordens-servico?status=Em%20Andamento"
+                className="p-3 bg-blue-50 hover:bg-blue-100/70 rounded-lg border border-blue-200 text-center transition-colors group cursor-pointer"
+                title="Ver OSs em execução"
+              >
                 <span className="text-[10px] font-bold text-blue-800 uppercase">Em Execução</span>
-                <p className="text-xl font-bold text-blue-800 mt-0.5">{osStats.emAndamento}</p>
-              </div>
-              <div className="p-3 bg-amber-50 rounded-lg border border-amber-200 text-center">
+                <p className="text-xl font-bold text-blue-800 mt-0.5 group-hover:underline">
+                  {osStats.emAndamento}
+                </p>
+              </Link>
+              <Link
+                to="/ordens-servico?status=Aberta"
+                className="p-3 bg-amber-50 hover:bg-amber-100/70 rounded-lg border border-amber-200 text-center transition-colors group cursor-pointer"
+                title="Ver OSs pendentes (abertas)"
+              >
                 <span className="text-[10px] font-bold text-amber-800 uppercase">Pendentes</span>
-                <p className="text-xl font-bold text-amber-800 mt-0.5">{osStats.abertas}</p>
-              </div>
-              <div className="p-3 bg-rose-50 rounded-lg border border-rose-200 text-center">
+                <p className="text-xl font-bold text-amber-800 mt-0.5 group-hover:underline">
+                  {osStats.abertas}
+                </p>
+              </Link>
+              <Link
+                to="/ordens-servico?prazo=atrasadas"
+                className="p-3 bg-rose-50 hover:bg-rose-100/70 rounded-lg border border-rose-200 text-center transition-colors group cursor-pointer"
+                title="Ver apenas OSs em atraso"
+              >
                 <span className="text-[10px] font-bold text-rose-800 uppercase">Em Atraso</span>
-                <p className="text-xl font-bold text-rose-800 mt-0.5">{osStats.atrasadas}</p>
-              </div>
+                <p className="text-xl font-bold text-rose-800 mt-0.5 group-hover:underline">
+                  {osStats.atrasadas}
+                </p>
+              </Link>
             </div>
 
             {osStats.atrasadas > 0 && (
-              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded text-rose-900 text-xs flex items-center justify-between">
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded text-rose-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <span>⚠️ Existem {osStats.atrasadas} OS(s) com término previsto ultrapassado.</span>
-                <Link to="/ordens-servico" className="font-semibold underline">
-                  Visualizar atrasos
+                <Link
+                  to="/ordens-servico?prazo=atrasadas"
+                  className="font-semibold underline shrink-0 hover:text-rose-950"
+                >
+                  Visualizar atrasos &rarr;
                 </Link>
               </div>
             )}

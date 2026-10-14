@@ -358,67 +358,69 @@ export function DashboardGestaoView() {
         </Card>
 
         {/* Card 3: Ordens de Serviço & SLA de Prazo */}
-        <Card className="border-slate-200 shadow-sm hover:shadow-md transition-all">
-          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <CardTitle className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Ordens de Serviço
-            </CardTitle>
-            <div className="h-8 w-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center">
-              <Wrench className="h-4 w-4" />
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <div className="flex items-baseline justify-between">
-              <div className="text-2xl font-bold text-slate-900">
-                <CountUp end={ordensEmAberto} />
-                <span className="text-xs font-normal text-slate-500 ml-1">em aberto</span>
+        <Link to="/ordens-servico?status=Aberta" className="block group">
+          <Card className="border-slate-200 shadow-sm hover:shadow-md hover:border-blue-300 transition-all cursor-pointer h-full">
+            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+              <CardTitle className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-blue-700">
+                Ordens de Serviço
+              </CardTitle>
+              <div className="h-8 w-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center group-hover:bg-blue-100">
+                <Wrench className="h-4 w-4" />
               </div>
-              {slaConclusaoOS.totalAvaliadas > 0 ? (
-                <div className="flex items-center gap-1">
-                  <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] px-1.5 py-0.2">
-                    {slaConclusaoOS.percNoPrazo}% no prazo
-                  </Badge>
-                  {slaConclusaoOS.percComAtraso > 0 && (
-                    <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[10px] px-1.5 py-0.2">
-                      {slaConclusaoOS.percComAtraso}% atraso
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <div className="flex items-baseline justify-between">
+                <div className="text-2xl font-bold text-slate-900 group-hover:underline">
+                  <CountUp end={ordensEmAberto} />
+                  <span className="text-xs font-normal text-slate-500 ml-1">em aberto</span>
+                </div>
+                {slaConclusaoOS.totalAvaliadas > 0 ? (
+                  <div className="flex items-center gap-1">
+                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] px-1.5 py-0.2">
+                      {slaConclusaoOS.percNoPrazo}% no prazo
                     </Badge>
-                  )}
-                </div>
-              ) : null}
-            </div>
-
-            {slaConclusaoOS.totalAvaliadas > 0 ? (
-              <div className="space-y-1">
-                <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
-                  <div
-                    className="bg-emerald-500 transition-all"
-                    style={{ width: `${slaConclusaoOS.percNoPrazo}%` }}
-                    title={`${slaConclusaoOS.noPrazo} no prazo (${slaConclusaoOS.percNoPrazo}%)`}
-                  />
-                  <div
-                    className="bg-amber-500 transition-all"
-                    style={{ width: `${slaConclusaoOS.percComAtraso}%` }}
-                    title={`${slaConclusaoOS.comAtraso} em atraso (${slaConclusaoOS.percComAtraso}%)`}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
-                  <span className="text-emerald-700 font-medium">
-                    {slaConclusaoOS.noPrazo} concluídas no prazo
-                  </span>
-                  {slaConclusaoOS.comAtraso > 0 ? (
-                    <span className="text-amber-700 font-medium">
-                      {slaConclusaoOS.comAtraso} com atraso
-                    </span>
-                  ) : (
-                    <span className="text-slate-400">0 atrasos</span>
-                  )}
-                </div>
+                    {slaConclusaoOS.percComAtraso > 0 && (
+                      <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[10px] px-1.5 py-0.2">
+                        {slaConclusaoOS.percComAtraso}% atraso
+                      </Badge>
+                    )}
+                  </div>
+                ) : null}
               </div>
-            ) : (
-              <p className="text-xs text-slate-500">Aguardando conclusões com prazo</p>
-            )}
-          </CardContent>
-        </Card>
+
+              {slaConclusaoOS.totalAvaliadas > 0 ? (
+                <div className="space-y-1">
+                  <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
+                    <div
+                      className="bg-emerald-500 transition-all"
+                      style={{ width: `${slaConclusaoOS.percNoPrazo}%` }}
+                      title={`${slaConclusaoOS.noPrazo} no prazo (${slaConclusaoOS.percNoPrazo}%)`}
+                    />
+                    <div
+                      className="bg-amber-500 transition-all"
+                      style={{ width: `${slaConclusaoOS.percComAtraso}%` }}
+                      title={`${slaConclusaoOS.comAtraso} em atraso (${slaConclusaoOS.percComAtraso}%)`}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
+                    <span className="text-emerald-700 font-medium">
+                      {slaConclusaoOS.noPrazo} concluídas no prazo
+                    </span>
+                    {slaConclusaoOS.comAtraso > 0 ? (
+                      <span className="text-amber-700 font-medium">
+                        {slaConclusaoOS.comAtraso} com atraso
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">0 atrasos</span>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">Aguardando conclusões com prazo</p>
+              )}
+            </CardContent>
+          </Card>
+        </Link>
 
         {/* Card 4: Alerta de Estoque Mínimo */}
         <Card className="border-slate-200 shadow-sm hover:shadow-md transition-all">
