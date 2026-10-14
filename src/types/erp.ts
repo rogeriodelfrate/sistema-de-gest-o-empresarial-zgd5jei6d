@@ -362,6 +362,13 @@ export type SancaoTipo =
   | 'Demissão sem Justa Causa'
   | 'Demissão com Justa Causa'
 
+export type SancaoStatusAprovacao =
+  | 'submetida'
+  | 'aprovada'
+  | 'reprovada'
+  | 'publicada'
+  | 'aplicada'
+
 export interface SancaoAdministrativa {
   id: string
   tipo: SancaoTipo
@@ -370,6 +377,22 @@ export interface SancaoAdministrativa {
   duracao?: string // ex: "3 dias" para Suspensão
   dias_suspensao?: number
   registrado_em?: string
+  // Workflow de aprovação gerencial
+  status_aprovacao?: SancaoStatusAprovacao
+  submetido_por_id?: string
+  submetido_por_nome?: string
+  submetido_em?: string
+  aprovado_por_id?: string
+  aprovado_por_nome?: string
+  motivo_aprovacao_reprovacao?: string
+  data_decisao_gestor?: string
+  publicada_em?: string
+  publicada_por_nome?: string
+  aviso_conversado_previo?: boolean // Se quem publicou confirmou que já conversou verbalmente com o funcionário
+  // Ciência do funcionário
+  ciencia_funcionario?: boolean
+  data_ciencia?: string
+  houve_comunicacao_verbal_previa?: boolean // Resposta obrigatória do funcionário no ato da ciência
 }
 
 export interface HistoricoCargo {
@@ -561,6 +584,96 @@ export interface EmployeeModel extends RecordModel {
   cnh_categoria?: string
   cnh_validade?: string
   cnh_primeira_habilitacao?: string
+  // Departamento vinculado
+  departamento?: string
+  expand?: {
+    departamento?: DepartmentModel
+    user?: UserModel
+  }
+}
+
+// -------------------------------------------------------------
+// MODELOS DE DEPARTAMENTOS, METAS, COMISSÕES E COMPRAS
+// -------------------------------------------------------------
+export interface DepartmentModel extends RecordModel {
+  nome: string
+  codigo?: string
+  descricao?: string
+  responsavel?: string
+  cor?: string
+  ativo?: boolean
+  expand?: {
+    responsavel?: UserModel
+  }
+}
+
+export interface SalesGoalModel extends RecordModel {
+  ano: number
+  mes?: number // 0 = anual, 1..12 = mensal
+  consultor?: string
+  meta_valor: number
+  meta_quantidade?: number
+  observacoes?: string
+  expand?: {
+    consultor?: UserModel
+  }
+}
+
+export interface SalesCommissionModel extends RecordModel {
+  consultor: string
+  percentual_padrao: number
+  percentual_servicos?: number
+  percentual_produtos?: number
+  percentual_recorrente?: number
+  ativo?: boolean
+  observacoes?: string
+  expand?: {
+    consultor?: UserModel
+  }
+}
+
+export type PurchaseOrderStatus =
+  | 'Rascunho'
+  | 'Aguardando Aprovação'
+  | 'Aprovado'
+  | 'Aprovado com Ressalva'
+  | 'Reprovado'
+  | 'Recebido'
+  | 'Cancelado'
+
+export interface PurchaseOrderItem {
+  id?: string
+  descricao: string
+  quantidade: number
+  valor_unitario: number
+  subtotal: number
+  observacao?: string
+}
+
+export interface PurchaseOrderModel extends RecordModel {
+  numero: string
+  titulo: string
+  solicitante: string
+  fornecedor?: string
+  fornecedor_nome?: string
+  valor_total: number
+  status: PurchaseOrderStatus
+  itens_json?: PurchaseOrderItem[]
+  justificativa_solicitacao?: string
+  parecer_gestor?: string
+  aprovado_por?: string
+  data_aprovacao?: string
+  previsao_entrega?: string
+  ordem_servico?: string
+  proposta?: string
+  observacoes?: string
+  expand?: {
+    solicitante?: UserModel
+    fornecedor?: SupplierModel
+    aprovado_por?: UserModel
+    ordem_servico?: ServiceOrderModel
+    proposta?: ProposalModel
+  }
 }
 
 // -------------------------------------------------------------
@@ -751,6 +864,7 @@ export interface RhBenefitCatalogModel extends RecordModel {
 export interface RhJobPositionModel extends RecordModel {
   titulo: string
   departamento?: string
+  departamento_id?: string
   nivel?: string
   cbo?: string
   salario_piso?: number
@@ -928,6 +1042,9 @@ export interface InboundInvoiceModel extends RecordModel {
     | 'Processada com Estoque'
     | 'Processada sem Estoque'
     | 'Cancelada'
+  status_conferencia?: 'pendente' | 'em_conferencia' | 'conferida' | 'com_divergencia'
+  conferido_por?: string
+  data_conferencia?: string
   origem?: 'Upload XML Manual' | 'DF-e Automático Contra Empresa' | 'Digitação Manual'
   xml_raw?: string
   itens_json?: InboundInvoiceItem[]
@@ -1128,6 +1245,7 @@ export interface QuoteModel extends RecordModel {
   status?: 'Rascunho' | 'Enviado' | 'Aprovado' | 'Recusado' | 'Convertido' | 'Expirado'
   observacoes?: string
   modalidade?: 'Venda' | 'Locação'
+  modalidade_recorrente?: 'Locação' | 'Manutenção' | 'Monitoramento' | 'Portaria Remota' | 'Outra'
   meses_locacao?: number
   taxa_implantacao?: number
   desconto_geral?: number
@@ -1912,6 +2030,12 @@ export type InAppNotificationTipo =
   | 'aviso_geral'
   | 'proposta_aprovada'
   | 'proposta_recusada'
+  | 'sancao_pendente_aprovacao'
+  | 'sancao_aprovada'
+  | 'sancao_reprovada'
+  | 'sancao_publicada'
+  | 'frota_avaria'
+  | 'pedido_compra_aprovacao'
 
 export interface InAppNotificationModel extends RecordModel {
   user?: string

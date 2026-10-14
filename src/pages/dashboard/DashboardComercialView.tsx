@@ -1,0 +1,1128 @@
+import React, { useEffect, useState, useMemo } from 'react'
+import { Link } from 'react-router-dom'
+import pb from '@/lib/pocketbase/client'
+import { formatCurrency } from '@/lib/formatters'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  ProposalModel,
+  UserModel,
+  SalesGoalModel,
+  SalesCommissionModel,
+  ContractModel,
+} from '@/types/erp'
+import {
+  listSalesGoals,
+  saveSalesGoal,
+  listSalesCommissions,
+  saveSalesCommission,
+} from '@/services/dashboardDataService'
+import {
+  TrendingUp,
+  Target,
+  Trophy,
+  Percent,
+  Repeat,
+  Funnel,
+  Plus,
+  Users,
+  DollarSign,
+  Briefcase,
+  FileText,
+  Calendar,
+} from 'lucide-react'
+import { useToast } from '@/hooks/use-toast'
+
+export function DashboardComercialView() {
+  const { toast } = useToast()
+  const [proposals, setProposals] = useState<ProposalModel[]>([])
+  const [contracts, setContracts] = useState<ContractModel[]>([])
+  const [users, setUsers] = useState<UserModel[]>([])
+  const [goals, setGoals] = useState<SalesGoalModel[]>([])
+  const [commissions, setCommissions] = useState<SalesCommissionModel[]>([])
+  const [loading, setLoading] = useState(true)
+
+  // Filtros
+  const currentYear = new Date().getFullYear()
+  const currentMonth = new Date().getMonth() + 1
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear)
+  const [selectedMonth, setSelectedMonth] = useState<string>('all') // 'all' ou '1'..'12'
+  const [consultantFilter, setConsultantFilter] = useState<string>('all')
+
+  // Modais de Cadastro de Meta e Comissão
+  const [goalModalOpen, setGoalModalOpen] = useState(false)
+  const [commissionModalOpen, setCommissionModalOpen] = useState(false)
+
+  const [newGoal, setNewGoal] = useState({
+    ano: currentYear,
+    mes: 0,
+    consultor: '',
+    meta_valor: 100000,
+    meta_quantidade: 10,
+    observacoes: '',
+  })
+
+  const [newCommission, setNewCommission] = useState({
+    consultor: '',
+    percentual_padrao: 3.0,
+    percentual_servicos: 3.5,
+    percentual_produtos: 2.0,
+    percentual_recorrente: 5.0,
+    observacoes: '',
+  })
+
+  const loadAll = async () => {
+    try {
+      setLoading(true)
+      const [propsRes, contractsRes, usersRes, goalsRes, commsRes] = await Promise.all([
+        pb.collection('proposals').getFullList<ProposalModel>({
+          sort: '-created',
+          expand: 'cliente,responsavel',
+        }),
+        pb
+          .collection('contracts')
+          .getFullList<ContractModel>({
+            sort: '-created',
+            expand: 'cliente',
+          })
+          .catch(() => [] as ContractModel[]),
+        pb.collection('users').getFullList<UserModel>({
+          sort: 'name',
+        }),
+        listSalesGoals(),
+        listSalesCommissions(),
+      ])
+
+      setProposals(propsRes)
+      setContracts(contractsRes)
+      setUsers(usersRes)
+      setGoals(goalsRes)
+      setCommissions(commsRes)
+    } catch (err) {
+      console.error('Erro ao carregar Dashboard Comercial:', err)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadAll()
+  }, [])
+
+  // Filtragem de propostas pelo período e consultor
+  const filteredProposals = useMemo(() => {
+    return proposals.filter((p) => {
+      const createdDate = p.created ? new Date(p.created) : null
+      if (!createdDate) return true
+
+      if (createdDate.getFullYear() !== selectedYear) return false
+
+      if (selectedMonth !== 'all') {
+        const m = createdDate.getMonth() + 1
+        if (m !== Number(selectedMonth)) return false
+      }
+
+      if (consultantFilter !== 'all') {
+        const respId = p.responsavel || (p as any).consultor
+        if (respId !== consultantFilter) return false
+      }
+
+      return true
+    })
+  }, [proposals, selectedYear, selectedMonth, consultantFilter])
+
+  // 1. Propostas separadas por status (Quadro para cada status com Qtd e Valor)
+  const statusConfig = [
+    { key: 'Rascunho', label: 'Rascunho', color: 'border-slate-300 bg-slate-50 text-slate-700' },
+    {
+      key: 'Enviada',
+      label: 'Enviadas / Negociação',
+      color: 'border-amber-300 bg-amber-50 text-amber-800',
+    },
+    {
+      key: 'Aceita',
+      label: 'Aceitas / Aprovadas',
+      color: 'border-emerald-300 bg-emerald-50 text-emerald-800',
+    },
+    {
+      key: 'Em Andamento',
+      label: 'Em Andamento',
+      color: 'border-blue-300 bg-blue-50 text-blue-800',
+    },
+    {
+      key: 'Rejeitada',
+      label: 'Rejeitadas',
+      color: 'border-rose-300 bg-rose-50 text-rose-800',
+    },
+    {
+      key: 'Contrato Gerado',
+      label: 'Contrato Gerado',
+      color: 'border-indigo-300 bg-indigo-50 text-indigo-800',
+    },
+  ]
+
+  const statusSummary = useMemo(() => {
+    const map: Record<string, { count: number; total: number }> = {}
+    statusConfig.forEach((s) => {
+      map[s.key] = { count: 0, total: 0 }
+    })
+
+    filteredProposals.forEach((p) => {
+      const st = p.status || 'Rascunho'
+      if (!map[st]) {
+        map[st] = { count: 0, total: 0 }
+      }
+      map[st].count += 1
+      map[st].total += Number((p as any).total || p.valor) || 0
+    })
+    return map
+  }, [filteredProposals])
+
+  // 2. Metas de Faturamento (Realizado vs Meta)
+  const metasCalculadas = useMemo(() => {
+    // Propostas fechadas = status 'Aceita', 'Em Andamento' ou 'Contrato Gerado'
+    const fechadas = filteredProposals.filter(
+      (p) =>
+        p.status === 'Aceita' ||
+        p.status === 'Em Andamento' ||
+        p.status === 'Concluída' ||
+        p.status === 'Contrato Gerado',
+    )
+    const totalRealizado = fechadas.reduce(
+      (acc, p) => acc + (Number((p as any).total || p.valor) || 0),
+      0,
+    )
+    const qtdRealizada = fechadas.length
+
+    // Meta correspondente: procura meta com mesmo ano e mês
+    const mesNum = selectedMonth === 'all' ? 0 : Number(selectedMonth)
+    const matchedGoal = goals.find((g) => {
+      const matchAno = g.ano === selectedYear
+      const matchMes = mesNum === 0 ? g.mes === 0 || !g.mes : g.mes === mesNum
+      const matchConsultor =
+        consultantFilter === 'all' ? !g.consultor : g.consultor === consultantFilter
+      return matchAno && matchMes && matchConsultor
+    })
+
+    const valorMeta = matchedGoal?.meta_valor || 150000 // default sugerido para visualização
+    const qtdMeta = matchedGoal?.meta_quantidade || 15
+    const percentualAtingido =
+      valorMeta > 0 ? Math.min(100, Math.round((totalRealizado / valorMeta) * 100)) : 0
+
+    return {
+      totalRealizado,
+      qtdRealizada,
+      valorMeta,
+      qtdMeta,
+      percentualAtingido,
+      metaCustomizada: !!matchedGoal,
+    }
+  }, [filteredProposals, goals, selectedYear, selectedMonth, consultantFilter])
+
+  // 3. Ranking de Consultores por Fechamento
+  const rankingConsultores = useMemo(() => {
+    const fechadas = filteredProposals.filter(
+      (p) =>
+        p.status === 'Aceita' ||
+        p.status === 'Em Andamento' ||
+        p.status === 'Concluída' ||
+        p.status === 'Contrato Gerado',
+    )
+
+    const map = new Map<string, { nome: string; count: number; total: number; userId: string }>()
+
+    fechadas.forEach((p) => {
+      const uid = p.vendedor || (p as any).responsavel || (p as any).consultor || 'unassigned'
+      const nome =
+        p.expand?.vendedor?.name || (p.expand as any)?.responsavel?.name || 'Não identificado'
+      const cur = map.get(uid) || { nome, count: 0, total: 0, userId: uid }
+      cur.count += 1
+      cur.total += Number((p as any).total || p.valor) || 0
+      map.set(uid, cur)
+    })
+
+    return Array.from(map.values()).sort((a, b) => b.total - a.total)
+  }, [filteredProposals])
+
+  // 4. Controle de Comissões (Política configurável simplificada)
+  const comissoesConsultores = useMemo(() => {
+    return rankingConsultores.map((cons) => {
+      // Procura comissão definida para o consultor, senão adota padrão 3%
+      const config = commissions.find((c) => c.consultor === cons.userId && c.ativo !== false)
+      const perc = config?.percentual_padrao ?? 3.0
+      const comissaoTotal = (cons.total * perc) / 100
+      return {
+        ...cons,
+        percentual: perc,
+        comissaoTotal,
+        temPoliticaCustom: !!config,
+      }
+    })
+  }, [rankingConsultores, commissions])
+
+  // 5. Contratos Recorrentes por Modalidade
+  const recorrentesPorModalidade = useMemo(() => {
+    const modalidades = ['Locação', 'Manutenção', 'Monitoramento', 'Portaria Remota']
+    const counts: Record<string, { count: number; valorMensal: number }> = {
+      Locação: { count: 0, valorMensal: 0 },
+      Manutenção: { count: 0, valorMensal: 0 },
+      Monitoramento: { count: 0, valorMensal: 0 },
+      'Portaria Remota': { count: 0, valorMensal: 0 },
+      Outra: { count: 0, valorMensal: 0 },
+    }
+
+    // Contabilizar de contratos ativos
+    contracts.forEach((c) => {
+      const mod = (c as any).modalidade_recorrente || 'Manutenção'
+      const target = counts[mod] ? mod : 'Outra'
+      counts[target].count += 1
+      counts[target].valorMensal += Number(c.valor_mensal) || 0
+    })
+
+    // Contabilizar também de propostas com modalidade locação/recorrente aprovadas se houver
+    proposals
+      .filter(
+        (p) =>
+          p.modalidade === 'Locação' &&
+          (p.status === 'Aceita' || p.status === 'Em Andamento' || p.status === 'Contrato Gerado'),
+      )
+      .forEach((p) => {
+        const mod = (p as any).modalidade_recorrente || 'Locação'
+        const target = counts[mod] ? mod : 'Locação'
+        counts[target].count += 1
+        counts[target].valorMensal +=
+          Number((p as any).total_servicos || (p as any).total || p.valor) || 0
+      })
+
+    return counts
+  }, [contracts, proposals])
+
+  // 6. Funil de Vendas (Etapas)
+  const funilVendas = useMemo(() => {
+    const totalPropostas = filteredProposals.length
+    const etapaRascunho = filteredProposals.filter((p) => p.status === 'Rascunho')
+    const etapaNegociacao = filteredProposals.filter((p) => p.status === 'Enviada')
+    const etapaFechado = filteredProposals.filter(
+      (p) =>
+        p.status === 'Aceita' ||
+        p.status === 'Em Andamento' ||
+        p.status === 'Concluída' ||
+        p.status === 'Contrato Gerado',
+    )
+    const etapaPerdido = filteredProposals.filter(
+      (p) => p.status === 'Rejeitada' || p.status === 'Descartada',
+    )
+
+    const etapas = [
+      {
+        etapa: '1. Em Elaboração (Rascunho)',
+        count: etapaRascunho.length,
+        valor: etapaRascunho.reduce(
+          (acc, p) => acc + (Number((p as any).total || p.valor) || 0),
+          0,
+        ),
+        taxa: totalPropostas > 0 ? Math.round((etapaRascunho.length / totalPropostas) * 100) : 0,
+        cor: 'bg-slate-400',
+      },
+      {
+        etapa: '2. Propostas Apresentadas (Enviadas)',
+        count: etapaNegociacao.length,
+        valor: etapaNegociacao.reduce(
+          (acc, p) => acc + (Number((p as any).total || p.valor) || 0),
+          0,
+        ),
+        taxa: totalPropostas > 0 ? Math.round((etapaNegociacao.length / totalPropostas) * 100) : 0,
+        cor: 'bg-amber-500',
+      },
+      {
+        etapa: '3. Propostas Fechadas / Ganhas',
+        count: etapaFechado.length,
+        valor: etapaFechado.reduce((acc, p) => acc + (Number((p as any).total || p.valor) || 0), 0),
+        taxa: totalPropostas > 0 ? Math.round((etapaFechado.length / totalPropostas) * 100) : 0,
+        cor: 'bg-emerald-500',
+      },
+      {
+        etapa: '4. Perdidas / Rejeitadas',
+        count: etapaPerdido.length,
+        valor: etapaPerdido.reduce((acc, p) => acc + (Number((p as any).total || p.valor) || 0), 0),
+        taxa: totalPropostas > 0 ? Math.round((etapaPerdido.length / totalPropostas) * 100) : 0,
+        cor: 'bg-rose-400',
+      },
+    ]
+
+    return { totalPropostas, etapas }
+  }, [filteredProposals])
+
+  const handleSaveGoal = async () => {
+    try {
+      await saveSalesGoal({
+        ano: newGoal.ano,
+        mes: newGoal.mes,
+        consultor: newGoal.consultor || undefined,
+        meta_valor: newGoal.meta_valor,
+        meta_quantidade: newGoal.meta_quantidade,
+        observacoes: newGoal.observacoes,
+      })
+      toast({
+        title: 'Meta cadastrada com sucesso',
+        description: 'Os indicadores de faturamento foram atualizados.',
+      })
+      setGoalModalOpen(false)
+      loadAll()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao salvar meta',
+        description: err.message,
+        variant: 'destructive',
+      })
+    }
+  }
+
+  const handleSaveCommission = async () => {
+    if (!newCommission.consultor) {
+      toast({
+        title: 'Selecione o consultor',
+        description: 'É necessário vincular a comissão a um consultor.',
+        variant: 'destructive',
+      })
+      return
+    }
+    try {
+      await saveSalesCommission({
+        consultor: newCommission.consultor,
+        percentual_padrao: newCommission.percentual_padrao,
+        percentual_servicos: newCommission.percentual_servicos,
+        percentual_produtos: newCommission.percentual_produtos,
+        percentual_recorrente: newCommission.percentual_recorrente,
+        observacoes: newCommission.observacoes,
+      })
+      toast({
+        title: 'Política de comissão salva',
+        description: 'Percentual registrado para o consultor.',
+      })
+      setCommissionModalOpen(false)
+      loadAll()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao salvar comissão',
+        description: err.message,
+        variant: 'destructive',
+      })
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Filtros Comerciais */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="p-2 rounded-lg bg-emerald-100 text-emerald-800">
+              <TrendingUp className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="text-xl font-bold text-slate-900">Dashboard Comercial</h2>
+              <p className="text-xs text-slate-500">
+                Performance de vendas, metas, comissões e contratos recorrentes.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Barra de Filtros */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Ano */}
+          <Select
+            value={String(selectedYear)}
+            onValueChange={(val) => setSelectedYear(Number(val))}
+          >
+            <SelectTrigger className="w-[100px] h-9 text-xs">
+              <SelectValue placeholder="Ano" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="2024">2024</SelectItem>
+              <SelectItem value="2025">2025</SelectItem>
+              <SelectItem value="2026">2026</SelectItem>
+              <SelectItem value="2027">2027</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {/* Mês */}
+          <Select value={selectedMonth} onValueChange={(val) => setSelectedMonth(val)}>
+            <SelectTrigger className="w-[125px] h-9 text-xs">
+              <SelectValue placeholder="Período" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Ano Todo</SelectItem>
+              <SelectItem value="1">Janeiro</SelectItem>
+              <SelectItem value="2">Fevereiro</SelectItem>
+              <SelectItem value="3">Março</SelectItem>
+              <SelectItem value="4">Abril</SelectItem>
+              <SelectItem value="5">Maio</SelectItem>
+              <SelectItem value="6">Junho</SelectItem>
+              <SelectItem value="7">Julho</SelectItem>
+              <SelectItem value="8">Agosto</SelectItem>
+              <SelectItem value="9">Setembro</SelectItem>
+              <SelectItem value="10">Outubro</SelectItem>
+              <SelectItem value="11">Novembro</SelectItem>
+              <SelectItem value="12">Dezembro</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {/* Consultor */}
+          <Select value={consultantFilter} onValueChange={(val) => setConsultantFilter(val)}>
+            <SelectTrigger className="w-[150px] h-9 text-xs">
+              <SelectValue placeholder="Todos Consultores" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos Consultores</SelectItem>
+              {users.map((u) => (
+                <SelectItem key={u.id} value={u.id}>
+                  {u.name || u.email}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {/* Botões para Configurar Metas e Comissões */}
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs h-9 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+            onClick={() => setGoalModalOpen(true)}
+          >
+            <Target className="h-3.5 w-3.5 mr-1" /> Definir Meta
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs h-9 border-teal-300 text-teal-800 hover:bg-teal-50"
+            onClick={() => setCommissionModalOpen(true)}
+          >
+            <Percent className="h-3.5 w-3.5 mr-1" /> Configurar Comissão
+          </Button>
+        </div>
+      </div>
+
+      {/* 1. Quadros de Propostas por Status (Qtd e Valor Total) */}
+      <div>
+        <h3 className="text-sm font-bold text-slate-800 mb-3 flex items-center gap-1.5">
+          <FileText className="h-4 w-4 text-emerald-600" />
+          Volume de Propostas por Status
+        </h3>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {statusConfig.map((cfg) => {
+            const data = statusSummary[cfg.key] || { count: 0, total: 0 }
+            return (
+              <Card key={cfg.key} className={`border ${cfg.color} shadow-sm transition-all`}>
+                <CardHeader className="p-3 pb-1">
+                  <CardTitle className="text-[11px] font-semibold truncate uppercase tracking-wider">
+                    {cfg.label}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-3 pt-1">
+                  <div className="text-xl font-bold text-slate-900">{data.count}</div>
+                  <div className="text-xs font-semibold mt-1 text-slate-700 truncate">
+                    {formatCurrency(data.total)}
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-0.5">volume no período</p>
+                </CardContent>
+              </Card>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* 2. Meta de Faturamento (Geral / Consultor) */}
+      <Card className="border-slate-200 shadow-sm bg-gradient-to-r from-emerald-50/40 via-white to-teal-50/40">
+        <CardHeader className="pb-3 flex flex-row items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="p-2 rounded-lg bg-emerald-100 text-emerald-700">
+              <Target className="h-5 w-5" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-bold text-slate-900">
+                Meta de Faturamento Comercial{' '}
+                {selectedMonth !== 'all'
+                  ? `(Mês ${selectedMonth}/${selectedYear})`
+                  : `(${selectedYear})`}
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Acompanhamento de vendas fechadas versus meta estipulada
+                {!metasCalculadas.metaCustomizada && (
+                  <span className="ml-1 text-amber-600 font-medium">
+                    (Valor de referência — clique em "Definir Meta" para personalizar)
+                  </span>
+                )}
+              </CardDescription>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-xs text-emerald-700"
+            onClick={() => setGoalModalOpen(true)}
+          >
+            Editar Meta
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="p-3 bg-white rounded-lg border border-slate-200">
+              <span className="text-[11px] font-medium text-slate-500 uppercase">
+                Realizado Fechado
+              </span>
+              <p className="text-2xl font-bold text-emerald-700">
+                {formatCurrency(metasCalculadas.totalRealizado)}
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                {metasCalculadas.qtdRealizada} proposta(s) fechada(s)
+              </p>
+            </div>
+
+            <div className="p-3 bg-white rounded-lg border border-slate-200">
+              <span className="text-[11px] font-medium text-slate-500 uppercase">
+                Meta Estabelecida
+              </span>
+              <p className="text-2xl font-bold text-slate-800">
+                {formatCurrency(metasCalculadas.valorMeta)}
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Alvo: {metasCalculadas.qtdMeta} fechamentos
+              </p>
+            </div>
+
+            <div className="p-3 bg-white rounded-lg border border-slate-200">
+              <span className="text-[11px] font-medium text-slate-500 uppercase">
+                % Atingimento
+              </span>
+              <p className="text-2xl font-bold text-slate-900">
+                {metasCalculadas.percentualAtingido}%
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                {metasCalculadas.percentualAtingido >= 100
+                  ? '🎉 Parabéns! Meta superada.'
+                  : `Faltam ${formatCurrency(Math.max(0, metasCalculadas.valorMeta - metasCalculadas.totalRealizado))}`}
+              </p>
+            </div>
+          </div>
+
+          {/* Barra de Progresso da Meta */}
+          <div className="space-y-1">
+            <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+              <div
+                className={`h-full transition-all duration-500 ${
+                  metasCalculadas.percentualAtingido >= 100 ? 'bg-emerald-500' : 'bg-teal-600'
+                }`}
+                style={{ width: `${Math.min(100, metasCalculadas.percentualAtingido)}%` }}
+              />
+            </div>
+            <div className="flex justify-between text-[11px] text-slate-500">
+              <span>0%</span>
+              <span>50%</span>
+              <span>100% Meta</span>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Grid: 3. Ranking de Consultores & 4. Controle de Comissões */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Ranking de Fechamento */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-amber-100 text-amber-800">
+                <Trophy className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Ranking de Consultores por Fechamento
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Performance individual de propostas aprovadas no período
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-500 font-semibold border-y border-slate-200">
+                  <tr>
+                    <th className="px-4 py-2.5">Posição</th>
+                    <th className="px-4 py-2.5">Consultor</th>
+                    <th className="px-4 py-2.5 text-center">Fechamentos</th>
+                    <th className="px-4 py-2.5 text-right">Valor Fechado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rankingConsultores.map((cons, index) => (
+                    <tr key={cons.userId} className="hover:bg-slate-50 transition-colors">
+                      <td className="px-4 py-3 font-bold text-slate-700">
+                        {index === 0
+                          ? '🥇 1º'
+                          : index === 1
+                            ? '🥈 2º'
+                            : index === 2
+                              ? '🥉 3º'
+                              : `${index + 1}º`}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-slate-900">{cons.nome}</td>
+                      <td className="px-4 py-3 text-center">
+                        <Badge variant="outline" className="font-mono text-xs">
+                          {cons.count}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-emerald-700">
+                        {formatCurrency(cons.total)}
+                      </td>
+                    </tr>
+                  ))}
+                  {rankingConsultores.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-slate-400">
+                        Nenhum fechamento registrado para este período.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* 4. Controle de Comissões */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-teal-100 text-teal-800">
+                <Percent className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Controle de Comissões
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Cálculo preliminar sobre contratos e propostas fechadas
+                  <span className="ml-1 text-teal-700 font-medium">(política configurável)</span>
+                </CardDescription>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs h-7 border-teal-200 text-teal-800"
+              onClick={() => setCommissionModalOpen(true)}
+            >
+              Ajustar %
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-500 font-semibold border-y border-slate-200">
+                  <tr>
+                    <th className="px-4 py-2.5">Consultor</th>
+                    <th className="px-4 py-2.5 text-center">Base Fechada</th>
+                    <th className="px-4 py-2.5 text-center">Comissão (%)</th>
+                    <th className="px-4 py-2.5 text-right">Comissão Calculada</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {comissoesConsultores.map((cons) => (
+                    <tr key={cons.userId} className="hover:bg-slate-50 transition-colors">
+                      <td className="px-4 py-3 font-semibold text-slate-900">{cons.nome}</td>
+                      <td className="px-4 py-3 text-center text-slate-600">
+                        {formatCurrency(cons.total)}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span className="inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                          {cons.percentual}%
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-teal-800">
+                        {formatCurrency(cons.comissaoTotal)}
+                      </td>
+                    </tr>
+                  ))}
+                  {comissoesConsultores.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-slate-400">
+                        Sem comissões a calcular para o período selecionado.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Grid: 5. Contratos Recorrentes por Modalidade & 6. Funil de Vendas */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* 5. Contratos Recorrentes por Modalidade */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-indigo-100 text-indigo-700">
+                <Repeat className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Contratos Recorrentes por Modalidade
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Locação, manutenção, monitoramento e portaria remota
+                </CardDescription>
+              </div>
+            </div>
+            <Link to="/contratos" className="text-xs font-semibold text-indigo-700 hover:underline">
+              Ver Contratos &rarr;
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {[
+              { label: 'Locação de Equipamentos', key: 'Locação', color: 'bg-indigo-600' },
+              {
+                label: 'Manutenção Preventiva / Corretiva',
+                key: 'Manutenção',
+                color: 'bg-blue-600',
+              },
+              {
+                label: 'Monitoramento CFTV / Alarme',
+                key: 'Monitoramento',
+                color: 'bg-emerald-600',
+              },
+              {
+                label: 'Portaria Remota / Controle de Acesso',
+                key: 'Portaria Remota',
+                color: 'bg-amber-600',
+              },
+            ].map((m) => {
+              const info = recorrentesPorModalidade[m.key] || { count: 0, valorMensal: 0 }
+              return (
+                <div
+                  key={m.key}
+                  className="p-3 bg-slate-50/70 rounded-lg border border-slate-200 flex items-center justify-between"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className={`w-3 h-3 rounded-full ${m.color}`} />
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">{m.label}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {info.count} contrato(s) ativo(s)
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-xs font-bold text-slate-900">
+                      {formatCurrency(info.valorMensal)}
+                    </span>
+                    <p className="text-[10px] text-slate-500">mensal estimado</p>
+                  </div>
+                </div>
+              )
+            })}
+          </CardContent>
+        </Card>
+
+        {/* 6. Funil de Vendas */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-sky-100 text-sky-800">
+                <Funnel className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Funil de Vendas
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Conversão por etapas das propostas registradas ({funilVendas.totalPropostas}{' '}
+                  total)
+                </CardDescription>
+              </div>
+            </div>
+            <Link to="/propostas" className="text-xs font-semibold text-teal-700 hover:underline">
+              Ver Propostas &rarr;
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {funilVendas.etapas.map((et) => (
+              <div key={et.etapa} className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-800">{et.etapa}</span>
+                  <div className="flex items-center gap-2 font-mono">
+                    <span className="text-slate-600 font-bold">{et.count} un.</span>
+                    <span className="text-slate-900 font-bold">({formatCurrency(et.valor)})</span>
+                    <Badge variant="outline" className="text-[10px] px-1 py-0">
+                      {et.taxa}%
+                    </Badge>
+                  </div>
+                </div>
+                <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full ${et.cor} transition-all duration-300`}
+                    style={{ width: `${Math.max(4, et.taxa)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Modal: Definir Meta */}
+      <Dialog open={goalModalOpen} onOpenChange={setGoalModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Cadastrar / Editar Meta de Vendas
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2 text-xs">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label className="text-xs">Ano</Label>
+                <Input
+                  type="number"
+                  className="h-8 text-xs mt-1"
+                  value={newGoal.ano}
+                  onChange={(e) => setNewGoal({ ...newGoal, ano: Number(e.target.value) })}
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Mês (0 = Anual)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={12}
+                  className="h-8 text-xs mt-1"
+                  value={newGoal.mes}
+                  onChange={(e) => setNewGoal({ ...newGoal, mes: Number(e.target.value) })}
+                />
+              </div>
+            </div>
+
+            <div>
+              <Label className="text-xs">Consultor Responsável (Opcional - Vazio = Geral)</Label>
+              <Select
+                value={newGoal.consultor || 'geral'}
+                onValueChange={(val) =>
+                  setNewGoal({ ...newGoal, consultor: val === 'geral' ? '' : val })
+                }
+              >
+                <SelectTrigger className="h-8 text-xs mt-1">
+                  <SelectValue placeholder="Geral da Empresa" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="geral">Geral da Empresa</SelectItem>
+                  {users.map((u) => (
+                    <SelectItem key={u.id} value={u.id}>
+                      {u.name || u.email}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label className="text-xs">Meta em Valor (R$)</Label>
+                <Input
+                  type="number"
+                  className="h-8 text-xs mt-1"
+                  value={newGoal.meta_valor}
+                  onChange={(e) => setNewGoal({ ...newGoal, meta_valor: Number(e.target.value) })}
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Meta em Quantidade (OSs/Propostas)</Label>
+                <Input
+                  type="number"
+                  className="h-8 text-xs mt-1"
+                  value={newGoal.meta_quantidade}
+                  onChange={(e) =>
+                    setNewGoal({ ...newGoal, meta_quantidade: Number(e.target.value) })
+                  }
+                />
+              </div>
+            </div>
+
+            <div>
+              <Label className="text-xs">Observações</Label>
+              <Input
+                className="h-8 text-xs mt-1"
+                placeholder="Ex: Meta de expansão Q1"
+                value={newGoal.observacoes}
+                onChange={(e) => setNewGoal({ ...newGoal, observacoes: e.target.value })}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs"
+              onClick={() => setGoalModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs"
+              onClick={handleSaveGoal}
+            >
+              Salvar Meta
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Configurar Comissão */}
+      <Dialog open={commissionModalOpen} onOpenChange={setCommissionModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Política de Comissão por Consultor
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2 text-xs">
+            <div>
+              <Label className="text-xs">Consultor</Label>
+              <Select
+                value={newCommission.consultor}
+                onValueChange={(val) => setNewCommission({ ...newCommission, consultor: val })}
+              >
+                <SelectTrigger className="h-8 text-xs mt-1">
+                  <SelectValue placeholder="Selecione o consultor" />
+                </SelectTrigger>
+                <SelectContent>
+                  {users.map((u) => (
+                    <SelectItem key={u.id} value={u.id}>
+                      {u.name || u.email}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label className="text-xs">Percentual Padrão (%)</Label>
+                <Input
+                  type="number"
+                  step="0.1"
+                  className="h-8 text-xs mt-1"
+                  value={newCommission.percentual_padrao}
+                  onChange={(e) =>
+                    setNewCommission({
+                      ...newCommission,
+                      percentual_padrao: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Recorrente (%)</Label>
+                <Input
+                  type="number"
+                  step="0.1"
+                  className="h-8 text-xs mt-1"
+                  value={newCommission.percentual_recorrente}
+                  onChange={(e) =>
+                    setNewCommission({
+                      ...newCommission,
+                      percentual_recorrente: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label className="text-xs">Serviços (%)</Label>
+                <Input
+                  type="number"
+                  step="0.1"
+                  className="h-8 text-xs mt-1"
+                  value={newCommission.percentual_servicos}
+                  onChange={(e) =>
+                    setNewCommission({
+                      ...newCommission,
+                      percentual_servicos: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Produtos (%)</Label>
+                <Input
+                  type="number"
+                  step="0.1"
+                  className="h-8 text-xs mt-1"
+                  value={newCommission.percentual_produtos}
+                  onChange={(e) =>
+                    setNewCommission({
+                      ...newCommission,
+                      percentual_produtos: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            <div>
+              <Label className="text-xs">Observações da Política</Label>
+              <Input
+                className="h-8 text-xs mt-1"
+                placeholder="Ex: Válido para novos clientes fechados"
+                value={newCommission.observacoes}
+                onChange={(e) =>
+                  setNewCommission({ ...newCommission, observacoes: e.target.value })
+                }
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs"
+              onClick={() => setCommissionModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              className="bg-teal-700 hover:bg-teal-800 text-white text-xs"
+              onClick={handleSaveCommission}
+            >
+              Salvar Política
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

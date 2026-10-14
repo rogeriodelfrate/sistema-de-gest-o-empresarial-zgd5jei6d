@@ -727,6 +727,25 @@ export async function createVehicleUsageLog(
     expand: 'veiculo,usuario,os_vinculada',
   })
 
+  // Se houve avaria reportada, cria notificação in-app para a gerência/painel de frota
+  if (input.houveAvaria) {
+    try {
+      const v = await getVehicleById(input.veiculoId).catch(() => null)
+      const placa = v?.placa || 'Veículo'
+      await pb.collection('in_app_notifications').create({
+        para_gestores: true,
+        titulo: `Avaria reportada na Frota: ${placa}`,
+        mensagem: `Foi registrada avaria no veículo ${placa} (${input.tipoAvaria || 'Dano identificado'}) pelo condutor. Verifique no Dashboard Operacional/Frota.`,
+        tipo: 'frota_avaria',
+        link_acao: '/dashboard/operacional',
+        referencia_id: created.id,
+        lida: false,
+      })
+    } catch (notifErr) {
+      console.warn('Falha informativa ao criar notificação de avaria de frota:', notifErr)
+    }
+  }
+
   // Computação e lançamento de custos de deslocamento (projeto vs operacional)
   // Não bloqueia o salvamento em hipótese alguma
   try {

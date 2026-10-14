@@ -1,0 +1,1741 @@
+import React, { useEffect, useState, useMemo } from 'react'
+import { Link } from 'react-router-dom'
+import pb from '@/lib/pocketbase/client'
+import { formatCurrency, formatDate } from '@/lib/formatters'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
+} from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  DepartmentModel,
+  EmployeeModel,
+  InvoiceModel,
+  ExpenseModel,
+  InboundInvoiceModel,
+  PurchaseOrderModel,
+  SancaoAdministrativa,
+  TimeClockEntryModel,
+  SupplierModel,
+} from '@/types/erp'
+import {
+  listDepartments,
+  saveDepartment,
+  listPurchaseOrders,
+  createPurchaseOrder,
+  evaluatePurchaseOrder,
+} from '@/services/dashboardDataService'
+import {
+  evaluateSancaoWorkflow,
+  publishSancaoWorkflow,
+  registerSancaoCiencia,
+  submitSancaoWorkflow,
+} from '@/services/sanctionsWorkflowService'
+import { useAuth } from '@/contexts/AuthContext'
+import { useToast } from '@/hooks/use-toast'
+import {
+  Building2,
+  CalendarDays,
+  Clock,
+  AlertOctagon,
+  ShoppingCart,
+  FileCheck,
+  Receipt,
+  PieChart,
+  CheckCircle,
+  XCircle,
+  AlertTriangle,
+  Plus,
+  Send,
+  MessageSquare,
+  Eye,
+  Filter,
+} from 'lucide-react'
+
+export function DashboardAdministrativoView() {
+  const { user, isGestor, isAdmin, isSupervisor, isCoordenador } = useAuth()
+  const isGerencia = isGestor || isAdmin
+  const { toast } = useToast()
+
+  const [departments, setDepartments] = useState<DepartmentModel[]>([])
+  const [employees, setEmployees] = useState<EmployeeModel[]>([])
+  const [invoices, setInvoices] = useState<InvoiceModel[]>([])
+  const [expenses, setExpenses] = useState<ExpenseModel[]>([])
+  const [inboundNfes, setInboundNfes] = useState<InboundInvoiceModel[]>([])
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderModel[]>([])
+  const [suppliers, setSuppliers] = useState<SupplierModel[]>([])
+  const [todayPunches, setTodayPunches] = useState<TimeClockEntryModel[]>([])
+  const [loading, setLoading] = useState(true)
+
+  // Modais de sanção
+  const [evalModalOpen, setEvalModalOpen] = useState(false)
+  const [publishModalOpen, setPublishModalOpen] = useState(false)
+  const [cienciaModalOpen, setCienciaModalOpen] = useState(false)
+  const [selectedSancaoInfo, setSelectedSancaoInfo] = useState<{
+    employeeId: string
+    employeeName: string
+    sancao: SancaoAdministrativa
+  } | null>(null)
+  const [motivoDecisao, setMotivoDecisao] = useState('')
+  const [decisaoAprovado, setDecisaoAprovado] = useState(true)
+  const [conversouPreviamente, setConversouPreviamente] = useState(false)
+  const [houveComunicacaoVerbalCiencia, setHouveComunicacaoVerbalCiencia] = useState(true)
+
+  // Modal de Pedido de Compra
+  const [poModalOpen, setPoModalOpen] = useState(false)
+  const [evalPoModalOpen, setEvalPoModalOpen] = useState(false)
+  const [selectedPo, setSelectedPo] = useState<PurchaseOrderModel | null>(null)
+  const [poDecisao, setPoDecisao] = useState<'Aprovado' | 'Aprovado com Ressalva' | 'Reprovado'>(
+    'Aprovado',
+  )
+  const [poParecer, setPoParecer] = useState('')
+
+  const [newPo, setNewPo] = useState({
+    titulo: '',
+    fornecedorId: '',
+    fornecedorNome: '',
+    itemDescricao: '',
+    quantidade: 1,
+    valorUnitario: 0,
+    justificativa: '',
+    previsaoEntrega: '',
+  })
+
+  // Modal de Detalhe de Ponto
+  const [pontoDetailOpen, setPontoDetailOpen] = useState(false)
+  const [pontoDetailType, setPontoDetailType] = useState<'no_horario' | 'atrasados' | 'faltaram'>(
+    'no_horario',
+  )
+
+  // Modal Departamento
+  const [deptModalOpen, setDeptModalOpen] = useState(false)
+  const [newDept, setNewDept] = useState({ nome: '', codigo: '', cor: '#8b5cf6' })
+
+  // Configuração simples de alíquota estimada de imposto (Simples Nacional estimado padrão: 8.5%)
+  const [aliquotaImposto, setAliquotaImposto] = useState<number>(8.5)
+
+  const loadAll = async () => {
+    try {
+      setLoading(true)
+      const todayStr = new Date().toISOString().split('T')[0]
+
+      const [depts, emps, invs, exps, inbound, pos, supps, punches] = await Promise.all([
+        listDepartments(),
+        pb.collection('employees').getFullList<EmployeeModel>({
+          sort: 'nome',
+          expand: 'departamento,user',
+        }),
+        pb.collection('invoices').getFullList<InvoiceModel>({
+          sort: '-data_emissao',
+          filter: 'status != "Cancelada"',
+          expand: 'cliente',
+        }),
+        pb.collection('expenses').getFullList<ExpenseModel>({
+          sort: '-data',
+          expand: 'categoria,fornecedor',
+        }),
+        pb.collection('inbound_invoices').getFullList<InboundInvoiceModel>({
+          sort: '-created',
+        }),
+        listPurchaseOrders(),
+        pb.collection('suppliers').getFullList<SupplierModel>({
+          sort: 'nome_fantasia',
+        }),
+        pb
+          .collection('time_clock_entries')
+          .getFullList<TimeClockEntryModel>({
+            filter: `created >= "${todayStr} 00:00:00"`,
+            expand: 'funcionario',
+          })
+          .catch(() => [] as TimeClockEntryModel[]),
+      ])
+
+      setDepartments(depts)
+      setEmployees(emps)
+      setInvoices(invs)
+      setExpenses(exps)
+      setInboundNfes(inbound)
+      setPurchaseOrders(pos)
+      setSuppliers(supps)
+      setTodayPunches(punches)
+    } catch (err) {
+      console.error('Erro ao carregar Dashboard Administrativo:', err)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadAll()
+  }, [])
+
+  // 1. Programação de Férias por Departamento
+  const feriasPorDepartamento = useMemo(() => {
+    const today = new Date().toISOString().split('T')[0]
+    const map = new Map<string, { deptNome: string; cor: string; programadas: any[] }>()
+
+    departments.forEach((d) => {
+      map.set(d.id, { deptNome: d.nome, cor: d.cor || '#8b5cf6', programadas: [] })
+    })
+    map.set('sem_dept', { deptNome: 'Geral / Sem Departamento', cor: '#64748b', programadas: [] })
+
+    employees.forEach((emp) => {
+      const deptId = (emp as any).departamento || 'sem_dept'
+      const target = map.get(deptId) || map.get('sem_dept')!
+
+      // Férias CLT agendadas ou em andamento
+      if (Array.isArray(emp.ferias_historico)) {
+        emp.ferias_historico.forEach((f: any) => {
+          if (f.data_fim >= today) {
+            target.programadas.push({
+              empNome: emp.nome,
+              cargo: emp.cargo,
+              inicio: f.data_inicio,
+              fim: f.data_fim,
+              dias: f.dias_gozo,
+              status: f.status || 'Agendadas',
+            })
+          }
+        })
+      }
+    })
+
+    return Array.from(map.values())
+  }, [departments, employees])
+
+  // 2. Faturamento x Impostos a Provisionar (Faturas emitidas no mês atual)
+  const provisaoImpostos = useMemo(() => {
+    const curMonth = new Date().toISOString().slice(0, 7)
+    const faturasMes = invoices.filter(
+      (inv) =>
+        (inv.data_emissao?.startsWith(curMonth) || inv.created?.startsWith(curMonth)) &&
+        inv.status !== 'Cancelada',
+    )
+    const totalFaturamento = faturasMes.reduce((acc, inv) => acc + (Number(inv.valor) || 0), 0)
+    const totalImpostoProvisionado = (totalFaturamento * aliquotaImposto) / 100
+
+    return {
+      totalFaturamento,
+      totalImpostoProvisionado,
+      qtdNotas: faturasMes.length,
+      aliquota: aliquotaImposto,
+    }
+  }, [invoices, aliquotaImposto])
+
+  // 3. Painel de Ponto do Dia (No Horário, Atrasados, Faltaram)
+  const resumoPontoDia = useMemo(() => {
+    const ativos = employees.filter((e) => e.status !== 'Desligado' && e.status !== 'Inativo')
+    const totalAtivos = ativos.length
+
+    const marcados = new Set<string>()
+    const noHorarioList: any[] = []
+    const atrasadosList: any[] = []
+
+    todayPunches.forEach((p) => {
+      const empId = p.funcionario
+      marcados.add(empId)
+      const emp = employees.find((e) => e.id === empId || e.user === empId)
+
+      // Hora local do registro
+      const ts = p.timestamp_servidor || p.created || ''
+      const hora = ts.includes('T') ? ts.split('T')[1].slice(0, 8) : ts.slice(11, 19)
+
+      // Regra simples MTE 671: batida de entrada após as 08:15 considerada com atraso tolerância
+      if (hora > '08:15:00') {
+        atrasadosList.push({
+          emp: emp?.nome || 'Funcionário',
+          hora: hora || '08:30',
+          cargo: emp?.cargo,
+        })
+      } else {
+        noHorarioList.push({
+          emp: emp?.nome || 'Funcionário',
+          hora: hora || '08:00',
+          cargo: emp?.cargo,
+        })
+      }
+    })
+
+    const faltaramList: any[] = []
+    ativos.forEach((emp) => {
+      if (!marcados.has(emp.id)) {
+        faltaramList.push({ emp: emp.nome, cargo: emp.cargo })
+      }
+    })
+
+    return {
+      totalAtivos,
+      noHorarioCount: noHorarioList.length,
+      atrasadosCount: atrasadosList.length,
+      faltaramCount: faltaramList.length,
+      noHorarioList,
+      atrasadosList,
+      faltaramList,
+    }
+  }, [employees, todayPunches])
+
+  // 4. Sanções Administrativas - Coleta geral e estados do workflow
+  const todasSancoes = useMemo(() => {
+    const list: Array<{
+      empId: string
+      empNome: string
+      empCargo?: string
+      sancao: SancaoAdministrativa
+    }> = []
+
+    employees.forEach((emp) => {
+      if (Array.isArray(emp.sancoes)) {
+        emp.sancoes.forEach((s) => {
+          list.push({
+            empId: emp.id,
+            empNome: emp.nome,
+            empCargo: emp.cargo,
+            sancao: s,
+          })
+        })
+      }
+    })
+
+    return list
+  }, [employees])
+
+  const sancoesPendentesAprovacao = todasSancoes.filter(
+    (item) =>
+      item.sancao.status_aprovacao === 'submetida' ||
+      (!item.sancao.status_aprovacao && !item.sancao.registrado_em),
+  )
+  const sancoesAutorizadasAguardandoConversa = todasSancoes.filter(
+    (item) => item.sancao.status_aprovacao === 'aprovada',
+  )
+  const sancoesPublicadasAguardandoCiencia = todasSancoes.filter(
+    (item) => item.sancao.status_aprovacao === 'publicada',
+  )
+  const sancoesAplicadas = todasSancoes.filter(
+    (item) => item.sancao.status_aprovacao === 'aplicada',
+  )
+  const sancoesReprovadas = todasSancoes.filter(
+    (item) => item.sancao.status_aprovacao === 'reprovada',
+  )
+
+  // 5. Pedidos de Compra Pendentes de Aprovação
+  const poAguardando = purchaseOrders.filter((po) => po.status === 'Aguardando Aprovação')
+
+  // 6. Notas fiscais com entrada pendente de conferência
+  const nfEntradaPendentes = useMemo(() => {
+    return inboundNfes.filter((nf) => {
+      const st =
+        (nf as any).status_conferencia || (nf.status === 'Importada' ? 'pendente' : 'conferida')
+      return st === 'pendente' || st === 'em_conferencia'
+    })
+  }, [inboundNfes])
+
+  // 7. Notas emitidas no período
+  const nfEmitidasRecentes = useMemo(() => {
+    return invoices.slice(0, 8)
+  }, [invoices])
+
+  // 8. Gastos mensais (Pontuais e Recorrentes — excluindo materiais de projetos/OS)
+  const custosMensais = useMemo(() => {
+    const curMonth = new Date().toISOString().slice(0, 7)
+    // Exclui despesas explicitamente vinculadas a ordem de serviço / projeto de materiais
+    const despesasAdm = expenses.filter((e) => {
+      const isCur = e.data?.startsWith(curMonth) || e.created?.startsWith(curMonth)
+      const hasOsVinculada = !!e.ordem_servico
+      const isMaterial =
+        (e.tipo || '').toLowerCase().includes('material') ||
+        (e.categoria || '').toLowerCase().includes('material')
+      return isCur && !hasOsVinculada && !isMaterial
+    })
+
+    let pontuais = 0
+    let recorrentes = 0
+
+    despesasAdm.forEach((e) => {
+      const val = Number(e.valor) || 0
+      if ((e as any).recorrente || e.tipo === 'Recorrente') {
+        recorrentes += val
+      } else {
+        pontuais += val
+      }
+    })
+
+    return {
+      total: pontuais + recorrentes,
+      pontuais,
+      recorrentes,
+      qtd: despesasAdm.length,
+    }
+  }, [expenses])
+
+  // Ações de Sanções
+  const handleAvaliarSancao = async () => {
+    if (!selectedSancaoInfo) return
+    if (!motivoDecisao.trim()) {
+      toast({
+        title: 'Motivo obrigatório',
+        description: 'Informe o parecer/motivo da aprovação ou reprovação.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    try {
+      await evaluateSancaoWorkflow({
+        employeeId: selectedSancaoInfo.employeeId,
+        sancaoId: selectedSancaoInfo.sancao.id,
+        aprovado: decisaoAprovado,
+        motivoDecisao,
+        gestorUserId: user?.id || 'admin',
+        gestorNome: user?.name || 'Gerência RD',
+      })
+
+      toast({
+        title: decisaoAprovado ? 'Sanção Aprovada' : 'Sanção Reprovada',
+        description: decisaoAprovado
+          ? 'Notificação enviada ao supervisor: publicação permitida somente após conversa verbal com o colaborador.'
+          : 'A sanção foi recusada e o supervisor foi notificado do motivo.',
+      })
+
+      setEvalModalOpen(false)
+      loadAll()
+    } catch (err: any) {
+      toast({ title: 'Erro ao avaliar', description: err.message, variant: 'destructive' })
+    }
+  }
+
+  const handlePublicarSancao = async () => {
+    if (!selectedSancaoInfo) return
+    if (!conversouPreviamente) {
+      toast({
+        title: 'Confirmação necessária',
+        description:
+          'Marque a confirmação de que já conversou verbalmente com o colaborador antes de publicar.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    try {
+      await publishSancaoWorkflow({
+        employeeId: selectedSancaoInfo.employeeId,
+        sancaoId: selectedSancaoInfo.sancao.id,
+        publicadoPorNome: user?.name || 'Responsável',
+        conversouPreviamente: true,
+      })
+
+      toast({
+        title: 'Sanção Publicada com Sucesso!',
+        description: 'O colaborador foi notificado para registrar a ciência obrigatória.',
+      })
+      setPublishModalOpen(false)
+      loadAll()
+    } catch (err: any) {
+      toast({ title: 'Erro ao publicar', description: err.message, variant: 'destructive' })
+    }
+  }
+
+  // Ações de Pedido de Compra
+  const handleCriarPedidoCompra = async () => {
+    if (!newPo.titulo || !newPo.itemDescricao || newPo.valorUnitario <= 0) {
+      toast({
+        title: 'Preencha os campos obrigatórios',
+        description: 'Título, item e valor unitário são necessários.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    try {
+      const subtotal = newPo.quantidade * newPo.valorUnitario
+      await createPurchaseOrder({
+        titulo: newPo.titulo,
+        solicitanteId: user?.id || 'admin',
+        fornecedorId: newPo.fornecedorId || undefined,
+        fornecedorNome: newPo.fornecedorNome,
+        justificativa: newPo.justificativa,
+        previsaoEntrega: newPo.previsaoEntrega,
+        itens: [
+          {
+            descricao: newPo.itemDescricao,
+            quantidade: newPo.quantidade,
+            valor_unitario: newPo.valorUnitario,
+            subtotal,
+          },
+        ],
+      })
+
+      toast({
+        title: 'Pedido de Compra Criado',
+        description: 'Solicitação enviada para a fila de aprovação.',
+      })
+      setPoModalOpen(false)
+      loadAll()
+    } catch (err: any) {
+      toast({ title: 'Erro ao criar pedido', description: err.message, variant: 'destructive' })
+    }
+  }
+
+  const handleAvaliarPedidoCompra = async () => {
+    if (!selectedPo) return
+    if (poDecisao === 'Reprovado' && !poParecer.trim()) {
+      toast({
+        title: 'Justificativa obrigatória',
+        description: 'Para reprovar o pedido, o motivo deve ser preenchido.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    try {
+      await evaluatePurchaseOrder({
+        orderId: selectedPo.id,
+        decisao: poDecisao,
+        gestorUserId: user?.id || 'admin',
+        parecerTexto: poParecer,
+      })
+
+      toast({
+        title: `Pedido ${poDecisao}!`,
+        description: 'O solicitante foi notificado da resolução.',
+      })
+      setEvalPoModalOpen(false)
+      loadAll()
+    } catch (err: any) {
+      toast({ title: 'Erro ao avaliar pedido', description: err.message, variant: 'destructive' })
+    }
+  }
+
+  const handleCriarDepartamento = async () => {
+    if (!newDept.nome.trim()) return
+    try {
+      await saveDepartment({
+        nome: newDept.nome,
+        codigo: newDept.codigo,
+        cor: newDept.cor,
+        ativo: true,
+      })
+      toast({ title: 'Departamento criado com sucesso' })
+      setDeptModalOpen(false)
+      setNewDept({ nome: '', codigo: '', cor: '#8b5cf6' })
+      loadAll()
+    } catch (err: any) {
+      toast({ title: 'Erro ao criar', description: err.message, variant: 'destructive' })
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header Administrativo */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+        <div className="flex items-center gap-2">
+          <span className="p-2 rounded-lg bg-purple-100 text-purple-800">
+            <Building2 className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">Dashboard Administrativo</h2>
+            <p className="text-xs text-slate-500">
+              Gestão de pessoal, sanções com aprovação gerencial, compras, provisão tributária e
+              ponto diário.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs h-9 border-purple-300 text-purple-800 hover:bg-purple-50"
+            onClick={() => setDeptModalOpen(true)}
+          >
+            <Building2 className="h-3.5 w-3.5 mr-1" /> Departamentos
+          </Button>
+          <Button
+            size="sm"
+            className="text-xs h-9 bg-purple-700 hover:bg-purple-800 text-white"
+            onClick={() => setPoModalOpen(true)}
+          >
+            <ShoppingCart className="h-3.5 w-3.5 mr-1" /> Novo Pedido de Compra
+          </Button>
+        </div>
+      </div>
+
+      {/* Item 4: SANÇÕES A APLICAR — WORKFLOW COMPLETO DE APROVAÇÃO (Destaque Principal) */}
+      <Card className="border-purple-200 bg-gradient-to-r from-purple-50/40 via-white to-indigo-50/40 shadow-sm">
+        <CardHeader className="pb-3 flex flex-row items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="p-2 rounded-lg bg-purple-600 text-white">
+              <AlertOctagon className="h-5 w-5" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-bold text-slate-900">
+                Workflow Disciplinar de Sanções Administrativas
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-600">
+                Ciclo obrigatório: Redigida por Coordenador/Supervisor &rarr; Aprovação Gerencial
+                &rarr; Diálogo Verbal &rarr; Publicação &rarr; Ciência do Colaborador
+              </CardDescription>
+            </div>
+          </div>
+          <Link to="/dprh" className="text-xs font-semibold text-purple-800 hover:underline">
+            Ir para DP / RH &rarr;
+          </Link>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Indicadores de Status */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
+              <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wide">
+                1. Pendentes de Avaliação
+              </span>
+              <div className="text-2xl font-bold text-amber-900 mt-0.5">
+                {sancoesPendentesAprovacao.length}
+              </div>
+              <p className="text-[11px] text-amber-700">Aguardando Gerente/Diretor</p>
+            </div>
+
+            <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
+              <span className="text-[10px] font-bold text-blue-800 uppercase tracking-wide">
+                2. Autorizadas (Conversar)
+              </span>
+              <div className="text-2xl font-bold text-blue-900 mt-0.5">
+                {sancoesAutorizadasAguardandoConversa.length}
+              </div>
+              <p className="text-[11px] text-blue-700">Aguardando diálogo verbal</p>
+            </div>
+
+            <div className="p-3 bg-indigo-50 rounded-lg border border-indigo-200">
+              <span className="text-[10px] font-bold text-indigo-800 uppercase tracking-wide">
+                3. Publicadas (Ciência)
+              </span>
+              <div className="text-2xl font-bold text-indigo-900 mt-0.5">
+                {sancoesPublicadasAguardandoCiencia.length}
+              </div>
+              <p className="text-[11px] text-indigo-700">Aguardando assinatura digital</p>
+            </div>
+
+            <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-200">
+              <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wide">
+                4. Aplicadas & Com Ciência
+              </span>
+              <div className="text-2xl font-bold text-emerald-900 mt-0.5">
+                {sancoesAplicadas.length}
+              </div>
+              <p className="text-[11px] text-emerald-700">Processo concluído</p>
+            </div>
+          </div>
+
+          {/* Tabela de Ações Imediatas (Pendentes de Aprovação pelo Gerente) */}
+          {sancoesPendentesAprovacao.length > 0 && (
+            <div className="border border-amber-200 rounded-lg bg-white overflow-hidden">
+              <div className="bg-amber-100/60 px-4 py-2 text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                <AlertTriangle className="h-4 w-4 text-amber-700" />
+                Sanções Submetidas Aguardando Decisão da Gerência (
+                {sancoesPendentesAprovacao.length})
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                {sancoesPendentesAprovacao.map((item) => (
+                  <div
+                    key={item.sancao.id}
+                    className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-amber-50/20"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-900">{item.empNome}</span>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] bg-amber-50 border-amber-300 text-amber-800"
+                        >
+                          {item.sancao.tipo}
+                        </Badge>
+                        <span className="text-slate-400">
+                          • Data: {formatDate(item.sancao.data)}
+                        </span>
+                      </div>
+                      <p className="text-slate-600 mt-1 line-clamp-2">
+                        <span className="font-semibold text-slate-700">Motivo:</span>{' '}
+                        {item.sancao.motivo}
+                      </p>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Submetida por: {item.sancao.submetido_por_nome || 'Supervisor'}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isGerencia ? (
+                        <>
+                          <Button
+                            size="sm"
+                            className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                            onClick={() => {
+                              setSelectedSancaoInfo({
+                                employeeId: item.empId,
+                                employeeName: item.empNome,
+                                sancao: item.sancao,
+                              })
+                              setDecisaoAprovado(true)
+                              setMotivoDecisao('')
+                              setEvalModalOpen(true)
+                            }}
+                          >
+                            <CheckCircle className="h-3.5 w-3.5 mr-1" /> Aprovar
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs border-rose-300 text-rose-700 hover:bg-rose-50"
+                            onClick={() => {
+                              setSelectedSancaoInfo({
+                                employeeId: item.empId,
+                                employeeName: item.empNome,
+                                sancao: item.sancao,
+                              })
+                              setDecisaoAprovado(false)
+                              setMotivoDecisao('')
+                              setEvalModalOpen(true)
+                            }}
+                          >
+                            <XCircle className="h-3.5 w-3.5 mr-1" /> Reprovar
+                          </Button>
+                        </>
+                      ) : (
+                        <span className="text-[11px] text-amber-700 font-medium italic">
+                          Aguardando parecer do Gerente
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Tabela de Sanções Autorizadas Aguardando Conversa e Publicação */}
+          {sancoesAutorizadasAguardandoConversa.length > 0 && (
+            <div className="border border-blue-200 rounded-lg bg-white overflow-hidden">
+              <div className="bg-blue-100/60 px-4 py-2 text-xs font-bold text-blue-900 flex items-center gap-1.5">
+                <MessageSquare className="h-4 w-4 text-blue-700" />
+                Sanções Autorizadas — Fale com o colaborador antes de publicar (
+                {sancoesAutorizadasAguardandoConversa.length})
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                {sancoesAutorizadasAguardandoConversa.map((item) => (
+                  <div
+                    key={item.sancao.id}
+                    className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-blue-50/20"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-900">{item.empNome}</span>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] bg-blue-50 border-blue-300 text-blue-800"
+                        >
+                          {item.sancao.tipo}
+                        </Badge>
+                      </div>
+                      <p className="text-slate-600 mt-1">
+                        <span className="font-semibold text-slate-700">Parecer Gerência:</span>{' '}
+                        {item.sancao.motivo_aprovacao_reprovacao || 'Aprovada'}
+                      </p>
+                      <p className="text-[11px] text-amber-700 font-medium mt-0.5">
+                        ⚠️ Regra RD: É obrigatório conversar verbalmente antes de liberar o
+                        documento no sistema.
+                      </p>
+                    </div>
+
+                    <Button
+                      size="sm"
+                      className="h-7 text-xs bg-blue-700 hover:bg-blue-800 text-white shrink-0"
+                      onClick={() => {
+                        setSelectedSancaoInfo({
+                          employeeId: item.empId,
+                          employeeName: item.empNome,
+                          sancao: item.sancao,
+                        })
+                        setConversouPreviamente(false)
+                        setPublishModalOpen(true)
+                      }}
+                    >
+                      <Send className="h-3.5 w-3.5 mr-1" /> Publicar Sanção
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Grid: 1. Férias por Departamento & 3. Painel de Ponto do Dia */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* 1. Programação de Férias por Departamento */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-indigo-100 text-indigo-700">
+                <CalendarDays className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Programação de Férias por Departamento
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Controle de escalas CLT programadas por área
+                </CardDescription>
+              </div>
+            </div>
+            <Link to="/dprh" className="text-xs font-semibold text-purple-700 hover:underline">
+              Gestão de Férias &rarr;
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {feriasPorDepartamento.map((dept) => (
+              <div
+                key={dept.deptNome}
+                className="p-3 bg-slate-50 rounded-lg border border-slate-200"
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{ backgroundColor: dept.cor }}
+                    />
+                    <span className="font-bold text-xs text-slate-900">{dept.deptNome}</span>
+                  </div>
+                  <Badge variant="outline" className="text-[10px]">
+                    {dept.programadas.length} programada(s)
+                  </Badge>
+                </div>
+
+                {dept.programadas.length > 0 ? (
+                  <div className="space-y-1.5 mt-2">
+                    {dept.programadas.map((f: any, idx: number) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between text-xs bg-white p-2 rounded border border-slate-100"
+                      >
+                        <div>
+                          <span className="font-semibold text-slate-800">{f.empNome}</span>
+                          <span className="text-[10px] text-slate-400 ml-1">
+                            ({f.cargo || 'Geral'})
+                          </span>
+                        </div>
+                        <div className="text-right text-slate-600 font-mono text-[11px]">
+                          {formatDate(f.inicio)} a {formatDate(f.fim)} ({f.dias}d)
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400 italic">
+                    Nenhuma férias programada no período.
+                  </p>
+                )}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+
+        {/* 3. Painel de Ponto do Dia (MTE 671) */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-teal-100 text-teal-800">
+                <Clock className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Painel de Ponto do Dia
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Apontamentos e escala diária (MTE 671) — clique no quadro para detalhar
+                </CardDescription>
+              </div>
+            </div>
+            <Link
+              to="/ponto-jornada"
+              className="text-xs font-semibold text-teal-700 hover:underline"
+            >
+              Espelho Ponto &rarr;
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-3 gap-3">
+              {/* No horário */}
+              <div
+                onClick={() => {
+                  setPontoDetailType('no_horario')
+                  setPontoDetailOpen(true)
+                }}
+                className="p-3 bg-emerald-50 rounded-lg border border-emerald-200 cursor-pointer hover:bg-emerald-100/50 transition-all text-center"
+              >
+                <span className="text-[10px] font-bold text-emerald-800 uppercase">No Horário</span>
+                <p className="text-2xl font-bold text-emerald-700 mt-0.5">
+                  {resumoPontoDia.noHorarioCount}
+                </p>
+                <p className="text-[10px] text-emerald-600 mt-0.5">Clique para ver lista</p>
+              </div>
+
+              {/* Atrasados */}
+              <div
+                onClick={() => {
+                  setPontoDetailType('atrasados')
+                  setPontoDetailOpen(true)
+                }}
+                className="p-3 bg-amber-50 rounded-lg border border-amber-200 cursor-pointer hover:bg-amber-100/50 transition-all text-center"
+              >
+                <span className="text-[10px] font-bold text-amber-800 uppercase">Atrasaram</span>
+                <p className="text-2xl font-bold text-amber-700 mt-0.5">
+                  {resumoPontoDia.atrasadosCount}
+                </p>
+                <p className="text-[10px] text-amber-600 mt-0.5">Clique para ver lista</p>
+              </div>
+
+              {/* Faltaram */}
+              <div
+                onClick={() => {
+                  setPontoDetailType('faltaram')
+                  setPontoDetailOpen(true)
+                }}
+                className="p-3 bg-rose-50 rounded-lg border border-rose-200 cursor-pointer hover:bg-rose-100/50 transition-all text-center"
+              >
+                <span className="text-[10px] font-bold text-rose-800 uppercase">
+                  Sem Batida / Falta
+                </span>
+                <p className="text-2xl font-bold text-rose-700 mt-0.5">
+                  {resumoPontoDia.faltaramCount}
+                </p>
+                <p className="text-[10px] text-rose-600 mt-0.5">Clique para ver lista</p>
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs flex justify-between items-center">
+              <span className="text-slate-600">Total de funcionários ativos em escala:</span>
+              <span className="font-bold text-slate-900">
+                {resumoPontoDia.totalAtivos} colaboradores
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Grid: 2. Faturamento x Impostos Provisionados & 8. Custos / Gastos Mensais */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* 2. Faturamento x Impostos a Provisionar */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-teal-100 text-teal-800">
+                <Receipt className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Faturamento × Provisão de Impostos
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Estimativa tributária sobre faturas emitidas no mês atual
+                  <span className="ml-1 text-teal-700 font-medium">
+                    (regra a ser criada/refinada)
+                  </span>
+                </CardDescription>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Label className="text-[10px] text-slate-500">Alíquota:</Label>
+              <Input
+                type="number"
+                step="0.1"
+                className="h-7 w-16 text-xs text-right font-mono"
+                value={aliquotaImposto}
+                onChange={(e) => setAliquotaImposto(Number(e.target.value) || 0)}
+              />
+              <span className="text-xs text-slate-500">%</span>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-[10px] font-bold text-slate-500 uppercase">
+                  Faturamento Emitido
+                </span>
+                <p className="text-xl font-bold text-slate-900 mt-1">
+                  {formatCurrency(provisaoImpostos.totalFaturamento)}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {provisaoImpostos.qtdNotas} fatura(s) emitida(s)
+                </p>
+              </div>
+
+              <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
+                <span className="text-[10px] font-bold text-amber-800 uppercase">
+                  Provisão Estimada Impostos
+                </span>
+                <p className="text-xl font-bold text-amber-800 mt-1">
+                  {formatCurrency(provisaoImpostos.totalImpostoProvisionado)}
+                </p>
+                <p className="text-[11px] text-amber-700">Simples Nacional ({aliquotaImposto}%)</p>
+              </div>
+            </div>
+
+            <div className="p-2.5 bg-slate-50 rounded text-[11px] text-slate-600 border border-slate-200 flex items-center justify-between">
+              <span>Resultado líquido estimado após tributação:</span>
+              <span className="font-bold text-emerald-700 font-mono">
+                {formatCurrency(
+                  provisaoImpostos.totalFaturamento - provisaoImpostos.totalImpostoProvisionado,
+                )}
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* 8. Painel de Custos / Gastos Mensais */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-rose-100 text-rose-700">
+                <PieChart className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Custos & Gastos Administrativos do Mês
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Pontuais e Recorrentes (excluídos materiais vinculados a projetos/OS)
+                </CardDescription>
+              </div>
+            </div>
+            <Link
+              to="/financeiro/despesas"
+              className="text-xs font-semibold text-rose-700 hover:underline"
+            >
+              Ver Despesas &rarr;
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-3 gap-3">
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-[10px] font-bold text-slate-500 uppercase">
+                  Total Despesas
+                </span>
+                <p className="text-xl font-bold text-slate-900 mt-1">
+                  {formatCurrency(custosMensais.total)}
+                </p>
+                <p className="text-[10px] text-slate-500">{custosMensais.qtd} lançamento(s)</p>
+              </div>
+
+              <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
+                <span className="text-[10px] font-bold text-blue-800 uppercase">Recorrentes</span>
+                <p className="text-xl font-bold text-blue-800 mt-1">
+                  {formatCurrency(custosMensais.recorrentes)}
+                </p>
+                <p className="text-[10px] text-blue-600">Aluguel, licenças, etc.</p>
+              </div>
+
+              <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
+                <span className="text-[10px] font-bold text-amber-800 uppercase">Pontuais</span>
+                <p className="text-xl font-bold text-amber-800 mt-1">
+                  {formatCurrency(custosMensais.pontuais)}
+                </p>
+                <p className="text-[10px] text-amber-600">Despesas esporádicas</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Grid: 5. Aprovação de Pedidos de Compra & 6. Notas de Entrada Pendentes de Conferência */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* 5. Aprovação de Pedidos de Compra */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-orange-100 text-orange-700">
+                <ShoppingCart className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Pedidos de Compra ({purchaseOrders.length})
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Fluxo gerencial: Aprovar, Aprovar com Ressalva ou Reprovar com Justificativa
+                </CardDescription>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs h-7 border-orange-300 text-orange-800 hover:bg-orange-50"
+              onClick={() => setPoModalOpen(true)}
+            >
+              <Plus className="h-3 w-3 mr-1" /> Solicitar
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto max-h-[300px]">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-500 font-semibold border-y border-slate-200 sticky top-0">
+                  <tr>
+                    <th className="px-4 py-2.5">Número / Título</th>
+                    <th className="px-4 py-2.5 text-right">Valor</th>
+                    <th className="px-4 py-2.5 text-center">Status</th>
+                    <th className="px-4 py-2.5 text-right">Ação</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {purchaseOrders.map((po) => (
+                    <tr key={po.id} className="hover:bg-slate-50 transition-colors">
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-900">{po.numero}</div>
+                        <div className="text-[11px] text-slate-500 truncate max-w-[180px]">
+                          {po.titulo}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-slate-800">
+                        {formatCurrency(po.valor_total)}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] ${
+                            po.status === 'Aprovado'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              : po.status === 'Aprovado com Ressalva'
+                                ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                : po.status === 'Reprovado'
+                                  ? 'bg-rose-50 text-rose-800 border-rose-300'
+                                  : 'bg-blue-50 text-blue-800 border-blue-300'
+                          }`}
+                        >
+                          {po.status}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {po.status === 'Aguardando Aprovação' && isGerencia ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs border-purple-300 text-purple-800 hover:bg-purple-50"
+                            onClick={() => {
+                              setSelectedPo(po)
+                              setPoDecisao('Aprovado')
+                              setPoParecer('')
+                              setEvalPoModalOpen(true)
+                            }}
+                          >
+                            Avaliar
+                          </Button>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">
+                            {po.status === 'Aguardando Aprovação' ? 'Pendente' : 'Concluído'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {purchaseOrders.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-slate-400">
+                        Nenhum pedido de compra registrado.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* 6. Notas de Entrada Pendentes de Conferência */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="p-2 rounded-lg bg-sky-100 text-sky-800">
+                <FileCheck className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Notas Fiscais de Entrada Pendentes
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Notas de compras aguardando conferência física de estoque
+                </CardDescription>
+              </div>
+            </div>
+            <Link
+              to="/financeiro/notas-entrada"
+              className="text-xs font-semibold text-sky-700 hover:underline"
+            >
+              Ir para Conferência &rarr;
+            </Link>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto max-h-[300px]">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-500 font-semibold border-y border-slate-200 sticky top-0">
+                  <tr>
+                    <th className="px-4 py-2.5">NF / Série</th>
+                    <th className="px-4 py-2.5">Emitente</th>
+                    <th className="px-4 py-2.5 text-right">Valor</th>
+                    <th className="px-4 py-2.5 text-center">Conferência</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {nfEntradaPendentes.map((nf) => (
+                    <tr key={nf.id} className="hover:bg-slate-50 transition-colors">
+                      <td className="px-4 py-3 font-semibold text-slate-900">
+                        {nf.numero || 'S/N'} {nf.serie ? `(Série ${nf.serie})` : ''}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700 truncate max-w-[140px]">
+                        {nf.emitente_nome || '—'}
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-slate-800">
+                        {formatCurrency(nf.valor_total || 0)}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] bg-amber-50 text-amber-800 border-amber-300"
+                        >
+                          Pendente
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                  {nfEntradaPendentes.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-slate-400">
+                        Nenhuma nota com conferência pendente.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* 7. Notas Fiscais Emitidas Recentes */}
+      <Card className="border-slate-200 shadow-sm">
+        <CardHeader className="pb-3 flex flex-row items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800">
+              <Receipt className="h-4 w-4" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-bold text-slate-900">
+                Faturas e Notas Emitidas no Período
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500">
+                Últimos documentos fiscais e de cobrança emitidos contra tomadores
+              </CardDescription>
+            </div>
+          </div>
+          <Link
+            to="/financeiro/faturas"
+            className="text-xs font-semibold text-teal-700 hover:underline"
+          >
+            Todas as Faturas &rarr;
+          </Link>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 text-slate-500 font-semibold border-y border-slate-200">
+                <tr>
+                  <th className="px-4 py-2.5">Número</th>
+                  <th className="px-4 py-2.5">Cliente</th>
+                  <th className="px-4 py-2.5">Emissão</th>
+                  <th className="px-4 py-2.5 text-right">Valor</th>
+                  <th className="px-4 py-2.5 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {nfEmitidasRecentes.map((inv) => (
+                  <tr key={inv.id} className="hover:bg-slate-50 transition-colors">
+                    <td className="px-4 py-3 font-semibold text-slate-900">{inv.numero}</td>
+                    <td className="px-4 py-3 text-slate-700 truncate max-w-[200px]">
+                      {inv.expand?.cliente?.nome || '—'}
+                    </td>
+                    <td className="px-4 py-3 text-slate-500">
+                      {inv.data_emissao ? formatDate(inv.data_emissao) : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-slate-900">
+                      {formatCurrency(inv.valor || 0)}
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <Badge variant="outline" className="text-[10px]">
+                        {inv.status}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Modal: Avaliação de Sanção pela Gerência */}
+      <Dialog open={evalModalOpen} onOpenChange={setEvalModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              {decisaoAprovado ? 'Aprovar Sanção Disciplinar' : 'Reprovar Sanção Disciplinar'}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Colaborador: <span className="font-semibold">{selectedSancaoInfo?.employeeName}</span>{' '}
+              ({selectedSancaoInfo?.sancao.tipo})
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="p-3 bg-slate-50 rounded border border-slate-200">
+              <span className="font-semibold text-slate-700">Motivo alegado:</span>
+              <p className="text-slate-600 mt-1">{selectedSancaoInfo?.sancao.motivo}</p>
+            </div>
+
+            <div>
+              <Label className="text-xs font-semibold">
+                Motivo / Justificativa da Decisão Gerencial (Obrigatório)
+              </Label>
+              <Textarea
+                className="text-xs mt-1 min-h-[80px]"
+                placeholder={
+                  decisaoAprovado
+                    ? 'Ex: Medida condizente com a gravidade do ocorrido. Autorizado proceder.'
+                    : 'Ex: Fato não comprovado documentalmente ou proporcionalidade inadequada.'
+                }
+                value={motivoDecisao}
+                onChange={(e) => setMotivoDecisao(e.target.value)}
+              />
+            </div>
+
+            {decisaoAprovado && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded text-amber-900 text-[11px]">
+                ⚠️ <strong>Aviso Importante:</strong> Ao aprovar, o supervisor receberá notificação
+                de liberação contendo o aviso expresso de que <u>SÓ PODERÁ PUBLICAR</u> a sanção
+                após conversar pessoalmente com o colaborador.
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs"
+              onClick={() => setEvalModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              className={`text-xs text-white ${
+                decisaoAprovado
+                  ? 'bg-emerald-700 hover:bg-emerald-800'
+                  : 'bg-rose-700 hover:bg-rose-800'
+              }`}
+              onClick={handleAvaliarSancao}
+            >
+              Confirmar Decisão
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Publicação de Sanção após Conversa */}
+      <Dialog open={publishModalOpen} onOpenChange={setPublishModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Publicar Sanção para o Colaborador
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {selectedSancaoInfo?.employeeName} — {selectedSancaoInfo?.sancao.tipo}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded text-amber-950 text-xs leading-relaxed">
+              <strong>PROTOCOLO DE RECURSOS HUMANOS:</strong>
+              <br />
+              Antes de disponibilizar o documento no sistema para assinatura, você deve ter
+              conversado verbalmente com o colaborador, explicando o motivo da advertência/suspensão
+              e ouvindo sua manifestação.
+            </div>
+
+            <label className="flex items-start gap-2 p-3 bg-slate-50 border border-slate-200 rounded cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 rounded border-slate-300 text-purple-600 focus:ring-purple-500"
+                checked={conversouPreviamente}
+                onChange={(e) => setConversouPreviamente(e.target.checked)}
+              />
+              <span className="text-slate-800 font-medium leading-tight">
+                Declaro que conversei pessoalmente/verbalmente com o colaborador sobre esta sanção
+                antes de publicá-la no sistema.
+              </span>
+            </label>
+          </div>
+
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs"
+              onClick={() => setPublishModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              className="bg-purple-700 hover:bg-purple-800 text-white text-xs"
+              disabled={!conversouPreviamente}
+              onClick={handlePublicarSancao}
+            >
+              Publicar Sanção
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Avaliação de Pedido de Compra */}
+      <Dialog open={evalPoModalOpen} onOpenChange={setEvalPoModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Avaliação de Pedido de Compra: {selectedPo?.numero}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Valor Total: {formatCurrency(selectedPo?.valor_total || 0)}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div>
+              <Label className="text-xs font-semibold">Decisão Gerencial</Label>
+              <Select value={poDecisao} onValueChange={(val: any) => setPoDecisao(val)}>
+                <SelectTrigger className="h-8 text-xs mt-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Aprovado">Aprovar Pedido</SelectItem>
+                  <SelectItem value="Aprovado com Ressalva">Aprovar com Ressalva</SelectItem>
+                  <SelectItem value="Reprovado">Reprovar Pedido</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div>
+              <Label className="text-xs font-semibold">
+                Parecer / Justificativa {poDecisao === 'Reprovado' ? '(Obrigatório)' : '(Opcional)'}
+              </Label>
+              <Textarea
+                className="text-xs mt-1 min-h-[80px]"
+                placeholder="Insira as observações ou a justificativa da recusa..."
+                value={poParecer}
+                onChange={(e) => setPoParecer(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs"
+              onClick={() => setEvalPoModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              className="bg-purple-700 hover:bg-purple-800 text-white text-xs"
+              onClick={handleAvaliarPedidoCompra}
+            >
+              Confirmar Decisão
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Novo Pedido de Compra */}
+      <Dialog open={poModalOpen} onOpenChange={setPoModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Solicitar Pedido de Compra
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div>
+              <Label className="text-xs">Título / Descrição Resumida</Label>
+              <Input
+                className="h-8 text-xs mt-1"
+                placeholder="Ex: Cabos UTP e conectores para manutenção"
+                value={newPo.titulo}
+                onChange={(e) => setNewPo({ ...newPo, titulo: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <Label className="text-xs">Fornecedor Sugerido</Label>
+              <Select
+                value={newPo.fornecedorId || 'outro'}
+                onValueChange={(val) => {
+                  if (val === 'outro') {
+                    setNewPo({ ...newPo, fornecedorId: '', fornecedorNome: '' })
+                  } else {
+                    const s = suppliers.find((x) => x.id === val)
+                    setNewPo({
+                      ...newPo,
+                      fornecedorId: val,
+                      fornecedorNome: s?.nome_fantasia || s?.razao_social || '',
+                    })
+                  }
+                }}
+              >
+                <SelectTrigger className="h-8 text-xs mt-1">
+                  <SelectValue placeholder="Selecione o fornecedor" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="outro">Outro / A Definir</SelectItem>
+                  {suppliers.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.nome_fantasia || s.razao_social}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div>
+              <Label className="text-xs">Item / Descrição</Label>
+              <Input
+                className="h-8 text-xs mt-1"
+                placeholder="Ex: Caixa Cabo de Rede Cat5e 305m"
+                value={newPo.itemDescricao}
+                onChange={(e) => setNewPo({ ...newPo, itemDescricao: e.target.value })}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label className="text-xs">Quantidade</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  className="h-8 text-xs mt-1"
+                  value={newPo.quantidade}
+                  onChange={(e) => setNewPo({ ...newPo, quantidade: Number(e.target.value) || 1 })}
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Valor Unitário Estimado (R$)</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  className="h-8 text-xs mt-1"
+                  value={newPo.valorUnitario}
+                  onChange={(e) =>
+                    setNewPo({ ...newPo, valorUnitario: Number(e.target.value) || 0 })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="p-2 bg-slate-50 rounded border border-slate-200 flex justify-between items-center">
+              <span className="font-semibold text-slate-700">Total Solicitado:</span>
+              <span className="font-bold text-slate-900 font-mono">
+                {formatCurrency(newPo.quantidade * newPo.valorUnitario)}
+              </span>
+            </div>
+
+            <div>
+              <Label className="text-xs">Justificativa da Solicitação</Label>
+              <Textarea
+                className="text-xs mt-1 min-h-[60px]"
+                placeholder="Por que este material é necessário?"
+                value={newPo.justificativa}
+                onChange={(e) => setNewPo({ ...newPo, justificativa: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs"
+              onClick={() => setPoModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              className="bg-purple-700 hover:bg-purple-800 text-white text-xs"
+              onClick={handleCriarPedidoCompra}
+            >
+              Submeter Pedido
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Detalhe de Ponto */}
+      <Dialog open={pontoDetailOpen} onOpenChange={setPontoDetailOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              {pontoDetailType === 'no_horario'
+                ? 'Funcionários com Ponto no Horário'
+                : pontoDetailType === 'atrasados'
+                  ? 'Funcionários com Atraso'
+                  : 'Funcionários sem Apontamento / Faltosos'}
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="max-h-[350px] overflow-y-auto divide-y divide-slate-100 text-xs">
+            {pontoDetailType === 'no_horario' &&
+              resumoPontoDia.noHorarioList.map((it, idx) => (
+                <div key={idx} className="py-2.5 flex justify-between items-center">
+                  <div>
+                    <span className="font-semibold text-slate-900">{it.emp}</span>
+                    <span className="text-[10px] text-slate-400 ml-1">({it.cargo || 'Geral'})</span>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className="bg-emerald-50 text-emerald-800 border-emerald-300 font-mono text-[10px]"
+                  >
+                    {it.hora}
+                  </Badge>
+                </div>
+              ))}
+
+            {pontoDetailType === 'atrasados' &&
+              resumoPontoDia.atrasadosList.map((it, idx) => (
+                <div key={idx} className="py-2.5 flex justify-between items-center">
+                  <div>
+                    <span className="font-semibold text-slate-900">{it.emp}</span>
+                    <span className="text-[10px] text-slate-400 ml-1">({it.cargo || 'Geral'})</span>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className="bg-amber-50 text-amber-800 border-amber-300 font-mono text-[10px]"
+                  >
+                    {it.hora} (Atraso)
+                  </Badge>
+                </div>
+              ))}
+
+            {pontoDetailType === 'faltaram' &&
+              resumoPontoDia.faltaramList.map((it, idx) => (
+                <div key={idx} className="py-2.5 flex justify-between items-center">
+                  <div>
+                    <span className="font-semibold text-slate-900">{it.emp}</span>
+                    <span className="text-[10px] text-slate-400 ml-1">({it.cargo || 'Geral'})</span>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className="bg-rose-50 text-rose-800 border-rose-300 text-[10px]"
+                  >
+                    Sem batida hoje
+                  </Badge>
+                </div>
+              ))}
+          </div>
+
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs"
+              onClick={() => setPontoDetailOpen(false)}
+            >
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Novo Departamento */}
+      <Dialog open={deptModalOpen} onOpenChange={setDeptModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Cadastrar Departamento
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div>
+              <Label className="text-xs">Nome do Departamento</Label>
+              <Input
+                className="h-8 text-xs mt-1"
+                placeholder="Ex: Suporte Técnico e Redes"
+                value={newDept.nome}
+                onChange={(e) => setNewDept({ ...newDept, nome: e.target.value })}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label className="text-xs">Código (Sigla)</Label>
+                <Input
+                  className="h-8 text-xs mt-1 uppercase font-mono"
+                  placeholder="Ex: SUP"
+                  value={newDept.codigo}
+                  onChange={(e) => setNewDept({ ...newDept, codigo: e.target.value })}
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Cor Indicativa</Label>
+                <Input
+                  type="color"
+                  className="h-8 w-full p-1 mt-1 cursor-pointer"
+                  value={newDept.cor}
+                  onChange={(e) => setNewDept({ ...newDept, cor: e.target.value })}
+                />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs"
+              onClick={() => setDeptModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              size="sm"
+              className="bg-purple-700 hover:bg-purple-800 text-white text-xs"
+              onClick={handleCriarDepartamento}
+            >
+              Salvar Departamento
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

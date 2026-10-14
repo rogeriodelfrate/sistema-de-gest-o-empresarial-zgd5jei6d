@@ -106,6 +106,7 @@ import { formatCEP } from '@/lib/formatters'
 import { CepSmartInput } from '@/components/common/CepSmartInput'
 import { CepAddressResult } from '@/services/cepService'
 import { sortByNome } from '@/lib/sortUtils'
+import { submitSancaoWorkflow } from '@/services/sanctionsWorkflowService'
 
 // Tipos exatos de Sanção conforme Requisito 8:
 const SANCOES_OPCOES: SancaoTipo[] = [
@@ -1101,56 +1102,26 @@ export default function EmployeesModule() {
     }
 
     try {
-      const sancoesAtuais: SancaoAdministrativa[] = Array.isArray(selectedEmpForSancao.sancoes)
-        ? [...selectedEmpForSancao.sancoes]
-        : []
-
-      const novaSancao: SancaoAdministrativa = {
-        id: Math.random().toString(36).substring(2, 9),
+      const isDirectManager = isAdmin || isGestor
+      await submitSancaoWorkflow({
+        employeeId: selectedEmpForSancao.id,
         tipo: sancaoForm.tipo,
         data: sancaoForm.data,
         motivo: sancaoForm.motivo.trim(),
         duracao: sancaoForm.tipo === 'Suspensão' ? sancaoForm.duracao.trim() : undefined,
-        registrado_em: new Date().toISOString(),
-      }
-
-      const updateData: any = {
-        sancoes: [...sancoesAtuais, novaSancao],
-      }
-
-      // Se a sanção for Demissão (com ou sem justa causa), atualiza automaticamente o status do funcionário para "Desligado"
-      if (
-        sancaoForm.tipo === 'Demissão com Justa Causa' ||
-        sancaoForm.tipo === 'Demissão sem Justa Causa'
-      ) {
-        updateData.status = 'Desligado'
-        if (!selectedEmpForSancao.data_desligamento) {
-          updateData.data_desligamento = sancaoForm.data
-        }
-      }
-
-      await pb.collection('employees').update(selectedEmpForSancao.id, updateData)
-      toast({
-        title: 'Sanção Administrativa registrada!',
-        description: `Registrado: ${sancaoForm.tipo} para ${selectedEmpForSancao.nome}.`,
+        authorUserId: user?.id || 'admin',
+        authorName: user?.name || user?.email || 'Supervisor',
+        isDirectManager,
       })
-      // Atualização imediata em memória
-      const updatedSancoesList = updateData.sancoes
-      setEmployees((prev) =>
-        prev.map((e) =>
-          e.id === selectedEmpForSancao.id
-            ? { ...e, ...updateData, sancoes: updatedSancoesList }
-            : e,
-        ),
-      )
-      setSelectedEmpForSancao((prev) =>
-        prev ? { ...prev, ...updateData, sancoes: updatedSancoesList } : prev,
-      )
-      setSelectedEmpForDetails((prev) =>
-        prev && prev.id === selectedEmpForSancao.id
-          ? { ...prev, ...updateData, sancoes: updatedSancoesList }
-          : prev,
-      )
+
+      const descNotif = isDirectManager
+        ? `Registrado: ${sancaoForm.tipo} para ${selectedEmpForSancao.nome}. Lembre-se de conversar antes de publicar.`
+        : `Sanção submetida à aprovação do Gerente/Diretor no Dashboard Administrativo.`
+
+      toast({
+        title: isDirectManager ? 'Sanção autorizada!' : 'Sanção submetida para aprovação!',
+        description: descNotif,
+      })
       setSancaoDialogOpen(false)
       loadData()
     } catch (err: any) {
@@ -3772,52 +3743,64 @@ export default function EmployeesModule() {
               </div>
               {selectedEmpForDetails?.sancoes && selectedEmpForDetails.sancoes.length > 0 ? (
                 <div className="space-y-2">
-                  {selectedEmpForDetails.sancoes.map((sanc, idx) => (
-                    <div
-                      key={sanc.id || idx}
-                      className="p-3 bg-rose-50/60 rounded-lg border border-rose-200 text-xs space-y-1 relative"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Badge className="bg-rose-700 text-white text-[11px] font-semibold">
-                            {sanc.tipo}
-                          </Badge>
-                          <span className="font-mono text-slate-600 text-[11px]">
-                            {formatDate(sanc.data)}
-                          </span>
+                  {selectedEmpForDetails.sancoes.map((sanc, idx) => {
+                    const isOwnColab = user && selectedEmpForDetails?.user === user.id
+                    // A sanção SÓ APARECE PARA O FUNCIONÁRIO após a publicação
+                    if (
+                      isOwnColab &&
+                      sanc.status_aprovacao !== 'publicada' &&
+                      sanc.status_aprovacao !== 'aplicada'
+                    ) {
+                      return null
+                    }
+
+                    return (
+                      <div
+                        key={sanc.id || idx}
+                        className="p-3 bg-rose-50/60 rounded-lg border border-rose-200 text-xs space-y-1 relative"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Badge className="bg-rose-700 text-white text-[11px] font-semibold">
+                              {sanc.tipo}
+                            </Badge>
+                            <span className="font-mono text-slate-600 text-[11px]">
+                              {formatDate(sanc.data)}
+                            </span>
+                          </div>
+                          {canEditEmployees && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                handlePromptDeleteSancao(
+                                  selectedEmpForDetails.id,
+                                  sanc.id,
+                                  sanc.tipo,
+                                  sanc.data,
+                                  selectedEmpForDetails.nome,
+                                )
+                              }
+                              className="h-7 px-2 text-[11px] text-rose-700 hover:text-rose-900 hover:bg-rose-100 font-medium"
+                              title="Excluir sanção disciplinar"
+                            >
+                              <Trash2 className="h-3 w-3 mr-1 text-rose-600" />
+                              Excluir
+                            </Button>
+                          )}
                         </div>
-                        {canEditEmployees && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() =>
-                              handlePromptDeleteSancao(
-                                selectedEmpForDetails.id,
-                                sanc.id,
-                                sanc.tipo,
-                                sanc.data,
-                                selectedEmpForDetails.nome,
-                              )
-                            }
-                            className="h-7 px-2 text-[11px] text-rose-700 hover:text-rose-900 hover:bg-rose-100 font-medium"
-                            title="Excluir sanção disciplinar"
-                          >
-                            <Trash2 className="h-3 w-3 mr-1 text-rose-600" />
-                            Excluir
-                          </Button>
+                        {sanc.duracao && (
+                          <div className="text-[11px] text-amber-900 font-semibold">
+                            Duração da Suspensão: {sanc.duracao}
+                          </div>
                         )}
+                        <p className="text-slate-700 text-[11px] pt-1">
+                          <strong>Motivo:</strong> {sanc.motivo}
+                        </p>
                       </div>
-                      {sanc.duracao && (
-                        <div className="text-[11px] text-amber-900 font-semibold">
-                          Duração da Suspensão: {sanc.duracao}
-                        </div>
-                      )}
-                      <p className="text-slate-700 text-[11px] pt-1">
-                        <strong>Motivo:</strong> {sanc.motivo}
-                      </p>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               ) : (
                 <p className="text-xs text-slate-400 italic bg-slate-50 p-2.5 rounded border border-slate-100">

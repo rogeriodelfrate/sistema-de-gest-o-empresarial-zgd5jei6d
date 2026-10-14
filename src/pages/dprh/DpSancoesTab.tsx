@@ -24,6 +24,8 @@ import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
 import { EmployeeModel, SancaoAdministrativa } from '@/types/erp'
 import { formatDate } from '@/lib/formatters'
+import { submitSancaoWorkflow } from '@/services/sanctionsWorkflowService'
+import { CheckCircle, Clock } from 'lucide-react'
 
 interface DpSancoesTabProps {
   employees: EmployeeModel[]
@@ -32,6 +34,7 @@ interface DpSancoesTabProps {
 }
 
 export function DpSancoesTab({ employees, canManage, onEmployeeUpdated }: DpSancoesTabProps) {
+  const { user, isAdmin, isGestor } = useAuth()
   const { toast } = useToast()
   const [search, setSearch] = useState('')
   const [selectedEmployee, setSelectedEmployee] = useState<EmployeeModel | null>(null)
@@ -67,33 +70,32 @@ export function DpSancoesTab({ employees, canManage, onEmployeeUpdated }: DpSanc
 
     setSaving(true)
     try {
-      const newSancao: SancaoAdministrativa = {
-        id: `sanc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      const isDirectManager = isAdmin || isGestor
+      await submitSancaoWorkflow({
+        employeeId: selectedEmployee.id,
         tipo,
         data,
         motivo: motivo.trim(),
-        dias_suspensao: tipo === 'Suspensão' ? Number(diasSuspensao) || 1 : undefined,
-      }
-
-      const currentList = selectedEmployee.sancoes ? [...selectedEmployee.sancoes] : []
-      currentList.unshift(newSancao)
-
-      await pb.collection('employees').update(selectedEmployee.id, {
-        sancoes: currentList,
+        diasSuspensao: tipo === 'Suspensão' ? Number(diasSuspensao) || 1 : undefined,
+        authorUserId: user?.id || 'admin',
+        authorName: user?.name || user?.email || 'Gestor',
+        isDirectManager,
       })
 
       toast({
-        title: 'Sanção disciplinar registrada',
-        description: `Medida aplicada e arquivada na ficha de ${selectedEmployee.nome}.`,
+        title: isDirectManager ? 'Sanção aprovada' : 'Sanção submetida à aprovação',
+        description: isDirectManager
+          ? `Medida autorizada para ${selectedEmployee.nome}. Lembre-se de conversar antes de publicar.`
+          : `A medida foi encaminhada para a aprovação gerencial no Dashboard Administrativo.`,
       })
 
       setShowAddModal(false)
       if (onEmployeeUpdated) onEmployeeUpdated()
-    } catch (err) {
+    } catch (err: any) {
       console.error('Erro ao registrar sanção:', err)
       toast({
         title: 'Erro ao gravar',
-        description: 'Não foi possível salvar a sanção disciplinar.',
+        description: err.message || 'Não foi possível salvar a sanção disciplinar.',
         variant: 'destructive',
       })
     } finally {
@@ -207,6 +209,36 @@ export function DpSancoesTab({ employees, canManage, onEmployeeUpdated }: DpSanc
                             <span className="text-[10px] text-slate-500 font-mono">
                               {formatDate(s.data)}
                             </span>
+                          </div>
+
+                          {/* Status do workflow de aprovação */}
+                          <div className="flex items-center gap-1.5 mt-1">
+                            {s.status_aprovacao === 'submetida' && (
+                              <span className="inline-flex items-center gap-1 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded font-medium">
+                                <Clock className="h-3 w-3" /> Aguardando aprovação gerencial
+                              </span>
+                            )}
+                            {s.status_aprovacao === 'aprovada' && (
+                              <span className="inline-flex items-center gap-1 text-[10px] bg-blue-100 text-blue-800 px-1.5 py-0.2 rounded font-medium">
+                                Autorizada — falar com colaborador
+                              </span>
+                            )}
+                            {s.status_aprovacao === 'reprovada' && (
+                              <span className="inline-flex items-center gap-1 text-[10px] bg-rose-100 text-rose-800 px-1.5 py-0.2 rounded font-medium">
+                                Reprovada pelo gerente
+                              </span>
+                            )}
+                            {s.status_aprovacao === 'publicada' && (
+                              <span className="inline-flex items-center gap-1 text-[10px] bg-indigo-100 text-indigo-800 px-1.5 py-0.2 rounded font-medium">
+                                Publicada — aguardando ciência
+                              </span>
+                            )}
+                            {s.status_aprovacao === 'aplicada' && (
+                              <span className="inline-flex items-center gap-1 text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-medium">
+                                <CheckCircle className="h-3 w-3 text-emerald-600" /> Ciência
+                                assinada
+                              </span>
+                            )}
                           </div>
 
                           <p className="text-slate-800 text-xs mt-1">{s.motivo}</p>

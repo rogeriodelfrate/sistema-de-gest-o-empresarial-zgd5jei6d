@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-14T09:33:22.092Z",
+  "generatedAt": "2026-10-14T11:29:36.657Z",
   "collections": [
     {
       "name": "users",
@@ -1199,6 +1199,13 @@
           "required": false,
           "system": false,
           "selectValues": ["percentual", "valor"]
+        },
+        {
+          "name": "modalidade_recorrente",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Locação", "Manutenção", "Monitoramento", "Portaria Remota", "Outra"]
         }
       ],
       "indexes": [
@@ -1360,6 +1367,13 @@
           "required": false,
           "system": false,
           "collectionRef": "users"
+        },
+        {
+          "name": "modalidade_recorrente",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Locação", "Manutenção", "Monitoramento", "Portaria Remota", "Outra"]
         }
       ],
       "indexes": [
@@ -3606,6 +3620,13 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "departamento",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "departments"
         }
       ],
       "indexes": [
@@ -4006,6 +4027,26 @@
         {
           "name": "situacao_provedor",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_conferencia",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pendente", "em_conferencia", "conferida", "com_divergencia"]
+        },
+        {
+          "name": "conferido_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "data_conferencia",
+          "type": "date",
           "required": false,
           "system": false
         }
@@ -7612,7 +7653,13 @@
             "estoque",
             "aviso_geral",
             "proposta_aprovada",
-            "proposta_recusada"
+            "proposta_recusada",
+            "sancao_pendente_aprovacao",
+            "sancao_aprovada",
+            "sancao_reprovada",
+            "sancao_publicada",
+            "frota_avaria",
+            "pedido_compra_aprovacao"
           ]
         },
         {
@@ -7980,6 +8027,349 @@
         "CREATE INDEX idx_partner_doc_empresa ON partner_documents (empresa)",
         "CREATE INDEX idx_partner_doc_colab ON partner_documents (colaborador)",
         "CREATE INDEX idx_partner_doc_validade ON partner_documents (data_validade)"
+      ]
+    },
+    {
+      "name": "departments",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "codigo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "responsavel",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "cor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE INDEX idx_departments_nome ON departments (nome)"]
+    },
+    {
+      "name": "sales_goals",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "ano",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "mes",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "consultor",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "meta_valor",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "meta_quantidade",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE INDEX idx_sales_goals_ano_mes ON sales_goals (ano, mes)"]
+    },
+    {
+      "name": "sales_commissions",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "consultor",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "percentual_padrao",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "percentual_servicos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "percentual_produtos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "percentual_recorrente",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE INDEX idx_sales_comm_consultor ON sales_commissions (consultor)"]
+    },
+    {
+      "name": "purchase_orders",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "numero",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "solicitante",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "fornecedor",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "suppliers"
+        },
+        {
+          "name": "fornecedor_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_total",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "Rascunho",
+            "Aguardando Aprovação",
+            "Aprovado",
+            "Aprovado com Ressalva",
+            "Reprovado",
+            "Recebido",
+            "Cancelado"
+          ]
+        },
+        {
+          "name": "itens_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "justificativa_solicitacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parecer_gestor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovado_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "data_aprovacao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "previsao_entrega",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ordem_servico",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "service_orders"
+        },
+        {
+          "name": "proposta",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "proposals"
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_po_numero ON purchase_orders (numero)",
+        "CREATE INDEX idx_po_status ON purchase_orders (status)",
+        "CREATE INDEX idx_po_solicitante ON purchase_orders (solicitante)"
       ]
     }
   ]

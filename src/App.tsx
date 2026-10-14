@@ -111,6 +111,30 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
+              <Route
+                path="/dashboard/comercial"
+                element={
+                  <ProtectedRoute requiredModule="dashboard" requiredAction="consultar">
+                    <Dashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/dashboard/operacional"
+                element={
+                  <ProtectedRoute requiredModule="dashboard" requiredAction="consultar">
+                    <Dashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/dashboard/administrativo"
+                element={
+                  <ProtectedRoute requiredModule="dashboard" requiredAction="consultar">
+                    <Dashboard />
+                  </ProtectedRoute>
+                }
+              />
               {/* Clientes */}
               <Route
                 path="/clientes"
