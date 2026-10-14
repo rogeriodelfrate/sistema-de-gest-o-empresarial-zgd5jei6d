@@ -40,6 +40,16 @@ export interface CreateUsageLogInput {
   rodizioOrigemCiencia?: string
   rodizioCienciaData?: string
   kmManualMotivo?: string
+  divergenciaDetectada?: boolean
+  divergenciaTipo?: 'local' | 'km' | 'local_e_km' | string
+  divergenciaKmAnterior?: number
+  divergenciaKmInformado?: number
+  divergenciaLocalAnterior?: string
+  divergenciaLocalInformado?: string
+  divergenciaDistanciaMetros?: number
+  divergenciaMotivoCodigo?: string
+  divergenciaMotivoOutro?: string
+  divergenciaRespondidaEm?: string
 }
 
 export interface CreateRefuelingInput {
@@ -95,6 +105,16 @@ export interface CombinedTimelineItem {
   km_rodado_segmento?: number
   custo_deslocamento?: number
   tipo_custo_deslocamento?: 'projeto' | 'operacional'
+  divergencia_detectada?: boolean
+  divergencia_tipo?: string
+  divergencia_km_anterior?: number
+  divergencia_km_informado?: number
+  divergencia_local_anterior?: string
+  divergencia_local_informado?: string
+  divergencia_distancia_metros?: number
+  divergencia_motivo_codigo?: string
+  divergencia_motivo_outro?: string
+  divergencia_respondida_em?: string
   rawRecord: VehicleUsageLogModel | VehicleRefuelingModel
 }
 
@@ -659,6 +679,36 @@ export async function createVehicleUsageLog(
   if (input.kmManualMotivo) {
     fd.append('km_manual_motivo', sanitizeText(input.kmManualMotivo) || '')
   }
+  if (input.divergenciaDetectada !== undefined) {
+    fd.append('divergencia_detectada', input.divergenciaDetectada ? 'true' : 'false')
+  }
+  if (input.divergenciaTipo) {
+    fd.append('divergencia_tipo', sanitizeText(input.divergenciaTipo) || '')
+  }
+  if (input.divergenciaKmAnterior !== undefined && input.divergenciaKmAnterior !== null) {
+    fd.append('divergencia_km_anterior', String(input.divergenciaKmAnterior))
+  }
+  if (input.divergenciaKmInformado !== undefined && input.divergenciaKmInformado !== null) {
+    fd.append('divergencia_km_informado', String(input.divergenciaKmInformado))
+  }
+  if (input.divergenciaLocalAnterior) {
+    fd.append('divergencia_local_anterior', sanitizeText(input.divergenciaLocalAnterior) || '')
+  }
+  if (input.divergenciaLocalInformado) {
+    fd.append('divergencia_local_informado', sanitizeText(input.divergenciaLocalInformado) || '')
+  }
+  if (input.divergenciaDistanciaMetros !== undefined && input.divergenciaDistanciaMetros !== null) {
+    fd.append('divergencia_distancia_metros', String(input.divergenciaDistanciaMetros))
+  }
+  if (input.divergenciaMotivoCodigo) {
+    fd.append('divergencia_motivo_codigo', sanitizeText(input.divergenciaMotivoCodigo) || '')
+  }
+  if (input.divergenciaMotivoOutro) {
+    fd.append('divergencia_motivo_outro', sanitizeText(input.divergenciaMotivoOutro) || '')
+  }
+  if (input.divergenciaRespondidaEm) {
+    fd.append('divergencia_respondida_em', new Date(input.divergenciaRespondidaEm).toISOString())
+  }
 
   // Segmento de deslocamento (km rodado desde o log imediatamente anterior deste veículo ou partida)
   let kmSegmento = 0
@@ -903,6 +953,16 @@ export async function listVehicleTimeline(options?: {
       km_rodado_segmento: u.km_rodado_segmento,
       custo_deslocamento: u.custo_deslocamento,
       tipo_custo_deslocamento: u.tipo_custo_deslocamento,
+      divergencia_detectada: u.divergencia_detectada,
+      divergencia_tipo: u.divergencia_tipo,
+      divergencia_km_anterior: u.divergencia_km_anterior,
+      divergencia_km_informado: u.divergencia_km_informado,
+      divergencia_local_anterior: u.divergencia_local_anterior,
+      divergencia_local_informado: u.divergencia_local_informado,
+      divergencia_distancia_metros: u.divergencia_distancia_metros,
+      divergencia_motivo_codigo: u.divergencia_motivo_codigo,
+      divergencia_motivo_outro: u.divergencia_motivo_outro,
+      divergencia_respondida_em: u.divergencia_respondida_em,
       rawRecord: u,
     })
   })

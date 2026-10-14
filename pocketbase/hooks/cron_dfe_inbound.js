@@ -1,0 +1,377 @@
+// pocketbase/hooks/cron_dfe_inbound.js
+// Rotina de busca automática de notas fiscais emitidas CONTRA a RD (notas recebidas / tomador / destinatário)
+// Execução diária via cron (madrugada: 03:00)
+// Consulta Focus NFe v2/nfes_recebidas e v2/nfsens_recebidas, deduplica por chave_acesso,
+// atualiza status de canceladas, realiza auto-manifestação se configurada e registra log da automação.
+
+cronAdd('dfe_inbound_daily_sync', '0 3 * * *', () => {
+  function encodeBase64(str) {
+    if (typeof btoa === 'function') return btoa(str)
+    if (typeof Buffer !== 'undefined') return Buffer.from(str).toString('base64')
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+    let output = ''
+    let chr1, chr2, chr3, enc1, enc2, enc3, enc4
+    let i = 0
+    const input = String(str)
+    while (i < input.length) {
+      chr1 = input.charCodeAt(i++)
+      chr2 = input.charCodeAt(i++)
+      chr3 = input.charCodeAt(i++)
+      enc1 = chr1 >> 2
+      enc2 = ((chr1 & 3) << 4) | (chr2 >> 4)
+      enc3 = isNaN(chr2) ? 64 : ((chr2 & 15) << 2) | (chr3 >> 6)
+      enc4 = isNaN(chr2) || isNaN(chr3) ? 64 : chr3 & 63
+      output += chars.charAt(enc1) + chars.charAt(enc2) + chars.charAt(enc3) + chars.charAt(enc4)
+    }
+    return output
+  }
+
+  function formatCpfCnpjStr(v) {
+    const clean = String(v || '').replace(/\D/g, '')
+    if (clean.length === 14) {
+      return (
+        clean.slice(0, 2) +
+        '.' +
+        clean.slice(2, 5) +
+        '.' +
+        clean.slice(5, 8) +
+        '/' +
+        clean.slice(8, 12) +
+        '-' +
+        clean.slice(12, 14)
+      )
+    } else if (clean.length === 11) {
+      return (
+        clean.slice(0, 3) +
+        '.' +
+        clean.slice(3, 6) +
+        '.' +
+        clean.slice(6, 9) +
+        '-' +
+        clean.slice(9, 11)
+      )
+    }
+    return clean || 'Não informado'
+  }
+
+  const startTime = new Date()
+  console.log('[cron_dfe_inbound] Iniciando busca automática de notas recebidas contra a RD...')
+
+  try {
+    let fs = null
+    try {
+      fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+    } catch (fsErr) {
+      console.warn('[cron_dfe_inbound] Configurações fiscais não encontradas:', fsErr)
+      return
+    }
+
+    let cs = null
+    try {
+      cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
+    } catch (_) {}
+
+    const provedor = fs.getString('provedor')
+    if (provedor !== 'focus_nfe') {
+      console.log(
+        '[cron_dfe_inbound] Provedor fiscal não é Focus NFe (' +
+          (provedor || 'nenhum') +
+          '). Execução cancelada.',
+      )
+      return
+    }
+
+    const ambiente = (fs.getString('ambiente') || 'homologacao').toLowerCase()
+    const isProducao = ambiente === 'producao'
+    const token = isProducao
+      ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
+      : (fs.getString('token_homologacao_focus') || '').trim()
+
+    if (!token) {
+      console.warn('[cron_dfe_inbound] Token Focus NFe não configurado para ambiente ' + ambiente)
+      return
+    }
+
+    let rawCnpj = (fs.getString('empresa_cnpj') || '').replace(/\D/g, '')
+    if (!rawCnpj && cs) {
+      rawCnpj = (cs.getString('cnpj') || '').replace(/\D/g, '')
+    }
+
+    if (!rawCnpj) {
+      console.warn('[cron_dfe_inbound] CNPJ da empresa não informado.')
+      return
+    }
+
+    const baseUrl = isProducao
+      ? 'https://api.focusnfe.com.br'
+      : 'https://homologacao.focusnfe.com.br'
+    const authHeader = 'Basic ' + encodeBase64(token + ':')
+    const autoManifestar = fs.getBool('auto_manifestacao_nfe')
+    const inboundCol = $app.findCollectionByNameOrId('inbound_invoices')
+
+    let nfeFound = 0
+    let nfseFound = 0
+    let novasImportadas = 0
+    let atualizadas = 0
+    let manifestadas = 0
+    let xmlsBaixados = 0
+    const erros = []
+
+    // 1. Busca NF-e (produtos/mercadorias) emitidas contra a empresa
+    let nfesRecebidas = []
+    try {
+      const urlNfe = baseUrl + '/v2/nfes_recebidas?cnpj=' + encodeURIComponent(rawCnpj)
+      const resNfe = $http.send({
+        url: urlNfe,
+        method: 'GET',
+        headers: {
+          Authorization: authHeader,
+          Accept: 'application/json',
+          'User-Agent': 'RD-Gestao-ERP/1.0 (Inbound Invoices Daily Cron)',
+        },
+        timeout: 30,
+      })
+
+      if (resNfe.statusCode === 200) {
+        try {
+          nfesRecebidas = JSON.parse(resNfe.raw)
+        } catch (_) {
+          nfesRecebidas = resNfe.json || []
+        }
+        if (!Array.isArray(nfesRecebidas)) nfesRecebidas = []
+        nfeFound = nfesRecebidas.length
+      } else if (resNfe.statusCode !== 404) {
+        erros.push('Focus NFe retornou status HTTP ' + resNfe.statusCode + ' ao consultar NF-e.')
+      }
+    } catch (netErrNfe) {
+      erros.push('Erro de rede na consulta Focus NF-e: ' + String(netErrNfe))
+    }
+
+    for (let i = 0; i < nfesRecebidas.length; i++) {
+      const n = nfesRecebidas[i]
+      const chave = (n.chave_nfe || '').replace(/\D/g, '').trim()
+      if (!chave) continue
+
+      const emitCnpj = formatCpfCnpjStr(n.documento_emitente)
+      const emitNome = (n.nome_emitente || 'Fornecedor').trim()
+      const valTotal = parseFloat(n.valor_total || '0')
+      const situacaoProvedor = (n.situacao || 'autorizada').toLowerCase()
+      const manifestacaoStatus = (n.manifestacao_destinatario || 'nulo').toLowerCase()
+      const dataEmissaoRaw = n.data_emissao ? String(n.data_emissao).slice(0, 10) : ''
+      const dataCanc = n.data_cancelamento ? String(n.data_cancelamento) : ''
+      const justCanc = n.justificativa_cancelamento ? String(n.justificativa_cancelamento) : ''
+
+      let numNota = ''
+      let serieNota = '1'
+      if (chave.length === 44) {
+        serieNota = String(parseInt(chave.substring(22, 25), 10) || 1)
+        numNota = String(parseInt(chave.substring(25, 34), 10) || '')
+      }
+
+      let existingRec = null
+      try {
+        existingRec = $app.findFirstRecordByData('inbound_invoices', 'chave_acesso', chave)
+      } catch (_) {
+        existingRec = null
+      }
+
+      if (existingRec) {
+        let chg = false
+        if (situacaoProvedor === 'cancelada' && existingRec.getString('status') !== 'Cancelada') {
+          existingRec.set('status', 'Cancelada')
+          existingRec.set('situacao_provedor', 'cancelada')
+          if (dataCanc) existingRec.set('data_cancelamento_provedor', dataCanc)
+          if (justCanc) {
+            const obsAtual = existingRec.getString('observacoes') || ''
+            existingRec.set(
+              'observacoes',
+              (obsAtual ? obsAtual + ' | ' : '') + 'Nota cancelada pelo emitente: ' + justCanc,
+            )
+          }
+          chg = true
+        }
+        if (chg) {
+          try {
+            $app.save(existingRec)
+            atualizadas++
+          } catch (updateErr) {
+            erros.push('Erro ao atualizar nota existente ' + chave + ': ' + String(updateErr))
+          }
+        }
+      } else {
+        const newRec = new Record(inboundCol)
+        newRec.set('chave_acesso', chave)
+        newRec.set('numero_nota', numNota || chave.slice(-8))
+        newRec.set('serie', serieNota)
+        newRec.set('emitente_nome', emitNome)
+        newRec.set('emitente_cnpj', emitCnpj)
+        newRec.set('destinatario_cnpj', rawCnpj)
+        if (dataEmissaoRaw) newRec.set('data_emissao', dataEmissaoRaw)
+        newRec.set('data_entrada', startTime.toISOString().slice(0, 10))
+        newRec.set('valor_total', valTotal)
+        newRec.set('valor_produtos', valTotal)
+        newRec.set('status', situacaoProvedor === 'cancelada' ? 'Cancelada' : 'Importada')
+        newRec.set('origem', 'DF-e Automático Contra Empresa')
+        newRec.set('tipo_documento', 'nfe')
+        newRec.set('situacao_provedor', situacaoProvedor)
+        newRec.set('url_danfe', '/backend/v1/fiscal/dfe/pdf/' + encodeURIComponent(chave))
+        newRec.set('status_automacao', 'Importada automaticamente pela rotina diária')
+
+        if (
+          autoManifestar &&
+          situacaoProvedor !== 'cancelada' &&
+          (!manifestacaoStatus || manifestacaoStatus === 'nulo')
+        ) {
+          try {
+            const manUrl =
+              baseUrl + '/v2/nfes_recebidas/' + encodeURIComponent(chave) + '/manifesto'
+            const manRes = $http.send({
+              url: manUrl,
+              method: 'POST',
+              headers: {
+                Authorization: authHeader,
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'User-Agent': 'RD-Gestao-ERP/1.0 (Auto-Manifesto Daily Cron)',
+              },
+              body: JSON.stringify({ tipo: 'ciencia' }),
+              timeout: 15,
+            })
+
+            if (manRes.statusCode === 200) {
+              newRec.set('manifestacao_tipo', 'ciencia')
+              newRec.set('manifestacao_status', 'Manifestada automaticamente (Ciência)')
+              newRec.set('manifestacao_data', new Date().toISOString())
+              manifestadas++
+            }
+          } catch (_) {}
+        }
+
+        try {
+          const xmlUrl = baseUrl + '/v2/nfes_recebidas/' + encodeURIComponent(chave) + '.xml'
+          const xmlRes = $http.send({
+            url: xmlUrl,
+            method: 'GET',
+            headers: {
+              Authorization: authHeader,
+              Accept: 'application/xml, text/xml',
+              'User-Agent': 'RD-Gestao-ERP/1.0 (Daily XML Fetch)',
+            },
+            timeout: 15,
+          })
+          if (xmlRes.statusCode === 200 && xmlRes.raw) {
+            newRec.set('xml_raw', String(xmlRes.raw).slice(0, 500000))
+            xmlsBaixados++
+          }
+        } catch (_) {}
+
+        try {
+          $app.save(newRec)
+          novasImportadas++
+        } catch (insertErr) {
+          erros.push('Erro ao salvar nova nota ' + chave + ': ' + String(insertErr))
+        }
+      }
+    }
+
+    // 2. Busca NFS-e (serviços tomados)
+    let nfsesRecebidas = []
+    try {
+      const urlNfse = baseUrl + '/v2/nfsens_recebidas?cnpj=' + encodeURIComponent(rawCnpj)
+      const resNfse = $http.send({
+        url: urlNfse,
+        method: 'GET',
+        headers: {
+          Authorization: authHeader,
+          Accept: 'application/json',
+          'User-Agent': 'RD-Gestao-ERP/1.0 (Inbound NFSe Daily Cron)',
+        },
+        timeout: 30,
+      })
+
+      if (resNfse.statusCode === 200) {
+        try {
+          nfsesRecebidas = JSON.parse(resNfse.raw)
+        } catch (_) {
+          nfsesRecebidas = resNfse.json || []
+        }
+        if (!Array.isArray(nfsesRecebidas)) nfsesRecebidas = []
+        nfseFound = nfsesRecebidas.length
+      }
+    } catch (_) {}
+
+    for (let j = 0; j < nfsesRecebidas.length; j++) {
+      const s = nfsesRecebidas[j]
+      const chaveNfse = (s.chave_nfse || '').replace(/\D/g, '').trim()
+      if (!chaveNfse) continue
+
+      let existingNfse = null
+      try {
+        existingNfse = $app.findFirstRecordByData('inbound_invoices', 'chave_acesso', chaveNfse)
+      } catch (_) {
+        existingNfse = null
+      }
+
+      if (!existingNfse) {
+        const newNfse = new Record(inboundCol)
+        newNfse.set('chave_acesso', chaveNfse)
+        newNfse.set('numero_nota', chaveNfse.slice(-8))
+        newNfse.set('serie', '1')
+        newNfse.set('emitente_nome', (s.nome_prestador || 'Prestador').trim())
+        newNfse.set('emitente_cnpj', formatCpfCnpjStr(s.documento_prestador))
+        newNfse.set('destinatario_cnpj', rawCnpj)
+        if (s.data_emissao) newNfse.set('data_emissao', String(s.data_emissao).slice(0, 10))
+        newNfse.set('data_entrada', startTime.toISOString().slice(0, 10))
+        newNfse.set('valor_total', parseFloat(s.valor_total || '0'))
+        newNfse.set('valor_produtos', parseFloat(s.valor_total || '0'))
+        newNfse.set(
+          'status',
+          (s.situacao || '').toLowerCase() === 'cancelado' ? 'Cancelada' : 'Importada',
+        )
+        newNfse.set('origem', 'DF-e Automático Contra Empresa')
+        newNfse.set('tipo_documento', 'nfse')
+        newNfse.set('situacao_provedor', s.situacao || 'autorizado')
+        newNfse.set('url_danfe', '/backend/v1/fiscal/dfe/pdf/' + encodeURIComponent(chaveNfse))
+        newNfse.set('status_automacao', 'NFS-e tomada importada automaticamente via cron')
+
+        try {
+          $app.save(newNfse)
+          novasImportadas++
+        } catch (_) {}
+      }
+    }
+
+    const duracaoMs = new Date().getTime() - startTime.getTime()
+    const summaryMsg =
+      `Rotina diária DF-e concluída em ${duracaoMs}ms: ` +
+      `${nfeFound} NF-e e ${nfseFound} NFS-e localizadas. ` +
+      `${novasImportadas} nova(s) importada(s), ${atualizadas} atualizada(s), ` +
+      `${manifestadas} manifestada(s), ${erros.length} erro(s).`
+
+    console.log('[cron_dfe_inbound] ' + summaryMsg)
+
+    const rep = {
+      executed_at: startTime.toISOString(),
+      duracao_ms: duracaoMs,
+      origem: 'cron_diario',
+      provedor: 'focus_nfe',
+      ambiente: ambiente,
+      cnpj_consultado: rawCnpj,
+      nfe_encontradas: nfeFound,
+      nfse_encontradas: nfseFound,
+      novas_importadas: novasImportadas,
+      atualizadas: atualizadas,
+      manifestadas: manifestadas,
+      xmls_baixados: xmlsBaixados,
+      erros: erros,
+      resumo: summaryMsg,
+    }
+
+    try {
+      fs.set('ultimos_resultados_automacao_json', JSON.stringify(rep))
+      $app.save(fs)
+    } catch (_) {}
+  } catch (err) {
+    console.error('[cron_dfe_inbound] Erro global na execução:', err)
+  }
+})

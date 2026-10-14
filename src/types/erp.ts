@@ -255,6 +255,13 @@ export interface VehicleAvariaPonto {
 // -------------------------------------------------------------
 // LOG DE USO DE VEÍCULO (DIÁRIO DE BORDO)
 // -------------------------------------------------------------
+export type VehicleDivergenciaMotivoCodigo =
+  | 'USO POR OUTRA EQUIPE'
+  | 'USO PARTICULAR'
+  | 'REMOÇÃO POR GUINCHO'
+  | 'ERRO DE APONTAMENTO'
+  | 'OUTRO - INDICAR:'
+
 export interface VehicleUsageLogModel extends RecordModel {
   veiculo: string
   usuario: string
@@ -287,6 +294,16 @@ export interface VehicleUsageLogModel extends RecordModel {
   rodizio_ciencia_data?: string
   ciencia_rodizio?: boolean
   km_manual_motivo?: string
+  divergencia_detectada?: boolean
+  divergencia_tipo?: 'local' | 'km' | 'local_e_km' | string
+  divergencia_km_anterior?: number
+  divergencia_km_informado?: number
+  divergencia_local_anterior?: string
+  divergencia_local_informado?: string
+  divergencia_distancia_metros?: number
+  divergencia_motivo_codigo?: VehicleDivergenciaMotivoCodigo
+  divergencia_motivo_outro?: string
+  divergencia_respondida_em?: string
   expand?: {
     veiculo?: VehicleModel
     usuario?: { id: string; name?: string; email: string; avatar?: string }

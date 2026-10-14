@@ -38,6 +38,7 @@ import {
   VehicleAvariaTipo,
   VehicleAvariaPonto,
   ServiceOrderModel,
+  VehicleDivergenciaMotivoCodigo,
 } from '@/types/erp'
 import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
 import { FleetNavigationActions } from '@/components/fleet/FleetNavigationActions'
@@ -109,6 +110,26 @@ export default function VehicleUsageLogDialog({
   const [distanceToLastStop, setDistanceToLastStop] = useState<number | null>(null)
   const [lastStopRecord, setLastStopRecord] = useState<any>(null)
   const [checkingLastStop, setCheckingLastStop] = useState<boolean>(false)
+
+  // Estados PARTE 1: Modal de Justificativa de Divergência de Local / KM
+  const [divergenciaModalOpen, setDivergenciaModalOpen] = useState<boolean>(false)
+  const [divergenciaInfo, setDivergenciaInfo] = useState<{
+    temDivergenciaLocal: boolean
+    temDivergenciaKm: boolean
+    tipo: 'local' | 'km' | 'local_e_km'
+    kmAnterior: number
+    kmInformado: number
+    localAnterior: string
+    localInformado: string
+    distanciaMetros: number | null
+  } | null>(null)
+  const [divergenciaMotivoCodigo, setDivergenciaMotivoCodigo] =
+    useState<VehicleDivergenciaMotivoCodigo>('USO POR OUTRA EQUIPE')
+  const [divergenciaMotivoOutro, setDivergenciaMotivoOutro] = useState<string>('')
+  const [divergenciaConfirmadaPayload, setDivergenciaConfirmadaPayload] = useState<{
+    codigo: VehicleDivergenciaMotivoCodigo
+    outro?: string
+  } | null>(null)
 
   // Estados para item b: Rodízio SP
   const [rodizioResult, setRodizioResult] = useState<RodizioCheckResult | null>(null)
@@ -226,6 +247,11 @@ export default function VehicleUsageLogDialog({
       setDistanceToLastStop(null)
       setLastStopRecord(null)
       setRodizioResult(null)
+      setDivergenciaModalOpen(false)
+      setDivergenciaInfo(null)
+      setDivergenciaMotivoCodigo('USO POR OUTRA EQUIPE')
+      setDivergenciaMotivoOutro('')
+      setDivergenciaConfirmadaPayload(null)
       setCienciaRodizio(false)
       setDestinoRodizioResult(null)
       setDestinoRodizioFonte(null)
@@ -481,6 +507,118 @@ export default function VehicleUsageLogDialog({
     setFotosAvarias((prev) => prev.filter((_, idx) => idx !== index))
   }
 
+  // Executa o salvamento efetivo do log (chamado diretamente ou após confirmação da divergência)
+  const executeSaveLog = async (divergenciaConfirmation?: {
+    codigo: VehicleDivergenciaMotivoCodigo
+    outro?: string
+  }) => {
+    const kmNumber = Number(km)
+    const selectedVeh = vehicles.find((v) => v.id === veiculoId)
+
+    // Resolução do Destino (se selecionou endereço conhecido ou texto livre)
+    let finalDestinoNome = ''
+    let destinoTipo = ''
+    let destinoId = ''
+
+    if (selectedLocationKey && selectedLocationKey !== 'outro') {
+      const matchedLoc = knownLocations.find((l) => l.id === selectedLocationKey)
+      if (matchedLoc) {
+        finalDestinoNome = matchedLoc.label || matchedLoc.nome || 'Local Conhecido'
+        destinoTipo = matchedLoc.tipo || 'outro'
+        destinoId = matchedLoc.id
+      }
+    } else {
+      finalDestinoNome = destinoTextoLivre.trim() || destino.trim()
+      destinoTipo = 'outro'
+    }
+
+    const selectedOsObj = vinculadaOs
+      ? serviceOrders.find((so) => so.id === selectedOsId)
+      : undefined
+
+    let descricoesFinal = observacoesAvarias.trim()
+    if (houveAvaria && tipoAvaria === 'externa' && !descricoesFinal && avariasPontos.length > 0) {
+      descricoesFinal = avariasPontos
+        .map(
+          (p, idx) => `#${idx + 1} (${p.zona || 'Local'}): ${p.descricao || 'Marcado no diagrama'}`,
+        )
+        .join('; ')
+    }
+
+    setSaving(true)
+    try {
+      let finalGeo = geoResult
+      if (!finalGeo && !isCapturingGps) {
+        try {
+          finalGeo = await captureCurrentCoordinates()
+        } catch {
+          finalGeo = { withoutGeo: true }
+        }
+      }
+
+      const divData = divergenciaConfirmation ? divergenciaInfo : null
+
+      await createVehicleUsageLog({
+        veiculoId,
+        usuarioId: userId,
+        tipoRegistro,
+        km: kmNumber,
+        destino: finalDestinoNome || undefined,
+        houveAvaria,
+        tipoAvaria: houveAvaria ? tipoAvaria : undefined,
+        avariasPontos: houveAvaria && tipoAvaria === 'externa' ? avariasPontos : [],
+        observacoesAvarias: descricoesFinal || undefined,
+        fotosAvariasDataUrls: fotosAvarias,
+        latitude: finalGeo?.latitude,
+        longitude: finalGeo?.longitude,
+        localizacaoPrecisao: finalGeo?.accuracy,
+        semGeolocalizacao: finalGeo?.withoutGeo ?? true,
+        localizacaoTexto: finalGeo?.addressText,
+        destinoConhecidoTipo: destinoTipo,
+        destinoConhecidoId: destinoId,
+        destinoTexto: destinoTextoLivre.trim() || undefined,
+        osVinculadaId: vinculadaOs ? selectedOsId || undefined : undefined,
+        osNumero: selectedOsObj?.numero || undefined,
+        dentroRodizio: rodizioResult?.isInsideArea ?? false,
+        cienciaRodizio: cienciaRodizio,
+        kmManualMotivo: isKmManualRequired ? kmManualMotivo : undefined,
+        destinoDentroRodizio: destinoRodizioResult?.isInsideArea ?? false,
+        rodizioOrigemCiencia: destinoCienciaRodizio
+          ? destinoManualDentroRodizio
+            ? 'destino_manual'
+            : 'destino'
+          : undefined,
+        rodizioCienciaData: destinoCienciaRodizio ? new Date().toISOString() : undefined,
+        // PARTE 1: Auditoria de divergência ao iniciar trajeto
+        divergenciaDetectada: Boolean(divergenciaConfirmation && divData),
+        divergenciaTipo: divData?.tipo,
+        divergenciaKmAnterior: divData?.kmAnterior,
+        divergenciaKmInformado: divData?.kmInformado,
+        divergenciaLocalAnterior: divData?.localAnterior,
+        divergenciaLocalInformado: divData?.localInformado,
+        divergenciaDistanciaMetros: divData?.distanciaMetros ?? undefined,
+        divergenciaMotivoCodigo: divergenciaConfirmation?.codigo,
+        divergenciaMotivoOutro: divergenciaConfirmation?.outro,
+        divergenciaRespondidaEm: divergenciaConfirmation ? new Date().toISOString() : undefined,
+      })
+
+      toast({
+        title: `${tipoRegistro} registrado!`,
+        description: `Km registrado: ${kmNumber} km. Diário de bordo atualizado.`,
+      })
+      onSuccess()
+      onClose()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao registrar trajeto',
+        description: err?.message || 'Falha ao salvar no banco de dados.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
@@ -629,76 +767,118 @@ export default function VehicleUsageLogDialog({
       }
     }
 
-    // Se houve avaria externa com pontos e o campo de observações está vazio, monta resumo automático das descrições dos pontos
-    let descricoesFinal = observacoesAvarias.trim()
-    if (houveAvaria && tipoAvaria === 'externa' && !descricoesFinal && avariasPontos.length > 0) {
-      descricoesFinal = avariasPontos
-        .map(
-          (p, idx) => `#${idx + 1} (${p.zona || 'Local'}): ${p.descricao || 'Marcado no diagrama'}`,
-        )
-        .join('; ')
-    }
+    // PARTE 1: VERIFICAÇÃO DE DIVERGÊNCIA DE LOCAL OU KM AO INICIAR TRAJETO
+    // Exceção estrita: Veículos com categoria_propriedade === 'Particular' são TOTALMENTE isentos desta regra
+    const currentVehicleObj = vehicles.find((v) => v.id === veiculoId)
+    const isVeiculoParticular = currentVehicleObj?.categoria_propriedade === 'Particular'
 
-    setSaving(true)
-    try {
-      // Se por ventura o GPS ainda estiver capturando ou não tiver concluído, tenta uma rápida verificação
-      let finalGeo = geoResult
-      if (!finalGeo && !isCapturingGps) {
+    if (tipoRegistro === 'Início de Trajeto' && !isVeiculoParticular) {
+      // 1. Obtém o último registro de parada deste veículo
+      let stopRec = lastStopRecord
+      if (!stopRec) {
         try {
-          finalGeo = await captureCurrentCoordinates()
-        } catch {
-          finalGeo = { withoutGeo: true }
+          stopRec = await getLastVehicleStopLog(veiculoId)
+          setLastStopRecord(stopRec)
+        } catch (_) {
+          stopRec = null
         }
       }
 
-      await createVehicleUsageLog({
-        veiculoId,
-        usuarioId: userId,
-        tipoRegistro,
-        km: kmNumber,
-        destino: finalDestinoNome || undefined,
-        houveAvaria,
-        tipoAvaria: houveAvaria ? tipoAvaria : undefined,
-        avariasPontos: houveAvaria && tipoAvaria === 'externa' ? avariasPontos : [],
-        observacoesAvarias: descricoesFinal || undefined,
-        fotosAvariasDataUrls: fotosAvarias,
-        latitude: finalGeo?.latitude,
-        longitude: finalGeo?.longitude,
-        localizacaoPrecisao: finalGeo?.accuracy,
-        semGeolocalizacao: finalGeo?.withoutGeo ?? true,
-        localizacaoTexto: finalGeo?.addressText,
-        destinoConhecidoTipo: destinoTipo,
-        destinoConhecidoId: destinoId,
-        destinoTexto: destinoTextoLivre.trim() || undefined,
-        osVinculadaId: vinculadaOs ? selectedOsId || undefined : undefined,
-        osNumero: selectedOsObj?.numero || undefined,
-        dentroRodizio: rodizioResult?.isInsideArea ?? false,
-        cienciaRodizio: cienciaRodizio,
-        kmManualMotivo: isKmManualRequired ? kmManualMotivo : undefined,
-        destinoDentroRodizio: destinoRodizioResult?.isInsideArea ?? false,
-        rodizioOrigemCiencia: destinoCienciaRodizio
-          ? destinoManualDentroRodizio
-            ? 'destino_manual'
-            : 'destino'
-          : undefined,
-        rodizioCienciaData: destinoCienciaRodizio ? new Date().toISOString() : undefined,
-      })
+      if (stopRec) {
+        const kmAnterior = Number(stopRec.km || lastKm || 0)
+        const kmAtualInformado = kmNumber
+        // Divergência de KM: km digitado maior que o km do último registro de parada
+        const temDivergenciaKm = kmAtualInformado > kmAnterior
 
+        // Divergência de Local:
+        // Se ambos têm coordenadas GPS e a distância for superior a 150m
+        let temDivergenciaLocal = false
+        let distMetros: number | null = null
+        let localAnteriorTexto =
+          stopRec.localizacao_texto ||
+          stopRec.destino ||
+          stopRec.destino_texto ||
+          'Última Parada Registrada'
+        let localAtualTexto =
+          geoResult?.addressText ||
+          (geoResult?.latitude && geoResult?.longitude
+            ? `Coord: ${geoResult.latitude.toFixed(4)}, ${geoResult.longitude.toFixed(4)}`
+            : 'Localização atual capturada')
+
+        if (
+          typeof stopRec.latitude === 'number' &&
+          typeof stopRec.longitude === 'number' &&
+          typeof geoResult?.latitude === 'number' &&
+          typeof geoResult?.longitude === 'number'
+        ) {
+          distMetros = calculateHaversineDistance(
+            geoResult.latitude,
+            geoResult.longitude,
+            stopRec.latitude,
+            stopRec.longitude,
+          )
+          if (distMetros > 150) {
+            temDivergenciaLocal = true
+          }
+        } else if (geoResult?.withoutGeo && stopRec.latitude) {
+          // Sem GPS atual quando a parada anterior tinha GPS
+          temDivergenciaLocal = true
+          localAtualTexto = 'Sem sinal de GPS capturado'
+        }
+
+        if (temDivergenciaLocal || temDivergenciaKm) {
+          const tipoDiv: 'local' | 'km' | 'local_e_km' =
+            temDivergenciaLocal && temDivergenciaKm
+              ? 'local_e_km'
+              : temDivergenciaLocal
+                ? 'local'
+                : 'km'
+
+          const info = {
+            temDivergenciaLocal,
+            temDivergenciaKm,
+            tipo: tipoDiv,
+            kmAnterior,
+            kmInformado: kmAtualInformado,
+            localAnterior: localAnteriorTexto,
+            localInformado: localAtualTexto,
+            distanciaMetros: distMetros ? Math.round(distMetros) : null,
+          }
+
+          setDivergenciaInfo(info)
+
+          // Se ainda não houve confirmação pelo modal de justificativa, abre o modal e interrompe
+          if (!divergenciaConfirmadaPayload) {
+            setDivergenciaModalOpen(true)
+            return
+          }
+        }
+      }
+    }
+
+    await executeSaveLog(divergenciaConfirmadaPayload || undefined)
+  }
+
+  const handleConfirmDivergencia = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (divergenciaMotivoCodigo === 'OUTRO - INDICAR:' && !divergenciaMotivoOutro.trim()) {
       toast({
-        title: `${tipoRegistro} registrado!`,
-        description: `Km registrado: ${kmNumber} km. Diário de bordo atualizado.`,
-      })
-      onSuccess()
-      onClose()
-    } catch (err: any) {
-      toast({
-        title: 'Erro ao registrar trajeto',
-        description: err?.message || 'Falha ao salvar no banco de dados.',
+        title: 'Motivo obrigatório',
+        description: 'Digite o motivo da divergência para prosseguir.',
         variant: 'destructive',
       })
-    } finally {
-      setSaving(false)
+      return
     }
+
+    const payload = {
+      codigo: divergenciaMotivoCodigo,
+      outro:
+        divergenciaMotivoCodigo === 'OUTRO - INDICAR:' ? divergenciaMotivoOutro.trim() : undefined,
+    }
+
+    setDivergenciaConfirmadaPayload(payload)
+    setDivergenciaModalOpen(false)
+    executeSaveLog(payload)
   }
 
   const selectedVehicleObj =
@@ -1680,6 +1860,198 @@ export default function VehicleUsageLogDialog({
                   </>
                 ) : (
                   `Confirmar ${tipoRegistro}`
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* PARTE 1: Modal de Justificativa de Divergência de Local / KM ao Iniciar Trajeto */}
+      <Dialog
+        open={divergenciaModalOpen}
+        onOpenChange={(val) => {
+          if (!saving && !val) {
+            setDivergenciaModalOpen(false)
+          }
+        }}
+      >
+        <DialogContent className="max-w-md p-0 overflow-hidden rounded-2xl max-h-[92vh] flex flex-col z-[60]">
+          <div className="bg-gradient-to-r from-amber-600 via-amber-700 to-orange-800 text-white p-4 shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-white/20 backdrop-blur-xs text-white">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-bold text-white">
+                  Divergência de Local / Km Detectada
+                </DialogTitle>
+                <p className="text-xs text-amber-100 mt-0.5">
+                  Confirmação obrigatória antes de iniciar o trajeto
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleConfirmDivergencia}
+            className="p-4 space-y-4 overflow-y-auto flex-1"
+          >
+            {/* Informações detalhadas da divergência comparando Última Parada vs Atual */}
+            <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 space-y-2 text-xs">
+              <div className="font-semibold text-amber-950 flex items-center justify-between">
+                <span>Divergência apurada:</span>
+                <Badge className="bg-amber-600 text-white border-0 text-[10px]">
+                  {divergenciaInfo?.tipo === 'local_e_km'
+                    ? 'Local e Km Divergentes'
+                    : divergenciaInfo?.tipo === 'local'
+                      ? 'Local Divergente'
+                      : 'Km Divergente'}
+                </Badge>
+              </div>
+
+              {/* Comparativo de KM */}
+              {divergenciaInfo?.temDivergenciaKm && (
+                <div className="p-2 bg-white rounded-lg border border-amber-200 space-y-1">
+                  <div className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                    <Gauge className="h-3.5 w-3.5 text-blue-900" />
+                    Quilometragem (Odômetro):
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div>
+                      <span className="text-slate-500 block">Última Parada:</span>
+                      <strong className="text-slate-900 font-mono">
+                        {divergenciaInfo.kmAnterior.toLocaleString('pt-BR')} km
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Informado Agora:</span>
+                      <strong className="text-amber-800 font-mono font-black">
+                        {divergenciaInfo.kmInformado.toLocaleString('pt-BR')} km
+                      </strong>
+                      <span className="text-[10px] text-amber-700 ml-1">
+                        (+
+                        {(divergenciaInfo.kmInformado - divergenciaInfo.kmAnterior).toLocaleString(
+                          'pt-BR',
+                        )}{' '}
+                        km)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Comparativo de Local */}
+              {divergenciaInfo?.temDivergenciaLocal && (
+                <div className="p-2 bg-white rounded-lg border border-amber-200 space-y-1">
+                  <div className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                    <Navigation className="h-3.5 w-3.5 text-amber-700" />
+                    Localização Geográfica:
+                  </div>
+                  <div className="space-y-1 text-[11px]">
+                    <div>
+                      <span className="text-slate-500 block">Local da Última Parada:</span>
+                      <span className="text-slate-900 font-medium">
+                        {divergenciaInfo.localAnterior || 'Não informado'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Local Informado / Atual:</span>
+                      <span className="text-amber-900 font-medium">
+                        {divergenciaInfo.localInformado || 'Local atual'}
+                      </span>
+                      {divergenciaInfo.distanciaMetros && (
+                        <span className="text-[10px] text-amber-700 font-semibold ml-1">
+                          (~{formatDistance(divergenciaInfo.distanciaMetros)} de distância da última
+                          parada)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Caixa de seleção com as opções estritas solicitadas pelo usuário */}
+            <div className="space-y-2">
+              <Label className="text-xs font-bold text-slate-900 block">
+                Selecione o Motivo da Divergência *
+              </Label>
+              <Select
+                value={divergenciaMotivoCodigo}
+                onValueChange={(val) =>
+                  setDivergenciaMotivoCodigo(val as VehicleDivergenciaMotivoCodigo)
+                }
+              >
+                <SelectTrigger className="h-11 text-xs font-semibold bg-white border-slate-300">
+                  <SelectValue placeholder="Selecione o motivo..." />
+                </SelectTrigger>
+                <SelectContent className="z-[70]">
+                  <SelectItem value="USO POR OUTRA EQUIPE" className="text-xs font-medium">
+                    USO POR OUTRA EQUIPE
+                  </SelectItem>
+                  <SelectItem value="USO PARTICULAR" className="text-xs font-medium">
+                    USO PARTICULAR
+                  </SelectItem>
+                  <SelectItem value="REMOÇÃO POR GUINCHO" className="text-xs font-medium">
+                    REMOÇÃO POR GUINCHO
+                  </SelectItem>
+                  <SelectItem value="ERRO DE APONTAMENTO" className="text-xs font-medium">
+                    ERRO DE APONTAMENTO
+                  </SelectItem>
+                  <SelectItem value="OUTRO - INDICAR:" className="text-xs font-medium">
+                    OUTRO - INDICAR:
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Campo de texto livre obrigatório quando 'OUTRO - INDICAR:' for escolhido */}
+            {divergenciaMotivoCodigo === 'OUTRO - INDICAR:' && (
+              <div className="space-y-1.5 animate-in fade-in">
+                <Label className="text-xs font-semibold text-slate-800">
+                  Descreva o Motivo da Divergência *
+                </Label>
+                <Textarea
+                  rows={3}
+                  value={divergenciaMotivoOutro}
+                  onChange={(e) => setDivergenciaMotivoOutro(e.target.value)}
+                  placeholder="Descreva detalhadamente o que causou a diferença de local ou km..."
+                  className="text-xs"
+                  required
+                />
+              </div>
+            )}
+
+            <p className="text-[11px] text-slate-500 italic leading-snug">
+              Este motivo e a divergência detectada ficarão registrados no histórico do veículo para
+              auditoria dos gestores.
+            </p>
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() => setDivergenciaModalOpen(false)}
+                className="text-xs h-10 flex-1 sm:flex-none"
+              >
+                Voltar e Corrigir
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  saving ||
+                  (divergenciaMotivoCodigo === 'OUTRO - INDICAR:' && !divergenciaMotivoOutro.trim())
+                }
+                className="bg-amber-700 hover:bg-amber-800 text-white text-xs h-10 font-bold flex-1 sm:flex-none"
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Registrando...
+                  </>
+                ) : (
+                  'Confirmar e Iniciar Trajeto'
                 )}
               </Button>
             </DialogFooter>

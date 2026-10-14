@@ -39,7 +39,11 @@ import {
 import { VehicleModel, VehicleAvariaPonto } from '@/types/erp'
 import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
 import { formatCurrency, formatDateTime } from '@/lib/formatters'
-import { KnownLocation, fetchAllKnownLocations } from '@/services/geolocationService'
+import {
+  KnownLocation,
+  fetchAllKnownLocations,
+  formatDistance,
+} from '@/services/geolocationService'
 import LocationChip from '@/components/common/LocationChip'
 import { useToast } from '@/hooks/use-toast'
 import { sortByNome } from '@/lib/sortUtils'
@@ -129,6 +133,8 @@ export default function VehicleTimelineView({
       if (item.source !== 'usage' || !item.houve_avaria) return false
     } else if (filterType === 'abastecimentos') {
       if (item.source !== 'refueling') return false
+    } else if (filterType === 'divergencias') {
+      if (!item.divergencia_detectada) return false
     }
     return true
   })
@@ -137,6 +143,7 @@ export default function VehicleTimelineView({
   const totalTrajetos = timeline.filter((i) => i.source === 'usage').length
   const totalAvarias = timeline.filter((i) => i.source === 'usage' && i.houve_avaria).length
   const totalAbastecimentos = timeline.filter((i) => i.source === 'refueling').length
+  const totalDivergencias = timeline.filter((i) => i.divergencia_detectada).length
 
   // Lista de veículos ordenada com segurança e resiliência
   const sortedVehicles = React.useMemo(
@@ -242,6 +249,19 @@ export default function VehicleTimelineView({
             >
               <Fuel className="h-3 w-3" /> Abastecimentos ({totalAbastecimentos})
             </button>
+            {totalDivergencias > 0 && (
+              <button
+                type="button"
+                onClick={() => setFilterType('divergencias')}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1 ${
+                  filterType === 'divergencias'
+                    ? 'bg-rose-700 text-white shadow-xs'
+                    : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+                }`}
+              >
+                <AlertTriangle className="h-3 w-3" /> Divergências ({totalDivergencias})
+              </button>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -354,7 +374,7 @@ export default function VehicleTimelineView({
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-1.5 text-slate-700">
                         <User className="h-3.5 w-3.5 text-slate-400" />
-                        <span>Funcionário:</span>
+                        <span>Técnico / Responsável:</span>
                         <strong className="text-slate-900">{item.usuarioNome}</strong>
                       </div>
 
@@ -398,6 +418,102 @@ export default function VehicleTimelineView({
                                           : 'Residência'}
                                   </Badge>
                                 )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* PARTE 1: Auditoria de Divergência de Local / KM registrada na saída */}
+                        {item.divergencia_detectada && (
+                          <div className="bg-amber-50 border border-amber-300 rounded-lg p-2.5 space-y-2 mt-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                                <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+                                <span>Divergência Registrada no Início do Trajeto</span>
+                              </div>
+                              <Badge className="bg-amber-700 text-white border-0 text-[10px]">
+                                {item.divergencia_tipo === 'local_e_km'
+                                  ? 'Local e Km Divergentes'
+                                  : item.divergencia_tipo === 'local'
+                                    ? 'Local Divergente'
+                                    : 'Km Divergente'}
+                              </Badge>
+                            </div>
+
+                            {/* Detalhe da divergência */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-800">
+                              {(item.divergencia_km_anterior !== undefined ||
+                                item.divergencia_km_informado !== undefined) && (
+                                <div className="bg-white/80 p-2 rounded border border-amber-200">
+                                  <span className="font-semibold text-slate-600 block">
+                                    Quilometragem Comparada:
+                                  </span>
+                                  <span>
+                                    Última Parada:{' '}
+                                    <strong className="font-mono">
+                                      {item.divergencia_km_anterior?.toLocaleString('pt-BR') || '-'}{' '}
+                                      km
+                                    </strong>
+                                  </span>
+                                  <br />
+                                  <span>
+                                    Informado na Partida:{' '}
+                                    <strong className="font-mono text-amber-900">
+                                      {item.divergencia_km_informado?.toLocaleString('pt-BR') ||
+                                        '-'}{' '}
+                                      km
+                                    </strong>
+                                  </span>
+                                </div>
+                              )}
+
+                              {(item.divergencia_local_anterior ||
+                                item.divergencia_local_informado) && (
+                                <div className="bg-white/80 p-2 rounded border border-amber-200">
+                                  <span className="font-semibold text-slate-600 block">
+                                    Local Comparado:
+                                  </span>
+                                  <span className="truncate block">
+                                    Última Parada: {item.divergencia_local_anterior || '-'}
+                                  </span>
+                                  <span className="text-amber-900 font-medium truncate block">
+                                    Local Atual: {item.divergencia_local_informado || '-'}
+                                  </span>
+                                  {item.divergencia_distancia_metros ? (
+                                    <span className="text-[10px] text-amber-700 font-bold block">
+                                      Distância calculada: ~
+                                      {formatDistance(item.divergencia_distancia_metros)}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Motivo apontado pelo técnico */}
+                            <div className="bg-white p-2 rounded border border-amber-300 text-xs space-y-1">
+                              <div className="flex items-center justify-between text-[11px] flex-wrap gap-1">
+                                <span className="font-bold text-slate-800">
+                                  Motivo Declarado pelo Técnico:
+                                </span>
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] bg-amber-100 text-amber-900 border-amber-300 font-bold"
+                                >
+                                  {item.divergencia_motivo_codigo || 'NÃO ESPECIFICADO'}
+                                </Badge>
+                              </div>
+                              {item.divergencia_motivo_outro && (
+                                <p className="text-slate-800 italic bg-amber-50/50 p-1.5 rounded text-[11px] border border-amber-100">
+                                  "{item.divergencia_motivo_outro}"
+                                </p>
+                              )}
+                              <div className="text-[10px] text-slate-500 flex items-center justify-between pt-1 border-t border-slate-100">
+                                <span>
+                                  Respondido por: <strong>{item.usuarioNome}</strong>
+                                </span>
+                                {item.divergencia_respondida_em && (
+                                  <span>em {formatDateTime(item.divergencia_respondida_em)}</span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         )}

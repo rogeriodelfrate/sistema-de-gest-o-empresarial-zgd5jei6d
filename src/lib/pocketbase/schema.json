@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-13T23:34:45.288Z",
+  "generatedAt": "2026-10-14T09:24:42.397Z",
   "collections": [
     {
       "name": "users",
@@ -3983,6 +3983,31 @@
           "type": "json",
           "required": false,
           "system": false
+        },
+        {
+          "name": "tipo_documento",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["nfe", "nfse", "cte"]
+        },
+        {
+          "name": "url_danfe",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_cancelamento_provedor",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "situacao_provedor",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -6767,6 +6792,73 @@
         },
         {
           "name": "rodizio_ciencia_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "divergencia_detectada",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "divergencia_tipo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "divergencia_km_anterior",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "divergencia_km_informado",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "divergencia_local_anterior",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "divergencia_local_informado",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "divergencia_distancia_metros",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "divergencia_motivo_codigo",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "USO POR OUTRA EQUIPE",
+            "USO PARTICULAR",
+            "REMOÇÃO POR GUINCHO",
+            "ERRO DE APONTAMENTO",
+            "OUTRO - INDICAR:"
+          ]
+        },
+        {
+          "name": "divergencia_motivo_outro",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "divergencia_respondida_em",
           "type": "date",
           "required": false,
           "system": false
