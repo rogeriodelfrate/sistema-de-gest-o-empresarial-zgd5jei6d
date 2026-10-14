@@ -892,21 +892,25 @@ export default function InvoicesList() {
                         </>
                       )}
 
-                      {inv.status === 'Rascunho' && hasPermission('financeiro', 'editar') && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleEmitInvoice(inv)}
-                          disabled={emittingId === inv.id}
-                          className="h-7 text-xs border-teal-300 text-teal-800 hover:bg-teal-50"
-                        >
-                          {emittingId === inv.id ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            'Emitir NF'
-                          )}
-                        </Button>
-                      )}
+                      {(inv.status === 'Rascunho' ||
+                        (inv.status === 'Emitida' &&
+                          (!inv.provedor || inv.provedor === 'manual') &&
+                          !inv.numero_provedor)) &&
+                        hasPermission('financeiro', 'editar') && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleEmitInvoice(inv)}
+                            disabled={emittingId === inv.id}
+                            className="h-7 text-xs border-teal-300 text-teal-800 hover:bg-teal-50"
+                          >
+                            {emittingId === inv.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              'Emitir NF'
+                            )}
+                          </Button>
+                        )}
                       {inv.status !== 'Paga' &&
                         inv.status !== 'Cancelada' &&
                         hasPermission('financeiro', 'alterar_status') && (
@@ -1428,17 +1432,21 @@ export default function InvoicesList() {
             <Button variant="outline" onClick={() => setSplitModalOpen(false)}>
               Fechar
             </Button>
-            {invoiceForSplit && invoiceForSplit.status === 'Rascunho' && (
-              <Button
-                className="bg-purple-700 hover:bg-purple-800 text-white font-semibold"
-                onClick={() => {
-                  setSplitModalOpen(false)
-                  handleEmitInvoice(invoiceForSplit)
-                }}
-              >
-                Emitir Dividida Agora (2 Notas)
-              </Button>
-            )}
+            {invoiceForSplit &&
+              (invoiceForSplit.status === 'Rascunho' ||
+                (invoiceForSplit.status === 'Emitida' &&
+                  (!invoiceForSplit.provedor || invoiceForSplit.provedor === 'manual') &&
+                  !invoiceForSplit.numero_provedor)) && (
+                <Button
+                  className="bg-purple-700 hover:bg-purple-800 text-white font-semibold"
+                  onClick={() => {
+                    setSplitModalOpen(false)
+                    handleEmitInvoice(invoiceForSplit)
+                  }}
+                >
+                  Emitir Dividida Agora (2 Notas)
+                </Button>
+              )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

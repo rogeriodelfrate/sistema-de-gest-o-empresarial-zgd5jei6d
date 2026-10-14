@@ -75,7 +75,8 @@ export default function FiscalModule() {
           filter: 'singleton_key = "only"',
         }),
         pb.collection('invoices').getFullList<InvoiceModel>({
-          filter: 'status = "Rascunho"',
+          filter:
+            'status = "Rascunho" || (status = "Emitida" && (provedor = "" || provedor = "manual") && (numero_provedor = "" || numero_provedor = null))',
           sort: '-created',
           expand: 'cliente',
         }),
@@ -789,14 +790,15 @@ export default function FiscalModule() {
         <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
           <div>
             <CardTitle className="text-sm font-semibold text-slate-900">
-              Faturas em Rascunho (Aguardando Emissão)
+              Faturas Pendentes de Emissão Fiscal
             </CardTitle>
             <CardDescription className="text-xs text-slate-500">
-              Documentos que podem ser transmitidos imediatamente para o provedor fiscal.
+              Documentos (Rascunho ou Emitidas sem registro fiscal) prontos para transmissão ao
+              provedor.
             </CardDescription>
           </div>
           <span className="text-xs font-semibold text-slate-600">
-            {draftInvoices.length} rascunhos
+            {draftInvoices.length} pendente(s)
           </span>
         </CardHeader>
         <CardContent className="p-0">
@@ -855,7 +857,7 @@ export default function FiscalModule() {
                 {!loading && draftInvoices.length === 0 && (
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-slate-400">
-                      Nenhuma fatura em rascunho pendente de transmissão.
+                      Nenhuma fatura pendente de transmissão fiscal.
                     </td>
                   </tr>
                 )}

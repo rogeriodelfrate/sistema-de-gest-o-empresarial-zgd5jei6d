@@ -732,14 +732,15 @@ routerAdd(
         } catch (_) {}
         if (!Array.isArray(existingHistory)) existingHistory = []
 
+        const statusAnterior = invoice.getString('status') || 'Rascunho'
         existingHistory.unshift({
           data: new Date().toISOString(),
           usuario: e.auth ? e.auth.id : 'sistema',
           usuario_nome: e.auth
             ? e.auth.getString('name') || e.auth.getString('email')
             : 'Emissão Fiscal',
-          status_anterior: invoice.getString('status') || 'Rascunho',
-          novo_status: 'Rascunho',
+          status_anterior: statusAnterior,
+          novo_status: statusAnterior,
           motivo: `Tentativa de emissão recusada pela SEFAZ/Focus (${ambiente}): ${rejeicaoMsg}`,
         })
 
@@ -748,7 +749,7 @@ routerAdd(
 
         return e.json(400, {
           ok: false,
-          error: `Focus NFe retornou status "${statusProvedor}": ${rejeicaoMsg}. A fatura permaneceu como Rascunho.`,
+          error: `Focus NFe retornou status "${statusProvedor}": ${rejeicaoMsg}. A fatura manteve status "${statusAnterior}".`,
           status_provedor: statusProvedor,
           detalhes: respData,
         })
