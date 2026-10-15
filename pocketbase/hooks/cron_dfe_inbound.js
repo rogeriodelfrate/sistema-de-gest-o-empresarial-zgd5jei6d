@@ -57,6 +57,14 @@ cronAdd('dfe_inbound_daily_sync', '0 3 * * *', () => {
   const startTime = new Date()
   console.log('[cron_dfe_inbound] Iniciando busca automática de notas recebidas contra a RD...')
 
+  function getSaoPauloYmd(dateObj) {
+    const spDate = new Date((dateObj || new Date()).getTime() - 3 * 60 * 60 * 1000)
+    const y = spDate.getUTCFullYear()
+    const m = String(spDate.getUTCMonth() + 1).padStart(2, '0')
+    const d = String(spDate.getUTCDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
+  }
+
   try {
     let fs = null
     try {
@@ -118,34 +126,100 @@ cronAdd('dfe_inbound_daily_sync', '0 3 * * *', () => {
     const erros = []
 
     // 1. Busca NF-e (produtos/mercadorias) emitidas contra a empresa
-    let nfesRecebidas = []
-    try {
-      const urlNfe = baseUrl + '/v2/nfes_recebidas?cnpj=' + encodeURIComponent(rawCnpj)
-      const resNfe = $http.send({
-        url: urlNfe,
-        method: 'GET',
-        headers: {
-          Authorization: authHeader,
-          Accept: 'application/json',
-          'User-Agent': 'RD-Gestao-ERP/1.0 (Inbound Invoices Daily Cron)',
-        },
-        timeout: 30,
-      })
+    // Janela de datas no fuso horário de São Paulo (UTC-3) para garantir que notas emitidas
+    // na tarde/noite do dia anterior (mesmo no fuso local) sejam sempre capturadas.
+    // Consultamos também paginação se houver muitas notas.
+    const hojeSp = getSaoPauloYmd(startTime)
+    const dataInicioSp = getSaoPauloYmd(new Date(startTime.getTime() - 15 * 24 * 60 * 60 * 1000))
 
-      if (resNfe.statusCode === 200) {
+    let nfesRecebidas = []
+    const seenChaves = {}
+
+    // Tentativa com paginação e parâmetros de janela de data e consulta ampla
+    const urlCandidatesNfe = [
+      baseUrl +
+        '/v2/nfes_recebidas?cnpj=' +
+        encodeURIComponent(rawCnpj) +
+        '&data_inicio=' +
+        encodeURIComponent(dataInicioSp) +
+        '&data_fim=' +
+        encodeURIComponent(hojeSp),
+      baseUrl + '/v2/nfes_recebidas?cnpj=' + encodeURIComponent(rawCnpj),
+    ]
+
+    for (let cIdx = 0; cIdx < urlCandidatesNfe.length; cIdx++) {
+      const targetUrlCandidate = urlCandidatesNfe[cIdx]
+      let offset = 0
+      const limit = 50
+      let keepPaging = true
+
+      while (keepPaging && offset <= 200) {
+        const paginatedUrl =
+          targetUrlCandidate +
+          (targetUrlCandidate.indexOf('?') >= 0 ? '&' : '?') +
+          'offset=' +
+          offset +
+          '&limite=' +
+          limit
         try {
-          nfesRecebidas = JSON.parse(resNfe.raw)
-        } catch (_) {
-          nfesRecebidas = resNfe.json || []
+          const resNfe = $http.send({
+            url: paginatedUrl,
+            method: 'GET',
+            headers: {
+              Authorization: authHeader,
+              Accept: 'application/json',
+              'User-Agent': 'RD-Gestao-ERP/1.0 (Inbound Invoices Daily Cron)',
+            },
+            timeout: 30,
+          })
+
+          if (resNfe.statusCode === 200) {
+            let pageItems = []
+            try {
+              pageItems = JSON.parse(resNfe.raw)
+            } catch (_) {
+              pageItems = resNfe.json || []
+            }
+            if (Array.isArray(pageItems) && pageItems.length > 0) {
+              for (let pi = 0; pi < pageItems.length; pi++) {
+                const itemChave = (pageItems[pi].chave_nfe || '').replace(/\D/g, '').trim()
+                if (itemChave && !seenChaves[itemChave]) {
+                  seenChaves[itemChave] = true
+                  nfesRecebidas.push(pageItems[pi])
+                }
+              }
+              if (pageItems.length < limit) {
+                keepPaging = false
+              } else {
+                offset += limit
+              }
+            } else {
+              keepPaging = false
+            }
+          } else if (resNfe.statusCode === 404) {
+            keepPaging = false
+          } else {
+            erros.push(
+              'Focus NFe retornou status HTTP ' +
+                resNfe.statusCode +
+                ' ao consultar NF-e (offset ' +
+                offset +
+                ').',
+            )
+            keepPaging = false
+          }
+        } catch (netErrNfe) {
+          erros.push('Erro de rede na consulta Focus NF-e: ' + String(netErrNfe))
+          keepPaging = false
         }
-        if (!Array.isArray(nfesRecebidas)) nfesRecebidas = []
-        nfeFound = nfesRecebidas.length
-      } else if (resNfe.statusCode !== 404) {
-        erros.push('Focus NFe retornou status HTTP ' + resNfe.statusCode + ' ao consultar NF-e.')
       }
-    } catch (netErrNfe) {
-      erros.push('Erro de rede na consulta Focus NF-e: ' + String(netErrNfe))
+
+      // Se já achou notas no primeiro padrão com data, não precisa repetir sem filtro
+      if (nfesRecebidas.length > 0) {
+        break
+      }
     }
+    nfeFound = nfesRecebidas.length
 
     for (let i = 0; i < nfesRecebidas.length; i++) {
       const n = nfesRecebidas[i]
@@ -207,7 +281,7 @@ cronAdd('dfe_inbound_daily_sync', '0 3 * * *', () => {
         newRec.set('emitente_cnpj', emitCnpj)
         newRec.set('destinatario_cnpj', rawCnpj)
         if (dataEmissaoRaw) newRec.set('data_emissao', dataEmissaoRaw)
-        newRec.set('data_entrada', startTime.toISOString().slice(0, 10))
+        newRec.set('data_entrada', hojeSp)
         newRec.set('valor_total', valTotal)
         newRec.set('valor_produtos', valTotal)
         newRec.set('status', situacaoProvedor === 'cancelada' ? 'Cancelada' : 'Importada')
@@ -220,7 +294,9 @@ cronAdd('dfe_inbound_daily_sync', '0 3 * * *', () => {
         if (
           autoManifestar &&
           situacaoProvedor !== 'cancelada' &&
-          (!manifestacaoStatus || manifestacaoStatus === 'nulo')
+          (!manifestacaoStatus ||
+            manifestacaoStatus === 'nulo' ||
+            manifestacaoStatus === 'sem_manifestacao')
         ) {
           try {
             const manUrl =
@@ -238,13 +314,41 @@ cronAdd('dfe_inbound_daily_sync', '0 3 * * *', () => {
               timeout: 15,
             })
 
-            if (manRes.statusCode === 200) {
+            let manJson = null
+            try {
+              manJson = JSON.parse(manRes.raw)
+            } catch (_) {
+              manJson = manRes.json || {}
+            }
+
+            const isManOk =
+              manRes.statusCode === 200 ||
+              manRes.statusCode === 201 ||
+              manRes.statusCode === 202 ||
+              (manJson &&
+                (manJson.status === 'evento_registrado' ||
+                  manJson.status_sefaz === '135' ||
+                  manJson.status_sefaz === '136'))
+
+            if (isManOk) {
               newRec.set('manifestacao_tipo', 'ciencia')
               newRec.set('manifestacao_status', 'Manifestada automaticamente (Ciência)')
               newRec.set('manifestacao_data', new Date().toISOString())
+              if (manJson && manJson.protocolo) {
+                newRec.set('manifestacao_protocolo', String(manJson.protocolo))
+              }
               manifestadas++
+            } else {
+              const manErroMsg =
+                (manJson && (manJson.mensagem || manJson.error || manJson.mensagem_sefaz)) ||
+                'HTTP ' + manRes.statusCode
+              newRec.set('manifestacao_status', 'Falha na auto-manifestação: ' + manErroMsg)
+              erros.push('Falha na auto-manifestação da nota ' + chave + ': ' + manErroMsg)
             }
-          } catch (_) {}
+          } catch (manEx) {
+            newRec.set('manifestacao_status', 'Erro ao auto-manifestar: ' + String(manEx))
+            erros.push('Exceção na auto-manifestação da nota ' + chave + ': ' + String(manEx))
+          }
         }
 
         try {
@@ -321,7 +425,7 @@ cronAdd('dfe_inbound_daily_sync', '0 3 * * *', () => {
         newNfse.set('emitente_cnpj', formatCpfCnpjStr(s.documento_prestador))
         newNfse.set('destinatario_cnpj', rawCnpj)
         if (s.data_emissao) newNfse.set('data_emissao', String(s.data_emissao).slice(0, 10))
-        newNfse.set('data_entrada', startTime.toISOString().slice(0, 10))
+        newNfse.set('data_entrada', hojeSp)
         newNfse.set('valor_total', parseFloat(s.valor_total || '0'))
         newNfse.set('valor_produtos', parseFloat(s.valor_total || '0'))
         newNfse.set(
