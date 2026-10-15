@@ -24,6 +24,7 @@ import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { Building2, Loader2, Calendar, DollarSign, UserCheck, FileText, Wrench } from 'lucide-react'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
+import { ClientAddressSelector } from '@/components/customers/ClientAddressSelector'
 
 interface ProjectFormDialogProps {
   open: boolean
@@ -46,6 +47,7 @@ export function ProjectFormDialog({
   const [codigo, setCodigo] = useState('')
   const [descricao, setDescricao] = useState('')
   const [cliente, setCliente] = useState('')
+  const [enderecoExecucao, setEnderecoExecucao] = useState('')
   const [status, setStatus] = useState<ProjectStatus>('planejamento')
   const [dataInicioPrevista, setDataInicioPrevista] = useState('')
   const [dataFimPrevista, setDataFimPrevista] = useState('')
@@ -96,6 +98,7 @@ export function ProjectFormDialog({
       setCodigo(projectToEdit.codigo || '')
       setDescricao(projectToEdit.descricao || '')
       setCliente(projectToEdit.cliente || '')
+      setEnderecoExecucao((projectToEdit as any).endereco_execucao || '')
       setStatus(projectToEdit.status || 'planejamento')
       setDataInicioPrevista(
         projectToEdit.data_inicio_prevista ? projectToEdit.data_inicio_prevista.slice(0, 10) : '',
@@ -118,6 +121,7 @@ export function ProjectFormDialog({
       setCodigo('')
       setDescricao('')
       setCliente('')
+      setEnderecoExecucao('')
       setStatus('planejamento')
       setDataInicioPrevista(new Date().toISOString().slice(0, 10))
       setDataFimPrevista('')
@@ -138,7 +142,10 @@ export function ProjectFormDialog({
     if (!selectedId) return
     const matched = proposals.find((p) => p.id === selectedId)
     if (matched) {
-      if (!cliente && matched.cliente) setCliente(matched.cliente)
+      if (!cliente && matched.cliente) {
+        setCliente(matched.cliente)
+        if (matched.endereco_execucao) setEnderecoExecucao(matched.endereco_execucao)
+      }
       if (valorContratado === '' && matched.valor) setValorContratado(matched.valor)
       if (!nome && matched.descricao) setNome(matched.descricao)
     }
@@ -150,7 +157,11 @@ export function ProjectFormDialog({
     if (!selectedId) return
     const matched = serviceOrders.find((os) => os.id === selectedId)
     if (matched) {
-      if (!cliente && matched.cliente) setCliente(matched.cliente)
+      if (!cliente && matched.cliente) {
+        setCliente(matched.cliente)
+        if ((matched as any).endereco_execucao)
+          setEnderecoExecucao((matched as any).endereco_execucao)
+      }
       if (!nome && matched.descricao) setNome(matched.descricao)
     }
   }
@@ -173,6 +184,7 @@ export function ProjectFormDialog({
         codigo: codigo.trim() || undefined,
         descricao: descricao.trim(),
         cliente: cliente || undefined,
+        endereco_execucao: enderecoExecucao || undefined,
         status,
         data_inicio_prevista: dataInicioPrevista || undefined,
         data_fim_prevista: dataFimPrevista || undefined,
@@ -258,9 +270,22 @@ export function ProjectFormDialog({
               <CustomerCombobox
                 customers={customers}
                 value={cliente}
-                onChange={setCliente}
+                onChange={(val) => {
+                  setCliente(val)
+                  setEnderecoExecucao('')
+                }}
                 placeholder="Selecione o Cliente (opcional)..."
                 clearLabel="Nenhum cliente"
+              />
+            </div>
+
+            {/* SELETOR DE UNIDADE / ENDEREÇO DA OBRA */}
+            <div className="sm:col-span-2">
+              <ClientAddressSelector
+                clienteId={cliente}
+                value={enderecoExecucao}
+                onChange={(addressId) => setEnderecoExecucao(addressId)}
+                helperText="Quando o cliente tem mais de uma unidade/obra, selecione aqui para constar no documento impresso."
               />
             </div>
 

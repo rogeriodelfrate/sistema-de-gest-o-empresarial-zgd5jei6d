@@ -41,6 +41,7 @@ import {
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
+import { ClientAddressSelector } from '@/components/customers/ClientAddressSelector'
 
 interface FormItem {
   id?: string
@@ -84,6 +85,7 @@ export default function QuoteForm() {
 
   // Header State
   const [clienteId, setClienteId] = useState('')
+  const [enderecoExecucao, setEnderecoExecucao] = useState('')
   const [numero, setNumero] = useState('')
   const [ambienteGeral, setAmbienteGeral] = useState('')
   const [dataEmissao, setDataEmissao] = useState(new Date().toISOString().slice(0, 10))
@@ -138,6 +140,7 @@ export default function QuoteForm() {
         const q = await pb.collection('quotes').getOne(id, { expand: 'cliente' })
         setNumero(q.numero)
         setClienteId(q.cliente)
+        setEnderecoExecucao((q as any).endereco_execucao || '')
         setAmbienteGeral(q.ambiente || '')
         setDataEmissao(q.data_emissao ? q.data_emissao.slice(0, 10) : '')
         setValidade(q.validade ? q.validade.slice(0, 10) : '')
@@ -427,6 +430,7 @@ export default function QuoteForm() {
       const quoteData = {
         numero,
         cliente: clienteId,
+        endereco_execucao: enderecoExecucao || null,
         ambiente: ambienteGeral || (environments[0] ? environments[0].nome : 'Ambiente'),
         data_emissao: dataEmissao,
         validade,
@@ -551,7 +555,10 @@ export default function QuoteForm() {
                 <CustomerCombobox
                   customers={customers}
                   value={clienteId}
-                  onChange={(val) => setClienteId(val)}
+                  onChange={(val) => {
+                    setClienteId(val)
+                    setEnderecoExecucao('')
+                  }}
                   placeholder="Selecione o cliente (busque por nome fantasia, razão ou CNPJ)..."
                   required
                 />
@@ -563,6 +570,16 @@ export default function QuoteForm() {
                     {selectedCustomer.email ? `| ${selectedCustomer.email}` : ''}
                   </span>
                 )}
+              </div>
+
+              {/* SELETOR DE UNIDADE/ENDEREÇO DO CLIENTE */}
+              <div className="sm:col-span-3">
+                <ClientAddressSelector
+                  clienteId={clienteId}
+                  value={enderecoExecucao}
+                  onChange={(addressId) => setEnderecoExecucao(addressId)}
+                  helperText="Quando o cliente tem mais de uma unidade/obra, selecione aqui para constar no documento impresso."
+                />
               </div>
 
               <div className="space-y-1.5">

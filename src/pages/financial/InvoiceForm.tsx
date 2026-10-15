@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/select'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
+import { ClientAddressSelector } from '@/components/customers/ClientAddressSelector'
 import { useToast } from '@/hooks/use-toast'
 import {
   ArrowLeft,
@@ -98,6 +99,7 @@ export default function InvoiceForm() {
 
   const [numero, setNumero] = useState('')
   const [cliente, setCliente] = useState('')
+  const [enderecoExecucao, setEnderecoExecucao] = useState('')
   const [tipo, setTipo] = useState<'servico' | 'produto'>('servico')
   const [dataEmissao, setDataEmissao] = useState(new Date().toISOString().slice(0, 10))
   const [dataVencimento, setDataVencimento] = useState(
@@ -176,6 +178,7 @@ export default function InvoiceForm() {
           setCurrentInvoiceData(rec)
           setNumero(rec.numero)
           setCliente(rec.cliente || '')
+          setEnderecoExecucao((rec as any).endereco_execucao || '')
           setTipo(rec.tipo || 'servico')
           setDataEmissao(rec.data_emissao ? rec.data_emissao.slice(0, 10) : '')
           setDataVencimento(rec.data_vencimento ? rec.data_vencimento.slice(0, 10) : '')
@@ -286,6 +289,7 @@ export default function InvoiceForm() {
       })
       if (prop.cliente) {
         setCliente(prop.cliente)
+        setEnderecoExecucao(prop.endereco_execucao || '')
       }
       if (prop.orcamento_origem) {
         setLinkOrcamento(prop.orcamento_origem)
@@ -400,6 +404,7 @@ export default function InvoiceForm() {
       })
       if (osRec.cliente) {
         setCliente(osRec.cliente)
+        setEnderecoExecucao((osRec as any).endereco_execucao || '')
       }
 
       const prods = currentProducts || products
@@ -752,6 +757,7 @@ export default function InvoiceForm() {
       const payload: any = {
         numero: numero.trim(),
         cliente: sanitizeRelation(cliente),
+        endereco_execucao: enderecoExecucao || null,
         tipo,
         data_emissao: sanitizeDate(dataEmissao),
         data_vencimento: sanitizeDate(dataVencimento),
@@ -1193,10 +1199,23 @@ export default function InvoiceForm() {
               <CustomerCombobox
                 customers={customers}
                 value={cliente}
-                onChange={(val) => setCliente(val)}
+                onChange={(val) => {
+                  setCliente(val)
+                  setEnderecoExecucao('')
+                }}
                 placeholder="Selecione o cliente (busque por nome fantasia, razão ou CNPJ)..."
                 disabled={origemTipo !== 'avulsa'}
                 required
+              />
+            </div>
+
+            {/* SELETOR DE UNIDADE/ENDEREÇO DO CLIENTE */}
+            <div className="md:col-span-3">
+              <ClientAddressSelector
+                clienteId={cliente}
+                value={enderecoExecucao}
+                onChange={(addressId) => setEnderecoExecucao(addressId)}
+                helperText="Quando o cliente tem mais de uma unidade/obra, selecione aqui para constar no documento impresso."
               />
             </div>
 

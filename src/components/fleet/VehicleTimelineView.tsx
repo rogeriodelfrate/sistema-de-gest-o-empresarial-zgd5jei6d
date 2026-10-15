@@ -407,15 +407,22 @@ export default function VehicleTimelineView({
                                 item.destino_conhecido_tipo !== 'outro' && (
                                   <Badge
                                     variant="outline"
-                                    className="ml-1.5 text-[10px] py-0 px-1 bg-amber-50 text-amber-800 border-amber-300"
+                                    className={`ml-1.5 text-[10px] py-0 px-1.5 ${
+                                      item.destino_conhecido_id?.startsWith('cliente_unidade_') ||
+                                      item.destino?.includes('—')
+                                        ? 'bg-teal-100 text-teal-800 border-teal-300 font-semibold'
+                                        : 'bg-amber-50 text-amber-800 border-amber-300'
+                                    }`}
                                   >
                                     {item.destino_conhecido_tipo === 'empresa'
                                       ? 'Sede'
-                                      : item.destino_conhecido_tipo === 'cliente'
-                                        ? 'Cliente / Obra'
-                                        : item.destino_conhecido_tipo === 'fornecedor'
-                                          ? 'Fornecedor'
-                                          : 'Residência'}
+                                      : item.destino_conhecido_id?.startsWith('cliente_unidade_')
+                                        ? 'Unidade'
+                                        : item.destino_conhecido_tipo === 'cliente'
+                                          ? 'Cliente'
+                                          : item.destino_conhecido_tipo === 'fornecedor'
+                                            ? 'Fornecedor'
+                                            : 'Residência'}
                                   </Badge>
                                 )}
                             </div>

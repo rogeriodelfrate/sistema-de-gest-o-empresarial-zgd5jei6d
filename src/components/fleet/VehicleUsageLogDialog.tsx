@@ -1226,12 +1226,49 @@ export default function VehicleUsageLogDialog({
                         </SelectItem>
                       ))}
 
-                    {/* Agrupamento: Clientes e Obras/Unidades */}
+                    {/* Agrupamento: Clientes (Matriz / Sede) */}
                     {knownLocations
-                      .filter((l) => l.tipo === 'cliente')
+                      .filter(
+                        (l) =>
+                          l.tipo === 'cliente' &&
+                          !l.isUnidade &&
+                          !l.id.startsWith('cliente_unidade_'),
+                      )
                       .map((l) => (
                         <SelectItem key={l.id} value={l.id} className="text-xs">
-                          🏪 {l.label}
+                          <span className="flex items-center gap-1.5">
+                            <span>🏢</span>
+                            <span>{l.label}</span>
+                            <span className="text-[10px] bg-slate-100 text-slate-700 px-1 py-0.2 rounded border border-slate-200 font-medium">
+                              Sede / Matriz
+                            </span>
+                          </span>
+                        </SelectItem>
+                      ))}
+
+                    {/* Agrupamento: Unidades / Obras de Clientes */}
+                    {knownLocations
+                      .filter(
+                        (l) =>
+                          l.tipo === 'cliente' &&
+                          (l.isUnidade || l.id.startsWith('cliente_unidade_')),
+                      )
+                      .map((l) => (
+                        <SelectItem key={l.id} value={l.id} className="text-xs">
+                          <span className="flex items-center gap-1.5 flex-wrap">
+                            <span>📍</span>
+                            <span className="font-semibold text-teal-900">
+                              {l.nomeUnidade || l.label?.split('—')[0]?.trim()}
+                            </span>
+                            <span className="text-slate-400">—</span>
+                            <span className="text-slate-700">
+                              {l.nomeCliente ||
+                                (l.label?.includes('—') ? l.label?.split('—')[1]?.trim() : '')}
+                            </span>
+                            <span className="text-[10px] bg-teal-100 text-teal-800 font-semibold px-1.5 py-0.2 rounded border border-teal-200">
+                              Unidade
+                            </span>
+                          </span>
                         </SelectItem>
                       ))}
 

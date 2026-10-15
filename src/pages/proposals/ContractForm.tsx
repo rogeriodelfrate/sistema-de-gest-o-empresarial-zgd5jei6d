@@ -26,6 +26,7 @@ import {
 import { useToast } from '@/hooks/use-toast'
 import { ArrowLeft, Save, Loader2, Zap, Calculator, PieChart } from 'lucide-react'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
+import { ClientAddressSelector } from '@/components/customers/ClientAddressSelector'
 
 export default function ContractForm() {
   const { id } = useParams<{ id: string }>()
@@ -49,6 +50,7 @@ export default function ContractForm() {
     numero: '',
     nome: '',
     cliente: '',
+    endereco_execucao: '',
     valor_mensal: 0,
     modalidade: 'Venda' as 'Venda' | 'Locação',
     meses_locacao: 36 as number,
@@ -102,6 +104,7 @@ export default function ContractForm() {
             numero: rec.numero,
             nome: rec.nome || '',
             cliente: rec.cliente || '',
+            endereco_execucao: (rec as any).endereco_execucao || '',
             valor_mensal: rec.valor_mensal || 0,
             data_inicio: rec.data_inicio ? rec.data_inicio.slice(0, 10) : '',
             data_fim: rec.data_fim ? rec.data_fim.slice(0, 10) : '',
@@ -165,6 +168,7 @@ export default function ContractForm() {
     try {
       const payload = {
         ...formData,
+        endereco_execucao: formData.endereco_execucao || null,
         data_fim: formData.data_fim || null,
         proposta_id: formData.proposta_id || null,
         vendedor: formData.vendedor || null,
@@ -238,9 +242,23 @@ export default function ContractForm() {
               <CustomerCombobox
                 customers={customers}
                 value={formData.cliente}
-                onChange={(val) => setFormData({ ...formData, cliente: val })}
+                onChange={(val) =>
+                  setFormData({ ...formData, cliente: val, endereco_execucao: '' })
+                }
                 placeholder="Selecione o cliente (busque por nome fantasia, razão ou CNPJ)..."
                 required
+              />
+            </div>
+
+            {/* SELETOR DE UNIDADE/ENDEREÇO DO CLIENTE */}
+            <div className="md:col-span-3">
+              <ClientAddressSelector
+                clienteId={formData.cliente}
+                value={formData.endereco_execucao}
+                onChange={(addressId) =>
+                  setFormData((prev) => ({ ...prev, endereco_execucao: addressId }))
+                }
+                helperText="Quando o cliente tem mais de uma unidade/obra, selecione aqui para constar no documento impresso."
               />
             </div>
 

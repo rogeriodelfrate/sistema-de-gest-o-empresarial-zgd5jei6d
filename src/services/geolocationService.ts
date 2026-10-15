@@ -21,6 +21,9 @@ export interface GeocodeCoordinatesResult {
 export interface KnownLocation {
   id: string
   tipo: 'cliente' | 'fornecedor' | 'residencia_funcionario' | 'empresa' | 'residencia' // 'residencia' aceito para flexibilidade
+  isUnidade?: boolean
+  nomeUnidade?: string
+  nomeCliente?: string
   nome?: string
   label?: string // label amigável de exibição (ex: Cliente Acme, Sede, Residência)
   type?: 'empresa' | 'cliente' | 'fornecedor' | 'residencia'
@@ -365,12 +368,15 @@ export async function fetchAllKnownLocations(): Promise<KnownLocation[]> {
           .filter(Boolean)
           .join(', ')
 
-        const labelTexto = `${clienteNome} — ${nomeUnidade}`
+        const labelTexto = `${nomeUnidade} — ${clienteNome}`
 
         locMap.set(key, {
           id: key,
           tipo: 'cliente',
           type: 'cliente',
+          isUnidade: true,
+          nomeUnidade,
+          nomeCliente: clienteNome,
           nome: labelTexto,
           label: labelTexto,
           latitude: ca.latitude,
