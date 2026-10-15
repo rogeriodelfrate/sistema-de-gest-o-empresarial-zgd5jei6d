@@ -1541,13 +1541,23 @@ export interface StatusChangeLog {
   motivo?: string
 }
 
+export type InvoiceStatus =
+  | 'Rascunho'
+  | 'Emitida'
+  | 'Parcialmente Paga'
+  | 'Paga'
+  | 'Vencida'
+  | 'Cancelada'
+
+export type SplitBlockStatus = 'Pendente' | 'Pago' | 'Vencido' | 'Cancelado'
+
 export interface InvoiceModel extends RecordModel {
   numero: string
   cliente: string
   tipo: 'servico' | 'produto'
   data_emissao?: string
   data_vencimento?: string
-  status?: 'Rascunho' | 'Emitida' | 'Paga' | 'Vencida' | 'Cancelada'
+  status?: InvoiceStatus
   valor?: number
   custo_total?: number
   margem?: number
@@ -1564,6 +1574,12 @@ export interface InvoiceModel extends RecordModel {
   nota_divisao?: 'unica' | 'desdobrada_produto' | 'desdobrada_servico' | 'mae'
   valor_produtos?: number
   valor_servicos?: number
+  status_produto?: SplitBlockStatus
+  status_servico?: SplitBlockStatus
+  data_vencimento_produto?: string
+  data_vencimento_servico?: string
+  data_pagamento_produto?: string
+  data_pagamento_servico?: string
   expand?: {
     cliente?: CustomerModel
     link_proposta?: ProposalModel

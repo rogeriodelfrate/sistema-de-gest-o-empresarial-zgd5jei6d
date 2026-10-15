@@ -6,6 +6,8 @@ import {
   ProductModel,
   ProposalModel,
   ServiceOrderModel,
+  InvoiceStatus,
+  SplitBlockStatus,
   getNextSequence,
 } from '@/types/erp'
 import { formatCurrency, formatPercent } from '@/lib/formatters'
@@ -42,6 +44,7 @@ import {
   Download,
   AlertTriangle,
   FileSpreadsheet,
+  Split,
 } from 'lucide-react'
 import {
   Dialog,
@@ -96,11 +99,17 @@ export default function InvoiceForm() {
   const [dataVencimento, setDataVencimento] = useState(
     new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
   )
-  const [status, setStatus] = useState<'Rascunho' | 'Emitida' | 'Paga' | 'Vencida' | 'Cancelada'>(
-    'Rascunho',
-  )
+  const [status, setStatus] = useState<InvoiceStatus>('Rascunho')
   const [observacoes, setObservacoes] = useState('')
   const [items, setItems] = useState<InvItemForm[]>([])
+
+  // Controles específicos de bipartição (vencimentos e status por bloco)
+  const [dataVencimentoProduto, setDataVencimentoProduto] = useState<string>('')
+  const [dataVencimentoServico, setDataVencimentoServico] = useState<string>('')
+  const [statusProduto, setStatusProduto] = useState<SplitBlockStatus>('Pendente')
+  const [statusServico, setStatusServico] = useState<SplitBlockStatus>('Pendente')
+  const [dataPagamentoProduto, setDataPagamentoProduto] = useState<string>('')
+  const [dataPagamentoServico, setDataPagamentoServico] = useState<string>('')
 
   // Dados do provedor fiscal
   const [provedor, setProvedor] = useState<string>('')
@@ -167,6 +176,34 @@ export default function InvoiceForm() {
           setNotaDivisao(rec.nota_divisao || '')
           setValorProdutos(rec.valor_produtos || 0)
           setValorServicos(rec.valor_servicos || 0)
+          setDataVencimentoProduto(
+            rec.data_vencimento_produto
+              ? rec.data_vencimento_produto.slice(0, 10)
+              : rec.data_vencimento
+                ? rec.data_vencimento.slice(0, 10)
+                : '',
+          )
+          setDataVencimentoServico(
+            rec.data_vencimento_servico
+              ? rec.data_vencimento_servico.slice(0, 10)
+              : rec.data_vencimento
+                ? rec.data_vencimento.slice(0, 10)
+                : '',
+          )
+          setStatusProduto(
+            (rec.status_produto as SplitBlockStatus) ||
+              (rec.status === 'Paga' ? 'Pago' : 'Pendente'),
+          )
+          setStatusServico(
+            (rec.status_servico as SplitBlockStatus) ||
+              (rec.status === 'Paga' ? 'Pago' : 'Pendente'),
+          )
+          setDataPagamentoProduto(
+            rec.data_pagamento_produto ? rec.data_pagamento_produto.slice(0, 10) : '',
+          )
+          setDataPagamentoServico(
+            rec.data_pagamento_servico ? rec.data_pagamento_servico.slice(0, 10) : '',
+          )
           if (rec.link_proposta) {
             setOrigemTipo('proposta')
             setSelectedPropostaId(rec.link_proposta)
@@ -687,13 +724,27 @@ export default function InvoiceForm() {
       }
       const isMista = calcValorProdutos > 0 && calcValorServicos > 0
 
+      // Se for mista, calcular status agregado coerente com os blocos
+      let calculatedStatus: InvoiceStatus = status
+      if (isMista) {
+        if (statusProduto === 'Pago' && statusServico === 'Pago') {
+          calculatedStatus = 'Paga'
+        } else if (statusProduto === 'Pago' || statusServico === 'Pago') {
+          calculatedStatus = 'Parcialmente Paga'
+        } else if (status === 'Paga') {
+          calculatedStatus = 'Paga'
+        } else {
+          calculatedStatus = status
+        }
+      }
+
       const payload: any = {
         numero: numero.trim(),
         cliente: sanitizeRelation(cliente),
         tipo,
         data_emissao: sanitizeDate(dataEmissao),
         data_vencimento: sanitizeDate(dataVencimento),
-        status,
+        status: calculatedStatus,
         valor: totalFatura,
         custo_total: custoTotal,
         margem: margemPercent,
@@ -704,6 +755,24 @@ export default function InvoiceForm() {
         nota_divisao: isMista ? 'mae' : notaDivisao || 'unica',
         valor_produtos: calcValorProdutos > 0 ? calcValorProdutos : undefined,
         valor_servicos: calcValorServicos > 0 ? calcValorServicos : undefined,
+        status_produto: isMista ? statusProduto : undefined,
+        status_servico: isMista ? statusServico : undefined,
+        data_vencimento_produto:
+          isMista && dataVencimentoProduto
+            ? sanitizeDate(dataVencimentoProduto)
+            : sanitizeDate(dataVencimento),
+        data_vencimento_servico:
+          isMista && dataVencimentoServico
+            ? sanitizeDate(dataVencimentoServico)
+            : sanitizeDate(dataVencimento),
+        data_pagamento_produto:
+          isMista && statusProduto === 'Pago'
+            ? sanitizeDate(dataPagamentoProduto) || new Date().toISOString().slice(0, 10)
+            : null,
+        data_pagamento_servico:
+          isMista && statusServico === 'Pago'
+            ? sanitizeDate(dataPagamentoServico) || new Date().toISOString().slice(0, 10)
+            : null,
       }
 
       let invoiceId = id
@@ -759,8 +828,9 @@ export default function InvoiceForm() {
               cliente: sanitizeRelation(cliente),
               tipo: 'produto',
               data_emissao: sanitizeDate(dataEmissao),
-              data_vencimento: sanitizeDate(dataVencimento),
-              status: status === 'Rascunho' ? 'Rascunho' : 'Emitida',
+              data_vencimento: sanitizeDate(dataVencimentoProduto || dataVencimento),
+              status:
+                statusProduto === 'Pago' ? 'Paga' : status === 'Rascunho' ? 'Rascunho' : 'Emitida',
               valor: calcValorProdutos,
               custo_total: 0,
               margem: 100,
@@ -777,7 +847,12 @@ export default function InvoiceForm() {
                 {
                   data: new Date().toISOString(),
                   status_anterior: '',
-                  novo_status: status === 'Rascunho' ? 'Rascunho' : 'Emitida',
+                  novo_status:
+                    statusProduto === 'Pago'
+                      ? 'Paga'
+                      : status === 'Rascunho'
+                        ? 'Rascunho'
+                        : 'Emitida',
                   motivo: `Criada automaticamente a partir da fatura mãe ${numero.trim()} (NF-e Materiais)`,
                 },
               ],
@@ -789,8 +864,9 @@ export default function InvoiceForm() {
               cliente: sanitizeRelation(cliente),
               tipo: 'servico',
               data_emissao: sanitizeDate(dataEmissao),
-              data_vencimento: sanitizeDate(dataVencimento),
-              status: status === 'Rascunho' ? 'Rascunho' : 'Emitida',
+              data_vencimento: sanitizeDate(dataVencimentoServico || dataVencimento),
+              status:
+                statusServico === 'Pago' ? 'Paga' : status === 'Rascunho' ? 'Rascunho' : 'Emitida',
               valor: calcValorServicos,
               custo_total: 0,
               margem: 100,
@@ -807,11 +883,41 @@ export default function InvoiceForm() {
                 {
                   data: new Date().toISOString(),
                   status_anterior: '',
-                  novo_status: status === 'Rascunho' ? 'Rascunho' : 'Emitida',
+                  novo_status:
+                    statusServico === 'Pago'
+                      ? 'Paga'
+                      : status === 'Rascunho'
+                        ? 'Rascunho'
+                        : 'Emitida',
                   motivo: `Criada automaticamente a partir da fatura mãe ${numero.trim()} (NFS-e Serviços)`,
                 },
               ],
             })
+          } else {
+            // Se já existem registros filhos, atualizar os vencimentos e status
+            for (const child of existingChildren.items) {
+              const isChildProd =
+                child.nota_divisao === 'desdobrada_produto' || child.tipo === 'produto'
+              const childVenc = isChildProd
+                ? dataVencimentoProduto || dataVencimento
+                : dataVencimentoServico || dataVencimento
+              const childStatus = isChildProd
+                ? statusProduto === 'Pago'
+                  ? 'Paga'
+                  : child.status === 'Paga'
+                    ? 'Emitida'
+                    : child.status
+                : statusServico === 'Pago'
+                  ? 'Paga'
+                  : child.status === 'Paga'
+                    ? 'Emitida'
+                    : child.status
+
+              await pb.collection('invoices').update(child.id, {
+                data_vencimento: sanitizeDate(childVenc),
+                status: childStatus,
+              })
+            }
           }
         } catch (childErr) {
           console.warn('Não foi possível gerar filhos da fatura mista:', childErr)
@@ -1094,14 +1200,161 @@ export default function InvoiceForm() {
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Data de Vencimento</Label>
+              <Label className="text-xs font-semibold text-slate-700">
+                Data de Vencimento Geral
+              </Label>
               <Input
                 type="date"
                 value={dataVencimento}
-                onChange={(e) => setDataVencimento(e.target.value)}
+                onChange={(e) => {
+                  const v = e.target.value
+                  setDataVencimento(v)
+                  if (!dataVencimentoProduto) setDataVencimentoProduto(v)
+                  if (!dataVencimentoServico) setDataVencimentoServico(v)
+                }}
                 className="h-9 text-xs"
               />
             </div>
+
+            {/* Se for fatura mista (produtos E serviços), exibir vencimentos e status independentes */}
+            {(notaDivisao === 'mae' ||
+              (items.some((it) => !it.ncm && (it.codigo_municipal || it.lc116)) &&
+                items.some((it) => Boolean(it.ncm) || it.cfop?.startsWith('5.1')))) && (
+              <div className="md:col-span-3 p-3.5 bg-gradient-to-r from-amber-50/70 to-blue-50/70 border border-slate-200 rounded-lg space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Split className="h-4 w-4 text-purple-700" />
+                    <span className="text-xs font-bold text-slate-900">
+                      Controles Independentes por Bloco (Fatura Bipartida / Vencimentos Diferentes)
+                    </span>
+                  </div>
+                  <span className="text-[10px] bg-purple-100 text-purple-900 font-semibold px-2 py-0.5 rounded">
+                    Bipartida NF-e / NFS-e
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                  {/* Bloco Materiais */}
+                  <div className="p-3 bg-white rounded border border-amber-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-amber-900">
+                        📦 Bloco Materiais (NF-e)
+                      </span>
+                      {valorProdutos > 0 && (
+                        <span className="text-xs font-mono font-bold text-amber-800">
+                          {formatCurrency(valorProdutos)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <Label className="text-[11px] text-slate-600">Vencimento Materiais</Label>
+                        <Input
+                          type="date"
+                          value={dataVencimentoProduto || dataVencimento}
+                          onChange={(e) => setDataVencimentoProduto(e.target.value)}
+                          className="h-8 text-xs bg-amber-50/30"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-[11px] text-slate-600">Status Recebimento</Label>
+                        <Select
+                          value={statusProduto}
+                          onValueChange={(val: SplitBlockStatus) => {
+                            setStatusProduto(val)
+                            if (val === 'Pago' && !dataPagamentoProduto) {
+                              setDataPagamentoProduto(new Date().toISOString().slice(0, 10))
+                            }
+                          }}
+                        >
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="Pendente">Pendente</SelectItem>
+                            <SelectItem value="Pago">Pago</SelectItem>
+                            <SelectItem value="Vencido">Vencido</SelectItem>
+                            <SelectItem value="Cancelado">Cancelado</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    {statusProduto === 'Pago' && (
+                      <div className="pt-1">
+                        <Label className="text-[10px] text-emerald-700">
+                          Data da Baixa (Materiais)
+                        </Label>
+                        <Input
+                          type="date"
+                          value={dataPagamentoProduto}
+                          onChange={(e) => setDataPagamentoProduto(e.target.value)}
+                          className="h-7 text-xs bg-emerald-50/40 border-emerald-300"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Bloco Serviços */}
+                  <div className="p-3 bg-white rounded border border-blue-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-blue-900">
+                        🛠️ Bloco Serviços (NFS-e)
+                      </span>
+                      {valorServicos > 0 && (
+                        <span className="text-xs font-mono font-bold text-blue-800">
+                          {formatCurrency(valorServicos)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <Label className="text-[11px] text-slate-600">Vencimento Serviços</Label>
+                        <Input
+                          type="date"
+                          value={dataVencimentoServico || dataVencimento}
+                          onChange={(e) => setDataVencimentoServico(e.target.value)}
+                          className="h-8 text-xs bg-blue-50/30"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-[11px] text-slate-600">Status Recebimento</Label>
+                        <Select
+                          value={statusServico}
+                          onValueChange={(val: SplitBlockStatus) => {
+                            setStatusServico(val)
+                            if (val === 'Pago' && !dataPagamentoServico) {
+                              setDataPagamentoServico(new Date().toISOString().slice(0, 10))
+                            }
+                          }}
+                        >
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="Pendente">Pendente</SelectItem>
+                            <SelectItem value="Pago">Pago</SelectItem>
+                            <SelectItem value="Vencido">Vencido</SelectItem>
+                            <SelectItem value="Cancelado">Cancelado</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    {statusServico === 'Pago' && (
+                      <div className="pt-1">
+                        <Label className="text-[10px] text-emerald-700">
+                          Data da Baixa (Serviços)
+                        </Label>
+                        <Input
+                          type="date"
+                          value={dataPagamentoServico}
+                          onChange={(e) => setDataPagamentoServico(e.target.value)}
+                          className="h-7 text-xs bg-emerald-50/40 border-emerald-300"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="md:col-span-2 space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">

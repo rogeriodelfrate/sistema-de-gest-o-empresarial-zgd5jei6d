@@ -220,14 +220,17 @@ export function DashboardAdministrativoView() {
     return Array.from(map.values())
   }, [departments, employees])
 
-  // 2. Faturamento x Impostos a Provisionar (Faturas emitidas no mês atual)
+  // 2. Faturamento x Impostos a Provisionar (Faturas emitidas no mês atual — sem duplicar filhas bipartidas)
   const provisaoImpostos = useMemo(() => {
     const curMonth = new Date().toISOString().slice(0, 7)
-    const faturasMes = invoices.filter(
-      (inv) =>
-        (inv.data_emissao?.startsWith(curMonth) || inv.created?.startsWith(curMonth)) &&
-        inv.status !== 'Cancelada',
-    )
+    const faturasMes = invoices.filter((inv) => {
+      // Se for filha desdobrada vinculada a fatura-mãe existente, desconsidera para não duplicar faturamento
+      if (inv.fatura_pai && invoices.some((m) => m.id === inv.fatura_pai)) {
+        return false
+      }
+      const isCur = inv.data_emissao?.startsWith(curMonth) || inv.created?.startsWith(curMonth)
+      return isCur && inv.status !== 'Cancelada'
+    })
     const totalFaturamento = faturasMes.reduce((acc, inv) => acc + (Number(inv.valor) || 0), 0)
     const totalImpostoProvisionado = (totalFaturamento * aliquotaImposto) / 100
 

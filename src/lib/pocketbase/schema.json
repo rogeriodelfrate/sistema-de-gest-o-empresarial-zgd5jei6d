@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-14T22:15:53.177Z",
+  "generatedAt": "2026-10-14T23:55:19.715Z",
   "collections": [
     {
       "name": "users",
@@ -1885,7 +1885,14 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["Rascunho", "Emitida", "Paga", "Vencida", "Cancelada"]
+          "selectValues": [
+            "Rascunho",
+            "Emitida",
+            "Parcialmente Paga",
+            "Paga",
+            "Vencida",
+            "Cancelada"
+          ]
         },
         {
           "name": "valor",
@@ -2001,6 +2008,44 @@
         {
           "name": "valor_servicos",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_produto",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Pendente", "Pago", "Vencido", "Cancelado"]
+        },
+        {
+          "name": "status_servico",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Pendente", "Pago", "Vencido", "Cancelado"]
+        },
+        {
+          "name": "data_vencimento_produto",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_vencimento_servico",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_pagamento_produto",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_pagamento_servico",
+          "type": "date",
           "required": false,
           "system": false
         }

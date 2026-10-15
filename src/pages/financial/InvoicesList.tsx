@@ -408,6 +408,190 @@ export default function InvoicesList() {
     }
   }
 
+  const isBipartidaMae = (inv: InvoiceModel) => {
+    if (inv.nota_divisao === 'mae') return true
+    if (
+      inv.valor_produtos &&
+      inv.valor_produtos > 0 &&
+      inv.valor_servicos &&
+      inv.valor_servicos > 0
+    )
+      return true
+    const hasChildren = invoices.some((child) => child.fatura_pai === inv.id)
+    return hasChildren
+  }
+
+  const getSplitBlockStatus = (inv: InvoiceModel, bloco: 'produto' | 'servico') => {
+    // 1. Procurar filho com fatura_pai
+    const child = invoices.find(
+      (c) =>
+        c.fatura_pai === inv.id &&
+        ((bloco === 'produto' &&
+          (c.nota_divisao === 'desdobrada_produto' || c.tipo === 'produto')) ||
+          (bloco === 'servico' &&
+            (c.nota_divisao === 'desdobrada_servico' || c.tipo === 'servico'))),
+    )
+    if (child) {
+      const st = child.status || 'Emitida'
+      const dtVenc = child.data_vencimento || inv.data_vencimento
+      const isVencida =
+        st !== 'Paga' &&
+        st !== 'Cancelada' &&
+        dtVenc &&
+        dtVenc < new Date().toISOString().slice(0, 10)
+      return {
+        status: isVencida ? 'Vencida' : st,
+        isPago: st === 'Paga',
+        dataVencimento: dtVenc,
+        dataPagamento: (child as any).data_pagamento || child.updated?.slice(0, 10),
+        valor: child.valor || (bloco === 'produto' ? inv.valor_produtos : inv.valor_servicos) || 0,
+        childRecord: child,
+      }
+    }
+
+    // 2. Usar dados na própria fatura-mãe
+    const storedStatus = bloco === 'produto' ? inv.status_produto : inv.status_servico
+    const dataVenc =
+      (bloco === 'produto' ? inv.data_vencimento_produto : inv.data_vencimento_servico) ||
+      inv.data_vencimento
+    const dataPag = bloco === 'produto' ? inv.data_pagamento_produto : inv.data_pagamento_servico
+    const isPago = storedStatus === 'Pago' || inv.status === 'Paga'
+    const isVencida =
+      !isPago &&
+      storedStatus !== 'Cancelado' &&
+      inv.status !== 'Cancelada' &&
+      dataVenc &&
+      dataVenc < new Date().toISOString().slice(0, 10)
+
+    let finalStatus: 'Pendente' | 'Pago' | 'Vencido' | 'Cancelado' = 'Pendente'
+    if (isPago) finalStatus = 'Pago'
+    else if (isVencida) finalStatus = 'Vencido'
+    else if (storedStatus === 'Cancelado' || inv.status === 'Cancelada') finalStatus = 'Cancelado'
+
+    const valor =
+      (bloco === 'produto' ? inv.valor_produtos : inv.valor_servicos) ||
+      (bloco === 'produto' ? (inv.valor || 0) * 0.5 : (inv.valor || 0) * 0.5)
+
+    return {
+      status: finalStatus,
+      isPago,
+      dataVencimento: dataVenc,
+      dataPagamento: dataPag,
+      valor,
+      childRecord: null,
+    }
+  }
+
+  // Baixa / Estorno por bloco independente para faturas bipartidas
+  const handleToggleBlockPayment = async (
+    inv: InvoiceModel,
+    bloco: 'produto' | 'servico',
+    action: 'baixar' | 'estornar',
+  ) => {
+    try {
+      const isProd = bloco === 'produto'
+      const labelBloco = isProd ? 'NF-e Materiais' : 'NFS-e Serviços'
+      const infoProd = getSplitBlockStatus(inv, 'produto')
+      const infoServ = getSplitBlockStatus(inv, 'servico')
+      const currentBlockInfo = isProd ? infoProd : infoServ
+      const targetChild = currentBlockInfo.childRecord
+
+      const todayStr = new Date().toISOString().slice(0, 10)
+      const nowIso = new Date().toISOString()
+      const userNome = user?.name || user?.email || 'Usuário'
+
+      // Se existir registro filho desdobrado, atualiza o filho diretamente
+      if (targetChild) {
+        const childPrevStatus = targetChild.status || 'Emitida'
+        const newChildStatus = action === 'baixar' ? 'Paga' : 'Emitida'
+        const childHist = Array.isArray(targetChild.historico_status)
+          ? [...targetChild.historico_status]
+          : []
+        childHist.unshift({
+          data: nowIso,
+          usuario: user?.id,
+          usuario_nome: userNome,
+          status_anterior: childPrevStatus,
+          novo_status: newChildStatus,
+          motivo:
+            action === 'baixar'
+              ? `Pagamento confirmado ${labelBloco} — ${formatCurrency(currentBlockInfo.valor)}`
+              : `Estorno de baixa ${labelBloco} — ${formatCurrency(currentBlockInfo.valor)}`,
+        })
+
+        await pb.collection('invoices').update(targetChild.id, {
+          status: newChildStatus,
+          historico_status: childHist,
+        })
+      }
+
+      // Agora calcular o novo status agregado da mãe
+      const otherInfo = isProd ? infoServ : infoProd
+      const thisWillBePaid = action === 'baixar'
+      const otherIsPaid = otherInfo.isPago
+
+      let newMaeStatus: InvoiceModel['status'] = 'Emitida'
+      if (thisWillBePaid && otherIsPaid) {
+        newMaeStatus = 'Paga'
+      } else if (thisWillBePaid || otherIsPaid) {
+        newMaeStatus = 'Parcialmente Paga'
+      } else {
+        newMaeStatus = 'Emitida'
+      }
+
+      const maePrevStatus = inv.status || 'Rascunho'
+      const maeHist = Array.isArray(inv.historico_status) ? [...inv.historico_status] : []
+      maeHist.unshift({
+        data: nowIso,
+        usuario: user?.id,
+        usuario_nome: userNome,
+        status_anterior: maePrevStatus,
+        novo_status: newMaeStatus,
+        motivo:
+          action === 'baixar'
+            ? `Pagamento confirmado ${labelBloco} — ${formatCurrency(currentBlockInfo.valor)} (${thisWillBePaid && otherIsPaid ? 'Fatura quitada 2/2' : '1/2 pago'})`
+            : `Estorno de recebimento ${labelBloco} — ${formatCurrency(currentBlockInfo.valor)}`,
+      })
+
+      const maeUpdatePayload: any = {
+        status: newMaeStatus,
+        historico_status: maeHist,
+      }
+
+      if (isProd) {
+        maeUpdatePayload.status_produto = action === 'baixar' ? 'Pago' : 'Pendente'
+        maeUpdatePayload.data_pagamento_produto = action === 'baixar' ? todayStr : null
+      } else {
+        maeUpdatePayload.status_servico = action === 'baixar' ? 'Pago' : 'Pendente'
+        maeUpdatePayload.data_pagamento_servico = action === 'baixar' ? todayStr : null
+      }
+
+      // Se a outra metade nunca foi explicitamente gravada na mãe, preserva status coerente
+      if (isProd && !inv.status_servico) {
+        maeUpdatePayload.status_servico = otherInfo.isPago ? 'Pago' : 'Pendente'
+      } else if (!isProd && !inv.status_produto) {
+        maeUpdatePayload.status_produto = otherInfo.isPago ? 'Pago' : 'Pendente'
+      }
+
+      await pb.collection('invoices').update(inv.id, maeUpdatePayload)
+
+      toast({
+        title:
+          action === 'baixar'
+            ? `Baixa de ${labelBloco} confirmada!`
+            : `Estorno de ${labelBloco} concluído!`,
+        description: `Status agregado da fatura: ${newMaeStatus}`,
+      })
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao processar baixa por bloco',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    }
+  }
+
   const handleMarkPaid = async (inv: InvoiceModel) => {
     try {
       const prevStatus = inv.status || 'Rascunho'
@@ -418,13 +602,36 @@ export default function InvoicesList() {
         usuario_nome: user?.name || user?.email || 'Usuário',
         status_anterior: prevStatus,
         novo_status: 'Paga',
-        motivo: 'Baixa efetuada / Pagamento confirmado',
+        motivo: 'Baixa total efetuada / Pagamento integral confirmado',
       })
 
-      await pb.collection('invoices').update(inv.id, {
+      const payload: any = {
         status: 'Paga',
         historico_status: existingHistory,
-      })
+      }
+
+      // Se for bipartida, quita ambos os blocos
+      if (isBipartidaMae(inv)) {
+        const todayStr = new Date().toISOString().slice(0, 10)
+        payload.status_produto = 'Pago'
+        payload.status_servico = 'Pago'
+        payload.data_pagamento_produto = todayStr
+        payload.data_pagamento_servico = todayStr
+
+        // Atualizar eventuais filhos
+        const children = invoices.filter((c) => c.fatura_pai === inv.id)
+        for (const child of children) {
+          try {
+            await pb.collection('invoices').update(child.id, {
+              status: 'Paga',
+            })
+          } catch {
+            /* intentionally ignored */
+          }
+        }
+      }
+
+      await pb.collection('invoices').update(inv.id, payload)
       toast({ title: 'Fatura marcada como Paga!' })
       loadData()
     } catch (err: any) {
@@ -502,7 +709,7 @@ export default function InvoicesList() {
     return matchesSearch && matchesStatus
   })
 
-  // KPIs
+  // KPIs — Cálculo com suporte a faturas bipartidas (sem duplicar valores)
   const kpis = useMemo(() => {
     let faturamento = 0
     let aReceber = 0
@@ -512,14 +719,62 @@ export default function InvoicesList() {
     const currentMonth = new Date().toISOString().slice(0, 7)
 
     invoices.forEach((inv) => {
+      // Se for filha desdobrada de uma fatura mãe existente, não somar na mãe para não duplicar
+      if (inv.fatura_pai && invoices.some((m) => m.id === inv.fatura_pai)) {
+        return
+      }
+
       const val = inv.valor || 0
       const isMonth =
         inv.data_emissao?.startsWith(currentMonth) || inv.created?.startsWith(currentMonth)
       if (isMonth) faturamento += val
 
-      if (inv.status === 'Paga') recebido += val
-      else if (inv.status === 'Emitida' || inv.status === 'Rascunho') aReceber += val
-      else if (inv.status === 'Vencida') inadimplentes += val
+      if (inv.status === 'Cancelada') return
+
+      const isBipartida =
+        inv.nota_divisao === 'mae' ||
+        (Boolean(inv.valor_produtos && inv.valor_servicos) &&
+          (inv.valor_produtos || 0) > 0 &&
+          (inv.valor_servicos || 0) > 0)
+
+      if (isBipartida) {
+        const prodInfo = getSplitBlockStatus(inv, 'produto')
+        const servInfo = getSplitBlockStatus(inv, 'servico')
+
+        // Bloco de Materiais
+        if (prodInfo.isPago) {
+          recebido += prodInfo.valor
+        } else if (prodInfo.status === 'Vencido') {
+          inadimplentes += prodInfo.valor
+          aReceber += prodInfo.valor
+        } else {
+          aReceber += prodInfo.valor
+        }
+
+        // Bloco de Serviços
+        if (servInfo.isPago) {
+          recebido += servInfo.valor
+        } else if (servInfo.status === 'Vencido') {
+          inadimplentes += servInfo.valor
+          aReceber += servInfo.valor
+        } else {
+          aReceber += servInfo.valor
+        }
+      } else {
+        // Fatura comum não bipartida
+        if (inv.status === 'Paga') {
+          recebido += val
+        } else if (inv.status === 'Vencida') {
+          inadimplentes += val
+          aReceber += val
+        } else if (inv.status === 'Parcialmente Paga') {
+          // Fallback caso não bipartida marcada assim
+          recebido += val * 0.5
+          aReceber += val * 0.5
+        } else {
+          aReceber += val
+        }
+      }
     })
 
     const taxaInadimplencia = faturamento > 0 ? (inadimplentes / faturamento) * 100 : 0
@@ -527,10 +782,20 @@ export default function InvoicesList() {
     return { faturamento, aReceber, recebido, taxaInadimplencia }
   }, [invoices])
 
-  const getStatusBadge = (s?: string) => {
+  const getStatusBadge = (s?: string, inv?: InvoiceModel) => {
     switch (s) {
       case 'Paga':
         return <Badge className="bg-emerald-100 text-emerald-800">Paga</Badge>
+      case 'Parcialmente Paga': {
+        return (
+          <div className="flex flex-col items-center gap-0.5">
+            <Badge className="bg-amber-100 text-amber-900 border border-amber-300 font-bold">
+              Parcialmente Paga
+            </Badge>
+            <span className="text-[10px] font-semibold text-amber-700">1/2 pagos</span>
+          </div>
+        )
+      }
       case 'Emitida':
         return <Badge className="bg-teal-100 text-teal-800">Emitida</Badge>
       case 'Vencida':
@@ -538,7 +803,7 @@ export default function InvoicesList() {
       case 'Cancelada':
         return <Badge className="bg-slate-100 text-slate-600">Cancelada</Badge>
       default:
-        return <Badge className="bg-amber-100 text-amber-800">Rascunho</Badge>
+        return <Badge className="bg-slate-100 text-slate-700">Rascunho</Badge>
     }
   }
 
@@ -628,6 +893,7 @@ export default function InvoicesList() {
                 <option value="all">Todos os Status</option>
                 <option value="Rascunho">Rascunho</option>
                 <option value="Emitida">Emitida</option>
+                <option value="Parcialmente Paga">Parcialmente Paga</option>
                 <option value="Paga">Paga</option>
                 <option value="Vencida">Vencida</option>
                 <option value="Cancelada">Cancelada</option>
@@ -682,9 +948,40 @@ export default function InvoicesList() {
                     </td>
                     <td className="px-4 py-3.5 text-slate-500">
                       <div>{formatDate(inv.data_emissao)}</div>
-                      <div className="text-[10px] text-slate-400">
-                        Venc: {formatDate(inv.data_vencimento)}
-                      </div>
+                      {isBipartidaMae(inv) ? (
+                        <div className="text-[10px] space-y-0.5 mt-0.5">
+                          {(() => {
+                            const pInf = getSplitBlockStatus(inv, 'produto')
+                            const sInf = getSplitBlockStatus(inv, 'servico')
+                            return (
+                              <>
+                                <div
+                                  className={
+                                    pInf.status === 'Vencido'
+                                      ? 'text-rose-600 font-bold'
+                                      : 'text-amber-800'
+                                  }
+                                >
+                                  Venc. Mat: {formatDate(pInf.dataVencimento)}
+                                </div>
+                                <div
+                                  className={
+                                    sInf.status === 'Vencido'
+                                      ? 'text-rose-600 font-bold'
+                                      : 'text-blue-800'
+                                  }
+                                >
+                                  Venc. Serv: {formatDate(sInf.dataVencimento)}
+                                </div>
+                              </>
+                            )
+                          })()}
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-slate-400">
+                          Venc: {formatDate(inv.data_vencimento)}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3.5 text-right font-bold text-slate-900 font-mono">
                       <div>{formatCurrency(inv.valor)}</div>
@@ -764,20 +1061,59 @@ export default function InvoicesList() {
                       )}
                     </td>
                     <td className="px-4 py-3.5 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
-                        {getStatusBadge(inv.status)}
-                        {Array.isArray(inv.historico_status) && inv.historico_status.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedInvoiceForHistory(inv)
-                              setHistoryModalOpen(true)
-                            }}
-                            title="Ver histórico de alterações de status"
-                            className="text-slate-400 hover:text-teal-700 p-0.5 rounded"
-                          >
-                            <History className="h-3.5 w-3.5" />
-                          </button>
+                      <div className="flex flex-col items-center justify-center gap-1">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {getStatusBadge(inv.status, inv)}
+                          {Array.isArray(inv.historico_status) &&
+                            inv.historico_status.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedInvoiceForHistory(inv)
+                                  setHistoryModalOpen(true)
+                                }}
+                                title="Ver histórico de alterações de status"
+                                className="text-slate-400 hover:text-teal-700 p-0.5 rounded"
+                              >
+                                <History className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                        </div>
+                        {isBipartidaMae(inv) && (
+                          <div className="flex flex-col gap-0.5 items-center mt-1">
+                            {(() => {
+                              const pInf = getSplitBlockStatus(inv, 'produto')
+                              const sInf = getSplitBlockStatus(inv, 'servico')
+                              return (
+                                <div className="flex items-center gap-1 text-[10px]">
+                                  <span
+                                    className={`px-1 rounded font-semibold ${
+                                      pInf.isPago
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : pInf.status === 'Vencido'
+                                          ? 'bg-rose-100 text-rose-800 font-bold'
+                                          : 'bg-amber-100 text-amber-800'
+                                    }`}
+                                    title={`Materiais: ${pInf.status}${pInf.dataPagamento ? ` em ${formatDate(pInf.dataPagamento)}` : ''}`}
+                                  >
+                                    Mat: {pInf.status}
+                                  </span>
+                                  <span
+                                    className={`px-1 rounded font-semibold ${
+                                      sInf.isPago
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : sInf.status === 'Vencido'
+                                          ? 'bg-rose-100 text-rose-800 font-bold'
+                                          : 'bg-blue-100 text-blue-800'
+                                    }`}
+                                    title={`Serviços: ${sInf.status}${sInf.dataPagamento ? ` em ${formatDate(sInf.dataPagamento)}` : ''}`}
+                                  >
+                                    Serv: {sInf.status}
+                                  </span>
+                                </div>
+                              )
+                            })()}
+                          </div>
                         )}
                       </div>
                     </td>
@@ -1128,20 +1464,116 @@ export default function InvoicesList() {
                             )}
                           </Button>
                         )}
-                      {inv.status !== 'Paga' &&
-                        inv.status !== 'Cancelada' &&
-                        hasPermission('financeiro', 'alterar_status') && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleMarkPaid(inv)}
-                            title="Marcar como Paga"
-                            className="h-7 text-xs text-emerald-700 hover:bg-emerald-50"
-                          >
-                            <CheckCircle className="h-3.5 w-3.5 mr-1" /> Paga
-                          </Button>
-                        )}
-                      {/* Botão de Reverter Status (FRENTE 1) */}
+                      {/* CONTROLES DE BAIXA / RECEBIMENTO */}
+                      {isBipartidaMae(inv) ? (
+                        /* FATURA BIPARTIDA: DOIS BOTÕES DE BAIXA / ESTORNO INDEPENDENTES */
+                        (() => {
+                          const pInf = getSplitBlockStatus(inv, 'produto')
+                          const sInf = getSplitBlockStatus(inv, 'servico')
+                          return (
+                            <div className="inline-flex flex-col gap-1 items-end p-1 bg-slate-50 border border-slate-200 rounded my-1">
+                              {/* Botão Bloco Materiais */}
+                              <div className="flex items-center gap-1">
+                                {pInf.isPago ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      handleToggleBlockPayment(inv, 'produto', 'estornar')
+                                    }
+                                    disabled={!hasPermission('financeiro', 'alterar_status')}
+                                    title="Estornar baixa de Materiais"
+                                    className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
+                                  >
+                                    <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
+                                    Mat. Pago ({formatCurrency(pInf.valor)}) — Estornar
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      handleToggleBlockPayment(inv, 'produto', 'baixar')
+                                    }
+                                    disabled={!hasPermission('financeiro', 'alterar_status')}
+                                    title="Confirmar recebimento do bloco de Materiais (NF-e)"
+                                    className="h-6 text-[10px] px-1.5 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 font-semibold"
+                                  >
+                                    <CheckCircle className="h-3 w-3 mr-1 text-amber-700" />
+                                    Baixar Materiais (NF-e): {formatCurrency(pInf.valor)}
+                                  </Button>
+                                )}
+                              </div>
+
+                              {/* Botão Bloco Serviços */}
+                              <div className="flex items-center gap-1">
+                                {sInf.isPago ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      handleToggleBlockPayment(inv, 'servico', 'estornar')
+                                    }
+                                    disabled={!hasPermission('financeiro', 'alterar_status')}
+                                    title="Estornar baixa de Serviços"
+                                    className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
+                                  >
+                                    <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
+                                    Serv. Pago ({formatCurrency(sInf.valor)}) — Estornar
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      handleToggleBlockPayment(inv, 'servico', 'baixar')
+                                    }
+                                    disabled={!hasPermission('financeiro', 'alterar_status')}
+                                    title="Confirmar recebimento do bloco de Serviços (NFS-e)"
+                                    className="h-6 text-[10px] px-1.5 border-blue-300 text-blue-900 bg-blue-50 hover:bg-blue-100 font-semibold"
+                                  >
+                                    <CheckCircle className="h-3 w-3 mr-1 text-blue-700" />
+                                    Baixar Serviços (NFS-e): {formatCurrency(sInf.valor)}
+                                  </Button>
+                                )}
+                              </div>
+
+                              {/* Quitar Total se ambos pendentes */}
+                              {!pInf.isPago &&
+                                !sInf.isPago &&
+                                hasPermission('financeiro', 'alterar_status') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMarkPaid(inv)}
+                                    className="text-[10px] text-slate-500 hover:text-emerald-700 underline pr-1"
+                                    title="Quitar ambos os blocos simultaneamente"
+                                  >
+                                    Quitar Ambos de uma vez
+                                  </button>
+                                )}
+                            </div>
+                          )
+                        })()
+                      ) : (
+                        /* FATURA COMUM: COMPORTAMENTO INALTERADO (UMA LINHA, UMA BAIXA) */
+                        <>
+                          {inv.status !== 'Paga' &&
+                            inv.status !== 'Cancelada' &&
+                            hasPermission('financeiro', 'alterar_status') && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleMarkPaid(inv)}
+                                title="Marcar como Paga"
+                                className="h-7 text-xs text-emerald-700 hover:bg-emerald-50"
+                              >
+                                <CheckCircle className="h-3.5 w-3.5 mr-1" /> Paga
+                              </Button>
+                            )}
+                        </>
+                      )}
+
+                      {/* Botão de Reverter Status Geral (FRENTE 1) */}
                       {hasPermission('financeiro', 'alterar_status') && (
                         <Button
                           size="sm"

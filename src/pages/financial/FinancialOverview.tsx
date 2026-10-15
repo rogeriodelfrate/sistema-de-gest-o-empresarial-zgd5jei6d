@@ -48,7 +48,7 @@ export default function FinancialOverview() {
 
   const currentMonth = new Date().toISOString().slice(0, 7)
 
-  // Métricas de faturamento
+  // Métricas de faturamento (com suporte a faturas bipartidas e sem duplicação de filhas)
   const faturamento = useMemo(() => {
     let recebido = 0
     let aReceber = 0
@@ -57,18 +57,67 @@ export default function FinancialOverview() {
     let countMargem = 0
 
     invoices.forEach((inv) => {
+      // Evitar somar filhas desdobradas se a fatura mãe já constar na lista
+      if (inv.fatura_pai && invoices.some((m) => m.id === inv.fatura_pai)) {
+        return
+      }
+
       const val = inv.valor || 0
       const isThisMonth =
         inv.data_emissao?.startsWith(currentMonth) || inv.created?.startsWith(currentMonth)
 
-      if (inv.status === 'Paga' && isThisMonth) {
-        recebido += val
-      } else if ((inv.status === 'Emitida' || inv.status === 'Rascunho') && isThisMonth) {
-        aReceber += val
-      }
-
       if (isThisMonth) {
         totalEmitido += val
+      }
+
+      const isBipartida =
+        inv.nota_divisao === 'mae' ||
+        (Boolean(inv.valor_produtos && inv.valor_servicos) &&
+          (inv.valor_produtos || 0) > 0 &&
+          (inv.valor_servicos || 0) > 0)
+
+      if (isBipartida) {
+        const valProd = inv.valor_produtos || val * 0.5
+        const valServ = inv.valor_servicos || val * 0.5
+        const prodPago =
+          inv.status_produto === 'Pago' ||
+          inv.status === 'Paga' ||
+          invoices.some(
+            (c) =>
+              c.fatura_pai === inv.id &&
+              (c.nota_divisao === 'desdobrada_produto' || c.tipo === 'produto') &&
+              c.status === 'Paga',
+          )
+        const servPago =
+          inv.status_servico === 'Pago' ||
+          inv.status === 'Paga' ||
+          invoices.some(
+            (c) =>
+              c.fatura_pai === inv.id &&
+              (c.nota_divisao === 'desdobrada_servico' || c.tipo === 'servico') &&
+              c.status === 'Paga',
+          )
+
+        if (prodPago) {
+          recebido += valProd
+        } else if (inv.status !== 'Cancelada') {
+          aReceber += valProd
+        }
+
+        if (servPago) {
+          recebido += valServ
+        } else if (inv.status !== 'Cancelada') {
+          aReceber += valServ
+        }
+      } else {
+        if (inv.status === 'Paga') {
+          recebido += val
+        } else if (inv.status === 'Parcialmente Paga') {
+          recebido += val * 0.5
+          aReceber += val * 0.5
+        } else if (inv.status !== 'Cancelada') {
+          aReceber += val
+        }
       }
 
       if (inv.margem !== undefined && inv.margem !== null) {
