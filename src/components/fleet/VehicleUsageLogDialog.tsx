@@ -294,14 +294,22 @@ export default function VehicleUsageLogDialog({
     try {
       const currentHighest = await getLatestVehicleKm(vId)
       setLastKm(currentHighest)
-      // Sugerir o km atual do veículo se campo vazio
-      setKm(currentHighest)
+      // Sugerir o km atual do veículo se campo vazio (se for > 0)
+      if (currentHighest > 0) {
+        setKm(currentHighest)
+      } else {
+        setKm('')
+      }
     } catch (err) {
       console.warn('Erro ao consultar km anterior:', err)
       const found = vehicles.find((v) => v.id === vId)
       const fallbackKm = found?.km_atual || 0
       setLastKm(fallbackKm)
-      setKm(fallbackKm)
+      if (fallbackKm > 0) {
+        setKm(fallbackKm)
+      } else {
+        setKm('')
+      }
     } finally {
       setLoadingLastKm(false)
     }
@@ -671,10 +679,20 @@ export default function VehicleUsageLogDialog({
     }
 
     const kmNumber = Number(km)
-    if (kmNumber < lastKm) {
+    if (lastKm > 0 && kmNumber < lastKm) {
       toast({
         title: 'Km menor que o anterior',
         description: `O Km informado (${kmNumber} km) não pode ser inferior ao último registrado (${lastKm} km).`,
+        variant: 'destructive',
+      })
+      return
+    }
+
+    // Proteção contra diferença astronômica/implausível em um único apontamento (> 1000 km)
+    if (tipoRegistro !== 'Início de Trajeto' && lastKm > 0 && kmNumber - lastKm > 1000) {
+      toast({
+        title: 'Quilometragem implausível',
+        description: `A diferença de ${kmNumber - lastKm} km em relação ao último registro (${lastKm} km) excede o limite plausível de 1.000 km. Verifique o odômetro digitado.`,
         variant: 'destructive',
       })
       return
@@ -1092,8 +1110,10 @@ export default function VehicleUsageLogDialog({
                 <span className="text-[11px] text-slate-500">
                   {loadingLastKm ? (
                     <span className="animate-pulse">Consultando...</span>
-                  ) : (
+                  ) : lastKm > 0 ? (
                     <span>Mínimo: {lastKm.toLocaleString('pt-BR')} km</span>
+                  ) : (
+                    <span>1º apontamento deste veículo</span>
                   )}
                 </span>
               </div>
@@ -1103,19 +1123,23 @@ export default function VehicleUsageLogDialog({
                 <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-1">
                   <div className="flex items-center gap-1.5 font-bold text-amber-950">
                     <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                    <span>Digitação manual de Km obrigatória</span>
+                    <span>
+                      {lastKm === 0
+                        ? 'Informe o Km de referência inicial do veículo'
+                        : 'Digitação manual de Km obrigatória'}
+                    </span>
                   </div>
                   <p className="text-[11px] text-amber-800">
                     {kmManualMotivo ||
                       'O ponto de início está distante da última parada registrada deste veículo (> 150m) ou não há histórico anterior.'}
                   </p>
                   <p className="text-[10px] text-amber-700 italic">
-                    A sugestão automática foi desabilitada. Olhe o painel do veículo e digite o KM
-                    real no odômetro.
+                    {lastKm === 0
+                      ? 'Primeiro trajeto registrado deste veículo. Olhe o painel e informe a quilometragem atual do odômetro (o trajeto inicial não gera cobrança de deslocamento).'
+                      : 'A sugestão automática foi desabilitada. Olhe o painel do veículo e digite o KM real no odômetro.'}
                   </p>
                 </div>
               )}
-
               {tipoRegistro === 'Início de Trajeto' &&
                 !isKmManualRequired &&
                 veiculoId &&

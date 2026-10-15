@@ -710,14 +710,27 @@ export async function createVehicleUsageLog(
     fd.append('divergencia_respondida_em', new Date(input.divergenciaRespondidaEm).toISOString())
   }
 
-  // Segmento de deslocamento (km rodado desde o log imediatamente anterior deste veículo ou partida)
+  // Segmento de deslocamento:
+  // REGRA DE SEGURANÇA E PROTEÇÃO CONTRA ANOMALIAS:
+  // 1. Um "Início de Trajeto" é a largada/ponto inicial: NUNCA possui segmento rodado (kmSegmento = 0).
+  // 2. Não calcular contra latestKm <= 0.
+  // 3. Se input.km <= latestKm, kmSegmento = 0.
+  // 4. Limite de plausibilidade: se a diferença for implausível (> 1000 km em uma única perna urbana),
+  //    kmSegmento é zerado (0) para não multiplicar valores astronômicos nem distorcer custos.
   let kmSegmento = 0
-  if (latestKm > 0 && input.km > latestKm) {
-    kmSegmento = input.km - latestKm
+  if (input.tipoRegistro !== 'Início de Trajeto' && latestKm > 0 && input.km > latestKm) {
+    const diff = input.km - latestKm
+    if (diff > 0 && diff <= 1000) {
+      kmSegmento = diff
+    } else {
+      console.warn(
+        `Segmento implausível detectado (${diff} km entre ${latestKm} e ${input.km}). km_rodado_segmento foi zerado por segurança.`,
+      )
+    }
   }
-  if (kmSegmento > 0) {
-    fd.append('km_rodado_segmento', String(kmSegmento))
-  }
+
+  // Sempre persiste km_rodado_segmento explicitamente (0 ou o valor calculado)
+  fd.append('km_rodado_segmento', String(kmSegmento))
 
   for (const file of filesToUpload) {
     fd.append('fotos_avarias', file)
@@ -1206,7 +1219,9 @@ export async function processMileageCostAllocation(params: {
   const custoPorKm =
     vStats?.custoEstimadoPorKm && vStats.custoEstimadoPorKm > 0 ? vStats.custoEstimadoPorKm : 0.75
 
-  const valorCusto = kmSegmento > 0 ? Math.round(kmSegmento * custoPorKm * 100) / 100 : 0
+  // Se kmSegmento for 0 (ex.: Início de Trajeto, ausência de log anterior ou anomalia), custo é sempre 0
+  const valorCusto =
+    kmSegmento > 0 && kmSegmento <= 1000 ? Math.round(kmSegmento * custoPorKm * 100) / 100 : 0
   const tipoCusto: 'projeto' | 'operacional' = osVinculadaId ? 'projeto' : 'operacional'
 
   let createdEntryId = ''
@@ -1351,23 +1366,36 @@ export function calculateFleetCostMetrics(
     .filter((e) => Boolean(e.tipo?.includes('Manutenção')))
     .reduce((acc, it) => acc + (Number(it.valor) || 0), 0)
 
-  // Segmentos de uso com custo ou km apontados
+  // Segmentos de uso com custo ou km apontados (filtramos qualquer valor anômalo > 1000 km por proteção defensiva)
   const logsComCusto = filteredTimeline.filter(
     (i) => i.source === 'usage' && Boolean(i.km_rodado_segmento || i.custo_deslocamento),
   )
 
   const custoDeslocamentoProjetos = logsComCusto
     .filter((i) => i.tipo_custo_deslocamento === 'projeto' || Boolean(i.os_vinculada))
-    .reduce((acc, it) => acc + (Number(it.custo_deslocamento) || 0), 0)
+    .reduce((acc, it) => {
+      const c = Number(it.custo_deslocamento) || 0
+      const km = Number(it.km_rodado_segmento) || 0
+      // Ignora segmento anômalo
+      if (km > 1000 || c > 5000) return acc
+      return acc + c
+    }, 0)
 
   const custoDeslocamentoOperacional = logsComCusto
     .filter((i) => i.tipo_custo_deslocamento !== 'projeto' && !i.os_vinculada)
-    .reduce((acc, it) => acc + (Number(it.custo_deslocamento) || 0), 0)
+    .reduce((acc, it) => {
+      const c = Number(it.custo_deslocamento) || 0
+      const km = Number(it.km_rodado_segmento) || 0
+      // Ignora segmento anômalo
+      if (km > 1000 || c > 5000) return acc
+      return acc + c
+    }, 0)
 
-  const totalKmSegmentos = logsComCusto.reduce(
-    (acc, it) => acc + (Number(it.km_rodado_segmento) || 0),
-    0,
-  )
+  const totalKmSegmentos = logsComCusto.reduce((acc, it) => {
+    const km = Number(it.km_rodado_segmento) || 0
+    if (km > 1000) return acc
+    return acc + km
+  }, 0)
 
   const round2 = (num: number) => Math.round(num * 100) / 100
 
