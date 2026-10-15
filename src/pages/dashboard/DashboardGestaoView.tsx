@@ -71,49 +71,50 @@ export function DashboardGestaoView() {
 
   const loadData = async () => {
     try {
-      const [invRes, quoRes, soRes, completedSoRes, prodRes, movRes, vehRes] = await Promise.all([
-        pb.collection('invoices').getList<InvoiceModel>(1, 10, {
-          sort: '-created',
-          expand: 'cliente',
-        }),
-        pb.collection('quotes').getList<QuoteModel>(1, 10, {
-          sort: '-created',
-          expand: 'cliente',
-        }),
-        pb.collection('service_orders').getList<ServiceOrderModel>(1, 100, {
-          filter: 'status != "Concluida" && status != "Cancelada"',
-        }),
-        pb
-          .collection('service_orders')
-          .getFullList<ServiceOrderModel>({
-            filter: 'status = "Concluida" && data_conclusao_prevista != ""',
-          })
-          .catch(() => [] as ServiceOrderModel[]),
-        pb.collection('products').getFullList<ProductModel>({
-          sort: 'nome',
-          filter: 'tipo = "Produto"',
-        }),
-        pb.collection('stock_movements').getFullList<StockMovementModel>({
-          sort: '-data',
-        }),
-        pb
-          .collection('vehicles')
-          .getFullList<VehicleModel>({
-            sort: 'placa',
-          })
-          .catch(() => [] as VehicleModel[]),
-        pb
-          .collection('projects')
-          .getFullList<ProjectModel>({
+      const [invRes, quoRes, soRes, completedSoRes, prodRes, movRes, vehRes, projRes, costRes] =
+        await Promise.all([
+          pb.collection('invoices').getList<InvoiceModel>(1, 10, {
             sort: '-created',
             expand: 'cliente',
-          })
-          .catch(() => [] as ProjectModel[]),
-        pb
-          .collection('project_cost_entries')
-          .getFullList<ProjectCostEntryModel>()
-          .catch(() => [] as ProjectCostEntryModel[]),
-      ])
+          }),
+          pb.collection('quotes').getList<QuoteModel>(1, 10, {
+            sort: '-created',
+            expand: 'cliente',
+          }),
+          pb.collection('service_orders').getList<ServiceOrderModel>(1, 100, {
+            filter: 'status != "Concluida" && status != "Cancelada"',
+          }),
+          pb
+            .collection('service_orders')
+            .getFullList<ServiceOrderModel>({
+              filter: 'status = "Concluida" && data_conclusao_prevista != ""',
+            })
+            .catch(() => [] as ServiceOrderModel[]),
+          pb.collection('products').getFullList<ProductModel>({
+            sort: 'nome',
+            filter: 'tipo = "Produto"',
+          }),
+          pb.collection('stock_movements').getFullList<StockMovementModel>({
+            sort: '-data',
+          }),
+          pb
+            .collection('vehicles')
+            .getFullList<VehicleModel>({
+              sort: 'placa',
+            })
+            .catch(() => [] as VehicleModel[]),
+          pb
+            .collection('projects')
+            .getFullList<ProjectModel>({
+              sort: '-created',
+              expand: 'cliente',
+            })
+            .catch(() => [] as ProjectModel[]),
+          pb
+            .collection('project_cost_entries')
+            .getFullList<ProjectCostEntryModel>()
+            .catch(() => [] as ProjectCostEntryModel[]),
+        ])
 
       setInvoices(invRes.items)
       setQuotes(quoRes.items)

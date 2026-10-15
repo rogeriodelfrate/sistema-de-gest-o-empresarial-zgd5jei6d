@@ -27,6 +27,8 @@ import {
   SalesGoalModel,
   SalesCommissionModel,
   ContractModel,
+  ProjectModel,
+  ProjectCostEntryModel,
 } from '@/types/erp'
 import {
   listSalesGoals,
@@ -93,35 +95,36 @@ export function DashboardComercialView() {
   const loadAll = async () => {
     try {
       setLoading(true)
-      const [propsRes, contractsRes, usersRes, goalsRes, commsRes] = await Promise.all([
-        pb.collection('proposals').getFullList<ProposalModel>({
-          sort: '-created',
-          expand: 'cliente,responsavel',
-        }),
-        pb
-          .collection('contracts')
-          .getFullList<ContractModel>({
+      const [propsRes, contractsRes, usersRes, goalsRes, commsRes, projRes, costRes] =
+        await Promise.all([
+          pb.collection('proposals').getFullList<ProposalModel>({
             sort: '-created',
-            expand: 'cliente',
-          })
-          .catch(() => [] as ContractModel[]),
-        pb.collection('users').getFullList<UserModel>({
-          sort: 'name',
-        }),
-        listSalesGoals(),
-        listSalesCommissions(),
-        pb
-          .collection('projects')
-          .getFullList<ProjectModel>({
-            sort: '-created',
-            expand: 'cliente',
-          })
-          .catch(() => [] as ProjectModel[]),
-        pb
-          .collection('project_cost_entries')
-          .getFullList<ProjectCostEntryModel>()
-          .catch(() => [] as ProjectCostEntryModel[]),
-      ])
+            expand: 'cliente,responsavel',
+          }),
+          pb
+            .collection('contracts')
+            .getFullList<ContractModel>({
+              sort: '-created',
+              expand: 'cliente',
+            })
+            .catch(() => [] as ContractModel[]),
+          pb.collection('users').getFullList<UserModel>({
+            sort: 'name',
+          }),
+          listSalesGoals(),
+          listSalesCommissions(),
+          pb
+            .collection('projects')
+            .getFullList<ProjectModel>({
+              sort: '-created',
+              expand: 'cliente',
+            })
+            .catch(() => [] as ProjectModel[]),
+          pb
+            .collection('project_cost_entries')
+            .getFullList<ProjectCostEntryModel>()
+            .catch(() => [] as ProjectCostEntryModel[]),
+        ])
 
       setProposals(propsRes)
       setContracts(contractsRes)
