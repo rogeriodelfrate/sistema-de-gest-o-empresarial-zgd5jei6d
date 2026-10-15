@@ -6,6 +6,7 @@ import {
   ProductModel,
   ProposalModel,
   ServiceOrderModel,
+  InvoiceModel,
   InvoiceStatus,
   SplitBlockStatus,
   getNextSequence,
@@ -45,6 +46,7 @@ import {
   AlertTriangle,
   FileSpreadsheet,
   Split,
+  FileText,
 } from 'lucide-react'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
