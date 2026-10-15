@@ -1287,6 +1287,66 @@ export default function CustomerForm() {
                         <div className="flex items-center gap-2">
                           <Button
                             type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              // Promove esta unidade extra a Unidade Principal
+                              const target = unidadesExtras[idx]
+                              // Os dados atuais da principal passam a ser uma unidade extra
+                              const antigaPrincipal = {
+                                cliente: id || '',
+                                nome_unidade: nomeUnidadePrincipal || 'Unidade Anterior',
+                                cep: formData.cep,
+                                logradouro: formData.logradouro,
+                                numero: formData.numero,
+                                complemento: formData.complemento,
+                                bairro: formData.bairro,
+                                cidade: formData.cidade,
+                                uf: formData.uf,
+                                codigo_municipio_ibge: formData.codigo_municipio_ibge,
+                                latitude: formData.latitude,
+                                longitude: formData.longitude,
+                                e_principal: false,
+                                contato_nome: formData.contato_nome,
+                                contato_telefone: formData.telefone,
+                              }
+
+                              // Atualiza formData com o endereço da nova principal
+                              setFormData((prev) => ({
+                                ...prev,
+                                cep: target.cep || '',
+                                logradouro: target.logradouro || '',
+                                numero: target.numero || '',
+                                complemento: target.complemento || '',
+                                bairro: target.bairro || '',
+                                cidade: target.cidade || '',
+                                uf: target.uf || 'SP',
+                                codigo_municipio_ibge: target.codigo_municipio_ibge || '',
+                                latitude: target.latitude,
+                                longitude: target.longitude,
+                              }))
+                              setNomeUnidadePrincipal(target.nome_unidade || 'Matriz')
+
+                              // Substitui no array de extras a unidade promovida pela antiga principal
+                              setUnidadesExtras((prev) => {
+                                const newExtras = [...prev]
+                                newExtras[idx] = antigaPrincipal
+                                return newExtras
+                              })
+
+                              toast({
+                                title: 'Unidade Principal alterada',
+                                description: `"${target.nome_unidade}" agora é a unidade principal de cobrança/sede deste cliente.`,
+                              })
+                            }}
+                            className="h-8 text-xs text-amber-700 border-amber-300 hover:bg-amber-50"
+                            title="Tornar esta unidade a Principal (sede/cobrança)"
+                          >
+                            <Star className="h-3.5 w-3.5 mr-1 text-amber-600" />
+                            Tornar Principal
+                          </Button>
+                          <Button
+                            type="button"
                             variant="ghost"
                             size="sm"
                             onClick={() => {

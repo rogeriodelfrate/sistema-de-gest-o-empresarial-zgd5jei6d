@@ -1243,6 +1243,7 @@ export interface QuoteModel extends RecordModel {
   versao?: string
   historico_versoes?: ProposalVersionSnapshot[]
   cliente: string
+  endereco_execucao?: string
   ambiente?: string
   data_emissao?: string
   validade?: string
@@ -1265,6 +1266,7 @@ export interface QuoteModel extends RecordModel {
   ocultar_valores_servicos?: boolean
   expand?: {
     cliente?: CustomerModel
+    endereco_execucao?: ClientAddressModel
     'quote_items(orcamento)'?: QuoteItemModel[]
   }
 }
@@ -1320,6 +1322,7 @@ export interface ProposalModel extends RecordModel {
   historico_envios_email?: ProposalEmailHistoryItem[]
   proposta_pai?: string
   cliente?: string
+  endereco_execucao?: string
   public_token?: string
   respondido_em?: string
   motivo_recusa?: string
@@ -1351,6 +1354,7 @@ export interface ProposalModel extends RecordModel {
   desconto_materiais_tipo?: 'percentual' | 'valor'
   expand?: {
     cliente?: CustomerModel
+    endereco_execucao?: ClientAddressModel
     orcamento_origem?: QuoteModel
     proposta_pai?: ProposalModel
     vendedor?: { id: string; name?: string; email: string }
@@ -1361,6 +1365,7 @@ export interface ContractModel extends RecordModel {
   numero: string
   nome?: string
   cliente: string
+  endereco_execucao?: string
   valor_mensal: number
   data_inicio?: string
   data_fim?: string
@@ -1380,6 +1385,7 @@ export interface ContractModel extends RecordModel {
   vendedor?: string
   expand?: {
     cliente?: CustomerModel
+    endereco_execucao?: ClientAddressModel
     proposta_id?: ProposalModel
     vendedor?: { id: string; name?: string; email: string }
   }
@@ -1554,6 +1560,7 @@ export type SplitBlockStatus = 'Pendente' | 'Pago' | 'Vencido' | 'Cancelado'
 export interface InvoiceModel extends RecordModel {
   numero: string
   cliente: string
+  endereco_execucao?: string
   tipo: 'servico' | 'produto'
   data_emissao?: string
   data_vencimento?: string
@@ -1582,6 +1589,7 @@ export interface InvoiceModel extends RecordModel {
   data_pagamento_servico?: string
   expand?: {
     cliente?: CustomerModel
+    endereco_execucao?: ClientAddressModel
     link_proposta?: ProposalModel
     fatura_pai?: InvoiceModel
   }
@@ -1829,8 +1837,8 @@ export interface ProjectModel extends RecordModel {
   codigo?: string
   descricao?: string
   cliente?: string
-  status: ProjectStatus
-  origem?: string // 'Proposta' | 'Manual' | string
+  endereco_execucao?: string
+  status: 'planejamento' | 'em_andamento' | 'concluido' | 'cancelado'
   data_inicio_prevista?: string
   data_fim_prevista?: string
   data_inicio_real?: string
@@ -1844,14 +1852,15 @@ export interface ProjectModel extends RecordModel {
   ordem_servico?: string
   responsavel?: string
   observacoes?: string
+  origem?: string
   expand?: {
     cliente?: CustomerModel
+    endereco_execucao?: ClientAddressModel
     proposta?: ProposalModel
     ordem_servico?: ServiceOrderModel
-    responsavel?: UserModel
+    responsavel?: { id: string; name?: string; email: string }
   }
 }
-
 export type ProjectCostType = 'material_nf' | 'mao_de_obra' | 'outro_direto'
 
 export interface ProjectLaborCrewMember {

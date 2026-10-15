@@ -86,6 +86,7 @@ import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
+import { ClientAddressSelector } from '@/components/customers/ClientAddressSelector'
 import { sortByNome } from '@/lib/sortUtils'
 import { CompanyTipoOperacao } from '@/types/erp'
 
@@ -184,6 +185,7 @@ export default function ProposalForm() {
     numero: '',
     versao: '1.0',
     cliente: '',
+    endereco_execucao: '',
     descricao: '',
     data: new Date().toISOString().slice(0, 10),
     validade: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
@@ -314,6 +316,7 @@ export default function ProposalForm() {
               numero: formatProposalNumberDisplay(rec.numero),
               versao: rec.versao || '1.0',
               cliente: rec.cliente || '',
+              endereco_execucao: rec.endereco_execucao || '',
               descricao: rec.descricao || '',
               data: rec.data ? rec.data.slice(0, 10) : new Date().toISOString().slice(0, 10),
               validade: rec.validade
@@ -359,6 +362,7 @@ export default function ProposalForm() {
                 : `${q.numero.replace('ORC-', 'PRP-')}/${String(new Date().getFullYear()).slice(-2)}`,
               versao: (q as any).versao || '1.0',
               cliente: q.cliente || '',
+              endereco_execucao: (q as any).endereco_execucao || '',
               descricao: q.ambiente || '',
               data: q.data_emissao
                 ? q.data_emissao.slice(0, 10)
@@ -761,6 +765,7 @@ export default function ProposalForm() {
     setFormData((prev) => ({
       ...prev,
       cliente: clientId,
+      endereco_execucao: '',
       contato_aos_cuidados: prev.contato_aos_cuidados || c?.contato_nome || '',
     }))
   }
@@ -1064,6 +1069,7 @@ export default function ProposalForm() {
           numero: formData.numero,
           versao: targetVersion,
           cliente: formData.cliente,
+          endereco_execucao: formData.endereco_execucao || null,
           ambiente: formData.descricao || 'Geral',
           data_emissao: formData.data,
           validade: formData.validade,
@@ -1163,6 +1169,7 @@ export default function ProposalForm() {
           versao: targetVersion,
           historico_versoes: existingHistory,
           cliente: formData.cliente,
+          endereco_execucao: formData.endereco_execucao || null,
           descricao: formData.descricao,
           valor: summary.totalGeral,
           data: formData.data,
@@ -1601,6 +1608,24 @@ export default function ProposalForm() {
                   onChange={handleClientChange}
                   placeholder="Selecione o cliente (busque por nome fantasia, razão ou CNPJ)..."
                   required
+                />
+              </div>
+
+              {/* SELEÇÃO DE UNIDADE/ENDEREÇO QUANDO O CLIENTE POSSUI MAIS DE UMA UNIDADE */}
+              <div className="sm:col-span-3">
+                <ClientAddressSelector
+                  clienteId={formData.cliente}
+                  value={formData.endereco_execucao}
+                  onChange={(addressId, addrObj) => {
+                    setFormData((prev) => ({
+                      ...prev,
+                      endereco_execucao: addressId,
+                      // Se a unidade possui um responsável local específico e o campo aos cuidados está vazio, sugere
+                      contato_aos_cuidados:
+                        prev.contato_aos_cuidados || addrObj?.contato_nome || '',
+                    }))
+                  }}
+                  helperText="Quando o cliente tem mais de uma unidade/obra, selecione aqui para constar no documento impresso."
                 />
               </div>
 

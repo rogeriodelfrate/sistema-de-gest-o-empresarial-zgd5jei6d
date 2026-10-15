@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-15T14:28:16.177Z",
+  "generatedAt": "2026-10-15T14:48:49.339Z",
   "collections": [
     {
       "name": "users",
@@ -838,6 +838,13 @@
           "required": false,
           "system": false,
           "selectValues": ["percentual", "valor"]
+        },
+        {
+          "name": "endereco_execucao",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "client_addresses"
         }
       ],
       "indexes": [
@@ -1206,6 +1213,13 @@
           "required": false,
           "system": false,
           "selectValues": ["Locação", "Manutenção", "Monitoramento", "Portaria Remota", "Outra"]
+        },
+        {
+          "name": "endereco_execucao",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "client_addresses"
         }
       ],
       "indexes": [
@@ -1374,6 +1388,13 @@
           "required": false,
           "system": false,
           "selectValues": ["Locação", "Manutenção", "Monitoramento", "Portaria Remota", "Outra"]
+        },
+        {
+          "name": "endereco_execucao",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "client_addresses"
         }
       ],
       "indexes": [
@@ -2048,6 +2069,13 @@
           "type": "date",
           "required": false,
           "system": false
+        },
+        {
+          "name": "endereco_execucao",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "client_addresses"
         }
       ],
       "indexes": [
@@ -6562,6 +6590,13 @@
           "type": "number",
           "required": false,
           "system": false
+        },
+        {
+          "name": "endereco_execucao",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "client_addresses"
         }
       ],
       "indexes": [

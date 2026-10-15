@@ -111,6 +111,8 @@ export async function duplicateProposal(
       },
     ],
     cliente: targetClientId,
+    endereco_execucao:
+      targetClientId === sourceProp.cliente ? sourceProp.endereco_execucao || null : null,
     descricao: sourceProp.descricao
       ? `${sourceProp.descricao} (Cópia)`
       : 'Proposta Comercial (Cópia)',

@@ -628,6 +628,8 @@ export async function createProposalVariation(
     historico_versoes: existingHistory,
     proposta_pai: originalProposal.id,
     cliente: customFormData?.cliente || originalProposal.cliente,
+    endereco_execucao:
+      customFormData?.endereco_execucao || originalProposal.endereco_execucao || null,
     descricao: customFormData?.descricao || originalProposal.descricao,
     valor: finalTotalValue,
     data: customFormData?.data || originalProposal.data || new Date().toISOString().slice(0, 10),
