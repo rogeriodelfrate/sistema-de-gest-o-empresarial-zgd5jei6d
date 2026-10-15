@@ -41,6 +41,11 @@ import {
   Briefcase,
 } from 'lucide-react'
 import { ProjectModel, ProjectCostEntryModel } from '@/types/erp'
+import {
+  DashboardDrilldownModal,
+  DashboardKpiCard,
+  DrilldownColumn,
+} from '@/components/dashboard/DashboardDrilldownModal'
 
 export function DashboardOperacionalView() {
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
@@ -56,6 +61,23 @@ export function DashboardOperacionalView() {
   const [projects, setProjects] = useState<ProjectModel[]>([])
   const [costEntries, setCostEntries] = useState<ProjectCostEntryModel[]>([])
   const [loading, setLoading] = useState(true)
+
+  // Estados dos modais de drill-down
+  const [drilldownModal, setDrilldownModal] = useState<
+    | 'veiculos'
+    | 'avarias'
+    | 'custos_frota'
+    | 'seguros_alerta'
+    | 'obras'
+    | 'estoque'
+    | 'pedidos_compra'
+    | 'os_total'
+    | 'os_em_andamento'
+    | 'os_abertas'
+    | 'os_atrasadas'
+    | 'propostas_operacionais'
+    | null
+  >(null)
 
   const loadAll = async () => {
     try {
@@ -74,11 +96,14 @@ export function DashboardOperacionalView() {
           pb
             .collection('vehicle_usage_logs')
             .getFullList<VehicleUsageLogModel>({
-              filter: 'houve_avaria = true || houveAvaria = true',
+              filter: 'houve_avaria = true',
               sort: '-created',
               expand: 'veiculo,usuario',
             })
-            .catch(() => [] as VehicleUsageLogModel[]),
+            .catch((err) => {
+              console.error('Erro ao buscar vehicle_usage_logs de avarias:', err)
+              return [] as VehicleUsageLogModel[]
+            }),
           pb.collection('employees').getFullList<EmployeeModel>({
             sort: 'nome',
             filter: 'status != "Desligado"',
@@ -436,46 +461,77 @@ export function DashboardOperacionalView() {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2.5 text-xs">
-              <div className="p-2.5 bg-white rounded border border-teal-100">
-                <span className="text-[10px] text-slate-500 block uppercase font-bold">
-                  Obras Ativas
-                </span>
+              <button
+                type="button"
+                onClick={() => setDrilldownModal('obras')}
+                className="p-2.5 bg-white hover:bg-teal-50/50 rounded border border-teal-100 text-left transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] text-slate-500 block uppercase font-bold">
+                    Obras Ativas
+                  </span>
+                  <ChevronRight className="h-3 w-3 text-slate-400 group-hover:text-teal-700" />
+                </div>
                 <span className="text-base font-bold text-teal-900 font-mono">
                   {obrasOperacionaisStats.emExecucao} em andamento
                 </span>
                 <span className="text-[10px] text-slate-400 block">
-                  {obrasOperacionaisStats.totalObras} cadastradas
+                  {obrasOperacionaisStats.totalObras} cadastradas &rarr;
                 </span>
-              </div>
-              <div className="p-2.5 bg-white rounded border border-teal-100">
-                <span className="text-[10px] text-slate-500 block uppercase font-bold">
-                  Dias de Atividade
-                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDrilldownModal('obras')}
+                className="p-2.5 bg-white hover:bg-teal-50/50 rounded border border-teal-100 text-left transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] text-slate-500 block uppercase font-bold">
+                    Dias de Atividade
+                  </span>
+                  <ChevronRight className="h-3 w-3 text-slate-400 group-hover:text-teal-700" />
+                </div>
                 <span className="text-base font-bold text-teal-900 font-mono">
                   {obrasOperacionaisStats.totalDiasEquipe} dias
                 </span>
                 <span className="text-[10px] text-slate-400 block">Total de diárias apontadas</span>
-              </div>
-              <div className="p-2.5 bg-white rounded border border-teal-100">
-                <span className="text-[10px] text-slate-500 block uppercase font-bold">
-                  Custo de Equipes
-                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDrilldownModal('obras')}
+                className="p-2.5 bg-white hover:bg-teal-50/50 rounded border border-teal-100 text-left transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] text-slate-500 block uppercase font-bold">
+                    Custo de Equipes
+                  </span>
+                  <ChevronRight className="h-3 w-3 text-slate-400 group-hover:text-teal-700" />
+                </div>
                 <span className="text-base font-bold text-teal-900 font-mono">
                   {formatCurrency(obrasOperacionaisStats.totalMaoDeObra)}
                 </span>
                 <span className="text-[10px] text-slate-400 block">
                   Salários + Encargos + Diárias
                 </span>
-              </div>
-              <div className="p-2.5 bg-white rounded border border-teal-100">
-                <span className="text-[10px] text-slate-500 block uppercase font-bold">
-                  Combustível Obras
-                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDrilldownModal('obras')}
+                className="p-2.5 bg-white hover:bg-teal-50/50 rounded border border-teal-100 text-left transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] text-slate-500 block uppercase font-bold">
+                    Combustível Obras
+                  </span>
+                  <ChevronRight className="h-3 w-3 text-slate-400 group-hover:text-teal-700" />
+                </div>
                 <span className="text-base font-bold text-teal-900 font-mono">
                   {formatCurrency(obrasOperacionaisStats.totalCombustivelObras)}
                 </span>
                 <span className="text-[10px] text-slate-400 block">Ida/volta casa→cliente</span>
-              </div>
+              </button>
             </div>
           </CardContent>
         </Card>
@@ -504,68 +560,54 @@ export function DashboardOperacionalView() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3 bg-white rounded-lg border border-slate-200">
-              <span className="text-[10px] font-bold text-slate-500 uppercase">Total Veículos</span>
-              <p className="text-2xl font-bold text-slate-900 mt-0.5">{frotaStats.totalVeiculos}</p>
-              <p className="text-[11px] text-slate-500">{frotaStats.ativos} em operação</p>
-            </div>
+            <DashboardKpiCard
+              title="Total Veículos"
+              value={frotaStats.totalVeiculos}
+              subtitle={`${frotaStats.ativos} em operação`}
+              icon={<Car className="h-4 w-4 text-sky-600" />}
+              onClick={() => setDrilldownModal('veiculos')}
+              colorVariant="sky"
+            />
 
-            <div className="p-3 bg-white rounded-lg border border-slate-200">
-              <span className="text-[10px] font-bold text-slate-500 uppercase">
-                Avarias Registradas
-              </span>
-              <p
-                className={`text-2xl font-bold mt-0.5 ${frotaStats.avariasCount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}
-              >
-                {frotaStats.avariasCount}
-              </p>
-              <p className="text-[11px] text-slate-500">Incidentes reportados</p>
-            </div>
+            <DashboardKpiCard
+              title="Avarias Registradas"
+              value={
+                <span
+                  className={
+                    frotaStats.avariasCount > 0
+                      ? 'text-rose-600 font-bold'
+                      : 'text-emerald-600 font-bold'
+                  }
+                >
+                  {frotaStats.avariasCount}
+                </span>
+              }
+              subtitle="Incidentes reportados"
+              icon={<AlertTriangle className="h-4 w-4 text-rose-500" />}
+              onClick={() => setDrilldownModal('avarias')}
+              colorVariant="rose"
+            />
 
-            <div className="p-3 bg-white rounded-lg border border-slate-200">
-              <span className="text-[10px] font-bold text-slate-500 uppercase">Custos Frota</span>
-              <p className="text-2xl font-bold text-slate-900 mt-0.5">
-                {formatCurrency(frotaStats.custoTotalFrota)}
-              </p>
-              <div className="text-[10px] text-slate-500 mt-0.5 leading-tight space-y-0.5">
-                <div title="Combustível direto + manutenção + outros">
-                  Combustível:{' '}
-                  <span className="font-semibold text-slate-700">
-                    {formatCurrency(frotaStats.metrics.gastosCombustivel)}
-                  </span>
-                  {frotaStats.metrics.gastosManutencao > 0 && (
-                    <span className="ml-1 text-slate-500">
-                      | Manut:{' '}
-                      <span className="font-semibold text-slate-700">
-                        {formatCurrency(frotaStats.metrics.gastosManutencao)}
-                      </span>
-                    </span>
-                  )}
-                </div>
-                <div title="Deslocamento apontado no diário de bordo (operacional + projetos)">
-                  Desloc.:{' '}
-                  <span className="font-semibold text-slate-700">
-                    {formatCurrency(
-                      frotaStats.metrics.custoDeslocamentoOperacional +
-                        frotaStats.metrics.custoDeslocamentoProjetos,
-                    )}
-                  </span>
-                  <span className="text-[9px] text-slate-400 ml-1">
-                    ({frotaStats.metrics.totalKmSegmentos} km)
-                  </span>
-                </div>
-              </div>
-            </div>
+            <DashboardKpiCard
+              title="Custos Frota"
+              value={formatCurrency(frotaStats.custoTotalFrota)}
+              subtitle={`Combustível ${formatCurrency(frotaStats.metrics.gastosCombustivel)}`}
+              icon={<Wrench className="h-4 w-4 text-slate-500" />}
+              onClick={() => setDrilldownModal('custos_frota')}
+            />
 
-            <div className="p-3 bg-white rounded-lg border border-slate-200">
-              <span className="text-[10px] font-bold text-slate-500 uppercase">
-                Seguros em Alerta
-              </span>
-              <p className="text-2xl font-bold text-amber-600 mt-0.5">
-                {semaforoDocumentos.filter((d) => d.tipo === 'Veículo (Seguro)').length}
-              </p>
-              <p className="text-[11px] text-slate-500">Vencendo ou vencidos</p>
-            </div>
+            <DashboardKpiCard
+              title="Seguros em Alerta"
+              value={
+                <span className="text-amber-600 font-bold">
+                  {semaforoDocumentos.filter((d) => d.tipo === 'Veículo (Seguro)').length}
+                </span>
+              }
+              subtitle="Vencendo ou vencidos"
+              icon={<ShieldAlert className="h-4 w-4 text-amber-500" />}
+              onClick={() => setDrilldownModal('seguros_alerta')}
+              colorVariant="amber"
+            />
           </div>
 
           {/* Destaque das Avarias Reportadas Recentes */}
@@ -720,19 +762,24 @@ export function DashboardOperacionalView() {
         {/* 3. Alertas de Estoque Mínimo */}
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3 flex flex-row items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-rose-100 text-rose-700">
+            <button
+              type="button"
+              onClick={() => setDrilldownModal('estoque')}
+              className="flex items-center gap-2 text-left hover:opacity-80 transition-opacity cursor-pointer group"
+            >
+              <div className="p-2 rounded-lg bg-rose-100 text-rose-700 group-hover:bg-rose-200 transition-colors">
                 <Boxes className="h-4 w-4" />
               </div>
               <div>
-                <CardTitle className="text-base font-bold text-slate-900">
+                <CardTitle className="text-base font-bold text-slate-900 group-hover:text-rose-950 flex items-center gap-1.5">
                   Estoque Mínimo Crítico ({lowStockProducts.length})
+                  <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-rose-700" />
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
-                  Materiais e componentes abaixo da margem de segurança
+                  Materiais e componentes abaixo da margem de segurança (toque para detalhar)
                 </CardDescription>
               </div>
-            </div>
+            </button>
             <Link to="/estoque" className="text-xs font-semibold text-teal-700 hover:underline">
               Ir para Estoque &rarr;
             </Link>
@@ -795,19 +842,24 @@ export function DashboardOperacionalView() {
         {/* 4. Pedidos de Compra (Visão Operacional) */}
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3 flex flex-row items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-orange-100 text-orange-800">
+            <button
+              type="button"
+              onClick={() => setDrilldownModal('pedidos_compra')}
+              className="flex items-center gap-2 text-left hover:opacity-80 transition-opacity cursor-pointer group"
+            >
+              <div className="p-2 rounded-lg bg-orange-100 text-orange-800 group-hover:bg-orange-200 transition-colors">
                 <ShoppingCart className="h-4 w-4" />
               </div>
               <div>
-                <CardTitle className="text-base font-bold text-slate-900">
+                <CardTitle className="text-base font-bold text-slate-900 group-hover:text-orange-950 flex items-center gap-1.5">
                   Pedidos de Compra em Aberto ({poEmAberto.length})
+                  <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-orange-800" />
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
-                  Materiais e reposições aguardando liberação ou recebimento
+                  Materiais e reposições aguardando liberação ou recebimento (toque para detalhar)
                 </CardDescription>
               </div>
-            </div>
+            </button>
             <Link
               to="/dashboard/administrativo"
               className="text-xs font-semibold text-orange-800 hover:underline"
@@ -881,46 +933,37 @@ export function DashboardOperacionalView() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <Link
-                to="/ordens-servico"
-                className="p-3 bg-slate-50 hover:bg-slate-100/80 rounded-lg border border-slate-200 text-center transition-colors group cursor-pointer"
-                title="Ver todas as Ordens de Serviço"
-              >
-                <span className="text-[10px] font-bold text-slate-500 uppercase">Total Geral</span>
-                <p className="text-xl font-bold text-slate-900 mt-0.5 group-hover:underline">
-                  {osStats.total}
-                </p>
-              </Link>
-              <Link
-                to="/ordens-servico?status=Em%20Andamento"
-                className="p-3 bg-blue-50 hover:bg-blue-100/70 rounded-lg border border-blue-200 text-center transition-colors group cursor-pointer"
-                title="Ver OSs em execução"
-              >
-                <span className="text-[10px] font-bold text-blue-800 uppercase">Em Execução</span>
-                <p className="text-xl font-bold text-blue-800 mt-0.5 group-hover:underline">
-                  {osStats.emAndamento}
-                </p>
-              </Link>
-              <Link
-                to="/ordens-servico?status=Aberta"
-                className="p-3 bg-amber-50 hover:bg-amber-100/70 rounded-lg border border-amber-200 text-center transition-colors group cursor-pointer"
-                title="Ver OSs pendentes (abertas)"
-              >
-                <span className="text-[10px] font-bold text-amber-800 uppercase">Pendentes</span>
-                <p className="text-xl font-bold text-amber-800 mt-0.5 group-hover:underline">
-                  {osStats.abertas}
-                </p>
-              </Link>
-              <Link
-                to="/ordens-servico?prazo=atrasadas"
-                className="p-3 bg-rose-50 hover:bg-rose-100/70 rounded-lg border border-rose-200 text-center transition-colors group cursor-pointer"
-                title="Ver apenas OSs em atraso"
-              >
-                <span className="text-[10px] font-bold text-rose-800 uppercase">Em Atraso</span>
-                <p className="text-xl font-bold text-rose-800 mt-0.5 group-hover:underline">
-                  {osStats.atrasadas}
-                </p>
-              </Link>
+              <DashboardKpiCard
+                title="Total Geral"
+                value={osStats.total}
+                subtitle="Todas as OSs"
+                icon={<Layers className="h-4 w-4 text-slate-500" />}
+                onClick={() => setDrilldownModal('os_total')}
+              />
+              <DashboardKpiCard
+                title="Em Execução"
+                value={<span className="text-blue-800 font-bold">{osStats.emAndamento}</span>}
+                subtitle="OSs em andamento"
+                icon={<Clock className="h-4 w-4 text-blue-600" />}
+                onClick={() => setDrilldownModal('os_em_andamento')}
+                colorVariant="blue"
+              />
+              <DashboardKpiCard
+                title="Pendentes"
+                value={<span className="text-amber-800 font-bold">{osStats.abertas}</span>}
+                subtitle="Aguardando início"
+                icon={<AlertTriangle className="h-4 w-4 text-amber-600" />}
+                onClick={() => setDrilldownModal('os_abertas')}
+                colorVariant="amber"
+              />
+              <DashboardKpiCard
+                title="Em Atraso"
+                value={<span className="text-rose-800 font-bold">{osStats.atrasadas}</span>}
+                subtitle="Prazo ultrapassado"
+                icon={<AlertTriangle className="h-4 w-4 text-rose-600" />}
+                onClick={() => setDrilldownModal('os_atrasadas')}
+                colorVariant="rose"
+              />
             </div>
 
             {osStats.atrasadas > 0 && (
@@ -941,19 +984,24 @@ export function DashboardOperacionalView() {
       {/* 5. Propostas Aprovadas e em Andamento (com Prazos de OSs) */}
       <Card className="border-slate-200 shadow-sm">
         <CardHeader className="pb-3 flex flex-row items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800">
+          <button
+            type="button"
+            onClick={() => setDrilldownModal('propostas_operacionais')}
+            className="flex items-center gap-2 text-left hover:opacity-80 transition-opacity cursor-pointer group"
+          >
+            <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800 group-hover:bg-emerald-200 transition-colors">
               <FileText className="h-4 w-4" />
             </div>
             <div>
-              <CardTitle className="text-base font-bold text-slate-900">
-                Propostas Aprovadas em Andamento
+              <CardTitle className="text-base font-bold text-slate-900 group-hover:text-emerald-950 flex items-center gap-1.5">
+                Propostas Aprovadas em Andamento ({propostasEmAndamento.length})
+                <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-emerald-800" />
               </CardTitle>
               <CardDescription className="text-xs text-slate-500">
-                Acompanhamento da execução operacional das propostas fechadas
+                Acompanhamento da execução operacional das propostas fechadas (toque para detalhar)
               </CardDescription>
             </div>
-          </div>
+          </button>
           <Link to="/propostas" className="text-xs font-semibold text-emerald-800 hover:underline">
             Todas as Propostas &rarr;
           </Link>
@@ -1008,6 +1056,559 @@ export function DashboardOperacionalView() {
           </div>
         </CardContent>
       </Card>
+      {/* Modais de Drill-Down Operacional */}
+      {/* 1. Frota de Veículos */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'veiculos'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Frota de Veículos Cadastrados"
+        subtitle="Relação completa de veículos da empresa e agregados"
+        data={vehicles}
+        columns={[
+          {
+            header: 'Placa',
+            accessor: 'placa',
+            render: (v) => <span className="font-bold font-mono text-slate-900">{v.placa}</span>,
+          },
+          {
+            header: 'Marca / Modelo',
+            render: (v) => v.marca_modelo || (v as any).modelo || '—',
+          },
+          {
+            header: 'Propriedade',
+            render: (v) => (
+              <Badge variant="outline" className="text-[10px]">
+                {v.categoria_propriedade || 'Empresa'}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Status',
+            render: (v) => (
+              <Badge
+                variant="outline"
+                className={`text-[10px] ${
+                  v.ativo !== false
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {v.ativo !== false ? 'Ativo' : 'Inativo'}
+              </Badge>
+            ),
+          },
+          {
+            header: 'KM Atual',
+            align: 'right',
+            render: (v) => (v.km_atual ? `${v.km_atual.toLocaleString('pt-BR')} km` : '—'),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver na Frota',
+          href: () => '/frota',
+        }}
+        viewAllLink={{
+          label: 'Módulo Frota Completo',
+          href: '/frota',
+        }}
+      />
+
+      {/* 2. Avarias Reportadas */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'avarias'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Avarias e Ocorrências da Frota"
+        subtitle="Registros com avaria apontada nos diários de bordo e checklists"
+        data={usageLogs}
+        badgeText={`${usageLogs.length} avaria(s)`}
+        badgeVariant="destructive"
+        columns={[
+          {
+            header: 'Data/Hora',
+            render: (log) => (
+              <span className="font-mono text-slate-600">
+                {formatDate(log.data_hora || log.created)}
+              </span>
+            ),
+          },
+          {
+            header: 'Veículo',
+            render: (log) => {
+              const v = log.expand?.veiculo
+              return (
+                <div>
+                  <span className="font-bold font-mono text-slate-900">
+                    {v?.placa || 'Veículo'}
+                  </span>
+                  <div className="text-[10px] text-slate-500">
+                    {v?.marca_modelo || (v as any)?.modelo || ''}
+                  </div>
+                </div>
+              )
+            },
+          },
+          {
+            header: 'Condutor',
+            render: (log) => log.expand?.usuario?.name || 'Técnico',
+          },
+          {
+            header: 'Tipo',
+            render: (log) => (
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-rose-50 border-rose-300 text-rose-700 font-semibold"
+              >
+                {log.tipo_avaria ||
+                  (log as any).avaria_tipo ||
+                  (log as any).tipoAvaria ||
+                  'Dano / Avaria'}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Descrição do Dano',
+            render: (log) => (
+              <span className="text-slate-800 font-medium">
+                {log.observacoes_avarias ||
+                  (log as any).avaria_descricao ||
+                  (log as any).descricaoAvaria ||
+                  '—'}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Tratar na Frota',
+          href: () => '/frota',
+        }}
+        viewAllLink={{
+          label: 'Ir para Módulo Frota',
+          href: '/frota',
+        }}
+      />
+
+      {/* 3. Custos de Frota */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'custos_frota'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Detalhamento de Custos da Frota"
+        subtitle="Despesas de combustível, manutenção, pedágio e outros lançamentos"
+        data={expenses}
+        columns={[
+          {
+            header: 'Data',
+            render: (exp) => (
+              <span className="font-mono text-slate-600">{formatDate(exp.data)}</span>
+            ),
+          },
+          {
+            header: 'Veículo',
+            render: (exp) => (
+              <span className="font-bold font-mono text-slate-900">
+                {exp.expand?.veiculo?.placa || (exp as any).placa || 'Geral'}
+              </span>
+            ),
+          },
+          {
+            header: 'Tipo',
+            render: (exp) => (
+              <Badge variant="outline" className="text-[10px]">
+                {exp.tipo}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Descrição',
+            render: (exp) => exp.descricao || '—',
+          },
+          {
+            header: 'Valor',
+            align: 'right',
+            render: (exp) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(exp.valor)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver na Frota',
+          href: () => '/frota',
+        }}
+      />
+
+      {/* 4. Seguros e Licenciamentos em Alerta */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'seguros_alerta'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Documentos e Seguros com Atenção"
+        subtitle="Apólices de seguro, licenciamento e CNHs com vencimento próximo ou expiradas"
+        data={semaforoDocumentos}
+        columns={[
+          {
+            header: 'Tipo',
+            render: (item) => <span className="font-semibold text-slate-900">{item.tipo}</span>,
+          },
+          {
+            header: 'Identificação',
+            render: (item) => (
+              <div>
+                <div className="font-medium text-slate-800">{item.identificacao}</div>
+                <div className="text-[10px] text-slate-400">{item.detalhe}</div>
+              </div>
+            ),
+          },
+          {
+            header: 'Vencimento',
+            render: (item) => (
+              <span className="font-mono text-slate-600">{formatDate(item.vencimento)}</span>
+            ),
+          },
+          {
+            header: 'Status',
+            align: 'center',
+            render: (item) => (
+              <Badge
+                variant="outline"
+                className={`text-[10px] ${
+                  item.nivel === 'vencido'
+                    ? 'bg-rose-50 text-rose-800 border-rose-300'
+                    : 'bg-amber-50 text-amber-800 border-amber-300'
+                }`}
+              >
+                {item.nivel === 'vencido' ? 'Vencido' : 'Vencendo em breve'}
+              </Badge>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Frota',
+          href: () => '/frota',
+        }}
+      />
+
+      {/* 5. Obras e Equipes em Campo */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'obras'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Projetos & Obras Operacionais"
+        subtitle="Projetos em execução com alocação de equipes e custos operacionais"
+        data={projects}
+        columns={[
+          {
+            header: 'Código / Projeto',
+            render: (proj) => (
+              <div>
+                <span className="font-bold text-slate-900">{proj.nome}</span>
+                {proj.codigo && (
+                  <div className="text-[10px] text-slate-400 font-mono">{proj.codigo}</div>
+                )}
+              </div>
+            ),
+          },
+          {
+            header: 'Cliente',
+            render: (proj) => proj.expand?.cliente?.nome || '—',
+          },
+          {
+            header: 'Status',
+            render: (proj) => (
+              <Badge
+                variant="outline"
+                className={`text-[10px] ${
+                  proj.status === 'em_andamento'
+                    ? 'bg-teal-50 text-teal-800 border-teal-300'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {proj.status === 'em_andamento'
+                  ? 'Em Andamento'
+                  : proj.status === 'concluido'
+                    ? 'Concluído'
+                    : proj.status}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor Contrato',
+            align: 'right',
+            render: (proj) => (proj.valor_contrato ? formatCurrency(proj.valor_contrato) : '—'),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Projeto',
+          href: (proj) => `/financeiro/projetos/${proj.id}`,
+        }}
+        viewAllLink={{
+          label: 'Lista de Obras & Projetos',
+          href: '/financeiro/projetos',
+        }}
+      />
+
+      {/* 6. Estoque Mínimo Crítico */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'estoque'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Estoque Mínimo Crítico"
+        subtitle="Materiais e produtos com saldo abaixo do estoque de segurança"
+        data={lowStockProducts}
+        badgeText={`${lowStockProducts.length} itens`}
+        badgeVariant="destructive"
+        columns={[
+          {
+            header: 'Código',
+            accessor: 'codigo',
+            render: (p) => <span className="font-mono text-slate-500">{p.codigo || '—'}</span>,
+          },
+          {
+            header: 'Produto',
+            render: (p) => <span className="font-semibold text-slate-900">{p.nome}</span>,
+          },
+          {
+            header: 'Saldo Atual',
+            align: 'center',
+            render: (p) => (
+              <span className="font-bold text-rose-700 font-mono">
+                {p.currentQty} {p.unidade_medida || 'UN'}
+              </span>
+            ),
+          },
+          {
+            header: 'Mínimo',
+            align: 'center',
+            render: (p) => (
+              <span className="font-mono text-slate-600">{p.estoque_minimo || 0}</span>
+            ),
+          },
+          {
+            header: 'Déficit',
+            align: 'center',
+            render: (p) => (
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-rose-50 text-rose-800 border-rose-300"
+              >
+                -{p.diff} {p.unidade_medida || 'UN'}
+              </Badge>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Editar Item',
+          href: (p) => `/produtos-servicos/${p.id}/editar`,
+        }}
+        viewAllLink={{
+          label: 'Ir para Módulo de Estoque',
+          href: '/estoque',
+        }}
+      />
+
+      {/* 7. Pedidos de Compra em Aberto */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'pedidos_compra'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Pedidos de Compra em Aberto"
+        subtitle="Pedidos pendentes de aprovação, entrega ou conferência"
+        data={poEmAberto}
+        columns={[
+          {
+            header: 'Número',
+            accessor: 'numero',
+            render: (po) => <span className="font-bold font-mono text-slate-900">{po.numero}</span>,
+          },
+          {
+            header: 'Título / Descrição',
+            render: (po) => po.titulo,
+          },
+          {
+            header: 'Fornecedor',
+            render: (po) =>
+              (po as any).expand?.fornecedor?.nome || (po as any).fornecedor_nome || '—',
+          },
+          {
+            header: 'Status',
+            render: (po) => (
+              <Badge variant="outline" className="text-[10px]">
+                {po.status}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor Total',
+            align: 'right',
+            render: (po) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(po.valor_total)}
+              </span>
+            ),
+          },
+        ]}
+        viewAllLink={{
+          label: 'Ver no Dashboard Administrativo',
+          href: '/dashboard/administrativo',
+        }}
+      />
+
+      {/* 8. Ordens de Serviço (Geral / Em Andamento / Abertas / Atrasadas) */}
+      <DashboardDrilldownModal
+        open={
+          drilldownModal === 'os_total' ||
+          drilldownModal === 'os_em_andamento' ||
+          drilldownModal === 'os_abertas' ||
+          drilldownModal === 'os_atrasadas'
+        }
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title={
+          drilldownModal === 'os_em_andamento'
+            ? 'Ordens de Serviço em Execução'
+            : drilldownModal === 'os_abertas'
+              ? 'Ordens de Serviço Pendentes (Abertas)'
+              : drilldownModal === 'os_atrasadas'
+                ? 'Ordens de Serviço em Atraso'
+                : 'Todas as Ordens de Serviço'
+        }
+        subtitle="Detalhamento operacional com responsável, cliente e prazos"
+        data={
+          drilldownModal === 'os_em_andamento'
+            ? serviceOrders.filter((os) => os.status === 'Em Andamento')
+            : drilldownModal === 'os_abertas'
+              ? serviceOrders.filter(
+                  (os) =>
+                    os.status !== 'Concluida' &&
+                    os.status !== 'Cancelada' &&
+                    os.status !== 'Em Andamento',
+                )
+              : drilldownModal === 'os_atrasadas'
+                ? serviceOrders.filter((os) => {
+                    const hojeStr = new Date().toISOString().split('T')[0]
+                    const prev = os.data_conclusao_prevista
+                      ? os.data_conclusao_prevista.slice(0, 10)
+                      : os.data_fim_prevista
+                        ? os.data_fim_prevista.slice(0, 10)
+                        : ''
+                    return (
+                      os.status !== 'Concluida' &&
+                      os.status !== 'Cancelada' &&
+                      prev &&
+                      prev < hojeStr
+                    )
+                  })
+                : serviceOrders
+        }
+        columns={[
+          {
+            header: 'OS',
+            render: (os) => (
+              <span className="font-bold font-mono text-slate-900">
+                {os.numero || (os as any).codigo || os.id.slice(0, 8)}
+              </span>
+            ),
+          },
+          {
+            header: 'Cliente',
+            render: (os) => os.expand?.cliente?.nome || (os as any).cliente_nome || '—',
+          },
+          {
+            header: 'Título / Descrição',
+            render: (os) => os.titulo || os.descricao || '—',
+          },
+          {
+            header: 'Responsável',
+            render: (os) => os.expand?.responsavel?.name || '—',
+          },
+          {
+            header: 'Prazo Previsto',
+            render: (os) => {
+              const dt = os.data_conclusao_prevista || os.data_fim_prevista
+              return dt ? <span className="font-mono text-slate-600">{formatDate(dt)}</span> : '—'
+            },
+          },
+          {
+            header: 'Status',
+            render: (os) => (
+              <Badge
+                variant="outline"
+                className={`text-[10px] ${
+                  os.status === 'Concluida'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                    : os.status === 'Em Andamento'
+                      ? 'bg-blue-50 text-blue-800 border-blue-300'
+                      : 'bg-amber-50 text-amber-800 border-amber-300'
+                }`}
+              >
+                {os.status}
+              </Badge>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Abrir OS',
+          href: (os) => `/ordens-servico/${os.id}`,
+        }}
+        viewAllLink={{
+          label: 'Ir para Módulo de Ordens de Serviço',
+          href: '/ordens-servico',
+        }}
+      />
+
+      {/* 9. Propostas Aprovadas em Andamento */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'propostas_operacionais'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Propostas Comerciais em Execução"
+        subtitle="Propostas aprovadas ou convertidas com status das ordens de serviço"
+        data={propostasEmAndamento}
+        columns={[
+          {
+            header: 'Proposta',
+            render: (p) => <span className="font-bold font-mono text-slate-900">{p.numero}</span>,
+          },
+          {
+            header: 'Cliente',
+            render: (p) => p.expand?.cliente?.nome || '—',
+          },
+          {
+            header: 'Progresso OSs',
+            align: 'center',
+            render: (p) => (
+              <div className="flex items-center justify-center gap-1.5">
+                <span className="font-mono font-bold text-slate-700">{p.progresso}%</span>
+                <span className="text-[10px] text-slate-400">
+                  ({p.osConcluidas}/{p.totalOS} OS)
+                </span>
+              </div>
+            ),
+          },
+          {
+            header: 'Status',
+            render: (p) => (
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-emerald-50 text-emerald-800 border-emerald-300"
+              >
+                {p.status}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor Total',
+            align: 'right',
+            render: (p) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency((p as any).total || p.valor || 0)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Proposta',
+          href: (p) => `/propostas/${p.id}`,
+        }}
+        viewAllLink={{
+          label: 'Ir para Módulo de Propostas',
+          href: '/propostas',
+        }}
+      />
     </div>
   )
 }

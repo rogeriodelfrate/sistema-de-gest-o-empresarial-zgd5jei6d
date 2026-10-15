@@ -49,8 +49,13 @@ import {
   Briefcase,
   FileText,
   Calendar,
+  ChevronRight,
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
+import {
+  DashboardDrilldownModal,
+  DashboardKpiCard,
+} from '@/components/dashboard/DashboardDrilldownModal'
 
 export function DashboardComercialView() {
   const { toast } = useToast()
@@ -69,6 +74,18 @@ export function DashboardComercialView() {
   const [selectedYear, setSelectedYear] = useState<number>(currentYear)
   const [selectedMonth, setSelectedMonth] = useState<string>('all') // 'all' ou '1'..'12'
   const [consultantFilter, setConsultantFilter] = useState<string>('all')
+
+  // Estados dos modais de drill-down comercial
+  const [drilldownModal, setDrilldownModal] = useState<
+    | 'propostas_status'
+    | 'propostas_fechadas'
+    | 'consultor_ranking'
+    | 'contratos_recorrentes'
+    | 'funil_etapa'
+    | null
+  >(null)
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string | null>(null)
+  const [selectedFunilEtapa, setSelectedFunilEtapa] = useState<string | null>(null)
 
   // Modais de Cadastro de Meta e Comissão
   const [goalModalOpen, setGoalModalOpen] = useState(false)
@@ -565,30 +582,39 @@ export function DashboardComercialView() {
         </div>
       </div>
 
-      {/* 1. Quadros de Propostas por Status (Qtd e Valor Total) */}
+      {/* 1. Quadros de Propostas por Status (Qtd e Valor Total) - Todos Clicáveis */}
       <div>
         <h3 className="text-sm font-bold text-slate-800 mb-3 flex items-center gap-1.5">
           <FileText className="h-4 w-4 text-emerald-600" />
-          Volume de Propostas por Status
+          Volume de Propostas por Status (Toque para detalhar)
         </h3>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {statusConfig.map((cfg) => {
             const data = statusSummary[cfg.key] || { count: 0, total: 0 }
             return (
-              <Card key={cfg.key} className={`border ${cfg.color} shadow-sm transition-all`}>
-                <CardHeader className="p-3 pb-1">
-                  <CardTitle className="text-[11px] font-semibold truncate uppercase tracking-wider">
+              <button
+                key={cfg.key}
+                type="button"
+                onClick={() => {
+                  setSelectedStatusFilter(cfg.key)
+                  setDrilldownModal('propostas_status')
+                }}
+                className={`border ${cfg.color} rounded-xl p-3 text-left shadow-xs transition-all hover:scale-[1.02] active:scale-[0.99] cursor-pointer group flex flex-col justify-between`}
+              >
+                <div className="flex items-center justify-between pb-1">
+                  <span className="text-[11px] font-semibold truncate uppercase tracking-wider block">
                     {cfg.label}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-3 pt-1">
+                  </span>
+                  <ChevronRight className="h-3 w-3 opacity-60 group-hover:opacity-100 transition-opacity" />
+                </div>
+                <div>
                   <div className="text-xl font-bold text-slate-900">{data.count}</div>
                   <div className="text-xs font-semibold mt-1 text-slate-700 truncate">
                     {formatCurrency(data.total)}
                   </div>
-                  <p className="text-[10px] text-slate-500 mt-0.5">volume no período</p>
-                </CardContent>
-              </Card>
+                  <p className="text-[10px] text-slate-500 mt-0.5">toque para ver &rarr;</p>
+                </div>
+              </button>
             )
           })}
         </div>
@@ -629,43 +655,35 @@ export function DashboardComercialView() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="p-3 bg-white rounded-lg border border-slate-200">
-              <span className="text-[11px] font-medium text-slate-500 uppercase">
-                Realizado Fechado
-              </span>
-              <p className="text-2xl font-bold text-emerald-700">
-                {formatCurrency(metasCalculadas.totalRealizado)}
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                {metasCalculadas.qtdRealizada} proposta(s) fechada(s)
-              </p>
-            </div>
+            <DashboardKpiCard
+              title="Realizado Fechado"
+              value={formatCurrency(metasCalculadas.totalRealizado)}
+              subtitle={`${metasCalculadas.qtdRealizada} proposta(s) fechada(s)`}
+              icon={<TrendingUp className="h-4 w-4 text-emerald-600" />}
+              onClick={() => setDrilldownModal('propostas_fechadas')}
+              colorVariant="emerald"
+            />
 
-            <div className="p-3 bg-white rounded-lg border border-slate-200">
-              <span className="text-[11px] font-medium text-slate-500 uppercase">
-                Meta Estabelecida
-              </span>
-              <p className="text-2xl font-bold text-slate-800">
-                {formatCurrency(metasCalculadas.valorMeta)}
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                Alvo: {metasCalculadas.qtdMeta} fechamentos
-              </p>
-            </div>
+            <DashboardKpiCard
+              title="Meta Estabelecida"
+              value={formatCurrency(metasCalculadas.valorMeta)}
+              subtitle={`Alvo: ${metasCalculadas.qtdMeta} fechamentos`}
+              icon={<Target className="h-4 w-4 text-slate-500" />}
+              onClick={() => setGoalModalOpen(true)}
+            />
 
-            <div className="p-3 bg-white rounded-lg border border-slate-200">
-              <span className="text-[11px] font-medium text-slate-500 uppercase">
-                % Atingimento
-              </span>
-              <p className="text-2xl font-bold text-slate-900">
-                {metasCalculadas.percentualAtingido}%
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                {metasCalculadas.percentualAtingido >= 100
+            <DashboardKpiCard
+              title="% Atingimento"
+              value={`${metasCalculadas.percentualAtingido}%`}
+              subtitle={
+                metasCalculadas.percentualAtingido >= 100
                   ? '🎉 Parabéns! Meta superada.'
-                  : `Faltam ${formatCurrency(Math.max(0, metasCalculadas.valorMeta - metasCalculadas.totalRealizado))}`}
-              </p>
-            </div>
+                  : `Faltam ${formatCurrency(Math.max(0, metasCalculadas.valorMeta - metasCalculadas.totalRealizado))}`
+              }
+              icon={<Trophy className="h-4 w-4 text-amber-500" />}
+              onClick={() => setDrilldownModal('propostas_fechadas')}
+              colorVariant={metasCalculadas.percentualAtingido >= 100 ? 'emerald' : 'amber'}
+            />
           </div>
 
           {/* Barra de Progresso da Meta */}
@@ -864,26 +882,33 @@ export function DashboardComercialView() {
             ].map((m) => {
               const info = recorrentesPorModalidade[m.key] || { count: 0, valorMensal: 0 }
               return (
-                <div
+                <button
                   key={m.key}
-                  className="p-3 bg-slate-50/70 rounded-lg border border-slate-200 flex items-center justify-between"
+                  type="button"
+                  onClick={() => setDrilldownModal('contratos_recorrentes')}
+                  className="w-full p-3 bg-slate-50/70 hover:bg-slate-100 rounded-lg border border-slate-200 flex items-center justify-between text-left transition-all cursor-pointer group"
                 >
                   <div className="flex items-center gap-2.5">
                     <span className={`w-3 h-3 rounded-full ${m.color}`} />
                     <div>
-                      <p className="text-xs font-bold text-slate-900">{m.label}</p>
+                      <p className="text-xs font-bold text-slate-900 group-hover:text-indigo-950">
+                        {m.label}
+                      </p>
                       <p className="text-[11px] text-slate-500">
-                        {info.count} contrato(s) ativo(s)
+                        {info.count} contrato(s) ativo(s) &rarr;
                       </p>
                     </div>
                   </div>
-                  <div className="text-right">
-                    <span className="text-xs font-bold text-slate-900">
-                      {formatCurrency(info.valorMensal)}
-                    </span>
-                    <p className="text-[10px] text-slate-500">mensal estimado</p>
+                  <div className="text-right flex items-center gap-2">
+                    <div>
+                      <span className="text-xs font-bold text-slate-900">
+                        {formatCurrency(info.valorMensal)}
+                      </span>
+                      <p className="text-[10px] text-slate-500">mensal estimado</p>
+                    </div>
+                    <ChevronRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-indigo-700" />
                   </div>
-                </div>
+                </button>
               )
             })}
           </CardContent>
@@ -912,9 +937,20 @@ export function DashboardComercialView() {
           </CardHeader>
           <CardContent className="space-y-4">
             {funilVendas.etapas.map((et) => (
-              <div key={et.etapa} className="space-y-1.5">
+              <button
+                key={et.etapa}
+                type="button"
+                onClick={() => {
+                  setSelectedFunilEtapa(et.etapa)
+                  setDrilldownModal('funil_etapa')
+                }}
+                className="w-full text-left space-y-1.5 p-2 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer group"
+              >
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-800">{et.etapa}</span>
+                  <span className="font-semibold text-slate-800 group-hover:text-teal-900 flex items-center gap-1">
+                    {et.etapa}
+                    <ChevronRight className="h-3 w-3 text-slate-400 group-hover:text-teal-600" />
+                  </span>
                   <div className="flex items-center gap-2 font-mono">
                     <span className="text-slate-600 font-bold">{et.count} un.</span>
                     <span className="text-slate-900 font-bold">({formatCurrency(et.valor)})</span>
@@ -929,7 +965,7 @@ export function DashboardComercialView() {
                     style={{ width: `${Math.max(4, et.taxa)}%` }}
                   />
                 </div>
-              </div>
+              </button>
             ))}
           </CardContent>
         </Card>
@@ -1167,6 +1203,241 @@ export function DashboardComercialView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* Modais de Drill-Down Comercial */}
+      {/* 1. Propostas por Status */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'propostas_status'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title={`Propostas com Status "${selectedStatusFilter || 'Geral'}"`}
+        subtitle="Propostas comerciais filtradas pelo status e período selecionado"
+        data={
+          selectedStatusFilter
+            ? filteredProposals.filter((p) => (p.status || 'Rascunho') === selectedStatusFilter)
+            : filteredProposals
+        }
+        columns={[
+          {
+            header: 'Número',
+            accessor: 'numero',
+            render: (p) => <span className="font-bold font-mono text-slate-900">{p.numero}</span>,
+          },
+          {
+            header: 'Cliente',
+            render: (p) => p.expand?.cliente?.nome || (p as any).cliente_nome || '—',
+          },
+          {
+            header: 'Consultor / Resp.',
+            render: (p) =>
+              (p.expand as any)?.responsavel?.name ||
+              (p.expand as any)?.vendedor?.name ||
+              'Não atribuído',
+          },
+          {
+            header: 'Status',
+            render: (p) => (
+              <Badge variant="outline" className="text-[10px]">
+                {p.status || 'Rascunho'}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor Total',
+            align: 'right',
+            render: (p) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(Number((p as any).total || p.valor) || 0)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Proposta',
+          href: (p) => `/propostas/${p.id}`,
+        }}
+        viewAllLink={{
+          label: 'Módulo de Propostas',
+          href: '/propostas',
+        }}
+      />
+
+      {/* 2. Propostas Fechadas / Ganhas */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'propostas_fechadas'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Propostas Fechadas / Aprovadas no Período"
+        subtitle="Vendas convertidas que compõem a receita e o atingimento da meta"
+        data={filteredProposals.filter(
+          (p) =>
+            p.status === 'Aceita' ||
+            p.status === 'Em Andamento' ||
+            p.status === 'Concluída' ||
+            p.status === 'Contrato Gerado',
+        )}
+        columns={[
+          {
+            header: 'Número',
+            accessor: 'numero',
+            render: (p) => <span className="font-bold font-mono text-slate-900">{p.numero}</span>,
+          },
+          {
+            header: 'Cliente',
+            render: (p) => p.expand?.cliente?.nome || '—',
+          },
+          {
+            header: 'Consultor',
+            render: (p) =>
+              (p.expand as any)?.responsavel?.name || (p.expand as any)?.vendedor?.name || '—',
+          },
+          {
+            header: 'Status',
+            render: (p) => (
+              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px]">
+                {p.status}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor Fechado',
+            align: 'right',
+            render: (p) => (
+              <span className="font-bold font-mono text-emerald-700">
+                {formatCurrency(Number((p as any).total || p.valor) || 0)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Proposta',
+          href: (p) => `/propostas/${p.id}`,
+        }}
+        viewAllLink={{
+          label: 'Todas as Propostas',
+          href: '/propostas',
+        }}
+      />
+
+      {/* 3. Contratos Recorrentes */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'contratos_recorrentes'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Contratos Recorrentes Ativos"
+        subtitle="Locações, manutenções mensais, monitoramento e portaria remota"
+        data={contracts}
+        columns={[
+          {
+            header: 'Número',
+            accessor: 'numero',
+            render: (c) => <span className="font-bold font-mono text-slate-900">{c.numero}</span>,
+          },
+          {
+            header: 'Cliente',
+            render: (c) => c.expand?.cliente?.nome || (c as any).cliente_nome || '—',
+          },
+          {
+            header: 'Modalidade',
+            render: (c) => (
+              <Badge variant="outline" className="text-[10px]">
+                {(c as any).modalidade_recorrente || 'Manutenção'}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Status',
+            render: (c) => (
+              <Badge
+                variant="outline"
+                className={`text-[10px] ${
+                  c.status === 'Ativo'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                    : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                {c.status}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor Mensal',
+            align: 'right',
+            render: (c) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(c.valor_mensal || 0)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Contrato',
+          href: (c) => `/contratos/${c.id}`,
+        }}
+        viewAllLink={{
+          label: 'Módulo de Contratos',
+          href: '/contratos',
+        }}
+      />
+
+      {/* 4. Funil por Etapa */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'funil_etapa'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title={`Etapa do Funil: ${selectedFunilEtapa || 'Vendas'}`}
+        subtitle="Propostas comerciais pertencentes a este estágio de conversão"
+        data={
+          selectedFunilEtapa?.includes('Rascunho')
+            ? filteredProposals.filter((p) => p.status === 'Rascunho')
+            : selectedFunilEtapa?.includes('Enviadas')
+              ? filteredProposals.filter((p) => p.status === 'Enviada')
+              : selectedFunilEtapa?.includes('Fechadas')
+                ? filteredProposals.filter(
+                    (p) =>
+                      p.status === 'Aceita' ||
+                      p.status === 'Em Andamento' ||
+                      p.status === 'Concluída' ||
+                      p.status === 'Contrato Gerado',
+                  )
+                : selectedFunilEtapa?.includes('Perdidas')
+                  ? filteredProposals.filter(
+                      (p) => p.status === 'Rejeitada' || p.status === 'Descartada',
+                    )
+                  : filteredProposals
+        }
+        columns={[
+          {
+            header: 'Número',
+            accessor: 'numero',
+            render: (p) => <span className="font-bold font-mono text-slate-900">{p.numero}</span>,
+          },
+          {
+            header: 'Cliente',
+            render: (p) => p.expand?.cliente?.nome || '—',
+          },
+          {
+            header: 'Status Atual',
+            render: (p) => (
+              <Badge variant="outline" className="text-[10px]">
+                {p.status}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor Total',
+            align: 'right',
+            render: (p) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(Number((p as any).total || p.valor) || 0)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Proposta',
+          href: (p) => `/propostas/${p.id}`,
+        }}
+        viewAllLink={{
+          label: 'Ir para Propostas',
+          href: '/propostas',
+        }}
+      />
     </div>
   )
 }

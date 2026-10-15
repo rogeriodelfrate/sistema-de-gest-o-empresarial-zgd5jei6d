@@ -36,6 +36,10 @@ import {
 } from '@/types/erp'
 import { calculateProjectSummary } from '@/services/projectCostService'
 import { getVehicleInsuranceStatus, VehicleInsuranceStatus } from '@/services/vehicleFleetService'
+import {
+  DashboardDrilldownModal,
+  DashboardKpiCard,
+} from '@/components/dashboard/DashboardDrilldownModal'
 
 export function DashboardGestaoView() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
@@ -48,6 +52,19 @@ export function DashboardGestaoView() {
   const [projects, setProjects] = useState<ProjectModel[]>([])
   const [costEntries, setCostEntries] = useState<ProjectCostEntryModel[]>([])
   const [loading, setLoading] = useState(true)
+
+  // Estados dos modais de drill-down
+  const [drilldownModal, setDrilldownModal] = useState<
+    | 'projetos'
+    | 'faturamento_mes'
+    | 'orcamentos_pendentes'
+    | 'os_aberto'
+    | 'estoque_critico'
+    | 'seguros'
+    | 'faturas_recentes'
+    | 'orcamentos_recentes'
+    | null
+  >(null)
 
   // Realtime hooks com callback de recarga
   useRealtime('invoices', () => {
@@ -412,36 +429,58 @@ export function DashboardGestaoView() {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 text-xs">
-              <div className="bg-white/5 p-2.5 rounded-lg border border-white/10">
-                <span className="text-teal-300 text-[10px] block font-medium">
-                  Receita Contratada
-                </span>
-                <span className="text-base sm:text-lg font-bold font-mono">
+              <button
+                type="button"
+                onClick={() => setDrilldownModal('projetos')}
+                className="bg-white/5 hover:bg-white/10 p-2.5 rounded-lg border border-white/10 text-left transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-teal-300 text-[10px] block font-medium">
+                    Receita Contratada
+                  </span>
+                  <ChevronRight className="h-3 w-3 text-teal-400 group-hover:text-white" />
+                </div>
+                <span className="text-base sm:text-lg font-bold font-mono block text-white">
                   {formatCurrency(projectStats.receitaTotalContratada)}
                 </span>
                 <span className="text-[10px] text-teal-200 block mt-0.5">
                   {projectStats.totalProjetos} projeto(s) • {projectStats.emAndamento} em andamento
+                  &rarr;
                 </span>
-              </div>
+              </button>
 
-              <div className="bg-white/5 p-2.5 rounded-lg border border-white/10">
-                <span className="text-teal-300 text-[10px] block font-medium">
-                  Custo Total Apontado
-                </span>
-                <span className="text-base sm:text-lg font-bold font-mono text-rose-300">
+              <button
+                type="button"
+                onClick={() => setDrilldownModal('projetos')}
+                className="bg-white/5 hover:bg-white/10 p-2.5 rounded-lg border border-white/10 text-left transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-teal-300 text-[10px] block font-medium">
+                    Custo Total Apontado
+                  </span>
+                  <ChevronRight className="h-3 w-3 text-teal-400 group-hover:text-white" />
+                </div>
+                <span className="text-base sm:text-lg font-bold font-mono text-rose-300 block">
                   {formatCurrency(projectStats.custoTotalApontado)}
                 </span>
                 <span className="text-[10px] text-teal-200 block mt-0.5">
                   Mão de obra: {formatCurrency(projectStats.totalMaoDeObra)}
                 </span>
-              </div>
+              </button>
 
-              <div className="bg-white/5 p-2.5 rounded-lg border border-white/10">
-                <span className="text-teal-300 text-[10px] block font-medium">
-                  Margem Projetada
-                </span>
+              <button
+                type="button"
+                onClick={() => setDrilldownModal('projetos')}
+                className="bg-white/5 hover:bg-white/10 p-2.5 rounded-lg border border-white/10 text-left transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-teal-300 text-[10px] block font-medium">
+                    Margem Projetada
+                  </span>
+                  <ChevronRight className="h-3 w-3 text-teal-400 group-hover:text-white" />
+                </div>
                 <span
-                  className={`text-base sm:text-lg font-bold font-mono ${
+                  className={`text-base sm:text-lg font-bold font-mono block ${
                     projectStats.resultadoGeral >= 0 ? 'text-emerald-300' : 'text-rose-400'
                   }`}
                 >
@@ -450,166 +489,99 @@ export function DashboardGestaoView() {
                 <span className="text-[10px] text-teal-200 block mt-0.5">
                   {projectStats.margemMedia.toFixed(1)}% margem global
                 </span>
-              </div>
+              </button>
 
-              <div className="bg-white/5 p-2.5 rounded-lg border border-white/10">
-                <span className="text-teal-300 text-[10px] block font-medium">
-                  Equipes &amp; Deslocamentos
-                </span>
-                <span className="text-base sm:text-lg font-bold font-mono text-teal-100">
+              <button
+                type="button"
+                onClick={() => setDrilldownModal('projetos')}
+                className="bg-white/5 hover:bg-white/10 p-2.5 rounded-lg border border-white/10 text-left transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-teal-300 text-[10px] block font-medium">
+                    Equipes &amp; Deslocamentos
+                  </span>
+                  <ChevronRight className="h-3 w-3 text-teal-400 group-hover:text-white" />
+                </div>
+                <span className="text-base sm:text-lg font-bold font-mono text-teal-100 block">
                   {formatCurrency(projectStats.totalCombustivel)}
                 </span>
                 <span className="text-[10px] text-teal-200 block mt-0.5">
                   Combustível alocado às obras
                 </span>
-              </div>
+              </button>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {/* KPI Cards (4 columns) */}
+      {/* KPI Cards (4 columns) - Todos clicáveis com Drill-down */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Faturamento do Mês */}
-        <Card className="border-slate-200 shadow-sm hover:shadow-md transition-all">
-          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <CardTitle className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Faturamento do Mês
-            </CardTitle>
-            <div className="h-8 w-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center">
-              <DollarSign className="h-4 w-4" />
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-slate-900">
-              <CountUp end={faturamentoMes} prefix="R$ " decimals={2} />
-            </div>
-            <div className="flex items-center gap-1.5 mt-2 text-xs text-emerald-600 font-medium">
-              <TrendingUp className="h-3.5 w-3.5" />
-              <span>Receitas líquidas confirmadas</span>
-            </div>
-          </CardContent>
-        </Card>
+        <DashboardKpiCard
+          title="Faturamento do Mês"
+          value={<CountUp end={faturamentoMes} prefix="R$ " decimals={2} />}
+          subtitle="Receitas líquidas confirmadas"
+          icon={<DollarSign className="h-4 w-4 text-teal-700" />}
+          trend={
+            <span className="flex items-center gap-1 text-[11px] text-emerald-600 font-medium">
+              <TrendingUp className="h-3 w-3" /> Confirmado
+            </span>
+          }
+          onClick={() => setDrilldownModal('faturamento_mes')}
+          colorVariant="teal"
+        />
 
         {/* Card 2: Orçamentos Pendentes */}
-        <Card className="border-slate-200 shadow-sm hover:shadow-md transition-all">
-          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <CardTitle className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Orçamentos Pendentes
-            </CardTitle>
-            <div className="h-8 w-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center">
-              <FileSpreadsheet className="h-4 w-4" />
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-slate-900">
-              <CountUp end={orcamentosPendentes} />
-            </div>
-            <div className="flex items-center gap-1.5 mt-2 text-xs text-amber-600 font-medium">
-              <span>Em elaboração ou aguardando resposta</span>
-            </div>
-          </CardContent>
-        </Card>
+        <DashboardKpiCard
+          title="Orçamentos Pendentes"
+          value={<CountUp end={orcamentosPendentes} />}
+          subtitle="Em elaboração ou aguardando resposta"
+          icon={<FileSpreadsheet className="h-4 w-4 text-amber-600" />}
+          onClick={() => setDrilldownModal('orcamentos_pendentes')}
+          colorVariant="amber"
+        />
 
-        {/* Card 3: Ordens de Serviço & SLA de Prazo */}
-        <Link to="/ordens-servico?status=Aberta" className="block group">
-          <Card className="border-slate-200 shadow-sm hover:shadow-md hover:border-blue-300 transition-all cursor-pointer h-full">
-            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-              <CardTitle className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-blue-700">
-                Ordens de Serviço
-              </CardTitle>
-              <div className="h-8 w-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center group-hover:bg-blue-100">
-                <Wrench className="h-4 w-4" />
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <div className="flex items-baseline justify-between">
-                <div className="text-2xl font-bold text-slate-900 group-hover:underline">
-                  <CountUp end={ordensEmAberto} />
-                  <span className="text-xs font-normal text-slate-500 ml-1">em aberto</span>
-                </div>
-                {slaConclusaoOS.totalAvaliadas > 0 ? (
-                  <div className="flex items-center gap-1">
-                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] px-1.5 py-0.2">
-                      {slaConclusaoOS.percNoPrazo}% no prazo
-                    </Badge>
-                    {slaConclusaoOS.percComAtraso > 0 && (
-                      <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[10px] px-1.5 py-0.2">
-                        {slaConclusaoOS.percComAtraso}% atraso
-                      </Badge>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-
-              {slaConclusaoOS.totalAvaliadas > 0 ? (
-                <div className="space-y-1">
-                  <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
-                    <div
-                      className="bg-emerald-500 transition-all"
-                      style={{ width: `${slaConclusaoOS.percNoPrazo}%` }}
-                      title={`${slaConclusaoOS.noPrazo} no prazo (${slaConclusaoOS.percNoPrazo}%)`}
-                    />
-                    <div
-                      className="bg-amber-500 transition-all"
-                      style={{ width: `${slaConclusaoOS.percComAtraso}%` }}
-                      title={`${slaConclusaoOS.comAtraso} em atraso (${slaConclusaoOS.percComAtraso}%)`}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
-                    <span className="text-emerald-700 font-medium">
-                      {slaConclusaoOS.noPrazo} concluídas no prazo
-                    </span>
-                    {slaConclusaoOS.comAtraso > 0 ? (
-                      <span className="text-amber-700 font-medium">
-                        {slaConclusaoOS.comAtraso} com atraso
-                      </span>
-                    ) : (
-                      <span className="text-slate-400">0 atrasos</span>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-slate-500">Aguardando conclusões com prazo</p>
-              )}
-            </CardContent>
-          </Card>
-        </Link>
+        {/* Card 3: Ordens de Serviço & SLA */}
+        <DashboardKpiCard
+          title="Ordens de Serviço"
+          value={
+            <div className="flex items-baseline gap-1">
+              <CountUp end={ordensEmAberto} />
+              <span className="text-xs font-normal text-slate-500">em aberto</span>
+            </div>
+          }
+          subtitle={
+            slaConclusaoOS.totalAvaliadas > 0
+              ? `${slaConclusaoOS.percNoPrazo}% no prazo (${slaConclusaoOS.noPrazo} concluídas)`
+              : 'Aguardando conclusões com prazo'
+          }
+          icon={<Wrench className="h-4 w-4 text-blue-600" />}
+          onClick={() => setDrilldownModal('os_aberto')}
+          colorVariant="blue"
+        />
 
         {/* Card 4: Alerta de Estoque Mínimo */}
-        <Card className="border-slate-200 shadow-sm hover:shadow-md transition-all">
-          <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-            <CardTitle className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Estoque Crítico
-            </CardTitle>
-            <div
-              className={`h-8 w-8 rounded-lg flex items-center justify-center ${
-                produtosEmAlertaCount > 0
-                  ? 'bg-rose-50 text-rose-600'
-                  : 'bg-emerald-50 text-emerald-600'
-              }`}
-            >
-              {produtosEmAlertaCount > 0 ? (
-                <AlertTriangle className="h-4 w-4" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4" />
-              )}
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-slate-900">
+        <DashboardKpiCard
+          title="Estoque Crítico"
+          value={
+            <div className="flex items-baseline gap-1">
               <CountUp end={produtosEmAlertaCount} />
-              <span className="text-xs font-normal text-slate-500 ml-1">itens</span>
+              <span className="text-xs font-normal text-slate-500">itens</span>
             </div>
-            <div className="mt-2 text-xs font-medium">
-              {produtosEmAlertaCount > 0 ? (
-                <span className="text-rose-600">Abaixo do estoque mínimo</span>
-              ) : (
-                <span className="text-emerald-600">Nenhum item com estoque baixo</span>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+          }
+          subtitle={
+            produtosEmAlertaCount > 0 ? 'Abaixo do estoque mínimo' : 'Nenhum item com estoque baixo'
+          }
+          icon={
+            produtosEmAlertaCount > 0 ? (
+              <AlertTriangle className="h-4 w-4 text-rose-600" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            )
+          }
+          onClick={() => setDrilldownModal('estoque_critico')}
+          colorVariant={produtosEmAlertaCount > 0 ? 'rose' : 'emerald'}
+        />
       </div>
 
       {/* Grid: Recentes (Faturas e Orçamentos) */}
@@ -617,12 +589,21 @@ export function DashboardGestaoView() {
         {/* Faturas Recentes */}
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div>
-              <CardTitle className="text-base font-bold text-slate-900">Faturas Recentes</CardTitle>
-              <CardDescription className="text-xs text-slate-500">
-                Últimos lançamentos financeiros
-              </CardDescription>
-            </div>
+            <button
+              type="button"
+              onClick={() => setDrilldownModal('faturas_recentes')}
+              className="flex items-center gap-2 text-left hover:opacity-80 transition-opacity cursor-pointer group"
+            >
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900 group-hover:text-teal-800 flex items-center gap-1">
+                  Faturas Recentes
+                  <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-teal-700" />
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Últimos lançamentos financeiros (toque para detalhar)
+                </CardDescription>
+              </div>
+            </button>
             <Link
               to="/financeiro/faturas"
               className="text-xs font-semibold text-teal-700 hover:underline flex items-center"
@@ -674,14 +655,21 @@ export function DashboardGestaoView() {
         {/* Orçamentos Recentes */}
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div>
-              <CardTitle className="text-base font-bold text-slate-900">
-                Orçamentos Recentes
-              </CardTitle>
-              <CardDescription className="text-xs text-slate-500">
-                Últimas propostas e cotações emitidas
-              </CardDescription>
-            </div>
+            <button
+              type="button"
+              onClick={() => setDrilldownModal('orcamentos_recentes')}
+              className="flex items-center gap-2 text-left hover:opacity-80 transition-opacity cursor-pointer group"
+            >
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900 group-hover:text-teal-800 flex items-center gap-1">
+                  Orçamentos Recentes
+                  <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-teal-700" />
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Últimas propostas e cotações emitidas (toque para detalhar)
+                </CardDescription>
+              </div>
+            </button>
             <Link
               to="/orcamentos"
               className="text-xs font-semibold text-teal-700 hover:underline flex items-center"
@@ -735,20 +723,25 @@ export function DashboardGestaoView() {
       {vehicleInsuranceAlerts.length > 0 && (
         <Card className="border-amber-200 bg-amber-50/30 shadow-sm">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div className="flex items-center gap-2">
-              <div className="h-8 w-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setDrilldownModal('seguros')}
+              className="flex items-center gap-2 text-left hover:opacity-80 transition-opacity cursor-pointer group"
+            >
+              <div className="h-8 w-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center group-hover:bg-amber-200 transition-colors">
                 <ShieldAlert className="h-4 w-4" />
               </div>
               <div>
-                <CardTitle className="text-base font-bold text-amber-950">
+                <CardTitle className="text-base font-bold text-amber-950 group-hover:text-amber-900 flex items-center gap-1">
                   Alertas de Apólice de Seguro da Frota
+                  <ChevronRight className="h-4 w-4 text-amber-600" />
                 </CardTitle>
                 <CardDescription className="text-xs text-amber-800">
                   {vehicleInsuranceAlerts.length} veículo(s) com seguro vencido ou vencendo nos
                   próximos 30 dias ({totalVeiculosSeguroEmDia} de {totalVeiculosComSeguro} em dia)
                 </CardDescription>
               </div>
-            </div>
+            </button>
             <Link
               to="/frota"
               className="text-xs font-semibold text-amber-900 hover:underline flex items-center"
@@ -896,6 +889,435 @@ export function DashboardGestaoView() {
           </div>
         </CardContent>
       </Card>
+      {/* Modais de Drill-Down do Dashboard de Gestão */}
+      {/* 1. Projetos & Rentabilidade */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'projetos'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Projetos & Obras - Visão Estratégica"
+        subtitle="Relação consolidada de contratos, custos e margem estimada"
+        data={projects}
+        columns={[
+          {
+            header: 'Projeto',
+            render: (p) => (
+              <div>
+                <span className="font-bold text-slate-900">{p.nome}</span>
+                {p.codigo && <div className="text-[10px] text-slate-400 font-mono">{p.codigo}</div>}
+              </div>
+            ),
+          },
+          {
+            header: 'Cliente',
+            render: (p) => p.expand?.cliente?.nome || '—',
+          },
+          {
+            header: 'Status',
+            render: (p) => (
+              <Badge
+                variant="outline"
+                className={`text-[10px] ${
+                  p.status === 'em_andamento'
+                    ? 'bg-teal-50 text-teal-800 border-teal-300'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {p.status === 'em_andamento' ? 'Em Andamento' : p.status}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Receita Contratada',
+            align: 'right',
+            render: (p) =>
+              p.valor_total || p.valor_contrato
+                ? formatCurrency(p.valor_total || p.valor_contrato)
+                : '—',
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Obra',
+          href: (p) => `/financeiro/projetos/${p.id}`,
+        }}
+        viewAllLink={{
+          label: 'Ir para Módulo de Obras & Projetos',
+          href: '/financeiro/projetos',
+        }}
+      />
+
+      {/* 2. Faturamento do Mês */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'faturamento_mes'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Faturamento do Mês Atual"
+        subtitle="Faturas quitadas com emissão ou liquidação no mês corrente"
+        data={invoices.filter(
+          (inv) =>
+            inv.status === 'Paga' &&
+            (inv.data_emissao?.startsWith(new Date().toISOString().slice(0, 7)) ||
+              inv.created?.startsWith(new Date().toISOString().slice(0, 7))),
+        )}
+        columns={[
+          {
+            header: 'Número',
+            accessor: 'numero',
+            render: (inv) => (
+              <span className="font-bold font-mono text-slate-900">{inv.numero}</span>
+            ),
+          },
+          {
+            header: 'Cliente',
+            render: (inv) => inv.expand?.cliente?.nome || '—',
+          },
+          {
+            header: 'Emissão',
+            render: (inv) => (inv.data_emissao ? formatDate(inv.data_emissao) : '—'),
+          },
+          {
+            header: 'Status',
+            render: () => (
+              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px]">
+                Paga
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor',
+            align: 'right',
+            render: (inv) => (
+              <span className="font-bold font-mono text-emerald-700">
+                {formatCurrency(inv.valor || 0)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Fatura',
+          href: (inv) => `/financeiro/faturas/${inv.id}`,
+        }}
+        viewAllLink={{
+          label: 'Módulo de Faturas',
+          href: '/financeiro/faturas',
+        }}
+      />
+
+      {/* 3. Orçamentos Pendentes */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'orcamentos_pendentes'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Orçamentos Pendentes"
+        subtitle="Orçamentos em status Rascunho ou Enviado aguardando aprovação"
+        data={quotes.filter((q) => q.status === 'Rascunho' || q.status === 'Enviado')}
+        columns={[
+          {
+            header: 'Número',
+            accessor: 'numero',
+            render: (q) => <span className="font-bold font-mono text-slate-900">{q.numero}</span>,
+          },
+          {
+            header: 'Cliente',
+            render: (q) => q.expand?.cliente?.nome || '—',
+          },
+          {
+            header: 'Data Envio / Emissão',
+            render: (q) => (q.data_emissao ? formatDate(q.data_emissao) : '—'),
+          },
+          {
+            header: 'Status',
+            render: (q) => (
+              <Badge
+                variant="outline"
+                className={`text-[10px] ${
+                  q.status === 'Enviado'
+                    ? 'bg-amber-50 text-amber-800 border-amber-300'
+                    : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                {q.status}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor Total',
+            align: 'right',
+            render: (q) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(q.total || 0)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Abrir Orçamento',
+          href: (q) => `/orcamentos/${q.id}`,
+        }}
+        viewAllLink={{
+          label: 'Módulo de Orçamentos',
+          href: '/orcamentos',
+        }}
+      />
+
+      {/* 4. Ordens de Serviço em Aberto */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'os_aberto'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Ordens de Serviço em Aberto"
+        subtitle="Todas as OSs com pendência de atendimento ou em execução"
+        data={serviceOrders}
+        columns={[
+          {
+            header: 'OS',
+            render: (os) => (
+              <span className="font-bold font-mono text-slate-900">
+                {os.numero || (os as any).codigo || os.id.slice(0, 8)}
+              </span>
+            ),
+          },
+          {
+            header: 'Cliente',
+            render: (os) => (os as any).expand?.cliente?.nome || (os as any).cliente_nome || '—',
+          },
+          {
+            header: 'Título / Descrição',
+            render: (os) => os.titulo || os.descricao || '—',
+          },
+          {
+            header: 'Prazo Previsto',
+            render: (os) => {
+              const dt = os.data_conclusao_prevista || os.data_fim_prevista
+              return dt ? <span className="font-mono text-slate-600">{formatDate(dt)}</span> : '—'
+            },
+          },
+          {
+            header: 'Status',
+            render: (os) => (
+              <Badge
+                variant="outline"
+                className={`text-[10px] ${
+                  os.status === 'Em Andamento'
+                    ? 'bg-blue-50 text-blue-800 border-blue-300'
+                    : 'bg-amber-50 text-amber-800 border-amber-300'
+                }`}
+              >
+                {os.status}
+              </Badge>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver OS',
+          href: (os) => `/ordens-servico/${os.id}`,
+        }}
+        viewAllLink={{
+          label: 'Módulo de Ordens de Serviço',
+          href: '/ordens-servico',
+        }}
+      />
+
+      {/* 5. Estoque Crítico */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'estoque_critico'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Produtos em Estoque Crítico"
+        subtitle="Itens com saldo em estoque inferior à quantidade mínima cadastrada"
+        data={lowStockProducts}
+        badgeText={`${lowStockProducts.length} itens`}
+        badgeVariant="destructive"
+        columns={[
+          {
+            header: 'Código',
+            accessor: 'codigo',
+            render: (p) => <span className="font-mono text-slate-500">{p.codigo || '—'}</span>,
+          },
+          {
+            header: 'Produto',
+            render: (p) => <span className="font-semibold text-slate-900">{p.nome}</span>,
+          },
+          {
+            header: 'Saldo Atual',
+            align: 'center',
+            render: (p) => (
+              <span className="font-bold text-rose-700 font-mono">
+                {p.currentQty} {p.unidade_medida || 'UN'}
+              </span>
+            ),
+          },
+          {
+            header: 'Estoque Mínimo',
+            align: 'center',
+            render: (p) => (
+              <span className="font-mono text-slate-600">{p.estoque_minimo || 0}</span>
+            ),
+          },
+          {
+            header: 'Déficit',
+            align: 'center',
+            render: (p) => (
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-rose-50 text-rose-800 border-rose-300"
+              >
+                -{p.diff} {p.unidade_medida || 'UN'}
+              </Badge>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Repor / Editar',
+          href: (p) => `/produtos-servicos/${p.id}/editar`,
+        }}
+        viewAllLink={{
+          label: 'Módulo de Estoque',
+          href: '/estoque',
+        }}
+      />
+
+      {/* 6. Seguros em Alerta */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'seguros'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Apólices de Seguro da Frota em Alerta"
+        subtitle="Veículos com seguro vencido ou com vencimento nos próximos 30 dias"
+        data={vehicleInsuranceAlerts}
+        columns={[
+          {
+            header: 'Placa',
+            render: ({ vehicle: v }) => (
+              <span className="font-bold font-mono text-slate-900">{v.placa}</span>
+            ),
+          },
+          {
+            header: 'Veículo',
+            render: ({ vehicle: v }) => `${v.marca || ''} ${v.modelo || ''}`,
+          },
+          {
+            header: 'Seguradora / Apólice',
+            render: ({ vehicle: v }) =>
+              `${v.seguradora_nome || '—'} ${v.seguro_apolice_numero ? `• Nº ${v.seguro_apolice_numero}` : ''}`,
+          },
+          {
+            header: 'Vencimento',
+            render: ({ vehicle: v }) =>
+              v.seguro_vigencia_fim ? formatDate(v.seguro_vigencia_fim) : '—',
+          },
+          {
+            header: 'Situação',
+            align: 'center',
+            render: ({ insurance: s }) => (
+              <Badge
+                variant="outline"
+                className={`text-[10px] ${
+                  s.isVencido
+                    ? 'bg-rose-50 text-rose-800 border-rose-300'
+                    : 'bg-amber-50 text-amber-800 border-amber-300'
+                }`}
+              >
+                {s.isVencido ? 'Vencida' : `Vence em ${s.daysRemaining}d`}
+              </Badge>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver na Frota',
+          href: () => '/frota',
+        }}
+        viewAllLink={{
+          label: 'Módulo Frota',
+          href: '/frota',
+        }}
+      />
+
+      {/* 7. Faturas Recentes */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'faturas_recentes'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Faturas Recentes"
+        subtitle="Últimas faturas lançadas no módulo financeiro"
+        data={invoices}
+        columns={[
+          {
+            header: 'Número',
+            accessor: 'numero',
+            render: (inv) => (
+              <span className="font-bold font-mono text-slate-900">{inv.numero}</span>
+            ),
+          },
+          {
+            header: 'Cliente',
+            render: (inv) => inv.expand?.cliente?.nome || '—',
+          },
+          {
+            header: 'Vencimento',
+            render: (inv) => (inv.data_vencimento ? formatDate(inv.data_vencimento) : '—'),
+          },
+          {
+            header: 'Status',
+            render: (inv) => getInvoiceStatusBadge(inv.status),
+          },
+          {
+            header: 'Valor',
+            align: 'right',
+            render: (inv) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(inv.valor || 0)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Fatura',
+          href: (inv) => `/financeiro/faturas/${inv.id}`,
+        }}
+        viewAllLink={{
+          label: 'Todas as Faturas',
+          href: '/financeiro/faturas',
+        }}
+      />
+
+      {/* 8. Orçamentos Recentes */}
+      <DashboardDrilldownModal
+        open={drilldownModal === 'orcamentos_recentes'}
+        onOpenChange={(open) => !open && setDrilldownModal(null)}
+        title="Orçamentos Recentes"
+        subtitle="Últimos orçamentos e cotações cadastrados no sistema"
+        data={quotes}
+        columns={[
+          {
+            header: 'Número',
+            accessor: 'numero',
+            render: (q) => <span className="font-bold font-mono text-slate-900">{q.numero}</span>,
+          },
+          {
+            header: 'Cliente',
+            render: (q) => q.expand?.cliente?.nome || '—',
+          },
+          {
+            header: 'Data Emissão',
+            render: (q) => (q.data_emissao ? formatDate(q.data_emissao) : '—'),
+          },
+          {
+            header: 'Status',
+            render: (q) => getQuoteStatusBadge(q.status),
+          },
+          {
+            header: 'Valor Total',
+            align: 'right',
+            render: (q) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(q.total || 0)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Orçamento',
+          href: (q) => `/orcamentos/${q.id}`,
+        }}
+        viewAllLink={{
+          label: 'Todos os Orçamentos',
+          href: '/orcamentos',
+        }}
+      />
     </div>
   )
 }

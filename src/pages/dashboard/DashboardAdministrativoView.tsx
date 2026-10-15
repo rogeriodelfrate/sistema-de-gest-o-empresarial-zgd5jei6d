@@ -66,7 +66,12 @@ import {
   MessageSquare,
   Eye,
   Filter,
+  ChevronRight,
 } from 'lucide-react'
+import {
+  DashboardDrilldownModal,
+  DashboardKpiCard,
+} from '@/components/dashboard/DashboardDrilldownModal'
 
 export function DashboardAdministrativoView() {
   const { user, isGestor, isAdmin, isSupervisor, isCoordenador } = useAuth()
@@ -122,6 +127,22 @@ export function DashboardAdministrativoView() {
   const [pontoDetailType, setPontoDetailType] = useState<'no_horario' | 'atrasados' | 'faltaram'>(
     'no_horario',
   )
+
+  // Estados dos modais de drill-down administrativo
+  const [adminDrilldownModal, setAdminDrilldownModal] = useState<
+    | 'sancoes_pendentes'
+    | 'sancoes_autorizadas'
+    | 'sancoes_publicadas'
+    | 'sancoes_aplicadas'
+    | 'faturamento_emitido'
+    | 'despesas_total'
+    | 'despesas_recorrentes'
+    | 'despesas_pontuais'
+    | 'pedidos_compra'
+    | 'nf_entrada'
+    | 'faturas_recentes'
+    | null
+  >(null)
 
   // Modal Departamento
   const [deptModalOpen, setDeptModalOpen] = useState(false)
@@ -601,47 +622,42 @@ export function DashboardAdministrativoView() {
           </Link>
         </CardHeader>
         <CardContent className="space-y-4">
-          {/* Indicadores de Status */}
+          {/* Indicadores de Status - Todos Clicáveis com Drill-down */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
-              <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wide">
-                1. Pendentes de Avaliação
-              </span>
-              <div className="text-2xl font-bold text-amber-900 mt-0.5">
-                {sancoesPendentesAprovacao.length}
-              </div>
-              <p className="text-[11px] text-amber-700">Aguardando Gerente/Diretor</p>
-            </div>
+            <DashboardKpiCard
+              title="1. Pendentes Avaliação"
+              value={sancoesPendentesAprovacao.length}
+              subtitle="Aguardando Gerente/Diretor"
+              icon={<AlertTriangle className="h-4 w-4 text-amber-600" />}
+              onClick={() => setAdminDrilldownModal('sancoes_pendentes')}
+              colorVariant="amber"
+            />
 
-            <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
-              <span className="text-[10px] font-bold text-blue-800 uppercase tracking-wide">
-                2. Autorizadas (Conversar)
-              </span>
-              <div className="text-2xl font-bold text-blue-900 mt-0.5">
-                {sancoesAutorizadasAguardandoConversa.length}
-              </div>
-              <p className="text-[11px] text-blue-700">Aguardando diálogo verbal</p>
-            </div>
+            <DashboardKpiCard
+              title="2. Autorizadas (Conversar)"
+              value={sancoesAutorizadasAguardandoConversa.length}
+              subtitle="Aguardando diálogo verbal"
+              icon={<MessageSquare className="h-4 w-4 text-blue-600" />}
+              onClick={() => setAdminDrilldownModal('sancoes_autorizadas')}
+              colorVariant="blue"
+            />
 
-            <div className="p-3 bg-indigo-50 rounded-lg border border-indigo-200">
-              <span className="text-[10px] font-bold text-indigo-800 uppercase tracking-wide">
-                3. Publicadas (Ciência)
-              </span>
-              <div className="text-2xl font-bold text-indigo-900 mt-0.5">
-                {sancoesPublicadasAguardandoCiencia.length}
-              </div>
-              <p className="text-[11px] text-indigo-700">Aguardando assinatura digital</p>
-            </div>
+            <DashboardKpiCard
+              title="3. Publicadas (Ciência)"
+              value={sancoesPublicadasAguardandoCiencia.length}
+              subtitle="Aguardando assinatura"
+              icon={<Send className="h-4 w-4 text-indigo-600" />}
+              onClick={() => setAdminDrilldownModal('sancoes_publicadas')}
+            />
 
-            <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-200">
-              <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wide">
-                4. Aplicadas & Com Ciência
-              </span>
-              <div className="text-2xl font-bold text-emerald-900 mt-0.5">
-                {sancoesAplicadas.length}
-              </div>
-              <p className="text-[11px] text-emerald-700">Processo concluído</p>
-            </div>
+            <DashboardKpiCard
+              title="4. Aplicadas & Concluídas"
+              value={sancoesAplicadas.length}
+              subtitle="Com ciência assinada"
+              icon={<CheckCircle className="h-4 w-4 text-emerald-600" />}
+              onClick={() => setAdminDrilldownModal('sancoes_aplicadas')}
+              colorVariant="emerald"
+            />
           </div>
 
           {/* Tabela de Ações Imediatas (Pendentes de Aprovação pelo Gerente) */}
@@ -974,27 +990,26 @@ export function DashboardAdministrativoView() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                <span className="text-[10px] font-bold text-slate-500 uppercase">
-                  Faturamento Emitido
-                </span>
-                <p className="text-xl font-bold text-slate-900 mt-1">
-                  {formatCurrency(provisaoImpostos.totalFaturamento)}
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  {provisaoImpostos.qtdNotas} fatura(s) emitida(s)
-                </p>
-              </div>
+              <DashboardKpiCard
+                title="Faturamento Emitido"
+                value={formatCurrency(provisaoImpostos.totalFaturamento)}
+                subtitle={`${provisaoImpostos.qtdNotas} fatura(s) emitida(s)`}
+                icon={<Receipt className="h-4 w-4 text-slate-600" />}
+                onClick={() => setAdminDrilldownModal('faturamento_emitido')}
+              />
 
-              <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
-                <span className="text-[10px] font-bold text-amber-800 uppercase">
-                  Provisão Estimada Impostos
-                </span>
-                <p className="text-xl font-bold text-amber-800 mt-1">
-                  {formatCurrency(provisaoImpostos.totalImpostoProvisionado)}
-                </p>
-                <p className="text-[11px] text-amber-700">Simples Nacional ({aliquotaImposto}%)</p>
-              </div>
+              <DashboardKpiCard
+                title="Provisão Estimada Impostos"
+                value={
+                  <span className="text-amber-800">
+                    {formatCurrency(provisaoImpostos.totalImpostoProvisionado)}
+                  </span>
+                }
+                subtitle={`Simples Nacional (${aliquotaImposto}%)`}
+                icon={<Receipt className="h-4 w-4 text-amber-600" />}
+                onClick={() => setAdminDrilldownModal('faturamento_emitido')}
+                colorVariant="amber"
+              />
             </div>
 
             <div className="p-2.5 bg-slate-50 rounded text-[11px] text-slate-600 border border-slate-200 flex items-center justify-between">
@@ -1033,31 +1048,35 @@ export function DashboardAdministrativoView() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-3 gap-3">
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                <span className="text-[10px] font-bold text-slate-500 uppercase">
-                  Total Despesas
-                </span>
-                <p className="text-xl font-bold text-slate-900 mt-1">
-                  {formatCurrency(custosMensais.total)}
-                </p>
-                <p className="text-[10px] text-slate-500">{custosMensais.qtd} lançamento(s)</p>
-              </div>
+              <DashboardKpiCard
+                title="Total Despesas"
+                value={formatCurrency(custosMensais.total)}
+                subtitle={`${custosMensais.qtd} lançamento(s)`}
+                icon={<PieChart className="h-4 w-4 text-slate-600" />}
+                onClick={() => setAdminDrilldownModal('despesas_total')}
+              />
 
-              <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
-                <span className="text-[10px] font-bold text-blue-800 uppercase">Recorrentes</span>
-                <p className="text-xl font-bold text-blue-800 mt-1">
-                  {formatCurrency(custosMensais.recorrentes)}
-                </p>
-                <p className="text-[10px] text-blue-600">Aluguel, licenças, etc.</p>
-              </div>
+              <DashboardKpiCard
+                title="Recorrentes"
+                value={
+                  <span className="text-blue-800">{formatCurrency(custosMensais.recorrentes)}</span>
+                }
+                subtitle="Aluguel, licenças, etc."
+                icon={<PieChart className="h-4 w-4 text-blue-600" />}
+                onClick={() => setAdminDrilldownModal('despesas_recorrentes')}
+                colorVariant="blue"
+              />
 
-              <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
-                <span className="text-[10px] font-bold text-amber-800 uppercase">Pontuais</span>
-                <p className="text-xl font-bold text-amber-800 mt-1">
-                  {formatCurrency(custosMensais.pontuais)}
-                </p>
-                <p className="text-[10px] text-amber-600">Despesas esporádicas</p>
-              </div>
+              <DashboardKpiCard
+                title="Pontuais"
+                value={
+                  <span className="text-amber-800">{formatCurrency(custosMensais.pontuais)}</span>
+                }
+                subtitle="Despesas esporádicas"
+                icon={<PieChart className="h-4 w-4 text-amber-600" />}
+                onClick={() => setAdminDrilldownModal('despesas_pontuais')}
+                colorVariant="amber"
+              />
             </div>
           </CardContent>
         </Card>
@@ -1068,19 +1087,24 @@ export function DashboardAdministrativoView() {
         {/* 5. Aprovação de Pedidos de Compra */}
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3 flex flex-row items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-orange-100 text-orange-700">
+            <button
+              type="button"
+              onClick={() => setAdminDrilldownModal('pedidos_compra')}
+              className="flex items-center gap-2 text-left hover:opacity-80 transition-opacity cursor-pointer group"
+            >
+              <div className="p-2 rounded-lg bg-orange-100 text-orange-700 group-hover:bg-orange-200 transition-colors">
                 <ShoppingCart className="h-4 w-4" />
               </div>
               <div>
-                <CardTitle className="text-base font-bold text-slate-900">
+                <CardTitle className="text-base font-bold text-slate-900 group-hover:text-orange-950 flex items-center gap-1">
                   Pedidos de Compra ({purchaseOrders.length})
+                  <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-orange-700" />
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
-                  Fluxo gerencial: Aprovar, Aprovar com Ressalva ou Reprovar com Justificativa
+                  Fluxo gerencial de compras (toque para detalhar todos)
                 </CardDescription>
               </div>
-            </div>
+            </button>
             <Button
               size="sm"
               variant="outline"
@@ -1168,19 +1192,24 @@ export function DashboardAdministrativoView() {
         {/* 6. Notas de Entrada Pendentes de Conferência */}
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3 flex flex-row items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-sky-100 text-sky-800">
+            <button
+              type="button"
+              onClick={() => setAdminDrilldownModal('nf_entrada')}
+              className="flex items-center gap-2 text-left hover:opacity-80 transition-opacity cursor-pointer group"
+            >
+              <div className="p-2 rounded-lg bg-sky-100 text-sky-800 group-hover:bg-sky-200 transition-colors">
                 <FileCheck className="h-4 w-4" />
               </div>
               <div>
-                <CardTitle className="text-base font-bold text-slate-900">
-                  Notas Fiscais de Entrada Pendentes
+                <CardTitle className="text-base font-bold text-slate-900 group-hover:text-sky-950 flex items-center gap-1">
+                  Notas Fiscais de Entrada Pendentes ({nfEntradaPendentes.length})
+                  <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-sky-700" />
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
-                  Notas de compras aguardando conferência física de estoque
+                  Notas aguardando conferência de estoque (toque para detalhar)
                 </CardDescription>
               </div>
-            </div>
+            </button>
             <Link
               to="/financeiro/notas-entrada"
               className="text-xs font-semibold text-sky-700 hover:underline"
@@ -1740,6 +1769,425 @@ export function DashboardAdministrativoView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* Modais de Drill-Down do Dashboard Administrativo */}
+      {/* 1. Sanções - Pendentes de Avaliação */}
+      <DashboardDrilldownModal
+        open={adminDrilldownModal === 'sancoes_pendentes'}
+        onOpenChange={(open) => !open && setAdminDrilldownModal(null)}
+        title="Sanções Pendentes de Avaliação Gerencial"
+        subtitle="Ocorrências redigidas por coordenadores aguardando parecer da diretoria/gerência"
+        data={sancoesPendentesAprovacao}
+        columns={[
+          {
+            header: 'Colaborador',
+            render: (item) => <span className="font-bold text-slate-900">{item.empNome}</span>,
+          },
+          {
+            header: 'Tipo',
+            render: (item) => (
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-amber-50 text-amber-800 border-amber-300"
+              >
+                {item.sancao.tipo}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Motivo',
+            render: (item) => item.sancao.motivo || '—',
+          },
+          {
+            header: 'Data Ocorrência',
+            render: (item) => formatDate(item.sancao.data),
+          },
+          {
+            header: 'Submetido Por',
+            render: (item) => item.sancao.submetido_por_nome || 'Supervisor',
+          },
+        ]}
+        primaryAction={{
+          label: 'Ir para DP/RH',
+          href: () => '/dprh',
+        }}
+        viewAllLink={{
+          label: 'Aba Sanções no DP/RH',
+          href: '/dprh',
+        }}
+      />
+
+      {/* 2. Sanções - Autorizadas (Aguardando Conversa Verbal) */}
+      <DashboardDrilldownModal
+        open={adminDrilldownModal === 'sancoes_autorizadas'}
+        onOpenChange={(open) => !open && setAdminDrilldownModal(null)}
+        title="Sanções Autorizadas (Diálogo Verbal Obrigatório)"
+        subtitle="Sanções aprovadas pela gerência pendentes da conversa presencial com o colaborador"
+        data={sancoesAutorizadasAguardandoConversa}
+        columns={[
+          {
+            header: 'Colaborador',
+            render: (item) => <span className="font-bold text-slate-900">{item.empNome}</span>,
+          },
+          {
+            header: 'Tipo',
+            render: (item) => (
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-blue-50 text-blue-800 border-blue-300"
+              >
+                {item.sancao.tipo}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Parecer da Gerência',
+            render: (item) => item.sancao.motivo_aprovacao_reprovacao || 'Aprovada',
+          },
+          {
+            header: 'Data Ocorrência',
+            render: (item) => formatDate(item.sancao.data),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ir para DP/RH',
+          href: () => '/dprh',
+        }}
+      />
+
+      {/* 3. Sanções - Publicadas (Aguardando Ciência Digital) */}
+      <DashboardDrilldownModal
+        open={adminDrilldownModal === 'sancoes_publicadas'}
+        onOpenChange={(open) => !open && setAdminDrilldownModal(null)}
+        title="Sanções Publicadas (Aguardando Assinatura)"
+        subtitle="Documentos emitidos aguardando assinatura digital de ciência do colaborador"
+        data={sancoesPublicadasAguardandoCiencia}
+        columns={[
+          {
+            header: 'Colaborador',
+            render: (item) => <span className="font-bold text-slate-900">{item.empNome}</span>,
+          },
+          {
+            header: 'Tipo',
+            render: (item) => (
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-indigo-50 text-indigo-800 border-indigo-300"
+              >
+                {item.sancao.tipo}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Motivo',
+            render: (item) => item.sancao.motivo || '—',
+          },
+          {
+            header: 'Data Emissão',
+            render: (item) => formatDate(item.sancao.data),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ir para DP/RH',
+          href: () => '/dprh',
+        }}
+      />
+
+      {/* 4. Sanções - Aplicadas & Concluídas */}
+      <DashboardDrilldownModal
+        open={adminDrilldownModal === 'sancoes_aplicadas'}
+        onOpenChange={(open) => !open && setAdminDrilldownModal(null)}
+        title="Sanções Aplicadas e Concluídas"
+        subtitle="Histórico de sanções com ciência assinada digitalmente pelo colaborador"
+        data={sancoesAplicadas}
+        columns={[
+          {
+            header: 'Colaborador',
+            render: (item) => <span className="font-bold text-slate-900">{item.empNome}</span>,
+          },
+          {
+            header: 'Tipo',
+            render: (item) => (
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-emerald-50 text-emerald-800 border-emerald-300"
+              >
+                {item.sancao.tipo}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Motivo',
+            render: (item) => item.sancao.motivo || '—',
+          },
+          {
+            header: 'Ciência Em',
+            render: (item) =>
+              item.sancao.data_ciencia ? formatDate(item.sancao.data_ciencia) : 'Assinado',
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver DP/RH',
+          href: () => '/dprh',
+        }}
+      />
+
+      {/* 5. Faturamento Emitido do Mês (com impostos) */}
+      <DashboardDrilldownModal
+        open={adminDrilldownModal === 'faturamento_emitido'}
+        onOpenChange={(open) => !open && setAdminDrilldownModal(null)}
+        title="Faturamento Emitido no Mês Atual"
+        subtitle={`Faturas com emissão no mês com projeção de imposto de ${aliquotaImposto}%`}
+        data={invoices.filter((inv) => {
+          const m = new Date().toISOString().slice(0, 7)
+          return (
+            (inv.data_emissao?.startsWith(m) || inv.created?.startsWith(m)) &&
+            inv.status !== 'Cancelada'
+          )
+        })}
+        columns={[
+          {
+            header: 'Número',
+            accessor: 'numero',
+            render: (inv) => (
+              <span className="font-bold font-mono text-slate-900">{inv.numero}</span>
+            ),
+          },
+          {
+            header: 'Cliente',
+            render: (inv) => inv.expand?.cliente?.nome || (inv as any).cliente_nome || '—',
+          },
+          {
+            header: 'Emissão',
+            render: (inv) => (inv.data_emissao ? formatDate(inv.data_emissao) : '—'),
+          },
+          {
+            header: 'Status',
+            render: (inv) => (
+              <Badge variant="outline" className="text-[10px]">
+                {inv.status}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor Total',
+            align: 'right',
+            render: (inv) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(inv.valor || 0)}
+              </span>
+            ),
+          },
+          {
+            header: `Imposto (${aliquotaImposto}%)`,
+            align: 'right',
+            render: (inv) => (
+              <span className="font-mono text-amber-700">
+                {formatCurrency(((inv.valor || 0) * aliquotaImposto) / 100)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ver Fatura',
+          href: (inv) => `/financeiro/faturas/${inv.id}`,
+        }}
+        viewAllLink={{
+          label: 'Módulo de Faturas',
+          href: '/financeiro/faturas',
+        }}
+      />
+
+      {/* 6. Despesas - Total / Recorrentes / Pontuais */}
+      <DashboardDrilldownModal
+        open={
+          adminDrilldownModal === 'despesas_total' ||
+          adminDrilldownModal === 'despesas_recorrentes' ||
+          adminDrilldownModal === 'despesas_pontuais'
+        }
+        onOpenChange={(open) => !open && setAdminDrilldownModal(null)}
+        title={
+          adminDrilldownModal === 'despesas_recorrentes'
+            ? 'Despesas Recorrentes do Mês'
+            : adminDrilldownModal === 'despesas_pontuais'
+              ? 'Despesas Pontuais do Mês'
+              : 'Todas as Despesas Administrativas do Mês'
+        }
+        subtitle="Lançamentos do módulo financeiro (excluídos insumos de obras/OS)"
+        data={expenses.filter((exp) => {
+          const currentM = new Date().toISOString().slice(0, 7)
+          const inMonth = exp.data?.startsWith(currentM) || exp.created?.startsWith(currentM)
+          if (!inMonth) return false
+          if (adminDrilldownModal === 'despesas_recorrentes')
+            return (exp as any).recorrente === true
+          if (adminDrilldownModal === 'despesas_pontuais') return !(exp as any).recorrente
+          return true
+        })}
+        columns={[
+          {
+            header: 'Data',
+            render: (exp) => (
+              <span className="font-mono text-slate-600">{formatDate(exp.data)}</span>
+            ),
+          },
+          {
+            header: 'Descrição / Fornecedor',
+            render: (exp) => (
+              <div>
+                <span className="font-semibold text-slate-900">{exp.descricao}</span>
+                {(exp as any).fornecedor && (
+                  <div className="text-[10px] text-slate-400">{(exp as any).fornecedor}</div>
+                )}
+              </div>
+            ),
+          },
+          {
+            header: 'Categoria',
+            render: (exp) => (
+              <Badge variant="outline" className="text-[10px]">
+                {exp.categoria || 'Geral'}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Tipo',
+            render: (exp) => (
+              <Badge
+                variant="outline"
+                className={`text-[10px] ${
+                  (exp as any).recorrente
+                    ? 'bg-blue-50 text-blue-800'
+                    : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                {(exp as any).recorrente ? 'Recorrente' : 'Pontual'}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor',
+            align: 'right',
+            render: (exp) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(exp.valor || 0)}
+              </span>
+            ),
+          },
+        ]}
+        viewAllLink={{
+          label: 'Módulo de Despesas',
+          href: '/financeiro/despesas',
+        }}
+      />
+
+      {/* 7. Pedidos de Compra */}
+      <DashboardDrilldownModal
+        open={adminDrilldownModal === 'pedidos_compra'}
+        onOpenChange={(open) => !open && setAdminDrilldownModal(null)}
+        title="Pedidos de Compra Cadastrados"
+        subtitle="Relação completa de pedidos com status de aprovação gerencial"
+        data={purchaseOrders}
+        columns={[
+          {
+            header: 'Número',
+            accessor: 'numero',
+            render: (po) => <span className="font-bold font-mono text-slate-900">{po.numero}</span>,
+          },
+          {
+            header: 'Título',
+            render: (po) => po.titulo,
+          },
+          {
+            header: 'Fornecedor',
+            render: (po) =>
+              (po as any).expand?.fornecedor?.nome || (po as any).fornecedor_nome || '—',
+          },
+          {
+            header: 'Status',
+            render: (po) => (
+              <Badge
+                variant="outline"
+                className={`text-[10px] ${
+                  po.status === 'Aprovado'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                    : po.status === 'Aprovado com Ressalva'
+                      ? 'bg-amber-50 text-amber-800 border-amber-300'
+                      : po.status === 'Reprovado'
+                        ? 'bg-rose-50 text-rose-800 border-rose-300'
+                        : 'bg-blue-50 text-blue-800 border-blue-300'
+                }`}
+              >
+                {po.status}
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor Total',
+            align: 'right',
+            render: (po) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(po.valor_total || 0)}
+              </span>
+            ),
+          },
+        ]}
+      />
+
+      {/* 8. Notas Fiscais de Entrada Pendentes */}
+      <DashboardDrilldownModal
+        open={adminDrilldownModal === 'nf_entrada'}
+        onOpenChange={(open) => !open && setAdminDrilldownModal(null)}
+        title="Notas Fiscais de Entrada com Conferência Pendente"
+        subtitle="Notas recebidas de fornecedores aguardando contagem física e aceite de estoque"
+        data={nfEntradaPendentes}
+        badgeText={`${nfEntradaPendentes.length} pendentes`}
+        badgeVariant="destructive"
+        columns={[
+          {
+            header: 'NF / Série',
+            render: (nf) => (
+              <span className="font-bold font-mono text-slate-900">
+                {nf.numero || 'S/N'} {nf.serie ? `(${nf.serie})` : ''}
+              </span>
+            ),
+          },
+          {
+            header: 'Emitente / Fornecedor',
+            render: (nf) => nf.emitente_nome || '—',
+          },
+          {
+            header: 'Emissão',
+            render: (nf) => (nf.data_emissao ? formatDate(nf.data_emissao) : '—'),
+          },
+          {
+            header: 'Status Conferência',
+            render: () => (
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-amber-50 text-amber-800 border-amber-300"
+              >
+                Pendente
+              </Badge>
+            ),
+          },
+          {
+            header: 'Valor Total',
+            align: 'right',
+            render: (nf) => (
+              <span className="font-bold font-mono text-slate-900">
+                {formatCurrency(nf.valor_total || 0)}
+              </span>
+            ),
+          },
+        ]}
+        primaryAction={{
+          label: 'Ir para Conferência',
+          href: () => '/financeiro/notas-entrada',
+        }}
+        viewAllLink={{
+          label: 'Módulo de Notas de Entrada',
+          href: '/financeiro/notas-entrada',
+        }}
+      />
     </div>
   )
 }
