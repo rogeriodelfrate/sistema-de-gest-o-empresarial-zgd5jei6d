@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-15T10:20:34.796Z",
+  "generatedAt": "2026-10-15T10:58:01.003Z",
   "collections": [
     {
       "name": "users",
@@ -6709,6 +6709,30 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "equipe_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "taxa_encargos_percentual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "custo_combustivel_total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "distancia_km_total",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

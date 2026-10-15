@@ -4,12 +4,17 @@ import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/p
 import {
   ProjectModel,
   ProjectCostEntryModel,
+  ProjectLaborCrewMember,
   ProposalModel,
   ProjectStatus,
   ProjectCostType,
   InboundInvoiceModel,
+  CustomerModel,
+  EmployeeModel,
   getNextSequence,
 } from '@/types/erp'
+import { calculateHaversineDistance } from './geolocationService'
+import { calculateVehiclesConsumption } from './vehicleFleetService'
 
 export interface ProjectSummary {
   projeto: ProjectModel
@@ -32,6 +37,182 @@ export interface ProjectSummary {
 
 // Taxa diária da equipe padrão: Técnico (R$ 4.000) + Auxiliar (R$ 2.200) = R$ 6.200 / 30 dias = R$ 206,67/dia
 export const DAILY_STANDARD_CREW_RATE = 206.67
+
+/**
+ * Padrões de mercado para encargos sociais e trabalhistas no setor de engenharia / segurança:
+ * - CLT padrão (FGTS, INSS patronal, 13º, férias + 1/3, aviso prévio, rescisão): ~68%
+ * - Contratado / PJ / Terceirizado: 0% encargos diretos
+ */
+export const DEFAULT_ENCARGOS_PERCENTUAL = 68.0
+
+/**
+ * Padrão para consumo e combustível quando não houver dados de frota suficientes:
+ * - Consumo médio: 10 km/l
+ * - Preço médio do combustível: R$ 5,89/l
+ */
+export const DEFAULT_CONSUMO_KM_L = 10.0
+export const DEFAULT_PRECO_COMBUSTIVEL_LITRO = 5.89
+
+/**
+ * Auxiliar para converter entradas numéricas flexíveis em formato brasileiro
+ * (aceita vírgula ou ponto, ex: "2,5" ou "2.5" -> 2.5)
+ */
+export function parseDecimalInput(value: string | number | null | undefined): number {
+  if (value === null || value === undefined || value === '') return 0
+  if (typeof value === 'number') return isNaN(value) ? 0 : value
+  const cleaned = String(value).trim().replace(/\s/g, '').replace(',', '.')
+  const parsed = parseFloat(cleaned)
+  return isNaN(parsed) ? 0 : parsed
+}
+
+/**
+ * Calcula a distância em km de ida e volta entre a residência do funcionário e o cliente
+ */
+export function calculateCrewMemberRoundTripDistance(
+  employee: EmployeeModel | null | undefined,
+  customer: CustomerModel | null | undefined,
+): { distanciaIdaKm: number; distanciaIdaVoltaKm: number; hasCoordinates: boolean } {
+  if (
+    !employee ||
+    !customer ||
+    typeof employee.latitude !== 'number' ||
+    typeof employee.longitude !== 'number' ||
+    typeof customer.latitude !== 'number' ||
+    typeof customer.longitude !== 'number' ||
+    !employee.latitude ||
+    !customer.latitude
+  ) {
+    return { distanciaIdaKm: 0, distanciaIdaVoltaKm: 0, hasCoordinates: false }
+  }
+
+  const distMeters = calculateHaversineDistance(
+    employee.latitude,
+    employee.longitude,
+    customer.latitude,
+    customer.longitude,
+  )
+
+  if (distMeters === Infinity || isNaN(distMeters)) {
+    return { distanciaIdaKm: 0, distanciaIdaVoltaKm: 0, hasCoordinates: false }
+  }
+
+  // Fator de rota urbana real: ~1.25x da linha reta de Haversine
+  const distanciaRealMeters = distMeters * 1.25
+  const distanciaIdaKm = Math.round((distanciaRealMeters / 1000) * 10) / 10
+  const distanciaIdaVoltaKm = Math.round(distanciaIdaKm * 2 * 10) / 10
+
+  return { distanciaIdaKm, distanciaIdaVoltaKm, hasCoordinates: true }
+}
+
+/**
+ * Fórmula de apuração do custo da obra por colaborador:
+ * Custo do colaborador = (salário + custo médio de encargos + a média de gasto com combustível da casa do colaborador até o cliente) × dias indicados.
+ */
+export function calculateCrewMemberCost(params: {
+  salarioMensal: number
+  dias: number
+  tipoContrato?: string
+  percentualEncargos?: number
+  distanciaKmIdaVolta?: number
+  consumoKmL?: number
+  precoLitroCombustivel?: number
+  custoCombustivelDiarioFixo?: number // sobrescrita manual se informada
+}): {
+  salarioDiario: number
+  encargosDiarios: number
+  combustivelDiario: number
+  custoDiarioTotal: number
+  custoTotalColaborador: number
+} {
+  const {
+    salarioMensal,
+    dias,
+    tipoContrato = 'CLT',
+    percentualEncargos = DEFAULT_ENCARGOS_PERCENTUAL,
+    distanciaKmIdaVolta = 0,
+    consumoKmL = DEFAULT_CONSUMO_KM_L,
+    precoLitroCombustivel = DEFAULT_PRECO_COMBUSTIVEL_LITRO,
+    custoCombustivelDiarioFixo,
+  } = params
+
+  // 1. Salário diário: CLT base 30 dias (ou 22 dias úteis, convenção contábil padrão 30 dias corridos)
+  const isContratado = tipoContrato === 'Contratado' || tipoContrato === 'PJ'
+  const salarioDiario = salarioMensal > 0 ? salarioMensal / 30 : 0
+
+  // 2. Encargos médios diários:
+  // Se for CLT aplica percentual informado (default 68%); se for Contratado/PJ encargos = 0
+  const encPerc = isContratado ? 0 : percentualEncargos
+  const encargosDiarios = (salarioDiario * encPerc) / 100
+
+  // 3. Combustível diário ida e volta:
+  // (distância ida e volta ÷ km/l) × preço do litro
+  let combustivelDiario = 0
+  if (custoCombustivelDiarioFixo !== undefined && custoCombustivelDiarioFixo >= 0) {
+    combustivelDiario = custoCombustivelDiarioFixo
+  } else if (distanciaKmIdaVolta > 0 && consumoKmL > 0 && precoLitroCombustivel > 0) {
+    const litrosNecessarios = distanciaKmIdaVolta / consumoKmL
+    combustivelDiario = litrosNecessarios * precoLitroCombustivel
+  }
+
+  // 4. Custo diário total do colaborador
+  const custoDiarioTotal = salarioDiario + encargosDiarios + combustivelDiario
+
+  // 5. Custo multiplicado pelos dias de atividade (aceita decimais)
+  const custoTotalColaborador = custoDiarioTotal * Math.max(0, dias)
+
+  const round2 = (num: number) => Math.round(num * 100) / 100
+
+  return {
+    salarioDiario: round2(salarioDiario),
+    encargosDiarios: round2(encargosDiarios),
+    combustivelDiario: round2(combustivelDiario),
+    custoDiarioTotal: round2(custoDiarioTotal),
+    custoTotalColaborador: round2(custoTotalColaborador),
+  }
+}
+
+/**
+ * Obtém médias de combustível e consumo da frota cadastrada no sistema
+ */
+export async function getFleetAverageFuelStats(): Promise<{
+  consumoMedioKmL: number
+  precoMedioLitro: number
+}> {
+  try {
+    const statsMap = await calculateVehiclesConsumption()
+    let totalLitros = 0
+    let totalValor = 0
+    let countKmL = 0
+    let sumKmL = 0
+
+    statsMap.forEach((v) => {
+      if (v.mediaKmL && v.mediaKmL > 0) {
+        sumKmL += v.mediaKmL
+        countKmL++
+      }
+      totalLitros += v.totalLitros || 0
+      totalValor += v.custoTotalCombustivel || 0
+    })
+
+    const consumoMedioKmL =
+      countKmL > 0 ? Math.round((sumKmL / countKmL) * 10) / 10 : DEFAULT_CONSUMO_KM_L
+    const precoMedioLitro =
+      totalLitros > 0
+        ? Math.round((totalValor / totalLitros) * 100) / 100
+        : DEFAULT_PRECO_COMBUSTIVEL_LITRO
+
+    return {
+      consumoMedioKmL: consumoMedioKmL > 0 ? consumoMedioKmL : DEFAULT_CONSUMO_KM_L,
+      precoMedioLitro: precoMedioLitro > 0 ? precoMedioLitro : DEFAULT_PRECO_COMBUSTIVEL_LITRO,
+    }
+  } catch (err) {
+    console.warn('Erro ao obter médias de consumo da frota:', err)
+    return {
+      consumoMedioKmL: DEFAULT_CONSUMO_KM_L,
+      precoMedioLitro: DEFAULT_PRECO_COMBUSTIVEL_LITRO,
+    }
+  }
+}
 
 export interface AllocatedItemSummary {
   notaId: string
@@ -194,6 +375,21 @@ export async function createCostEntry(
       data.valor_taxa_tempo !== undefined && data.valor_taxa_tempo !== null
         ? Number(data.valor_taxa_tempo)
         : null,
+
+    // Mão de Obra Multi-colaborador & Composição da Fórmula
+    equipe_json: Array.isArray(data.equipe_json) ? data.equipe_json : null,
+    taxa_encargos_percentual:
+      data.taxa_encargos_percentual !== undefined && data.taxa_encargos_percentual !== null
+        ? Number(data.taxa_encargos_percentual)
+        : null,
+    custo_combustivel_total:
+      data.custo_combustivel_total !== undefined && data.custo_combustivel_total !== null
+        ? Number(data.custo_combustivel_total)
+        : null,
+    distancia_km_total:
+      data.distancia_km_total !== undefined && data.distancia_km_total !== null
+        ? Number(data.distancia_km_total)
+        : null,
   }
   return await pb.collection('project_cost_entries').create<ProjectCostEntryModel>(payload)
 }
@@ -202,9 +398,27 @@ export async function updateCostEntry(
   id: string,
   data: Partial<ProjectCostEntryModel>,
 ): Promise<ProjectCostEntryModel> {
-  const payload: Partial<ProjectCostEntryModel> = { ...data }
+  const payload: Record<string, any> = { ...data }
   if (payload.valor !== undefined) {
     payload.valor = Number(payload.valor) || 0
+  }
+  if (payload.quantidade_tempo !== undefined && payload.quantidade_tempo !== null) {
+    payload.quantidade_tempo = Number(payload.quantidade_tempo)
+  }
+  if (payload.valor_taxa_tempo !== undefined && payload.valor_taxa_tempo !== null) {
+    payload.valor_taxa_tempo = Number(payload.valor_taxa_tempo)
+  }
+  if (payload.taxa_encargos_percentual !== undefined && payload.taxa_encargos_percentual !== null) {
+    payload.taxa_encargos_percentual = Number(payload.taxa_encargos_percentual)
+  }
+  if (payload.custo_combustivel_total !== undefined && payload.custo_combustivel_total !== null) {
+    payload.custo_combustivel_total = Number(payload.custo_combustivel_total)
+  }
+  if (payload.distancia_km_total !== undefined && payload.distancia_km_total !== null) {
+    payload.distancia_km_total = Number(payload.distancia_km_total)
+  }
+  if (data.equipe_json !== undefined) {
+    payload.equipe_json = Array.isArray(data.equipe_json) ? data.equipe_json : null
   }
   return await pb.collection('project_cost_entries').update<ProjectCostEntryModel>(id, payload)
 }

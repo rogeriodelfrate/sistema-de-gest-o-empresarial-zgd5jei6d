@@ -57,6 +57,8 @@ export function DashboardComercialView() {
   const [users, setUsers] = useState<UserModel[]>([])
   const [goals, setGoals] = useState<SalesGoalModel[]>([])
   const [commissions, setCommissions] = useState<SalesCommissionModel[]>([])
+  const [projects, setProjects] = useState<ProjectModel[]>([])
+  const [costEntries, setCostEntries] = useState<ProjectCostEntryModel[]>([])
   const [loading, setLoading] = useState(true)
 
   // Filtros
@@ -108,6 +110,17 @@ export function DashboardComercialView() {
         }),
         listSalesGoals(),
         listSalesCommissions(),
+        pb
+          .collection('projects')
+          .getFullList<ProjectModel>({
+            sort: '-created',
+            expand: 'cliente',
+          })
+          .catch(() => [] as ProjectModel[]),
+        pb
+          .collection('project_cost_entries')
+          .getFullList<ProjectCostEntryModel>()
+          .catch(() => [] as ProjectCostEntryModel[]),
       ])
 
       setProposals(propsRes)
@@ -115,6 +128,8 @@ export function DashboardComercialView() {
       setUsers(usersRes)
       setGoals(goalsRes)
       setCommissions(commsRes)
+      setProjects(projRes)
+      setCostEntries(costRes)
     } catch (err) {
       console.error('Erro ao carregar Dashboard Comercial:', err)
     } finally {
@@ -313,6 +328,32 @@ export function DashboardComercialView() {
 
     return counts
   }, [contracts, proposals])
+
+  // 5.5 Margem Real das Vendas Fechadas (Alimentada pelos Custos de Projetos / Obras)
+  const margemObrasComercial = useMemo(() => {
+    let receitaContratadaObras = 0
+    let custosTotaisObras = 0
+
+    projects.forEach((p) => {
+      receitaContratadaObras += Number(p.valor_total) || 0
+    })
+
+    costEntries.forEach((c) => {
+      custosTotaisObras += Number(c.valor) || 0
+    })
+
+    const margemRealValor = receitaContratadaObras - custosTotaisObras
+    const margemPercentual =
+      receitaContratadaObras > 0 ? (margemRealValor / receitaContratadaObras) * 100 : 0
+
+    return {
+      receitaContratadaObras,
+      custosTotaisObras,
+      margemRealValor,
+      margemPercentual,
+      totalProjetos: projects.length,
+    }
+  }, [projects, costEntries])
 
   // 6. Funil de Vendas (Etapas)
   const funilVendas = useMemo(() => {

@@ -22,6 +22,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Car,
+  Briefcase,
 } from 'lucide-react'
 import {
   InvoiceModel,
@@ -30,7 +31,10 @@ import {
   ProductModel,
   StockMovementModel,
   VehicleModel,
+  ProjectModel,
+  ProjectCostEntryModel,
 } from '@/types/erp'
+import { calculateProjectSummary } from '@/services/projectCostService'
 import { getVehicleInsuranceStatus, VehicleInsuranceStatus } from '@/services/vehicleFleetService'
 
 export function DashboardGestaoView() {
@@ -41,6 +45,8 @@ export function DashboardGestaoView() {
   const [products, setProducts] = useState<ProductModel[]>([])
   const [stockMovements, setStockMovements] = useState<StockMovementModel[]>([])
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
+  const [projects, setProjects] = useState<ProjectModel[]>([])
+  const [costEntries, setCostEntries] = useState<ProjectCostEntryModel[]>([])
   const [loading, setLoading] = useState(true)
 
   // Realtime hooks com callback de recarga
@@ -96,6 +102,17 @@ export function DashboardGestaoView() {
             sort: 'placa',
           })
           .catch(() => [] as VehicleModel[]),
+        pb
+          .collection('projects')
+          .getFullList<ProjectModel>({
+            sort: '-created',
+            expand: 'cliente',
+          })
+          .catch(() => [] as ProjectModel[]),
+        pb
+          .collection('project_cost_entries')
+          .getFullList<ProjectCostEntryModel>()
+          .catch(() => [] as ProjectCostEntryModel[]),
       ])
 
       setInvoices(invRes.items)
@@ -105,6 +122,8 @@ export function DashboardGestaoView() {
       setProducts(prodRes)
       setStockMovements(movRes)
       setVehicles(vehRes)
+      setProjects(projRes)
+      setCostEntries(costRes)
     } catch (err) {
       console.error('Erro ao carregar dados do dashboard de gestão:', err)
     } finally {
@@ -239,6 +258,53 @@ export function DashboardGestaoView() {
     })
   }, [vehicles])
 
+  // Métricas Consolidadas de Projetos & Obras
+  const projectStats = useMemo(() => {
+    let custoTotalApontado = 0
+    let receitaTotalContratada = 0
+    let orcamentoTotalPrevisto = 0
+    let totalMaoDeObra = 0
+    let totalMateriais = 0
+    let totalCombustivel = 0
+
+    costEntries.forEach((c) => {
+      const v = Number(c.valor) || 0
+      custoTotalApontado += v
+      if (c.tipo === 'mao_de_obra') {
+        totalMaoDeObra += v
+        if (c.custo_combustivel_total) {
+          totalCombustivel += Number(c.custo_combustivel_total)
+        }
+      } else if (c.tipo === 'material_nf') {
+        totalMateriais += v
+      }
+    })
+
+    projects.forEach((p) => {
+      receitaTotalContratada += Number(p.valor_total) || 0
+      orcamentoTotalPrevisto += Number(p.orcamento_previsto) || 0
+    })
+
+    const resultadoGeral = receitaTotalContratada - custoTotalApontado
+    const margemMedia =
+      receitaTotalContratada > 0 ? (resultadoGeral / receitaTotalContratada) * 100 : 0
+
+    const emAndamento = projects.filter((p) => p.status === 'em_andamento').length
+
+    return {
+      totalProjetos: projects.length,
+      emAndamento,
+      custoTotalApontado,
+      receitaTotalContratada,
+      orcamentoTotalPrevisto,
+      resultadoGeral,
+      margemMedia,
+      totalMaoDeObra,
+      totalMateriais,
+      totalCombustivel,
+    }
+  }, [projects, costEntries])
+
   const totalVeiculosComSeguro = useMemo(() => {
     return vehicles.filter((v) => v.tem_seguro).length
   }, [vehicles])
@@ -313,6 +379,93 @@ export function DashboardGestaoView() {
           </Link>
         </div>
       </div>
+
+      {/* Painel Estratégico: Obras & Projetos (Custos de Equipe, Mão de Obra e Margem) */}
+      {projects.length > 0 && (
+        <Card className="border-teal-200 bg-gradient-to-r from-teal-900 to-slate-900 text-white shadow-md">
+          <CardContent className="p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-teal-800/60">
+              <div className="flex items-center gap-2">
+                <div className="p-2 bg-teal-800/80 rounded-lg text-teal-300">
+                  <Briefcase className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold tracking-wide">
+                    Rentabilidade das Obras &amp; Projetos em Execução
+                  </h3>
+                  <p className="text-[11px] text-teal-200">
+                    Apuração integrada: Mão de obra (equipes + combustível + encargos) e Materiais
+                    de NF
+                  </p>
+                </div>
+              </div>
+              <Link to="/financeiro/projetos">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs bg-teal-800/40 border-teal-700 text-teal-100 hover:bg-teal-700 hover:text-white"
+                >
+                  Ver Módulo de Projetos &rarr;
+                </Button>
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 text-xs">
+              <div className="bg-white/5 p-2.5 rounded-lg border border-white/10">
+                <span className="text-teal-300 text-[10px] block font-medium">
+                  Receita Contratada
+                </span>
+                <span className="text-base sm:text-lg font-bold font-mono">
+                  {formatCurrency(projectStats.receitaTotalContratada)}
+                </span>
+                <span className="text-[10px] text-teal-200 block mt-0.5">
+                  {projectStats.totalProjetos} projeto(s) • {projectStats.emAndamento} em andamento
+                </span>
+              </div>
+
+              <div className="bg-white/5 p-2.5 rounded-lg border border-white/10">
+                <span className="text-teal-300 text-[10px] block font-medium">
+                  Custo Total Apontado
+                </span>
+                <span className="text-base sm:text-lg font-bold font-mono text-rose-300">
+                  {formatCurrency(projectStats.custoTotalApontado)}
+                </span>
+                <span className="text-[10px] text-teal-200 block mt-0.5">
+                  Mão de obra: {formatCurrency(projectStats.totalMaoDeObra)}
+                </span>
+              </div>
+
+              <div className="bg-white/5 p-2.5 rounded-lg border border-white/10">
+                <span className="text-teal-300 text-[10px] block font-medium">
+                  Margem Projetada
+                </span>
+                <span
+                  className={`text-base sm:text-lg font-bold font-mono ${
+                    projectStats.resultadoGeral >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                  }`}
+                >
+                  {formatCurrency(projectStats.resultadoGeral)}
+                </span>
+                <span className="text-[10px] text-teal-200 block mt-0.5">
+                  {projectStats.margemMedia.toFixed(1)}% margem global
+                </span>
+              </div>
+
+              <div className="bg-white/5 p-2.5 rounded-lg border border-white/10">
+                <span className="text-teal-300 text-[10px] block font-medium">
+                  Equipes &amp; Deslocamentos
+                </span>
+                <span className="text-base sm:text-lg font-bold font-mono text-teal-100">
+                  {formatCurrency(projectStats.totalCombustivel)}
+                </span>
+                <span className="text-[10px] text-teal-200 block mt-0.5">
+                  Combustível alocado às obras
+                </span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* KPI Cards (4 columns) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

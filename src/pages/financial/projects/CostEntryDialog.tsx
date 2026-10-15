@@ -13,10 +13,12 @@ import { Badge } from '@/components/ui/badge'
 import {
   ProjectModel,
   ProjectCostEntryModel,
+  ProjectLaborCrewMember,
   ProjectCostType,
   InboundInvoiceModel,
   InboundInvoiceItem,
   EmployeeModel,
+  CustomerModel,
 } from '@/types/erp'
 import {
   createCostEntry,
@@ -24,6 +26,13 @@ import {
   getInvoiceAllocations,
   calculateItemAllocationStatus,
   AllocatedItemSummary,
+  calculateCrewMemberRoundTripDistance,
+  calculateCrewMemberCost,
+  getFleetAverageFuelStats,
+  parseDecimalInput,
+  DEFAULT_ENCARGOS_PERCENTUAL,
+  DEFAULT_CONSUMO_KM_L,
+  DEFAULT_PRECO_COMBUSTIVEL_LITRO,
 } from '@/services/projectCostService'
 import pb from '@/lib/pocketbase/client'
 import { useToast } from '@/hooks/use-toast'
@@ -36,9 +45,15 @@ import {
   Loader2,
   DollarSign,
   AlertCircle,
-  FileCheck,
   Search,
-  CheckCircle2,
+  Plus,
+  Trash2,
+  MapPin,
+  Fuel,
+  Briefcase,
+  HelpCircle,
+  Calculator,
+  RefreshCw,
 } from 'lucide-react'
 
 interface CostEntryDialogProps {
@@ -48,6 +63,34 @@ interface CostEntryDialogProps {
   entryToEdit?: ProjectCostEntryModel | null
   initialType?: ProjectCostType
   onSaved: () => void
+}
+
+interface CrewDraftItem {
+  id: string // id local temporário
+  funcionarioId: string
+  funcionarioNome: string
+  cargo: string
+  tipoContrato: string
+  salarioMensal: number
+  // Dias de atividade (aceita string com vírgula ou número fracionado)
+  diasInput: string
+  dias: number
+  // Horas equivalentes
+  horasInput?: string
+  // Parâmetros customizáveis do colaborador
+  percentualEncargos: number
+  distanciaKmIdaVolta: number
+  hasCoordinates: boolean
+  consumoKmL: number
+  precoLitroCombustivel: number
+  custoCombustivelDiarioFixo?: number
+  // Resultados calculados
+  salarioDiario: number
+  encargosDiarios: number
+  combustivelDiario: number
+  custoDiarioTotal: number
+  custoTotalColaborador: number
+  observacoes?: string
 }
 
 export function CostEntryDialog({
@@ -69,6 +112,18 @@ export function CostEntryDialog({
   const [valor, setValor] = useState<number | ''>('')
   const [observacoes, setObservacoes] = useState('')
 
+  // Clientes e contexto da obra
+  const [projectCustomer, setProjectCustomer] = useState<CustomerModel | null>(null)
+
+  // Médias de frota
+  const [fleetAverages, setFleetAverages] = useState<{
+    consumoMedioKmL: number
+    precoMedioLitro: number
+  }>({
+    consumoMedioKmL: DEFAULT_CONSUMO_KM_L,
+    precoMedioLitro: DEFAULT_PRECO_COMBUSTIVEL_LITRO,
+  })
+
   // Campos específicos: Material de NF
   const [invoices, setInvoices] = useState<InboundInvoiceModel[]>([])
   const [loadingInvoices, setLoadingInvoices] = useState(false)
@@ -82,14 +137,19 @@ export function CostEntryDialog({
   const [modoAlocacao, setModoAlocacao] = useState<'total' | 'parcial'>('total')
   const [filtroNf, setFiltroNf] = useState('')
 
-  // Campos específicos: Mão de Obra
+  // Campos específicos: Mão de Obra Multi-colaborador
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState('')
-  const [unidadeTempo, setUnidadeTempo] = useState<'horas' | 'dias'>('horas')
-  const [quantidadeTempo, setQuantidadeTempo] = useState<number | ''>(8)
-  const [valorTaxaTempo, setValorTaxaTempo] = useState<number | ''>('')
-  const [modoTaxa, setModoTaxa] = useState<'salario_base' | 'custom'>('salario_base')
+  const [crewList, setCrewList] = useState<CrewDraftItem[]>([])
+  const [globalEncargosPercentual, setGlobalEncargosPercentual] = useState<number>(
+    DEFAULT_ENCARGOS_PERCENTUAL,
+  )
+  const [globalConsumoKmL, setGlobalConsumoKmL] = useState<number>(DEFAULT_CONSUMO_KM_L)
+  const [globalPrecoLitro, setGlobalPrecoLitro] = useState<number>(DEFAULT_PRECO_COMBUSTIVEL_LITRO)
+  const [colaboradorToAdd, setColaboradorToAdd] = useState('')
+  const [diasToAdd, setDiasToAdd] = useState('1')
+  const [showConfigAvancadaMo, setShowConfigAvancadaMo] = useState(false)
 
+  // Carregar dependências ao abrir
   useEffect(() => {
     if (!open) return
 
@@ -123,28 +183,13 @@ export function CostEntryDialog({
       setModoAlocacao('total')
     }
 
-    // Inicializar campos de Mão de Obra se edição
-    if (entryToEdit?.tipo === 'mao_de_obra') {
-      setSelectedEmployeeId(entryToEdit.funcionario || '')
-      setUnidadeTempo(entryToEdit.unidade_tempo || 'horas')
-      setQuantidadeTempo(entryToEdit.quantidade_tempo ?? 8)
-      setValorTaxaTempo(entryToEdit.valor_taxa_tempo ?? '')
-      setModoTaxa('custom')
-    } else {
-      setSelectedEmployeeId('')
-      setUnidadeTempo('horas')
-      setQuantidadeTempo(8)
-      setValorTaxaTempo('')
-      setModoTaxa('salario_base')
-    }
-
     loadDependencies()
   }, [open, entryToEdit, initialType])
 
   const loadDependencies = async () => {
     setLoadingInvoices(true)
     try {
-      const [invRes, empRes] = await Promise.all([
+      const [invRes, empRes, fleetStats] = await Promise.all([
         pb.collection('inbound_invoices').getFullList<InboundInvoiceModel>({
           sort: '-data_emissao,-created',
         }),
@@ -152,9 +197,103 @@ export function CostEntryDialog({
           sort: 'nome',
           filter: 'status = "Ativo"',
         }),
+        getFleetAverageFuelStats(),
       ])
       setInvoices(invRes)
       setEmployees(empRes)
+      setFleetAverages(fleetStats)
+      setGlobalConsumoKmL(fleetStats.consumoMedioKmL)
+      setGlobalPrecoLitro(fleetStats.precoMedioLitro)
+
+      // Carregar cliente do projeto para geolocalização casa->cliente
+      if (project.cliente) {
+        try {
+          const cust = await pb.collection('customers').getOne<CustomerModel>(project.cliente)
+          setProjectCustomer(cust)
+        } catch {
+          /* ignore */
+        }
+      }
+
+      // Se for edição de mão de obra existente
+      if (entryToEdit && entryToEdit.tipo === 'mao_de_obra') {
+        if (entryToEdit.taxa_encargos_percentual) {
+          setGlobalEncargosPercentual(Number(entryToEdit.taxa_encargos_percentual))
+        }
+
+        // Se já tiver equipe_json gravada
+        if (
+          entryToEdit.equipe_json &&
+          Array.isArray(entryToEdit.equipe_json) &&
+          entryToEdit.equipe_json.length > 0
+        ) {
+          const mappedDrafts: CrewDraftItem[] = entryToEdit.equipe_json.map((m, idx) => {
+            const emp = empRes.find((e) => e.id === m.funcionarioId)
+            return {
+              id: `member_${idx}_${Date.now()}`,
+              funcionarioId: m.funcionarioId,
+              funcionarioNome: m.funcionarioNome || emp?.nome || 'Colaborador',
+              cargo: m.cargo || emp?.cargo || '',
+              tipoContrato: m.tipoContrato || emp?.tipo_contrato || 'CLT',
+              salarioMensal: m.salarioMensal || emp?.salario_base || 0,
+              diasInput: String(m.dias).replace('.', ','),
+              dias: m.dias,
+              horasInput: m.horas ? String(m.horas).replace('.', ',') : '',
+              percentualEncargos: m.percentualEncargos ?? DEFAULT_ENCARGOS_PERCENTUAL,
+              distanciaKmIdaVolta: m.distanciaKmIdaVolta || 0,
+              hasCoordinates: (m.distanciaKmIdaVolta || 0) > 0,
+              consumoKmL: m.consumoKmL || fleetStats.consumoMedioKmL,
+              precoLitroCombustivel: m.precoLitroCombustivel || fleetStats.precoMedioLitro,
+              salarioDiario: m.salarioDiario,
+              encargosDiarios: m.encargosDiarios,
+              combustivelDiario: m.combustivelDiario,
+              custoDiarioTotal: m.custoDiarioTotal,
+              custoTotalColaborador: m.custoTotalColaborador,
+              observacoes: m.observacoes || '',
+            }
+          })
+          setCrewList(mappedDrafts)
+        } else if (entryToEdit.funcionario) {
+          // Lançamento antigo de colaborador único -> converter para a nova estrutura de equipe
+          const emp = empRes.find((e) => e.id === entryToEdit.funcionario)
+          const diasNum =
+            entryToEdit.unidade_tempo === 'dias'
+              ? Number(entryToEdit.quantidade_tempo) || 1
+              : (Number(entryToEdit.quantidade_tempo) || 8) / 8
+          const salario = Number(emp?.salario_base) || 0
+
+          const costCalc = calculateCrewMemberCost({
+            salarioMensal: salario,
+            dias: diasNum,
+            tipoContrato: emp?.tipo_contrato || 'CLT',
+            percentualEncargos: DEFAULT_ENCARGOS_PERCENTUAL,
+            distanciaKmIdaVolta: 0,
+            consumoKmL: fleetStats.consumoMedioKmL,
+            precoLitroCombustivel: fleetStats.precoMedioLitro,
+          })
+
+          setCrewList([
+            {
+              id: `member_legacy_${Date.now()}`,
+              funcionarioId: entryToEdit.funcionario,
+              funcionarioNome: emp?.nome || 'Colaborador',
+              cargo: emp?.cargo || '',
+              tipoContrato: emp?.tipo_contrato || 'CLT',
+              salarioMensal: salario,
+              diasInput: String(diasNum).replace('.', ','),
+              dias: diasNum,
+              percentualEncargos: DEFAULT_ENCARGOS_PERCENTUAL,
+              distanciaKmIdaVolta: 0,
+              hasCoordinates: false,
+              consumoKmL: fleetStats.consumoMedioKmL,
+              precoLitroCombustivel: fleetStats.precoMedioLitro,
+              ...costCalc,
+            },
+          ])
+        }
+      } else {
+        setCrewList([])
+      }
     } catch (err) {
       console.warn('Erro ao carregar dados auxiliares para apontamento:', err)
     } finally {
@@ -187,7 +326,7 @@ export function CostEntryDialog({
     fetchAllocations()
   }, [selectedInvoiceId, invoices])
 
-  // Recalcular saldo do item selecionado
+  // Recalcular saldo do item selecionado de NF
   useEffect(() => {
     if (!selectedInvoice || !selectedItemCodigo) {
       setSelectedItem(null)
@@ -232,38 +371,6 @@ export function CostEntryDialog({
     }
   }, [selectedInvoice, selectedItemCodigo, allInvoiceAllocations, modoAlocacao, entryToEdit])
 
-  // Atualizar cálculo de Mão de Obra ao selecionar funcionário ou alterar tempo
-  useEffect(() => {
-    if (tipo !== 'mao_de_obra') return
-    if (!selectedEmployeeId) return
-
-    const emp = employees.find((e) => e.id === selectedEmployeeId)
-    if (!emp) return
-
-    let taxa = 0
-    if (modoTaxa === 'salario_base') {
-      const salario = Number(emp.salario_base) || 0
-      // Regra padrão CLT brasileira: 220 horas mensais para cálculo de hora regular (salário ÷ 220)
-      // Para diária: 30 dias (salário ÷ 30) ou 22 dias úteis (salário ÷ 22)
-      if (unidadeTempo === 'horas') {
-        taxa = salario > 0 ? Number((salario / 220).toFixed(2)) : 0
-      } else {
-        taxa = salario > 0 ? Number((salario / 30).toFixed(2)) : 0
-      }
-      setValorTaxaTempo(taxa)
-    } else {
-      taxa = Number(valorTaxaTempo) || 0
-    }
-
-    const qtd = Number(quantidadeTempo) || 0
-    const totalCalculado = Number((qtd * taxa).toFixed(2))
-    setValor(totalCalculado)
-
-    if (!descricao || descricao.startsWith('Mão de obra:')) {
-      setDescricao(`Mão de obra: ${emp.nome} (${qtd} ${unidadeTempo} em ${formatDate(data)})`)
-    }
-  }, [tipo, selectedEmployeeId, unidadeTempo, quantidadeTempo, valorTaxaTempo, modoTaxa, data])
-
   // Ajuste do cálculo proporcional ao mudar quantidade no modo parcial de NF
   const handleQuantidadeAlocadaChange = (newQtd: number | '') => {
     setQuantidadeAlocada(newQtd)
@@ -290,8 +397,229 @@ export function CostEntryDialog({
       .slice(0, 30)
   }, [invoices, filtroNf])
 
+  // -------------------------------------------------------------------------
+  // GESTÃO DA EQUIPE DE MÃO DE OBRA MULTI-COLABORADOR
+  // -------------------------------------------------------------------------
+
+  /** Adiciona colaborador à equipe da obra */
+  const handleAddCrewMember = () => {
+    if (!colaboradorToAdd) {
+      toast({
+        title: 'Selecione um colaborador',
+        description: 'Escolha um funcionário da lista para adicionar à equipe.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    const emp = employees.find((e) => e.id === colaboradorToAdd)
+    if (!emp) return
+
+    // Verificar se já está na equipe
+    if (crewList.some((c) => c.funcionarioId === emp.id)) {
+      toast({
+        title: 'Colaborador já adicionado',
+        description: `${emp.nome} já consta na equipe. Ajuste os dias diretamente na linha correspondente.`,
+      })
+      return
+    }
+
+    const diasNum = parseDecimalInput(diasToAdd) || 1
+    const salario = Number(emp.salario_base) || 0
+
+    // Distância calculada casa do colaborador -> cliente
+    const distResult = calculateCrewMemberRoundTripDistance(emp, projectCustomer)
+
+    const costCalc = calculateCrewMemberCost({
+      salarioMensal: salario,
+      dias: diasNum,
+      tipoContrato: emp.tipo_contrato || 'CLT',
+      percentualEncargos: globalEncargosPercentual,
+      distanciaKmIdaVolta: distResult.distanciaIdaVoltaKm,
+      consumoKmL: globalConsumoKmL,
+      precoLitroCombustivel: globalPrecoLitro,
+    })
+
+    const newMember: CrewDraftItem = {
+      id: `member_${Date.now()}_${Math.random()}`,
+      funcionarioId: emp.id,
+      funcionarioNome: emp.nome,
+      cargo: emp.cargo || '',
+      tipoContrato: emp.tipo_contrato || 'CLT',
+      salarioMensal: salario,
+      diasInput: diasToAdd,
+      dias: diasNum,
+      percentualEncargos: globalEncargosPercentual,
+      distanciaKmIdaVolta: distResult.distanciaIdaVoltaKm,
+      hasCoordinates: distResult.hasCoordinates,
+      consumoKmL: globalConsumoKmL,
+      precoLitroCombustivel: globalPrecoLitro,
+      ...costCalc,
+    }
+
+    setCrewList((prev) => [...prev, newMember])
+    setColaboradorToAdd('')
+    setDiasToAdd('1')
+  }
+
+  /** Atualiza dias de atividade de um colaborador (aceita decimais com vírgula ou ponto: ex. 2,5) */
+  const handleUpdateCrewDias = (id: string, diasText: string) => {
+    const diasNum = parseDecimalInput(diasText)
+    setCrewList((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item
+
+        const costCalc = calculateCrewMemberCost({
+          salarioMensal: item.salarioMensal,
+          dias: diasNum,
+          tipoContrato: item.tipoContrato,
+          percentualEncargos: item.percentualEncargos,
+          distanciaKmIdaVolta: item.distanciaKmIdaVolta,
+          consumoKmL: item.consumoKmL,
+          precoLitroCombustivel: item.precoLitroCombustivel,
+          custoCombustivelDiarioFixo: item.custoCombustivelDiarioFixo,
+        })
+
+        return {
+          ...item,
+          diasInput: diasText,
+          dias: diasNum,
+          ...costCalc,
+        }
+      }),
+    )
+  }
+
+  /** Atualiza distância de combustível em km ida e volta manualmente se desejado */
+  const handleUpdateCrewDistancia = (id: string, distKmText: string) => {
+    const distKm = parseDecimalInput(distKmText)
+    setCrewList((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item
+
+        const costCalc = calculateCrewMemberCost({
+          salarioMensal: item.salarioMensal,
+          dias: item.dias,
+          tipoContrato: item.tipoContrato,
+          percentualEncargos: item.percentualEncargos,
+          distanciaKmIdaVolta: distKm,
+          consumoKmL: item.consumoKmL,
+          precoLitroCombustivel: item.precoLitroCombustivel,
+          custoCombustivelDiarioFixo: item.custoCombustivelDiarioFixo,
+        })
+
+        return {
+          ...item,
+          distanciaKmIdaVolta: distKm,
+          ...costCalc,
+        }
+      }),
+    )
+  }
+
+  /** Remove colaborador da equipe */
+  const handleRemoveCrewMember = (id: string) => {
+    setCrewList((prev) => prev.filter((item) => item.id !== id))
+  }
+
+  /** Recalcular toda a equipe com novos parâmetros globais de encargos e combustível */
+  const handleRecalculateCrew = (
+    newEncargos = globalEncargosPercentual,
+    newConsumo = globalConsumoKmL,
+    newPreco = globalPrecoLitro,
+  ) => {
+    setCrewList((prev) =>
+      prev.map((item) => {
+        const costCalc = calculateCrewMemberCost({
+          salarioMensal: item.salarioMensal,
+          dias: item.dias,
+          tipoContrato: item.tipoContrato,
+          percentualEncargos: newEncargos,
+          distanciaKmIdaVolta: item.distanciaKmIdaVolta,
+          consumoKmL: newConsumo,
+          precoLitroCombustivel: newPreco,
+          custoCombustivelDiarioFixo: item.custoCombustivelDiarioFixo,
+        })
+
+        return {
+          ...item,
+          percentualEncargos: newEncargos,
+          consumoKmL: newConsumo,
+          precoLitroCombustivel: newPreco,
+          ...costCalc,
+        }
+      }),
+    )
+  }
+
+  // Totais consolidados da equipe de mão de obra
+  const crewTotals = useMemo(() => {
+    let totalCusto = 0
+    let totalDias = 0
+    let totalCombustivel = 0
+    let totalEncargos = 0
+    let totalSalario = 0
+
+    crewList.forEach((m) => {
+      totalCusto += m.custoTotalColaborador
+      totalDias += m.dias
+      totalCombustivel += m.combustivelDiario * m.dias
+      totalEncargos += m.encargosDiarios * m.dias
+      totalSalario += m.salarioDiario * m.dias
+    })
+
+    const round2 = (n: number) => Math.round(n * 100) / 100
+
+    return {
+      totalCusto: round2(totalCusto),
+      totalDias: round2(totalDias),
+      totalCombustivel: round2(totalCombustivel),
+      totalEncargos: round2(totalEncargos),
+      totalSalario: round2(totalSalario),
+      totalMembros: crewList.length,
+    }
+  }, [crewList])
+
+  // Se o tipo selecionado for mão de obra, manter o valor sincronizado com a soma dos colaboradores
+  useEffect(() => {
+    if (tipo === 'mao_de_obra') {
+      setValor(crewTotals.totalCusto)
+
+      // Atualizar descrição padrão automaticamente caso esteja vazia ou padrão
+      if (!entryToEdit) {
+        if (crewList.length === 0) {
+          if (!descricao || descricao.startsWith('Mão de obra:')) {
+            setDescricao('Mão de obra da equipe da obra')
+          }
+        } else if (crewList.length === 1) {
+          const m = crewList[0]
+          setDescricao(
+            `Mão de obra: ${m.funcionarioNome} (${m.diasInput} dia(s) em ${formatDate(data)})`,
+          )
+        } else {
+          setDescricao(
+            `Mão de obra da equipe: ${crewList.length} colaboradores (${crewTotals.totalDias} dias totais em ${formatDate(data)})`,
+          )
+        }
+      }
+    }
+  }, [tipo, crewTotals, crewList, data, entryToEdit])
+
+  // -------------------------------------------------------------------------
+  // SUBMISSÃO DO FORMULÁRIO
+  // -------------------------------------------------------------------------
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+
+    if (tipo === 'mao_de_obra' && crewList.length === 0) {
+      toast({
+        title: 'Equipe Vazia',
+        description: 'Adicione pelo menos um colaborador e informe os dias de atividade.',
+        variant: 'destructive',
+      })
+      return
+    }
 
     if (valor === '' || Number(valor) < 0) {
       toast({
@@ -320,15 +648,6 @@ export function CostEntryDialog({
       return
     }
 
-    if (tipo === 'mao_de_obra' && !selectedEmployeeId) {
-      toast({
-        title: 'Colaborador Obrigatório',
-        description: 'Selecione o colaborador para o lançamento de mão de obra.',
-        variant: 'destructive',
-      })
-      return
-    }
-
     // Validação de alocação excessiva de quantidade de NF
     if (tipo === 'material_nf' && allocationSummary && quantidadeAlocada !== '') {
       const qtdNum = Number(quantidadeAlocada)
@@ -349,6 +668,37 @@ export function CostEntryDialog({
         (selectedItem && selectedItem.quantidade > 0
           ? selectedItem.subtotal / selectedItem.quantidade
           : 0)
+
+      // Converter lista de equipe para formato de persistência
+      const equipeJsonPayload: ProjectLaborCrewMember[] =
+        tipo === 'mao_de_obra'
+          ? crewList.map((m) => ({
+              funcionarioId: m.funcionarioId,
+              funcionarioNome: m.funcionarioNome,
+              cargo: m.cargo,
+              tipoContrato: m.tipoContrato,
+              salarioMensal: m.salarioMensal,
+              salarioDiario: m.salarioDiario,
+              encargosDiarios: m.encargosDiarios,
+              percentualEncargos: m.percentualEncargos,
+              distanciaKmIdaVolta: m.distanciaKmIdaVolta,
+              consumoKmL: m.consumoKmL,
+              precoLitroCombustivel: m.precoLitroCombustivel,
+              combustivelDiario: m.combustivelDiario,
+              custoDiarioTotal: m.custoDiarioTotal,
+              dias: m.dias,
+              horas: m.dias * 8,
+              custoTotalColaborador: m.custoTotalColaborador,
+              observacoes: m.observacoes,
+            }))
+          : []
+
+      const primeiroFuncionarioId = crewList.length > 0 ? crewList[0].funcionarioId : undefined
+      const totalDiasCalculado = crewTotals.totalDias > 0 ? crewTotals.totalDias : undefined
+      const taxaDiariaMedia =
+        crewTotals.totalDias > 0
+          ? Math.round((crewTotals.totalCusto / crewTotals.totalDias) * 100) / 100
+          : undefined
 
       const payload: Partial<ProjectCostEntryModel> = {
         projeto: project.id,
@@ -372,12 +722,19 @@ export function CostEntryDialog({
         valor_unitario: tipo === 'material_nf' && precoUnit ? precoUnit : undefined,
 
         // Mão de Obra
-        funcionario: tipo === 'mao_de_obra' ? selectedEmployeeId || undefined : undefined,
-        unidade_tempo: tipo === 'mao_de_obra' ? unidadeTempo : undefined,
-        quantidade_tempo:
-          tipo === 'mao_de_obra' && quantidadeTempo !== '' ? Number(quantidadeTempo) : undefined,
-        valor_taxa_tempo:
-          tipo === 'mao_de_obra' && valorTaxaTempo !== '' ? Number(valorTaxaTempo) : undefined,
+        funcionario: tipo === 'mao_de_obra' ? primeiroFuncionarioId : undefined,
+        unidade_tempo: tipo === 'mao_de_obra' ? 'dias' : undefined,
+        quantidade_tempo: tipo === 'mao_de_obra' ? totalDiasCalculado : undefined,
+        valor_taxa_tempo: tipo === 'mao_de_obra' ? taxaDiariaMedia : undefined,
+        equipe_json: tipo === 'mao_de_obra' ? equipeJsonPayload : undefined,
+        taxa_encargos_percentual: tipo === 'mao_de_obra' ? globalEncargosPercentual : undefined,
+        custo_combustivel_total: tipo === 'mao_de_obra' ? crewTotals.totalCombustivel : undefined,
+        distancia_km_total:
+          tipo === 'mao_de_obra'
+            ? Math.round(
+                crewList.reduce((acc, c) => acc + c.distanciaKmIdaVolta * c.dias, 0) * 10,
+              ) / 10
+            : undefined,
       }
 
       if (entryToEdit) {
@@ -404,7 +761,7 @@ export function CostEntryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl max-h-[94vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <div className="p-2 bg-amber-50 text-amber-700 rounded-lg">
@@ -445,7 +802,7 @@ export function CostEntryDialog({
               <div>
                 <div className="font-bold text-xs">Materiais de Nota Fiscal</div>
                 <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
-                  Alocação total ou parcial de itens de notas já lançadas no sistema.
+                  Alocação total ou parcial de itens de notas fiscais do sistema.
                 </div>
               </div>
             </button>
@@ -470,7 +827,7 @@ export function CostEntryDialog({
               <div>
                 <div className="font-bold text-xs">Mão de Obra / Equipe</div>
                 <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
-                  Horas ou dias trabalhados por colaborador na obra/projeto.
+                  Múltiplos colaboradores, dias e cálculo: salário + encargos + combustível.
                 </div>
               </div>
             </button>
@@ -495,7 +852,7 @@ export function CostEntryDialog({
               <div>
                 <div className="font-bold text-xs">Outros Custos Diretos</div>
                 <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
-                  Fretes, materiais extras, terceiros, locação de andaimes etc.
+                  Fretes, materiais extras, terceiros, locações ou despesas avulsas.
                 </div>
               </div>
             </button>
@@ -504,7 +861,7 @@ export function CostEntryDialog({
 
         <form onSubmit={handleSubmit} className="space-y-4 pt-1 text-xs">
           {/* ========================================================================= */}
-          {/* VIA A: MATERIAIS DE NOTA FISCAL (ALOCAÇÃO TOTAL OU PARCIAL) */}
+          {/* VIA A: MATERIAIS DE NOTA FISCAL */}
           {/* ========================================================================= */}
           {tipo === 'material_nf' && (
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-3.5">
@@ -718,129 +1075,453 @@ export function CostEntryDialog({
           )}
 
           {/* ========================================================================= */}
-          {/* VIA B: MÃO DE OBRA / HORAS OU DIAS TRABALHADOS */}
+          {/* VIA B: MÃO DE OBRA / EQUIPE DA OBRA (MULTI-COLABORADOR E MULTI-DIAS) */}
           {/* ========================================================================= */}
           {tipo === 'mao_de_obra' && (
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-3.5">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-                  <Users className="h-4 w-4 text-teal-700" />
-                  Apontamento de Mão de Obra do Colaborador
-                </span>
-                <span className="text-[10px] text-slate-500">
-                  Baseado no salário do cadastro ou taxa customizada
-                </span>
-              </div>
+              {/* Cabeçalho explicativo da fórmula */}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <div className="p-1.5 bg-teal-100 text-teal-800 rounded">
+                    <Users className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <span className="font-bold text-slate-800 text-xs">
+                      Equipe da Obra / Apontamento de Mão de Obra
+                    </span>
+                    <p className="text-[11px] text-slate-500">
+                      Fórmula de custo:{' '}
+                      <strong>
+                        (Salário + Encargos médios + Combustível ida/volta casa→cliente) × Dias
+                      </strong>
+                    </p>
+                  </div>
+                </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-semibold text-slate-700">Colaborador / Técnico *</label>
-                  <select
-                    value={selectedEmployeeId}
-                    onChange={(e) => setSelectedEmployeeId(e.target.value)}
-                    className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
-                    required
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowConfigAvancadaMo((s) => !s)}
+                    className="h-7 text-[11px] text-slate-600 gap-1 border-slate-300"
                   >
-                    <option value="">Selecione o Colaborador...</option>
-                    {employees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.nome} — {emp.cargo || 'Sem cargo'} (Salário:{' '}
-                        {formatCurrency(emp.salario_base || 0)})
-                      </option>
-                    ))}
-                  </select>
+                    <Calculator className="h-3 w-3 text-teal-600" />
+                    {showConfigAvancadaMo
+                      ? 'Ocultar Parâmetros da Fórmula'
+                      : 'Ajustar Encargos & Combustível'}
+                  </Button>
                 </div>
+              </div>
 
-                <div className="space-y-1">
-                  <label className="font-semibold text-slate-700">Unidade de Medida *</label>
-                  <div className="flex gap-2">
-                    <button
+              {/* Painel expansível de parâmetros de encargos e combustível */}
+              {showConfigAvancadaMo && (
+                <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-2 shadow-2xs text-xs animate-in fade-in duration-150">
+                  <div className="flex items-center justify-between pb-1 border-b border-slate-100">
+                    <span className="font-semibold text-slate-800 text-[11px] flex items-center gap-1.5">
+                      <Fuel className="h-3.5 w-3.5 text-amber-600" />
+                      Parâmetros Globais do Cálculo (editáveis com padrões automáticos)
+                    </span>
+                    <Button
                       type="button"
-                      onClick={() => setUnidadeTempo('horas')}
-                      className={`flex-1 h-9 rounded-md border text-xs font-semibold ${
-                        unidadeTempo === 'horas'
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-white text-slate-700 border-slate-300'
-                      }`}
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setGlobalEncargosPercentual(DEFAULT_ENCARGOS_PERCENTUAL)
+                        setGlobalConsumoKmL(fleetAverages.consumoMedioKmL)
+                        setGlobalPrecoLitro(fleetAverages.precoMedioLitro)
+                        handleRecalculateCrew(
+                          DEFAULT_ENCARGOS_PERCENTUAL,
+                          fleetAverages.consumoMedioKmL,
+                          fleetAverages.precoMedioLitro,
+                        )
+                      }}
+                      className="h-6 text-[10px] text-slate-500 hover:text-teal-700 gap-1"
                     >
-                      Horas Trabalhadas
-                    </button>
-                    <button
+                      <RefreshCw className="h-3 w-3" /> Restaurar Padrões
+                    </Button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                        Custo Médio de Encargos (% sobre diária CLT)
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <Input
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          max="200"
+                          value={globalEncargosPercentual}
+                          onChange={(e) => {
+                            const val = Number(e.target.value) || 0
+                            setGlobalEncargosPercentual(val)
+                            handleRecalculateCrew(val, globalConsumoKmL, globalPrecoLitro)
+                          }}
+                          className="h-8 text-xs font-mono font-bold"
+                        />
+                        <span className="text-slate-500 font-bold text-xs">%</span>
+                      </div>
+                      <span className="text-[10px] text-slate-400 leading-tight block mt-0.5">
+                        Padrão: 68% (FGTS, INSS, 13º, férias + 1/3, rescisão). Isento para
+                        Contratado/PJ.
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                        Consumo Médio da Frota (km / litro)
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <Input
+                          type="number"
+                          step="0.1"
+                          min="1"
+                          value={globalConsumoKmL}
+                          onChange={(e) => {
+                            const val = Number(e.target.value) || 10
+                            setGlobalConsumoKmL(val)
+                            handleRecalculateCrew(globalEncargosPercentual, val, globalPrecoLitro)
+                          }}
+                          className="h-8 text-xs font-mono font-bold"
+                        />
+                        <span className="text-slate-500 text-[11px] whitespace-nowrap">km/l</span>
+                      </div>
+                      <span className="text-[10px] text-slate-400 leading-tight block mt-0.5">
+                        Média apurada nos abastecimentos da frota: {fleetAverages.consumoMedioKmL}{' '}
+                        km/l.
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                        Preço Médio do Combustível (R$ / litro)
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <span className="text-slate-500 text-xs font-bold">R$</span>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="1"
+                          value={globalPrecoLitro}
+                          onChange={(e) => {
+                            const val = Number(e.target.value) || 5.89
+                            setGlobalPrecoLitro(val)
+                            handleRecalculateCrew(globalEncargosPercentual, globalConsumoKmL, val)
+                          }}
+                          className="h-8 text-xs font-mono font-bold"
+                        />
+                      </div>
+                      <span className="text-[10px] text-slate-400 leading-tight block mt-0.5">
+                        Preço médio apurado na frota:{' '}
+                        {formatCurrency(fleetAverages.precoMedioLitro)}/l.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Barra de Adição de Colaborador */}
+              <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-2">
+                <span className="font-semibold text-slate-800 text-xs block">
+                  Adicionar Colaborador à Equipe da Obra:
+                </span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                  <div className="sm:col-span-6">
+                    <select
+                      value={colaboradorToAdd}
+                      onChange={(e) => setColaboradorToAdd(e.target.value)}
+                      className="w-full h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs"
+                    >
+                      <option value="">Selecione o Colaborador...</option>
+                      {employees.map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.nome} — {emp.cargo || 'Sem cargo'} ({emp.tipo_contrato || 'CLT'} •
+                          Salário: {formatCurrency(emp.salario_base || 0)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <div className="relative">
+                      <Input
+                        type="text"
+                        placeholder="Ex.: 2,5 dias"
+                        value={diasToAdd}
+                        onChange={(e) => setDiasToAdd(e.target.value)}
+                        className="h-9 text-xs font-mono font-bold pl-2 pr-12"
+                        title="Aceita números inteiros ou fracionados com vírgula ou ponto (ex.: 2,5; 3,5)"
+                      />
+                      <span className="absolute right-2.5 top-2.5 text-[10px] font-medium text-slate-400 pointer-events-none">
+                        dias
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <Button
                       type="button"
-                      onClick={() => setUnidadeTempo('dias')}
-                      className={`flex-1 h-9 rounded-md border text-xs font-semibold ${
-                        unidadeTempo === 'dias'
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-white text-slate-700 border-slate-300'
-                      }`}
+                      onClick={handleAddCrewMember}
+                      className="w-full h-9 bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs gap-1"
                     >
-                      Diárias (Dias)
-                    </button>
+                      <Plus className="h-4 w-4" /> Adicionar na Equipe
+                    </Button>
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <label className="font-semibold text-slate-700">
-                    Qtd. de {unidadeTempo === 'horas' ? 'Horas' : 'Dias'} *
-                  </label>
-                  <Input
-                    type="number"
-                    step="0.5"
-                    min="0.1"
-                    value={quantidadeTempo}
-                    onChange={(e) =>
-                      setQuantidadeTempo(e.target.value === '' ? '' : Number(e.target.value))
-                    }
-                    className="h-9 text-xs font-mono font-bold"
-                    required
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label className="font-semibold text-slate-700">
-                      Valor / {unidadeTempo === 'horas' ? 'Hora' : 'Dia'} (R$) *
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setModoTaxa((m) => (m === 'salario_base' ? 'custom' : 'salario_base'))
-                      }
-                      className="text-[10px] text-teal-700 underline font-medium"
+              {/* Tabela de Colaboradores Indicados na Obra */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-800 text-xs flex items-center gap-1.5">
+                    <Briefcase className="h-3.5 w-3.5 text-teal-700" />
+                    Colaboradores da Obra ({crewList.length})
+                  </span>
+                  {projectCustomer?.latitude ? (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] bg-emerald-50 text-emerald-800 border-emerald-200 flex items-center gap-1"
                     >
-                      {modoTaxa === 'salario_base' ? 'Digitar Manual' : 'Usar Salário Base'}
-                    </button>
-                  </div>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    disabled={modoTaxa === 'salario_base'}
-                    value={valorTaxaTempo}
-                    onChange={(e) =>
-                      setValorTaxaTempo(e.target.value === '' ? '' : Number(e.target.value))
-                    }
-                    className="h-9 text-xs font-mono font-bold bg-white disabled:bg-slate-100"
-                    required
-                  />
+                      <MapPin className="h-3 w-3" /> Cliente geolocalizado:{' '}
+                      {projectCustomer.nome_fantasia || projectCustomer.nome_razao}
+                    </Badge>
+                  ) : (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] bg-slate-50 text-slate-500 border-slate-200 flex items-center gap-1"
+                    >
+                      <MapPin className="h-3 w-3" /> Cliente sem GPS — distância editável por
+                      colaborador
+                    </Badge>
+                  )}
                 </div>
 
-                <div className="space-y-1">
-                  <label className="font-semibold text-slate-700">
-                    Total do Custo Calculado (R$)
-                  </label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={valor}
-                    onChange={(e) => setValor(e.target.value === '' ? '' : Number(e.target.value))}
-                    className="h-9 text-xs font-mono font-bold text-teal-800 bg-teal-50/50"
-                    required
-                  />
-                </div>
+                {crewList.length === 0 ? (
+                  <div className="p-6 text-center border-2 border-dashed border-slate-200 rounded-lg bg-white space-y-1">
+                    <Users className="h-8 w-8 text-slate-300 mx-auto" />
+                    <p className="font-semibold text-slate-700 text-xs">
+                      Nenhum colaborador na equipe ainda
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Selecione acima um ou mais colaboradores e indique os dias de atividade de
+                      cada um (números inteiros ou fracionados).
+                    </p>
+                  </div>
+                ) : (
+                  <div className="border border-slate-200 rounded-lg overflow-x-auto bg-white shadow-2xs">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200 text-[11px]">
+                        <tr>
+                          <th className="px-3 py-2">Colaborador / Cargo</th>
+                          <th className="px-2.5 py-2 text-right">Salário / Dia</th>
+                          <th className="px-2.5 py-2 text-right">Encargos / Dia</th>
+                          <th className="px-2.5 py-2 text-center">Dist. Ida/Volta</th>
+                          <th className="px-2.5 py-2 text-right">Combustível / Dia</th>
+                          <th className="px-2.5 py-2 text-right bg-teal-50/60 text-teal-900">
+                            Diária Total
+                          </th>
+                          <th className="px-2.5 py-2 text-center min-w-[90px]">Dias de Obra</th>
+                          <th className="px-3 py-2 text-right font-bold text-slate-900">
+                            Total Obra (R$)
+                          </th>
+                          <th className="px-2 py-2 text-center w-8">Ação</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {crewList.map((m) => (
+                          <tr key={m.id} className="hover:bg-slate-50/70 transition-colors">
+                            {/* Colaborador & Cargo */}
+                            <td className="px-3 py-2.5">
+                              <div className="font-bold text-slate-900 leading-tight">
+                                {m.funcionarioNome}
+                              </div>
+                              <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
+                                <span>{m.cargo || 'Equipe'}</span>
+                                <Badge
+                                  variant="outline"
+                                  className="text-[9px] px-1 py-0 h-4 border-slate-200 text-slate-600"
+                                >
+                                  {m.tipoContrato}
+                                </Badge>
+                              </div>
+                            </td>
+
+                            {/* Salário diário */}
+                            <td className="px-2.5 py-2.5 text-right font-mono text-[11px]">
+                              <span className="text-slate-800">
+                                {formatCurrency(m.salarioDiario)}
+                              </span>
+                              <span className="text-[9px] text-slate-400 block">
+                                Base: {formatCurrency(m.salarioMensal)}/mês
+                              </span>
+                            </td>
+
+                            {/* Encargos diários */}
+                            <td className="px-2.5 py-2.5 text-right font-mono text-[11px]">
+                              <span className="text-slate-800">
+                                {formatCurrency(m.encargosDiarios)}
+                              </span>
+                              <span className="text-[9px] text-slate-400 block">
+                                {m.tipoContrato === 'Contratado' || m.tipoContrato === 'PJ'
+                                  ? 'Isento'
+                                  : `${m.percentualEncargos}%`}
+                              </span>
+                            </td>
+
+                            {/* Distância em km ida e volta (editável) */}
+                            <td className="px-2.5 py-2.5 text-center">
+                              <div className="flex items-center justify-center gap-1">
+                                <Input
+                                  type="text"
+                                  value={m.distanciaKmIdaVolta}
+                                  onChange={(e) => handleUpdateCrewDistancia(m.id, e.target.value)}
+                                  className="h-7 w-16 text-center text-xs font-mono font-bold px-1"
+                                  title="Distância ida e volta em km (calculada por GPS ou informada manualmente)"
+                                />
+                                <span className="text-[10px] text-slate-500">km</span>
+                              </div>
+                              {m.hasCoordinates ? (
+                                <span className="text-[9px] text-emerald-600 block mt-0.5">
+                                  GPS casa→cliente
+                                </span>
+                              ) : (
+                                <span className="text-[9px] text-slate-400 block mt-0.5">
+                                  Manual
+                                </span>
+                              )}
+                            </td>
+
+                            {/* Combustível diário */}
+                            <td className="px-2.5 py-2.5 text-right font-mono text-[11px]">
+                              <span className="text-slate-800">
+                                {formatCurrency(m.combustivelDiario)}
+                              </span>
+                              <span className="text-[9px] text-slate-400 block">
+                                {m.consumoKmL}km/l • {formatCurrency(m.precoLitroCombustivel)}/l
+                              </span>
+                            </td>
+
+                            {/* Diária total (Salário + Encargos + Combustível) */}
+                            <td className="px-2.5 py-2.5 text-right font-mono font-bold text-teal-800 bg-teal-50/40">
+                              {formatCurrency(m.custoDiarioTotal)}
+                              <span className="text-[9px] font-normal text-teal-600 block">
+                                por dia
+                              </span>
+                            </td>
+
+                            {/* Dias de atividade (aceita decimais: 2,5 ou 2.5) */}
+                            <td className="px-2.5 py-2.5 text-center">
+                              <Input
+                                type="text"
+                                value={m.diasInput}
+                                onChange={(e) => handleUpdateCrewDias(m.id, e.target.value)}
+                                className="h-7 w-20 text-center font-bold font-mono text-xs mx-auto border-teal-300 focus:border-teal-500"
+                                placeholder="Ex.: 2,5"
+                                title="Aceita números inteiros ou fracionados com vírgula ou ponto (ex.: 2,5; 3,5)"
+                                required
+                              />
+                              <span className="text-[9px] text-slate-400 block mt-0.5">
+                                {m.dias} dia(s) • {Math.round(m.dias * 8 * 10) / 10}h
+                              </span>
+                            </td>
+
+                            {/* Custo Total Colaborador */}
+                            <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900 text-xs">
+                              {formatCurrency(m.custoTotalColaborador)}
+                            </td>
+
+                            {/* Ações */}
+                            <td className="px-2 py-2.5 text-center">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleRemoveCrewMember(m.id)}
+                                className="h-6 w-6 text-slate-400 hover:text-rose-600"
+                                title="Remover colaborador da equipe"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+
+                      {/* Linha de Totais da Equipe */}
+                      <tfoot className="bg-slate-100 font-bold border-t border-slate-200 text-slate-900">
+                        <tr>
+                          <td className="px-3 py-2.5 text-xs">
+                            Total da Equipe ({crewTotals.totalMembros} membros)
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono text-[11px] text-slate-700">
+                            {formatCurrency(crewTotals.totalSalario)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono text-[11px] text-slate-700">
+                            {formatCurrency(crewTotals.totalEncargos)}
+                          </td>
+                          <td
+                            colSpan={2}
+                            className="px-2.5 py-2.5 text-right font-mono text-[11px] text-slate-700"
+                          >
+                            Combustível: {formatCurrency(crewTotals.totalCombustivel)}
+                          </td>
+                          <td className="px-2.5 py-2.5 text-right font-mono text-teal-900 bg-teal-100/50">
+                            —
+                          </td>
+                          <td className="px-2.5 py-2.5 text-center font-mono text-xs">
+                            {crewTotals.totalDias} dias totais
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono text-sm text-teal-800">
+                            {formatCurrency(crewTotals.totalCusto)}
+                          </td>
+                          <td className="px-2 py-2.5"></td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
               </div>
+
+              {/* Card Resumo da Composição do Custo de Mão de Obra */}
+              {crewList.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-2.5 bg-teal-50/70 border border-teal-200 rounded-lg text-xs">
+                  <div>
+                    <span className="text-[10px] text-teal-700 block">
+                      Salários Diários Alocados:
+                    </span>
+                    <strong className="text-teal-900 font-mono">
+                      {formatCurrency(crewTotals.totalSalario)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-teal-700 block">
+                      Encargos Médios ({globalEncargosPercentual}%):
+                    </span>
+                    <strong className="text-teal-900 font-mono">
+                      {formatCurrency(crewTotals.totalEncargos)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-teal-700 block">
+                      Combustível Deslocamentos:
+                    </span>
+                    <strong className="text-teal-900 font-mono">
+                      {formatCurrency(crewTotals.totalCombustivel)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-teal-700 block font-bold">
+                      Custo Total Mão de Obra:
+                    </span>
+                    <strong className="text-teal-900 text-sm font-mono font-extrabold">
+                      {formatCurrency(crewTotals.totalCusto)}
+                    </strong>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -884,9 +1565,9 @@ export function CostEntryDialog({
                 className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
                 required
               >
+                <option value="Mão de Obra">Mão de Obra (Equipe / Diárias)</option>
                 <option value="Materiais NF">Materiais NF</option>
                 <option value="Materiais Extras">Materiais Extras (Balcão / Emergencial)</option>
-                <option value="Mão de Obra">Mão de Obra (Horas / Diárias)</option>
                 <option value="Frete & Logística">Frete &amp; Logística</option>
                 <option value="Serviços Terceirizados">Serviços Terceirizados</option>
                 <option value="Locação de Equipamentos">Locação de Equipamentos / Andaimes</option>
@@ -903,8 +1584,13 @@ export function CostEntryDialog({
                 min="0"
                 placeholder="0,00"
                 value={valor}
+                readOnly={tipo === 'mao_de_obra'}
                 onChange={(e) => setValor(e.target.value === '' ? '' : Number(e.target.value))}
-                className="h-9 text-xs font-mono font-bold text-slate-900"
+                className={`h-9 text-xs font-mono font-bold ${
+                  tipo === 'mao_de_obra'
+                    ? 'bg-teal-50 text-teal-900 border-teal-300'
+                    : 'text-slate-900 bg-white'
+                }`}
                 required
               />
             </div>
@@ -913,7 +1599,7 @@ export function CostEntryDialog({
           <div className="space-y-1">
             <label className="font-semibold text-slate-700">Descrição do Custo Apontado *</label>
             <Input
-              placeholder="Ex.: Alocação de 20 conectores RJ45 e 100m cabo UTP da NF 94441"
+              placeholder="Ex.: Equipe de instalação: 2 técnicos por 2,5 dias na obra"
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
               className="h-9 text-xs"
@@ -925,7 +1611,7 @@ export function CostEntryDialog({
             <label className="font-semibold text-slate-700">Observações Adicionais</label>
             <textarea
               rows={2}
-              placeholder="Detalhes sobre a aplicação na obra, justificativa de material extra, etc."
+              placeholder="Detalhes sobre a aplicação na obra, justificativa de horas/dias extras, etc."
               value={observacoes}
               onChange={(e) => setObservacoes(e.target.value)}
               className="w-full rounded-md border border-slate-300 bg-white p-2.5 text-xs"

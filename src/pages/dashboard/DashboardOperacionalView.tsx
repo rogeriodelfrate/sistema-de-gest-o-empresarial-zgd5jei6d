@@ -38,7 +38,9 @@ import {
   Calendar,
   Layers,
   ChevronRight,
+  Briefcase,
 } from 'lucide-react'
+import { ProjectModel, ProjectCostEntryModel } from '@/types/erp'
 
 export function DashboardOperacionalView() {
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
@@ -51,51 +53,65 @@ export function DashboardOperacionalView() {
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderModel[]>([])
   const [proposals, setProposals] = useState<ProposalModel[]>([])
   const [serviceOrders, setServiceOrders] = useState<ServiceOrderModel[]>([])
+  const [projects, setProjects] = useState<ProjectModel[]>([])
+  const [costEntries, setCostEntries] = useState<ProjectCostEntryModel[]>([])
   const [loading, setLoading] = useState(true)
 
   const loadAll = async () => {
     try {
       setLoading(true)
-      const [vehs, expRes, timeRes, logs, emps, prods, movs, pos, props, sos] = await Promise.all([
-        pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa' }),
-        pb
-          .collection('vehicle_expenses')
-          .getFullList<VehicleExpenseModel>({
+      const [vehs, expRes, timeRes, logs, emps, prods, movs, pos, props, sos, projRes, costRes] =
+        await Promise.all([
+          pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa' }),
+          pb
+            .collection('vehicle_expenses')
+            .getFullList<VehicleExpenseModel>({
+              sort: '-data',
+              expand: 'veiculo',
+            })
+            .catch(() => [] as VehicleExpenseModel[]),
+          listVehicleTimeline().catch(() => [] as CombinedTimelineItem[]),
+          pb
+            .collection('vehicle_usage_logs')
+            .getFullList<VehicleUsageLogModel>({
+              filter: 'houve_avaria = true || houveAvaria = true',
+              sort: '-created',
+              expand: 'veiculo,usuario',
+            })
+            .catch(() => [] as VehicleUsageLogModel[]),
+          pb.collection('employees').getFullList<EmployeeModel>({
+            sort: 'nome',
+            filter: 'status != "Desligado"',
+          }),
+          pb.collection('products').getFullList<ProductModel>({
+            sort: 'nome',
+            filter: 'tipo = "Produto"',
+          }),
+          pb.collection('stock_movements').getFullList<StockMovementModel>({
             sort: '-data',
-            expand: 'veiculo',
-          })
-          .catch(() => [] as VehicleExpenseModel[]),
-        listVehicleTimeline().catch(() => [] as CombinedTimelineItem[]),
-        pb
-          .collection('vehicle_usage_logs')
-          .getFullList<VehicleUsageLogModel>({
-            filter: 'houve_avaria = true || houveAvaria = true',
+          }),
+          listPurchaseOrders(),
+          pb.collection('proposals').getFullList<ProposalModel>({
+            filter: 'status = "Aprovado" || status = "Convertido"',
             sort: '-created',
-            expand: 'veiculo,usuario',
-          })
-          .catch(() => [] as VehicleUsageLogModel[]),
-        pb.collection('employees').getFullList<EmployeeModel>({
-          sort: 'nome',
-          filter: 'status != "Desligado"',
-        }),
-        pb.collection('products').getFullList<ProductModel>({
-          sort: 'nome',
-          filter: 'tipo = "Produto"',
-        }),
-        pb.collection('stock_movements').getFullList<StockMovementModel>({
-          sort: '-data',
-        }),
-        listPurchaseOrders(),
-        pb.collection('proposals').getFullList<ProposalModel>({
-          filter: 'status = "Aprovado" || status = "Convertido"',
-          sort: '-created',
-          expand: 'cliente',
-        }),
-        pb.collection('service_orders').getFullList<ServiceOrderModel>({
-          sort: '-data_inicio_prevista',
-          expand: 'cliente,responsavel',
-        }),
-      ])
+            expand: 'cliente',
+          }),
+          pb.collection('service_orders').getFullList<ServiceOrderModel>({
+            sort: '-data_inicio_prevista',
+            expand: 'cliente,responsavel',
+          }),
+          pb
+            .collection('projects')
+            .getFullList<ProjectModel>({
+              sort: '-created',
+              expand: 'cliente',
+            })
+            .catch(() => [] as ProjectModel[]),
+          pb
+            .collection('project_cost_entries')
+            .getFullList<ProjectCostEntryModel>()
+            .catch(() => [] as ProjectCostEntryModel[]),
+        ])
 
       setVehicles(vehs)
       setExpenses(expRes)
@@ -107,6 +123,8 @@ export function DashboardOperacionalView() {
       setPurchaseOrders(pos)
       setProposals(props)
       setServiceOrders(sos)
+      setProjects(projRes)
+      setCostEntries(costRes)
     } catch (err) {
       console.error('Erro ao carregar Dashboard Operacional:', err)
     } finally {
@@ -258,6 +276,38 @@ export function DashboardOperacionalView() {
       .sort((a, b) => b.diff - a.diff)
   }, [products, stockMovements])
 
+  // Métricas Operacionais de Obras & Equipes em Campo
+  const obrasOperacionaisStats = useMemo(() => {
+    const emExecucao = projects.filter((p) => p.status === 'em_andamento').length
+    let totalMaoDeObra = 0
+    let totalDiasEquipe = 0
+    let totalCombustivelObras = 0
+
+    costEntries.forEach((c) => {
+      if (c.tipo === 'mao_de_obra') {
+        totalMaoDeObra += Number(c.valor) || 0
+        if (c.custo_combustivel_total) {
+          totalCombustivelObras += Number(c.custo_combustivel_total)
+        }
+        if (c.equipe_json && Array.isArray(c.equipe_json)) {
+          c.equipe_json.forEach((m) => {
+            totalDiasEquipe += Number(m.dias) || 0
+          })
+        } else if (c.quantidade_tempo) {
+          totalDiasEquipe += Number(c.quantidade_tempo) || 0
+        }
+      }
+    })
+
+    return {
+      totalObras: projects.length,
+      emExecucao,
+      totalMaoDeObra,
+      totalDiasEquipe: Math.round(totalDiasEquipe * 10) / 10,
+      totalCombustivelObras,
+    }
+  }, [projects, costEntries])
+
   // 4. Pedidos de Compra em Aberto (Visão Operacional)
   const poEmAberto = useMemo(() => {
     return purchaseOrders.filter(
@@ -355,6 +405,81 @@ export function DashboardOperacionalView() {
           </Link>
         </div>
       </div>
+
+      {/* Indicador Operacional de Obras & Equipes de Campo */}
+      {projects.length > 0 && (
+        <Card className="border-teal-200 bg-teal-50/50 shadow-xs">
+          <CardContent className="p-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2.5 border-b border-teal-200">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 bg-teal-700 text-white rounded">
+                  <Briefcase className="h-4 w-4" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-xs text-teal-950">
+                    Operação de Obras &amp; Equipes em Campo
+                  </h4>
+                  <p className="text-[11px] text-teal-700">
+                    Alocação de dias de trabalho, veículos e combustível aos projetos em execução
+                  </p>
+                </div>
+              </div>
+              <Link to="/financeiro/projetos">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs border-teal-300 text-teal-900 bg-white hover:bg-teal-100"
+                >
+                  Ver Obras &rarr;
+                </Button>
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2.5 text-xs">
+              <div className="p-2.5 bg-white rounded border border-teal-100">
+                <span className="text-[10px] text-slate-500 block uppercase font-bold">
+                  Obras Ativas
+                </span>
+                <span className="text-base font-bold text-teal-900 font-mono">
+                  {obrasOperacionaisStats.emExecucao} em andamento
+                </span>
+                <span className="text-[10px] text-slate-400 block">
+                  {obrasOperacionaisStats.totalObras} cadastradas
+                </span>
+              </div>
+              <div className="p-2.5 bg-white rounded border border-teal-100">
+                <span className="text-[10px] text-slate-500 block uppercase font-bold">
+                  Dias de Atividade
+                </span>
+                <span className="text-base font-bold text-teal-900 font-mono">
+                  {obrasOperacionaisStats.totalDiasEquipe} dias
+                </span>
+                <span className="text-[10px] text-slate-400 block">Total de diárias apontadas</span>
+              </div>
+              <div className="p-2.5 bg-white rounded border border-teal-100">
+                <span className="text-[10px] text-slate-500 block uppercase font-bold">
+                  Custo de Equipes
+                </span>
+                <span className="text-base font-bold text-teal-900 font-mono">
+                  {formatCurrency(obrasOperacionaisStats.totalMaoDeObra)}
+                </span>
+                <span className="text-[10px] text-slate-400 block">
+                  Salários + Encargos + Diárias
+                </span>
+              </div>
+              <div className="p-2.5 bg-white rounded border border-teal-100">
+                <span className="text-[10px] text-slate-500 block uppercase font-bold">
+                  Combustível Obras
+                </span>
+                <span className="text-base font-bold text-teal-900 font-mono">
+                  {formatCurrency(obrasOperacionaisStats.totalCombustivelObras)}
+                </span>
+                <span className="text-[10px] text-slate-400 block">Ida/volta casa→cliente</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Item 1: FROTA & ALERTA DE AVARIAS COM FOTO (Notificação no Painel) */}
       <Card className="border-sky-200 bg-gradient-to-r from-sky-50/40 via-white to-blue-50/40 shadow-sm">

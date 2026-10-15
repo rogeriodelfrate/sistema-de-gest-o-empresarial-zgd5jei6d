@@ -640,10 +640,43 @@ export function ProjectDetailView() {
                           {e.expand.nota_fiscal.emitente_nome})
                         </div>
                       )}
-                      {e.tipo === 'mao_de_obra' && e.expand?.funcionario && (
-                        <div className="text-[11px] text-sky-700 mt-0.5">
-                          Colaborador: {e.expand.funcionario.nome} (
-                          {e.expand.funcionario.cargo || 'Equipe'})
+                      {e.tipo === 'mao_de_obra' && (
+                        <div className="mt-1 space-y-0.5">
+                          {e.equipe_json &&
+                          Array.isArray(e.equipe_json) &&
+                          e.equipe_json.length > 0 ? (
+                            <div className="text-[11px] text-slate-600">
+                              <span className="font-semibold text-teal-800">
+                                Equipe ({e.equipe_json.length} colaborador
+                                {e.equipe_json.length > 1 ? 'es' : ''}):
+                              </span>{' '}
+                              {e.equipe_json.map((m, idx) => (
+                                <span
+                                  key={idx}
+                                  className="inline-block mr-2 text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200"
+                                >
+                                  {m.funcionarioNome} ({m.dias}d •{' '}
+                                  {formatCurrency(m.custoTotalColaborador)})
+                                </span>
+                              ))}
+                            </div>
+                          ) : e.expand?.funcionario ? (
+                            <div className="text-[11px] text-sky-700">
+                              Colaborador: {e.expand.funcionario.nome} (
+                              {e.expand.funcionario.cargo || 'Equipe'})
+                            </div>
+                          ) : null}
+
+                          {e.custo_combustivel_total !== undefined &&
+                            e.custo_combustivel_total !== null &&
+                            Number(e.custo_combustivel_total) > 0 && (
+                              <div className="text-[10px] text-amber-700">
+                                Combustível alocado: {formatCurrency(e.custo_combustivel_total)}
+                                {e.distancia_km_total
+                                  ? ` (${e.distancia_km_total} km rodados)`
+                                  : ''}
+                              </div>
+                            )}
                         </div>
                       )}
                       {e.observacoes && (
@@ -669,14 +702,34 @@ export function ProjectDetailView() {
                             </span>
                           )}
                         </div>
-                      ) : e.tipo === 'mao_de_obra' && e.quantidade_tempo ? (
+                      ) : e.tipo === 'mao_de_obra' ? (
                         <div>
-                          <strong>{e.quantidade_tempo}</strong> {e.unidade_tempo || 'horas'}
-                          {e.valor_taxa_tempo && (
-                            <span className="text-[10px] text-slate-400 block font-mono">
-                              Taxa: {formatCurrency(e.valor_taxa_tempo)}/
-                              {e.unidade_tempo === 'dias' ? 'dia' : 'h'}
-                            </span>
+                          {e.equipe_json &&
+                          Array.isArray(e.equipe_json) &&
+                          e.equipe_json.length > 0 ? (
+                            <div>
+                              <strong>
+                                {Math.round(
+                                  e.equipe_json.reduce((acc, c) => acc + (c.dias || 0), 0) * 10,
+                                ) / 10}{' '}
+                                dia(s)
+                              </strong>
+                              <span className="text-[10px] text-teal-700 block font-mono">
+                                {e.equipe_json.length} pessoa(s)
+                              </span>
+                            </div>
+                          ) : e.quantidade_tempo ? (
+                            <div>
+                              <strong>{e.quantidade_tempo}</strong> {e.unidade_tempo || 'horas'}
+                              {e.valor_taxa_tempo && (
+                                <span className="text-[10px] text-slate-400 block font-mono">
+                                  Taxa: {formatCurrency(e.valor_taxa_tempo)}/
+                                  {e.unidade_tempo === 'dias' ? 'dia' : 'h'}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            '-'
                           )}
                         </div>
                       ) : (

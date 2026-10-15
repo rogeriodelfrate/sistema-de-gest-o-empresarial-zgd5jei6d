@@ -1854,6 +1854,34 @@ export interface ProjectModel extends RecordModel {
 
 export type ProjectCostType = 'material_nf' | 'mao_de_obra' | 'outro_direto'
 
+export interface ProjectLaborCrewMember {
+  funcionarioId: string
+  funcionarioNome: string
+  cargo?: string
+  tipoContrato?: string
+  // Salário base diário apurado ou informado
+  salarioMensal: number
+  salarioDiario: number
+  // Encargos médios diários (ex.: 68% do salário ou valor monetário direto)
+  encargosDiarios: number
+  percentualEncargos: number
+  // Combustível diário ida e volta (casa -> cliente -> casa)
+  distanciaKmIdaVolta: number
+  consumoKmL: number
+  precoLitroCombustivel: number
+  combustivelDiario: number
+  // Custo diário total = salárioDiário + encargosDiários + combustívelDiário
+  custoDiarioTotal: number
+  // Dias de atividade (aceita decimais: ex. 2,5 dias)
+  dias: number
+  // Horas equivalentes (caso queira registrar também em horas fracionadas)
+  horas?: number
+  // Custo total deste colaborador = custoDiarioTotal * dias
+  custoTotalColaborador: number
+  // Notas específicas ou rota
+  observacoes?: string
+}
+
 export interface ProjectCostEntryModel extends RecordModel {
   projeto: string
   tipo: ProjectCostType
@@ -1873,6 +1901,11 @@ export interface ProjectCostEntryModel extends RecordModel {
   unidade_tempo?: 'horas' | 'dias'
   quantidade_tempo?: number
   valor_taxa_tempo?: number
+  // Mão de Obra Multi-colaborador & Composição
+  equipe_json?: ProjectLaborCrewMember[]
+  taxa_encargos_percentual?: number
+  custo_combustivel_total?: number
+  distancia_km_total?: number
   // Outros e metadados
   registrado_por?: string
   observacoes?: string
