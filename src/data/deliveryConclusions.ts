@@ -9,6 +9,95 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-246',
+    version: 'v0.0.246',
+    title:
+      'Fuso Horário Fiscal de São Paulo (-03:00), Separação Visual de Avisos IBS/CBS e Cron de Notas Recebidas com Protocolo SEFAZ',
+    conclusion:
+      'Conclusão da estabilização fiscal e de compras: 1) Data e hora de emissão da NF-e e NFS-e padronizadas estritamente no fuso horário oficial de São Paulo com deslocamento UTC-03:00, eliminando em definitivo as rejeições 313 e 107 por data adiantada em relação ao servidor da prefeitura e SEFAZ; 2) Separação visual clara entre rejeições reais impeditivas e avisos informativos da Reforma Tributária, como o código 1651 de IBS e CBS, evitando alertas de erro enganosos; 3) Rotina automática diária de sincronização de notas recebidas ampliada para cobrir os últimos 15 dias com paginação completa e registro do protocolo de manifestação SEFAZ nos eventos 135 e 136, exibindo diagnósticos claros e auditáveis diretamente na tela.',
+    date: '2026-10-15',
+    category: 'Fiscal & Faturamento',
+  },
+  {
+    id: 'v0-0-244',
+    version: 'v0.0.244',
+    title: 'Baixa Financeira Independente por Bloco em Fatura Bipartida e Status Parcialmente Paga',
+    conclusion:
+      'Aprimoramento da gestão financeira de faturas bipartidas: 1) Controle de liquidação independente entre os blocos de Materiais e Serviços da mesma fatura, permitindo dar baixa ou registrar recebimento em um bloco mantendo o outro pendente; 2) Novo status Parcialmente Paga refletido com clareza na listagem e na ficha da fatura; 3) Suporte a estorno individual por bloco sem afetar a baixa já consolidada do bloco oposto; 4) Painéis e relatórios de fluxo de caixa atualizados para contabilizar estritamente os valores dos blocos efetivamente liquidados.',
+    date: '2026-10-15',
+    category: 'Financeiro & Faturamento',
+  },
+  {
+    id: 'v0-0-243',
+    version: 'v0.0.243',
+    title:
+      'Emissão Fiscal Direta para Faturas de Propostas Aceitas, Reemissão Individual e Cancelamento Parcial de Notas',
+    conclusion:
+      'Flexibilidade operacional na emissão fiscal vinculada ao comercial: 1) Liberação da emissão de notas fiscais diretamente a partir de faturas geradas de forma automática pela aceitação online de propostas comerciais; 2) Reemissão individualizada de nota fiscal rejeitada, permitindo corrigir inconsistências específicas como a Inscrição Estadual do cliente e retransmitir apenas a nota afetada; 3) Possibilidade de cancelamento independente por nota fiscal do par bipartido, preservando a nota autorizada que não precisa ser cancelada.',
+    date: '2026-10-15',
+    category: 'Fiscal & Comercial',
+  },
+  {
+    id: 'v0-0-240',
+    version: 'v0.0.240',
+    title:
+      'Vínculo de Fatura a Propostas ou Ordens de Serviço com Programação de Recebimento Bipartida',
+    conclusion:
+      'Estruturação dos recebíveis vinculados a operações: 1) Faturas agora suportam vínculo direto com proposta comercial aprovada ou ordem de serviço executada; 2) Programação financeira com cronograma de recebimento separado em dois blocos autônomos para produtos e serviços, permitindo datas de vencimento, parcelamentos e condições de pagamento distintas para cada natureza da operação.',
+    date: '2026-10-15',
+    category: 'Financeiro & Contratos',
+  },
+  {
+    id: 'v0-0-238',
+    version: 'v0.0.238',
+    title:
+      'Visualização do PDF Oficial da Nota no Celular e Regra de Faturamento Bipartido Obrigatório',
+    conclusion:
+      'Melhorias em mobilidade e conformidade tributária: 1) Visualização do PDF e DANFE da nota fiscal corrigida para abrir com fidelidade diretamente no celular, contornando a página em branco gerada pelo portal da prefeitura; 2) Consolidação da regra de faturamento da empresa: orçamentos que contenham produtos e serviços simultaneamente geram duas notas fiscais separadas, sendo NF-e para materiais e NFS-e para prestação de serviços, vedada nota mista.',
+    date: '2026-10-15',
+    category: 'Fiscal & Mobile',
+  },
+  {
+    id: 'v0-0-233',
+    version: 'v0.0.233',
+    title:
+      'Estrutura Organizacional com 4 Departamentos, 22 Cargos e Faixas Salariais Oficiais e Sugeridas',
+    conclusion:
+      'Implantação do plano de cargos e salários no módulo de Departamento Pessoal e Recursos Humanos: 1) Cadastro estruturado dos 4 departamentos da empresa e seus 22 cargos oficiais; 2) Registro das faixas salariais recomendadas com distinção visual entre etiquetas de remuneração Sugerida e Oficial, permitindo edição e governança pela gestão.',
+    date: '2026-10-15',
+    category: 'Recursos Humanos',
+  },
+  {
+    id: 'v0-0-231',
+    version: 'v0.0.231',
+    title:
+      'Divisão do Dashboard em 4 Painéis Especializados e Quadros de Ordens de Serviço Clicáveis com Filtro Direto',
+    conclusion:
+      'Evolução dos indicadores operacionais e executivos: 1) Dashboard principal reorganizado em 4 visões com controle de acesso por perfil: Gestão, Comercial, Operacional e Administrativo; 2) Interatividade nos quadros de ordens de serviço, permitindo clicar no cartão de status, como Em Atraso, e abrir diretamente a listagem já filtrada pelas ordens correspondentes.',
+    date: '2026-10-15',
+    category: 'Dashboard & Indicadores',
+  },
+  {
+    id: 'v0-0-227',
+    version: 'v0.0.227',
+    title:
+      'Diário de Bordo da Frota com Justificativa de Divergência e Rotina Diária de Sincronização de Notas Recebidas',
+    conclusion:
+      'Entregas de controle de frota e automação de recebidos: 1) Diário de bordo atualizado para exigir justificativa com 5 opções ou texto livre ao iniciar trajeto com divergência de quilometragem ou local da última parada em veículos da empresa, com isenção para veículos particulares e histórico detalhado para os gestores; 2) Rotina automática programada diariamente às 3 horas da manhã para buscar notas fiscais emitidas contra a empresa na Focus NFe, com manifestação automática do destinatário.',
+    date: '2026-10-15',
+    category: 'Frota & Automações',
+  },
+  {
+    id: 'v0-0-226',
+    version: 'v0.0.226',
+    title:
+      'Operações Fiscais Homologadas e Validadas em Produção com Focus NFe (NFS-e REC-003 e NF-e REC-004)',
+    conclusion:
+      'Validação integral das operações fiscais em ambiente real: 1) Emissão autorizada em produção da NFS-e de serviços REC-003 e da NF-e de materiais REC-004 através da integração com Focus NFe; 2) Carta de Correção Eletrônica e procedimentos de cancelamento testados com sucesso; 3) Token definitivo de produção ativado e ambiente configurado para operação contínua.',
+    date: '2026-10-15',
+    category: 'Fiscal & Faturamento',
+  },
+  {
     id: 'v0-0-218',
     version: 'v0.0.218',
     title:
@@ -945,4 +1034,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '15 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.223'
+export const CURRENT_BUILD_VERSION = 'v0.0.246'
