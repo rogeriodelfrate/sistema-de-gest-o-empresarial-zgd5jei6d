@@ -48,6 +48,21 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     return String(val || '').replace(/\D/g, '')
   }
 
+  // Data/hora atual no fuso de São Paulo (offset fixo -03:00, sem horário de verão)
+  // Formato: YYYY-MM-DDTHH:mm:ss-03:00
+  // Evita rejeição 313 da Prefeitura de SP ("A data da Emissão do RPS não poderá ser superior a data de hoje")
+  // gerada quando new Date().toISOString() converte horário noturno de SP para o dia seguinte em UTC.
+  function getSaoPauloIsoDateTime() {
+    const spDate = new Date(Date.now() - 3 * 60 * 60 * 1000)
+    const y = spDate.getUTCFullYear()
+    const m = String(spDate.getUTCMonth() + 1).padStart(2, '0')
+    const d = String(spDate.getUTCDate()).padStart(2, '0')
+    const hh = String(spDate.getUTCHours()).padStart(2, '0')
+    const mm = String(spDate.getUTCMinutes()).padStart(2, '0')
+    const ss = String(spDate.getUTCSeconds()).padStart(2, '0')
+    return `${y}-${m}-${d}T${hh}:${mm}:${ss}-03:00`
+  }
+
   // Função auxiliar para montar mensagem de erro rica
   function formatFocusError(data, defaultMsg) {
     if (!data) return defaultMsg
@@ -393,7 +408,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       const endpoint = '/v2/nfse?ref=' + encodeURIComponent(refNota)
       const payload = {
-        data_emissao: new Date().toISOString(),
+        data_emissao: getSaoPauloIsoDateTime(),
         natureza_operacao: '1',
         optante_simples_nacional: true,
         incentivador_cultural: false,
@@ -454,7 +469,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const endpoint = '/v2/nfe?ref=' + encodeURIComponent(refNota)
       const payload = {
         natureza_operacao: 'Venda de mercadoria',
-        data_emissao: new Date().toISOString(),
+        data_emissao: getSaoPauloIsoDateTime(),
         tipo_documento: 1,
         local_destino: 1,
         finalidade_emissao: 1,

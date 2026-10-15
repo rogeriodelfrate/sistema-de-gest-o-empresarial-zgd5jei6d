@@ -40,6 +40,7 @@ import {
   Split,
   AlertCircle,
 } from 'lucide-react'
+import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 
 export default function InvoicesList() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
@@ -1683,12 +1684,7 @@ export default function InvoicesList() {
               </div>
 
               {consultResult.mensagem_sefaz && (
-                <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-blue-900">
-                  <span className="font-bold block mb-0.5 text-blue-950">
-                    Situação na Focus NFe / SEFAZ:
-                  </span>
-                  <p className="text-slate-700">{consultResult.mensagem_sefaz}</p>
-                </div>
+                <SefazStatusDisplay mensagemSefaz={consultResult.mensagem_sefaz} />
               )}
 
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">

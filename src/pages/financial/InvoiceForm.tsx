@@ -46,6 +46,7 @@ import {
   FileSpreadsheet,
   Split,
 } from 'lucide-react'
+import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import {
   Dialog,
   DialogContent,
@@ -1717,12 +1718,7 @@ export default function InvoiceForm() {
                 </div>
               </div>
 
-              {sefazMessage && (
-                <div className="p-2.5 bg-blue-50 border border-blue-200 rounded text-blue-900">
-                  <span className="font-semibold block mb-0.5">Retorno da SEFAZ / Prefeitura:</span>
-                  <p className="text-slate-700">{sefazMessage}</p>
-                </div>
-              )}
+              {sefazMessage && <SefazStatusDisplay mensagemSefaz={sefazMessage} />}
 
               <div className="p-2.5 bg-amber-50 border border-amber-200 rounded text-amber-900">
                 <span className="font-semibold block mb-0.5">

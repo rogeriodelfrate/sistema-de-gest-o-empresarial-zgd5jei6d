@@ -462,6 +462,17 @@ routerAdd('GET', '/backend/v1/fiscal/exec-rec005-reemit', (e) => {
       return String(val).replace(/\D+/g, '')
     }
 
+    function getSaoPauloIsoDateTime() {
+      const spDate = new Date(Date.now() - 3 * 60 * 60 * 1000)
+      const y = spDate.getUTCFullYear()
+      const m = String(spDate.getUTCMonth() + 1).padStart(2, '0')
+      const d = String(spDate.getUTCDate()).padStart(2, '0')
+      const hh = String(spDate.getUTCHours()).padStart(2, '0')
+      const mm = String(spDate.getUTCMinutes()).padStart(2, '0')
+      const ss = String(spDate.getUTCSeconds()).padStart(2, '0')
+      return `${y}-${m}-${d}T${hh}:${mm}:${ss}-03:00`
+    }
+
     let itensFiscais = []
     try {
       itensFiscais = $app.findRecordsByFilter(
@@ -511,7 +522,7 @@ routerAdd('GET', '/backend/v1/fiscal/exec-rec005-reemit', (e) => {
 
     const payloadFocus = {
       natureza_operacao: 'VENDA DE MERCADORIAS',
-      data_emissao: new Date().toISOString(),
+      data_emissao: getSaoPauloIsoDateTime(),
       tipo_documento: 1,
       finalidade_emissao: 1,
       consumidor_final: 1,
