@@ -624,3 +624,329 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/xml', (e) => {
     return e.string(500, 'Erro ao obter XML da nota: ' + String(err))
   }
 })
+
+// POST /backend/v1/fiscal/nfe/{numero_provedor}/reenviar-email
+// Item 3: Reenvio manual e controlado de PDF da nota fiscal ao cliente via SMTP próprio (Configurações > E-mail)
+routerAdd(
+  'POST',
+  '/backend/v1/fiscal/nfe/{numero_provedor}/reenviar-email',
+  (e) => {
+    try {
+      const numProvedorParam = (e.request.pathValue('numero_provedor') || '').trim()
+      if (!numProvedorParam) {
+        return e.json(400, { ok: false, error: 'Identificador da nota fiscal é obrigatório.' })
+      }
+
+      let body = {}
+      try {
+        body = e.requestInfo().body || {}
+      } catch (_) {}
+
+      // 1. Localizar a fatura
+      let invoice = null
+      try {
+        invoice = $app.findFirstRecordByData('invoices', 'numero_provedor', numProvedorParam)
+      } catch (_) {
+        try {
+          invoice = $app.findFirstRecordByData('invoices', 'id', numProvedorParam)
+        } catch (_) {
+          try {
+            invoice = $app.findFirstRecordByData('invoices', 'numero', numProvedorParam)
+          } catch (_) {}
+        }
+      }
+
+      // Se numProvedorParam for uma ref que está no histórico ou split de uma fatura
+      if (!invoice) {
+        try {
+          const matchingInvoices = $app.findRecordsByFilter(
+            'invoices',
+            `numero_provedor ~ '${numProvedorParam}' || observacoes ~ '${numProvedorParam}' || historico_status ~ '${numProvedorParam}'`,
+            '-created',
+            1,
+          )
+          if (matchingInvoices && matchingInvoices.length > 0) {
+            invoice = matchingInvoices[0]
+          }
+        } catch (_) {}
+      }
+
+      // 2. Determinar destinatário (cliente)
+      let cliente = null
+      let targetEmail = (body.email || body.target_email || '').trim()
+      let clienteNome = ''
+
+      if (invoice) {
+        const clienteId = invoice.getString('cliente_id')
+        if (clienteId) {
+          try {
+            cliente = $app.findRecordById('customers', clienteId)
+          } catch (_) {}
+        }
+      }
+
+      if (cliente) {
+        clienteNome = cliente.getString('razao_social') || cliente.getString('nome_fantasia') || ''
+        if (!targetEmail) {
+          targetEmail = (
+            cliente.getString('email') ||
+            cliente.getString('email_xml') ||
+            cliente.getString('email_financeiro') ||
+            ''
+          ).trim()
+        }
+      }
+
+      if (!targetEmail || !targetEmail.includes('@')) {
+        return e.json(400, {
+          ok: false,
+          error:
+            'E-mail do cliente não encontrado no cadastro nem informado na requisição. Verifique o cadastro do cliente em Clientes.',
+        })
+      }
+
+      // 3. Obter configurações do SMTP próprio
+      let smtpRec = null
+      try {
+        smtpRec = $app.findFirstRecordByData('email_settings', 'singleton_key', 'only')
+      } catch (_) {
+        return e.json(400, {
+          ok: false,
+          error:
+            'Configurações de SMTP não encontradas. Configure o servidor em Configurações > E-mail.',
+        })
+      }
+
+      if (!smtpRec.getBool('active')) {
+        return e.json(400, {
+          ok: false,
+          error:
+            'O serviço de e-mail SMTP está desativado no sistema. Ative-o em Configurações > E-mail.',
+        })
+      }
+
+      const host = (smtpRec.getString('host') || '').trim()
+      const port = smtpRec.getInt('port') || 587
+      const username = (smtpRec.getString('username') || '').trim()
+      const password = (smtpRec.getString('password') || '').trim()
+      const security = (smtpRec.getString('security') || 'TLS').toUpperCase()
+      const senderName = (smtpRec.getString('sender_name') || 'RD ENGENHARIA E SEGURANÇA').trim()
+      const senderEmail = (smtpRec.getString('sender_email') || username).trim()
+
+      if (!host || !username || !password) {
+        return e.json(400, {
+          ok: false,
+          error:
+            'Configurações de SMTP incompletas (host, usuário ou senha ausente). Verifique Configurações > E-mail.',
+        })
+      }
+
+      // 4. Obter link direto ou URL pública do PDF da nota (Focus NFe)
+      const isServico =
+        numProvedorParam.indexOf('_SRV_') >= 0 ||
+        numProvedorParam.indexOf('NFS') >= 0 ||
+        (invoice &&
+          invoice.getString('tipo') === 'servico' &&
+          numProvedorParam.indexOf('_PRD_') < 0)
+
+      let fs = null
+      try {
+        fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+      } catch (_) {}
+
+      const ambiente = fs ? fs.getString('ambiente') || 'homologacao' : 'homologacao'
+      const isProducao = String(ambiente).toLowerCase() === 'producao'
+      const token = fs
+        ? isProducao
+          ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
+          : (fs.getString('token_homologacao_focus') || '').trim()
+        : ''
+
+      const baseUrl = isProducao
+        ? 'https://api.focusnfe.com.br'
+        : 'https://homologacao.focusnfe.com.br'
+
+      let authHeader = ''
+      if (token) {
+        const authStr = token + ':'
+        let encoded = ''
+        if (typeof btoa === 'function') {
+          encoded = btoa(authStr)
+        } else if (typeof Buffer !== 'undefined') {
+          encoded = Buffer.from(authStr).toString('base64')
+        } else {
+          const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+          let i = 0
+          while (i < authStr.length) {
+            const chr1 = authStr.charCodeAt(i++)
+            const chr2 = authStr.charCodeAt(i++)
+            const chr3 = authStr.charCodeAt(i++)
+            const enc1 = chr1 >> 2
+            const enc2 = ((chr1 & 3) << 4) | (chr2 >> 4)
+            const enc3 = isNaN(chr2) ? 64 : ((chr2 & 15) << 2) | (chr3 >> 6)
+            const enc4 = isNaN(chr2) || isNaN(chr3) ? 64 : chr3 & 63
+            encoded +=
+              chars.charAt(enc1) + chars.charAt(enc2) + chars.charAt(enc3) + chars.charAt(enc4)
+          }
+        }
+        authHeader = 'Basic ' + encoded
+      }
+
+      // Consultar status e URL do PDF na Focus
+      let directDanfeUrl = ''
+      let numeroNotaFocus = ''
+      if (token) {
+        const ep = isServico
+          ? '/v2/nfse/' + encodeURIComponent(numProvedorParam) + '?completa=1'
+          : '/v2/nfe/' + encodeURIComponent(numProvedorParam) + '?completa=1'
+        try {
+          const rFocus = $http.send({
+            url: baseUrl + ep,
+            method: 'GET',
+            headers: {
+              Authorization: authHeader,
+              Accept: 'application/json',
+              'User-Agent': 'RD-Gestao-ERP/1.0 (Email Resend Check)',
+            },
+            timeout: 15,
+          })
+          if (rFocus.statusCode === 200) {
+            let jData = null
+            try {
+              jData = JSON.parse(rFocus.raw)
+            } catch (_) {
+              jData = rFocus.json || {}
+            }
+            if (jData) {
+              numeroNotaFocus = jData.numero || jData.numero_nfe || jData.numero_nfse || ''
+              if (jData.url_danfse && String(jData.url_danfse).startsWith('http')) {
+                directDanfeUrl = jData.url_danfse
+              } else if (jData.caminho_danfe) {
+                directDanfeUrl = jData.caminho_danfe.startsWith('http')
+                  ? jData.caminho_danfe
+                  : baseUrl + jData.caminho_danfe
+              } else if (jData.url_danfe && String(jData.url_danfe).startsWith('http')) {
+                directDanfeUrl = jData.url_danfe
+              } else if (jData.url && String(jData.url).startsWith('http')) {
+                directDanfeUrl = jData.url
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      // Link público de fallback através do proxy interno
+      const appHost = 'https://preview.goskip.app'
+      const fallbackDanfeUrl =
+        directDanfeUrl ||
+        `${appHost}/backend/v1/fiscal/nfe/${encodeURIComponent(numProvedorParam)}/danfe`
+
+      const tipoDocNome = isServico ? 'NFS-e (Serviços)' : 'NF-e (Materiais)'
+      const numFaturaStr = invoice ? invoice.getString('numero') : ''
+      const numNotaStr = numeroNotaFocus ? `nº ${numeroNotaFocus}` : `ref. ${numProvedorParam}`
+      const subject = `Documento Fiscal ${tipoDocNome} ${numNotaStr} — RD Engenharia e Segurança`
+
+      const htmlBody = `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 620px; margin: 0 auto; color: #1e293b; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px;">
+          <h2 style="color: #0f172a; margin-top: 0; font-size: 20px;">Documento Fiscal Disponível</h2>
+          <p style="font-size: 14px; line-height: 1.6;">
+            Olá, <strong>${clienteNome || 'Cliente'}</strong>.
+          </p>
+          <p style="font-size: 14px; line-height: 1.6;">
+            Disponibilizamos o documento fiscal eletrônico (${tipoDocNome}) emitido pela <strong>RD Engenharia e Segurança</strong>${numFaturaStr ? ` referente à fatura <strong>${numFaturaStr}</strong>` : ''}.
+          </p>
+          <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 20px 0;">
+            <p style="margin: 0 0 6px; font-size: 13px;"><strong>Tipo de Documento:</strong> ${tipoDocNome}</p>
+            ${numeroNotaFocus ? `<p style="margin: 0 0 6px; font-size: 13px;"><strong>Número da Nota:</strong> ${numeroNotaFocus}</p>` : ''}
+            <p style="margin: 0 0 6px; font-size: 13px;"><strong>Referência:</strong> ${numProvedorParam}</p>
+            ${invoice ? `<p style="margin: 0; font-size: 13px;"><strong>Fatura RD:</strong> ${invoice.getString('numero')}</p>` : ''}
+          </div>
+          <div style="text-align: center; margin: 28px 0;">
+            <a href="${fallbackDanfeUrl}" target="_blank" style="display: inline-block; padding: 12px 28px; background-color: #0f766e; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+              Visualizar / Baixar PDF da Nota Fiscal
+            </a>
+          </div>
+          <p style="font-size: 12px; color: #64748b; line-height: 1.5;">
+            Caso o botão acima não abra, você também pode copiar e colar o link a seguir no seu navegador:<br/>
+            <a href="${fallbackDanfeUrl}" style="color: #0f766e; word-break: break-all;">${fallbackDanfeUrl}</a>
+          </p>
+          <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
+          <p style="font-size: 11px; color: #94a3b8; margin: 0;">
+            RD ENGENHARIA E SEGURANÇA LTDA &bull; CNPJ 38.309.845/0001-40<br/>
+            E-mail enviado automaticamente pelo sistema corporativo de gestão.
+          </p>
+        </div>
+      `
+
+      // Disparar via MailClient com as credenciais do email_settings
+      const originalSettings = $app.settings().clone()
+      const settings = $app.settings()
+      settings.smtp.enabled = true
+      settings.smtp.host = host
+      settings.smtp.port = port
+      settings.smtp.username = username
+      settings.smtp.password = password
+      settings.smtp.authMethod = 'PLAIN'
+      settings.smtp.tls = security === 'SSL' || port === 465
+
+      if (senderEmail) settings.meta.senderAddress = senderEmail
+      if (senderName) settings.meta.senderName = senderName
+
+      try {
+        const mailClient = $app.newMailClient()
+        const message = new MailerMessage({
+          from: {
+            address: senderEmail || username,
+            name: senderName || 'RD ENGENHARIA E SEGURANÇA',
+          },
+          to: [{ address: targetEmail }],
+          subject: subject,
+          html: htmlBody,
+        })
+        mailClient.send(message)
+      } finally {
+        $app.settings().merge(originalSettings)
+      }
+
+      // Registrar o reenvio no histórico da fatura se ela existir
+      if (invoice) {
+        let existingHistory = []
+        try {
+          const rawHist = invoice.getString('historico_status')
+          if (rawHist) existingHistory = JSON.parse(rawHist)
+        } catch (_) {}
+        if (!Array.isArray(existingHistory)) existingHistory = []
+
+        const userNome = e.auth ? e.auth.getString('name') || e.auth.getString('email') : 'Usuário'
+
+        existingHistory.unshift({
+          data: new Date().toISOString(),
+          usuario: e.auth ? e.auth.id : 'sistema',
+          usuario_nome: userNome,
+          status_anterior: invoice.getString('status') || 'Emitida',
+          novo_status: invoice.getString('status') || 'Emitida',
+          motivo: `PDF da nota fiscal (${tipoDocNome} ${numNotaStr}) reenviado com sucesso para o cliente no e-mail "${targetEmail}" via SMTP próprio.`,
+        })
+
+        invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
+        $app.save(invoice)
+      }
+
+      return e.json(200, {
+        ok: true,
+        message: `PDF da nota fiscal enviado com sucesso para ${targetEmail} via servidor SMTP configurado!`,
+        destinatario: targetEmail,
+        tipo_documento: tipoDocNome,
+        numero_nota: numeroNotaFocus,
+        referencia: numProvedorParam,
+        url_pdf: fallbackDanfeUrl,
+      })
+    } catch (err) {
+      return e.json(500, {
+        ok: false,
+        error: 'Falha ao enviar e-mail com PDF da nota fiscal: ' + String(err),
+      })
+    }
+  },
+  $apis.requireAuth(),
+)

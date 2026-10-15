@@ -47,6 +47,7 @@ import {
   Split,
 } from 'lucide-react'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
+import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
 import {
   Dialog,
   DialogContent,
@@ -131,6 +132,10 @@ export default function InvoiceForm() {
   const [cceText, setCceText] = useState('')
   const [sendingCce, setSendingCce] = useState(false)
 
+  // Painel "Notas da Fatura" (Item 1)
+  const [notesModalOpen, setNotesModalOpen] = useState(false)
+  const [currentInvoiceData, setCurrentInvoiceData] = useState<InvoiceModel | null>(null)
+
   useEffect(() => {
     const init = async () => {
       try {
@@ -163,7 +168,10 @@ export default function InvoiceForm() {
         }
 
         if (id) {
-          const rec = await pb.collection('invoices').getOne(id)
+          const rec = await pb.collection('invoices').getOne<InvoiceModel>(id, {
+            expand: 'cliente',
+          })
+          setCurrentInvoiceData(rec)
           setNumero(rec.numero)
           setCliente(rec.cliente || '')
           setTipo(rec.tipo || 'servico')
@@ -1538,6 +1546,19 @@ export default function InvoiceForm() {
                   </CardTitle>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {/* 0. Painel Notas da Fatura (Item 1) */}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setNotesModalOpen(true)}
+                    className="h-8 text-xs font-bold border-teal-400 text-teal-900 bg-teal-50 hover:bg-teal-100"
+                    title="Ver todas as tentativas de emissão, status em tempo real, PDFs e cancelamento individual de notas desta fatura"
+                  >
+                    <FileText className="h-3.5 w-3.5 mr-1.5 text-teal-700" />
+                    Notas da Fatura
+                  </Button>
+
                   {/* 1. Consultar Situação em Tempo Real */}
                   <Button
                     type="button"
@@ -1793,6 +1814,35 @@ export default function InvoiceForm() {
           </Button>
         </div>
       </form>
+
+      {/* Modal Painel "Notas da Fatura" (Item 1) */}
+      <InvoiceNotesDialog
+        open={notesModalOpen}
+        onOpenChange={setNotesModalOpen}
+        invoice={
+          id
+            ? ({
+                ...(currentInvoiceData || {}),
+                id,
+                numero,
+                numero_provedor: numeroProvedor,
+                tipo,
+                status,
+                valor: totalFatura,
+                valor_produtos: valorProdutos,
+                valor_servicos: valorServicos,
+                nota_divisao: notaDivisao,
+                provedor,
+                observacoes,
+                historico_status: currentInvoiceData?.historico_status || [],
+                expand: { cliente: currentInvoiceData?.expand?.cliente },
+              } as unknown as InvoiceModel)
+            : null
+        }
+        onInvoiceUpdated={() => {
+          handleConsultarSituacaoFocus()
+        }}
+      />
 
       {/* Modal de Cancelamento de Nota (Fatura Individual) */}
       <Dialog open={cancelModalOpen} onOpenChange={setCancelModalOpen}>

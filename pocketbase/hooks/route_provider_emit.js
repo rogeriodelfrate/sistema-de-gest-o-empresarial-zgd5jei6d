@@ -406,6 +406,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           `Prestação de serviços ref. fatura ${invoice.getString('numero')}`
       }
 
+      const tomadorEnvio = getTomadorPayloadFor('servico')
+
       const endpoint = '/v2/nfse?ref=' + encodeURIComponent(refNota)
       const payload = {
         data_emissao: getSaoPauloIsoDateTime(),
@@ -417,14 +419,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           inscricao_municipal: imEmitente,
           codigo_municipio: codigoMunPrestador,
         },
-        tomador: tomadorPayload,
+        tomador: tomadorEnvio,
         servico: {
           valor_servicos: valorTotalSrv,
           iss_retido: false,
           item_lista_servico: itemListaServicoEnvio,
           codigo_tributario_municipio: codMunTribEnvio,
           discriminacao: discriminacao.substring(0, 2000),
-          codigo_municipio: tomadorPayload.endereco.codigo_municipio || '3550308',
+          codigo_municipio: tomadorEnvio.endereco?.codigo_municipio || '3550308',
         },
       }
 
@@ -466,6 +468,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         cofins_situacao_tributaria: '07',
       }))
 
+      const tomadorEnvio = getTomadorPayloadFor('produto')
+
       const endpoint = '/v2/nfe?ref=' + encodeURIComponent(refNota)
       const payload = {
         natureza_operacao: 'Venda de mercadoria',
@@ -479,9 +483,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         inscricao_estadual_emitente: cleanDigits(fs.getString('empresa_ie') || '126453909116'),
         nome_emitente: fs.getString('empresa_razao_social') || 'RD ENGENHARIA E SEGURANCA LTDA',
         regime_tributario_emitente: 1, // Simples Nacional CRT=1
-        nome_destinatario: tomadorPayload.razao_social,
-        cnpj_destinatario: tomadorPayload.cnpj,
-        cpf_destinatario: tomadorPayload.cpf,
+        nome_destinatario: tomadorEnvio.razao_social,
+        cnpj_destinatario: tomadorEnvio.cnpj,
+        cpf_destinatario: tomadorEnvio.cpf,
         inscricao_estadual_destinatario: cliente
           ? cleanDigits(cliente.getString('inscricao_estadual'))
           : '',
@@ -493,12 +497,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             : cliente && cliente.getBool('sem_ie')
               ? 2
               : 9,
-        logradouro_destinatario: tomadorPayload.endereco.logradouro,
-        numero_destinatario: tomadorPayload.endereco.numero,
-        bairro_destinatario: tomadorPayload.endereco.bairro,
+        logradouro_destinatario: tomadorEnvio.endereco.logradouro,
+        numero_destinatario: tomadorEnvio.endereco.numero,
+        bairro_destinatario: tomadorEnvio.endereco.bairro,
         municipio_destinatario: cliente ? cliente.getString('cidade') || 'Sao Paulo' : 'Sao Paulo',
-        uf_destinatario: tomadorPayload.endereco.uf,
-        cep_destinatario: tomadorPayload.endereco.cep,
+        uf_destinatario: tomadorEnvio.endereco.uf,
+        cep_destinatario: tomadorEnvio.endereco.cep,
         valor_total: valorTotalProd,
         valor_produtos: valorTotalProd,
         modalidade_frete: 9,
@@ -530,11 +534,164 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     const safeInvNum = cleanDigits(invoice.getString('numero')) || invoice.id.slice(0, 8)
     const baseRefNum = 'REC' + safeInvNum
 
+    // =========================================================================
+    // ITEM 2: BLINDAGEM DE REEMISSÃO & EXTRAÇÃO DE HISTÓRICO DE REFERÊNCIAS
+    // =========================================================================
+    function extractInvoiceRefs(invRecord) {
+      const found = []
+      const addRef = (refStr) => {
+        if (!refStr) return
+        const r = String(refStr).trim()
+        if (!r) return
+        if (found.indexOf(r) < 0) found.push(r)
+      }
+
+      // 1. Do campo numero_provedor (split por ';')
+      const numProv = invRecord.getString('numero_provedor') || ''
+      numProv.split(';').forEach((p) => {
+        const cleaned = p.trim()
+        if (cleaned) addRef(cleaned)
+      })
+
+      // 2. Do historico_status
+      let hist = []
+      try {
+        const rawHist = invRecord.getString('historico_status')
+        if (rawHist) hist = JSON.parse(rawHist)
+      } catch (_) {}
+      if (Array.isArray(hist)) {
+        hist.forEach((h) => {
+          const str = (h.motivo || '') + ' ' + (h.observacoes || '')
+          const matches = str.match(/REC\w+_(?:PRD|SRV)_[a-zA-Z0-9_-]+/gi)
+          if (matches) {
+            matches.forEach((m) => addRef(m))
+          }
+        })
+      }
+
+      // 3. Do campo observacoes
+      const obs = invRecord.getString('observacoes') || ''
+      const obsMatches = obs.match(/REC\w+_(?:PRD|SRV)_[a-zA-Z0-9_-]+/gi)
+      if (obsMatches) {
+        obsMatches.forEach((m) => addRef(m))
+      }
+
+      return found
+    }
+
+    // Consulta Focus NFe para verificar status real de uma referência
+    function checkRefFocusStatus(refStr, isSrv) {
+      const ep = isSrv
+        ? '/v2/nfse/' + encodeURIComponent(refStr)
+        : '/v2/nfe/' + encodeURIComponent(refStr) + '?completa=1'
+      try {
+        const r = $http.send({
+          url: baseUrl + ep,
+          method: 'GET',
+          headers: {
+            Authorization: authHeader,
+            Accept: 'application/json',
+            'User-Agent': 'RD-Gestao-ERP/1.0 (Blindagem Check)',
+          },
+          timeout: 10,
+        })
+        if (r.statusCode === 200) {
+          let j = null
+          try {
+            j = JSON.parse(r.raw)
+          } catch (_) {
+            j = r.json || {}
+          }
+          return {
+            ref: refStr,
+            status: j?.status || '',
+            numero: j?.numero || j?.numero_nfe || j?.numero_nfse || '',
+            raw: j,
+          }
+        }
+      } catch (errCheck) {
+        console.warn('[route_provider_emit] Erro ao consultar ref Focus:', refStr, errCheck)
+      }
+      return { ref: refStr, status: 'desconhecido', numero: '', raw: null }
+    }
+
+    const allExistingRefs = extractInvoiceRefs(invoice)
+    const existingPrdRefs = allExistingRefs.filter((r) => r.includes('_PRD_'))
+    const existingSrvRefs = allExistingRefs.filter((r) => r.includes('_SRV_'))
+
+    // Checagem prévia de notas autorizadas para blindar reemissão
+    let autorizadaNfseInfo = null
+    for (let s = 0; s < existingSrvRefs.length; s++) {
+      const checkRes = checkRefFocusStatus(existingSrvRefs[s], true)
+      if (
+        checkRes.status === 'autorizado' ||
+        checkRes.status === 'emitido' ||
+        checkRes.status === 'aprovado'
+      ) {
+        autorizadaNfseInfo = checkRes
+        break
+      }
+    }
+
+    let autorizadaNfeInfo = null
+    for (let p = 0; p < existingPrdRefs.length; p++) {
+      const checkRes = checkRefFocusStatus(existingPrdRefs[p], false)
+      if (
+        checkRes.status === 'autorizado' ||
+        checkRes.status === 'emitido' ||
+        checkRes.status === 'aprovado'
+      ) {
+        autorizadaNfeInfo = checkRes
+        break
+      }
+    }
+
+    // =========================================================================
+    // ITEM 3: E-MAIL ÚNICO
+    // Se já existiu QUALQUER tentativa anterior para aquele tipo, trata-se de reemissão.
+    // Na reemissão, enviamos tomadorPayload sem o campo email para a Focus não disparar PDF.
+    // =========================================================================
+    const isReemissaoSrv = existingSrvRefs.length > 0
+    const isReemissaoPrd = existingPrdRefs.length > 0
+
+    function getTomadorPayloadFor(tipoDoc) {
+      const isReemissao = tipoDoc === 'servico' ? isReemissaoSrv : isReemissaoPrd
+      const payloadCopy = JSON.parse(JSON.stringify(tomadorPayload))
+      if (isReemissao) {
+        // Omite / limpa o campo email para impedir que a Focus envie o PDF automaticamente
+        delete payloadCopy.email
+      }
+      return payloadCopy
+    }
+
     // CASO 1: A FATURA POSSUI PRODUTOS E SERVIÇOS (MISTO)
     // Deve gerar automaticamente duas notas distintas na Focus NFe:
     // - NF-e (produtos): ref REC{num}_PRD_{ts}
     // - NFS-e (serviços): ref REC{num}_SRV_{ts}
     if (hasAmbos && (targetTipo === 'auto' || targetTipo === 'ambos')) {
+      // BLINDAGEM DE REEMISSÃO CASO BIPARTIDO
+      if (autorizadaNfeInfo && autorizadaNfseInfo) {
+        const numMsgNfe = autorizadaNfeInfo.numero ? ' nº ' + autorizadaNfeInfo.numero : ''
+        const numMsgNfse = autorizadaNfseInfo.numero ? ' nº ' + autorizadaNfseInfo.numero : ''
+        return e.json(400, {
+          ok: false,
+          error: `Já existem NF-e${numMsgNfe} e NFS-e${numMsgNfse} autorizadas para esta fatura. Cancele as notas antes de reemitir.`,
+        })
+      }
+      if (autorizadaNfeInfo) {
+        const numMsgNfe = autorizadaNfeInfo.numero ? ' nº ' + autorizadaNfeInfo.numero : ''
+        return e.json(400, {
+          ok: false,
+          error: `Já existe NF-e autorizada${numMsgNfe} para esta fatura — cancele a nota antes de reemitir.`,
+        })
+      }
+      if (autorizadaNfseInfo) {
+        const numMsgNfse = autorizadaNfseInfo.numero ? ' nº ' + autorizadaNfseInfo.numero : ''
+        return e.json(400, {
+          ok: false,
+          error: `Já existe NFS-e autorizada${numMsgNfe || numMsgNfse} para esta fatura — cancele a nota antes de reemitir.`,
+        })
+      }
       const refNfeProd = baseRefNum + '_PRD_' + Date.now().toString(36)
       const refNfseSrv = baseRefNum + '_SRV_' + (Date.now() + 1).toString(36)
 
@@ -681,6 +838,22 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             : itensProdutos.length > 0 && itensServicos.length === 0
               ? false
               : invoice.getString('tipo') === 'servico'
+
+    // BLINDAGEM DE REEMISSÃO CASO EMISSÃO DE UM DOS TIPOS
+    if (isServico && autorizadaNfseInfo) {
+      const numMsgNfse = autorizadaNfseInfo.numero ? ' nº ' + autorizadaNfseInfo.numero : ''
+      return e.json(400, {
+        ok: false,
+        error: `Já existe NFS-e autorizada${numMsgNfse} para esta fatura — cancele a nota antes de reemitir.`,
+      })
+    }
+    if (!isServico && autorizadaNfeInfo) {
+      const numMsgNfe = autorizadaNfeInfo.numero ? ' nº ' + autorizadaNfeInfo.numero : ''
+      return e.json(400, {
+        ok: false,
+        error: `Já existe NF-e autorizada${numMsgNfe} para esta fatura — cancele a nota antes de reemitir.`,
+      })
+    }
 
     const itensPayloadFinal = isServico
       ? itensServicos.length > 0

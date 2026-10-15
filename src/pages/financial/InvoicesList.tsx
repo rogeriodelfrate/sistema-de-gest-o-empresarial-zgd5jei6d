@@ -20,6 +20,7 @@ import { useToast } from '@/hooks/use-toast'
 import {
   Receipt,
   Plus,
+  FileText,
   Search,
   CheckCircle,
   XCircle,
@@ -41,6 +42,7 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
+import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
 
 export default function InvoicesList() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
@@ -111,6 +113,10 @@ export default function InvoicesList() {
   const [selectedInvoiceForHistory, setSelectedInvoiceForHistory] = useState<InvoiceModel | null>(
     null,
   )
+
+  // Painel "Notas da Fatura" (Item 1)
+  const [notesModalOpen, setNotesModalOpen] = useState(false)
+  const [selectedInvoiceForNotes, setSelectedInvoiceForNotes] = useState<InvoiceModel | null>(null)
 
   const { user, hasPermission } = useAuth()
   const { toast } = useToast()
@@ -191,6 +197,61 @@ export default function InvoicesList() {
     // Verificar se provedor está conectado
     if (!fiscalSettings || fiscalSettings.provedor === 'nenhum' || !fiscalSettings.conectado) {
       setWarningModalOpen(true)
+      return
+    }
+
+    // Blindagem de reemissão no frontend (Item 2)
+    const effectiveTipo = targetTipo || 'auto'
+    const isTargetSrv = effectiveTipo === 'servico'
+    const isTargetPrd = effectiveTipo === 'produto'
+    const isTargetBoth = effectiveTipo === 'auto' || effectiveTipo === 'ambos'
+
+    // Checar se já existe subnota autorizada conhecida para o tipo
+    const numProv = inv.numero_provedor || ''
+    const refs = numProv
+      .split(';')
+      .map((r) => r.trim())
+      .filter(Boolean)
+    let hasAutPrd = false
+    let hasAutSrv = false
+    let autPrdRef = ''
+    let autSrvRef = ''
+
+    for (const r of refs) {
+      const st = subNotesStatus[r]
+      if (r.includes('_PRD_') && st?.autorizada) {
+        hasAutPrd = true
+        autPrdRef = r
+      }
+      if (r.includes('_SRV_') && st?.autorizada) {
+        hasAutSrv = true
+        autSrvRef = r
+      }
+    }
+
+    if (isTargetBoth && hasAutPrd && hasAutSrv) {
+      toast({
+        title: 'Reemissão Bloqueada',
+        description:
+          'Já existem NF-e e NFS-e autorizadas para esta fatura. Abra "Notas da Fatura" e cancele a nota antes de reemitir.',
+        variant: 'destructive',
+      })
+      return
+    }
+    if ((isTargetBoth || isTargetPrd) && hasAutPrd) {
+      toast({
+        title: 'Reemissão Bloqueada',
+        description: `Já existe NF-e autorizada (${autPrdRef}) para esta fatura — cancele a nota antes de reemitir.`,
+        variant: 'destructive',
+      })
+      return
+    }
+    if ((isTargetBoth || isTargetSrv) && hasAutSrv) {
+      toast({
+        title: 'Reemissão Bloqueada',
+        description: `Já existe NFS-e autorizada (${autSrvRef}) para esta fatura — cancele a nota antes de reemitir.`,
+        variant: 'destructive',
+      })
       return
     }
 
@@ -1381,7 +1442,22 @@ export default function InvoicesList() {
                             </Button>
                           )}
 
-                          {/* 3.1 Botão de Ajuda / Reemissão Dividida (especialmente útil para faturas mistas como REC-002) */}
+                          {/* 3.1 Painel "Notas da Fatura" (Item 1) */}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setSelectedInvoiceForNotes(inv)
+                              setNotesModalOpen(true)
+                            }}
+                            className="h-7 px-2 text-xs border-teal-300 text-teal-800 bg-teal-50 hover:bg-teal-100"
+                            title="Ver histórico de tentativas, status reais, DANFE/PDFs e cancelamento individual de notas desta fatura"
+                          >
+                            <FileText className="h-3 w-3 mr-1 text-teal-700" />
+                            <span>Notas da Fatura</span>
+                          </Button>
+
+                          {/* 3.2 Botão de Ajuda / Reemissão Dividida (especialmente útil para faturas mistas como REC-002) */}
                           {inv.status !== 'Cancelada' &&
                             (inv.numero === 'REC-002' ||
                               inv.nota_divisao === 'mae' ||
@@ -2230,6 +2306,14 @@ export default function InvoicesList() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Modal Painel "Notas da Fatura" (Item 1) */}
+      <InvoiceNotesDialog
+        open={notesModalOpen}
+        onOpenChange={setNotesModalOpen}
+        invoice={selectedInvoiceForNotes}
+        onInvoiceUpdated={loadData}
+      />
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>

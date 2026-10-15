@@ -1,0 +1,706 @@
+import React, { useEffect, useState, useMemo } from 'react'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { useToast } from '@/hooks/use-toast'
+import { pb } from '@/lib/pocketbase/client'
+import { InvoiceModel } from '@/types/erp'
+import {
+  FileText,
+  RefreshCw,
+  ExternalLink,
+  Ban,
+  Mail,
+  CheckCircle,
+  AlertTriangle,
+  XCircle,
+  Loader2,
+  Calendar,
+  Layers,
+  FileCode2,
+  Info,
+} from 'lucide-react'
+
+export interface InvoiceNotesDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  invoice: InvoiceModel | null
+  onInvoiceUpdated?: () => void
+}
+
+interface NoteAttempt {
+  ref: string
+  tipo: 'produto' | 'servico' | 'desconhecido'
+  tipoLabel: string
+  numeroNota?: string
+  statusFocus: string
+  statusLabel: string
+  statusColor: 'emerald' | 'rose' | 'amber' | 'sky' | 'slate'
+  dataTentativa?: string
+  mensagemErro?: string
+  urlDanfe?: string
+  rawFocus?: any
+  isAutorizada: boolean
+  isRejeitada: boolean
+  isCancelada: boolean
+}
+
+export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
+  open,
+  onOpenChange,
+  invoice,
+  onInvoiceUpdated,
+}) => {
+  const { toast } = useToast()
+
+  const [loading, setLoading] = useState(false)
+  const [attempts, setAttempts] = useState<NoteAttempt[]>([])
+  const [cancelModalRef, setCancelModalRef] = useState<NoteAttempt | null>(null)
+  const [cancelReason, setCancelReason] = useState('')
+  const [canceling, setCanceling] = useState(false)
+
+  // Estados de reenvio de e-mail
+  const [resendingRef, setResendingRef] = useState<string | null>(null)
+  const [customEmail, setCustomEmail] = useState('')
+  const [emailModalRef, setEmailModalRef] = useState<NoteAttempt | null>(null)
+
+  // Extrai todas as referências da fatura (numero_provedor + historico_status + observações)
+  const allRefs = useMemo(() => {
+    if (!invoice) return []
+    const found: string[] = []
+    const addRef = (r?: string) => {
+      if (!r) return
+      const clean = r.trim()
+      if (!clean) return
+      if (!found.includes(clean)) found.push(clean)
+    }
+
+    // 1. Campo numero_provedor (split por ';')
+    const np = invoice.numero_provedor || ''
+    np.split(';').forEach((p) => {
+      const part = p.trim()
+      if (part) addRef(part)
+    })
+
+    // 2. Histórico de status
+    if (Array.isArray(invoice.historico_status)) {
+      invoice.historico_status.forEach((h: any) => {
+        const text = `${h.motivo || ''} ${h.observacoes || ''}`
+        const matches = text.match(/REC\w+_(?:PRD|SRV)_[a-zA-Z0-9_-]+/gi)
+        if (matches) matches.forEach(addRef)
+      })
+    }
+
+    // 3. Observações
+    const obs = invoice.observacoes || ''
+    const obsMatches = obs.match(/REC\w+_(?:PRD|SRV)_[a-zA-Z0-9_-]+/gi)
+    if (obsMatches) obsMatches.forEach(addRef)
+
+    // Se não encontrou nenhuma referência com padrão _PRD_/_SRV_, mas existe numero_provedor
+    if (found.length === 0 && np) {
+      addRef(np)
+    }
+
+    return found
+  }, [invoice])
+
+  // Ao abrir o modal, consulta o status real de cada referência na Focus NFe
+  useEffect(() => {
+    if (!open || !invoice || allRefs.length === 0) {
+      if (open && invoice && allRefs.length === 0) {
+        setAttempts([])
+      }
+      return
+    }
+
+    let isMounted = true
+    const fetchRealStatuses = async () => {
+      setLoading(true)
+      const list: NoteAttempt[] = []
+
+      for (const ref of allRefs) {
+        const isSrv =
+          ref.includes('_SRV_') || (!ref.includes('_PRD_') && invoice.tipo === 'servico')
+        const isPrd =
+          ref.includes('_PRD_') || (!ref.includes('_SRV_') && invoice.tipo === 'produto')
+        const tipo: 'produto' | 'servico' | 'desconhecido' = isSrv
+          ? 'servico'
+          : isPrd
+            ? 'produto'
+            : 'desconhecido'
+        const tipoLabel =
+          tipo === 'servico'
+            ? 'NFS-e (Serviços)'
+            : tipo === 'produto'
+              ? 'NF-e (Materiais)'
+              : 'Nota Fiscal'
+
+        // Busca data de tentativa associada no histórico se houver
+        let dataTentativa = ''
+        if (Array.isArray(invoice.historico_status)) {
+          const entry = invoice.historico_status.find((h: any) =>
+            `${h.motivo || ''} ${h.observacoes || ''}`.includes(ref),
+          )
+          if (entry?.data) dataTentativa = entry.data
+        }
+
+        try {
+          const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/consultar`, {
+            method: 'GET',
+          })
+
+          const focusStatus = (res?.status || '').toLowerCase()
+          const isAut =
+            focusStatus === 'autorizado' || focusStatus === 'emitido' || focusStatus === 'aprovado'
+          const isRej =
+            focusStatus === 'erro_autorizacao' ||
+            focusStatus === 'rejeitado' ||
+            focusStatus === 'erro'
+          const isCanc = focusStatus === 'cancelado' || focusStatus === 'cancelada'
+
+          let statusLabel = 'Desconhecido'
+          let statusColor: NoteAttempt['statusColor'] = 'slate'
+
+          if (isAut) {
+            statusLabel = 'Autorizada'
+            statusColor = 'emerald'
+          } else if (isCanc) {
+            statusLabel = 'Cancelada'
+            statusColor = 'slate'
+          } else if (isRej) {
+            statusLabel = 'Rejeitada SEFAZ'
+            statusColor = 'rose'
+          } else if (focusStatus === 'processando_autorizacao') {
+            statusLabel = 'Processando'
+            statusColor = 'amber'
+          } else if (focusStatus) {
+            statusLabel = focusStatus.toUpperCase()
+            statusColor = 'sky'
+          }
+
+          const rawData = res?.detalhes || res?.raw || {}
+          const errorMsg =
+            res?.mensagem_sefaz ||
+            rawData?.mensagem_sefaz ||
+            (Array.isArray(rawData?.erros)
+              ? rawData.erros.map((e: any) => e.mensagem || e).join('; ')
+              : '') ||
+            ''
+
+          list.push({
+            ref,
+            tipo,
+            tipoLabel,
+            numeroNota:
+              res?.numero_provedor && !res?.numero_provedor.includes(ref)
+                ? res.numero_provedor
+                : rawData?.numero || rawData?.numero_nfe || rawData?.numero_nfse || undefined,
+            statusFocus: focusStatus || 'desconhecido',
+            statusLabel,
+            statusColor,
+            dataTentativa,
+            mensagemErro: errorMsg,
+            urlDanfe:
+              res?.url_provedor || `/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/danfe`,
+            rawFocus: rawData,
+            isAutorizada: isAut,
+            isRejeitada: isRej,
+            isCancelada: isCanc,
+          })
+        } catch (err: any) {
+          // Fallback ao status salvo localmente na fatura
+          const localStatus = invoice.status || 'Rascunho'
+          const isLocalAut = localStatus === 'Emitida' || localStatus === 'Paga'
+          list.push({
+            ref,
+            tipo,
+            tipoLabel,
+            numeroNota: undefined,
+            statusFocus: 'local',
+            statusLabel: isLocalAut ? 'Registrada (Local)' : localStatus,
+            statusColor: isLocalAut ? 'sky' : 'slate',
+            dataTentativa,
+            mensagemErro: 'Não foi possível consultar Focus em tempo real',
+            urlDanfe: `/backend/v1/fiscal/nfe/${encodeURIComponent(ref)}/danfe`,
+            isAutorizada: isLocalAut,
+            isRejeitada: false,
+            isCancelada: localStatus === 'Cancelada',
+          })
+        }
+      }
+
+      if (isMounted) {
+        setAttempts(list)
+        setLoading(false)
+      }
+    }
+
+    fetchRealStatuses()
+
+    return () => {
+      isMounted = false
+    }
+  }, [open, invoice, allRefs])
+
+  // Ação de Cancelamento Individual da linha
+  const handleOpenCancel = (att: NoteAttempt) => {
+    setCancelModalRef(att)
+    setCancelReason('')
+  }
+
+  const handleConfirmCancel = async () => {
+    if (!cancelModalRef) return
+    if (cancelReason.trim().length < 15) {
+      toast({
+        title: 'Justificativa insuficiente',
+        description: 'Informe no mínimo 15 caracteres (exigência fiscal).',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setCanceling(true)
+    try {
+      const res = await pb.send(
+        `/backend/v1/fiscal/nfe/${encodeURIComponent(cancelModalRef.ref)}/cancelar`,
+        {
+          method: 'DELETE',
+          body: { justificativa: cancelReason.trim() },
+        },
+      )
+
+      if (res && res.ok) {
+        toast({
+          title: 'Cancelamento Processado!',
+          description:
+            res.message ||
+            `A nota ${cancelModalRef.ref} foi cancelada. A nota parceira do par bipartido não foi afetada.`,
+        })
+        setCancelModalRef(null)
+        if (onInvoiceUpdated) onInvoiceUpdated()
+        onOpenChange(false)
+      } else {
+        throw new Error(res?.error || 'Erro no cancelamento da nota.')
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao cancelar',
+        description: err?.data?.error || err?.message || 'Falha na comunicação com Focus NFe.',
+        variant: 'destructive',
+      })
+    } finally {
+      setCanceling(false)
+    }
+  }
+
+  // Ação de Reenvio do PDF por E-mail (Item 3)
+  const handleOpenResendEmail = (att: NoteAttempt) => {
+    // Busca e-mail do cliente a partir do expand
+    const cliEmail =
+      invoice?.expand?.cliente?.email ||
+      invoice?.expand?.cliente?.email_xml ||
+      invoice?.expand?.cliente?.email_financeiro ||
+      ''
+    setCustomEmail(cliEmail)
+    setEmailModalRef(att)
+  }
+
+  const handleConfirmResendEmail = async () => {
+    if (!emailModalRef) return
+    if (!customEmail || !customEmail.includes('@')) {
+      toast({
+        title: 'E-mail inválido',
+        description: 'Informe um endereço de e-mail válido para o cliente.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setResendingRef(emailModalRef.ref)
+    try {
+      const res = await pb.send(
+        `/backend/v1/fiscal/nfe/${encodeURIComponent(emailModalRef.ref)}/reenviar-email`,
+        {
+          method: 'POST',
+          body: { target_email: customEmail.trim() },
+        },
+      )
+
+      if (res && res.ok) {
+        toast({
+          title: 'E-mail enviado com sucesso!',
+          description: `PDF reenviado para ${customEmail} via servidor SMTP configurado.`,
+        })
+        setEmailModalRef(null)
+      } else {
+        throw new Error(res?.error || 'Erro ao enviar e-mail.')
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Falha no envio de e-mail',
+        description:
+          err?.data?.error ||
+          err?.message ||
+          'Verifique as configurações SMTP em Configurações > E-mail.',
+        variant: 'destructive',
+      })
+    } finally {
+      setResendingRef(null)
+    }
+  }
+
+  const backendBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(/\/$/, '')
+
+  return (
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <FileText className="h-5 w-5 text-teal-700" />
+              <DialogTitle className="text-lg font-bold text-slate-900">
+                Notas Fiscais da Fatura {invoice?.numero || ''}
+              </DialogTitle>
+            </div>
+            <DialogDescription className="text-xs text-slate-500">
+              Histórico completo de emissões, autorizações e rejeições na Focus NFe vinculadas a
+              esta fatura.
+            </DialogDescription>
+          </DialogHeader>
+
+          {/* Aviso sobre regras de cancelamento */}
+          <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs space-y-1">
+            <div className="flex items-center gap-1.5 font-bold text-amber-950">
+              <Info className="h-4 w-4 text-amber-700 shrink-0" />
+              <span>Avisos de Prazo Legal e Integridade do Par Bipartido:</span>
+            </div>
+            <ul className="list-disc list-inside text-[11px] text-amber-900 space-y-0.5">
+              <li>
+                <strong>NFS-e SP (Serviços):</strong> cancelamento espontâneo eletrônico permitido{' '}
+                <strong>até o 10º dia do mês seguinte</strong> à data de emissão.
+              </li>
+              <li>
+                <strong>NF-e (Materiais):</strong> prazo legal padrão da SEFAZ de{' '}
+                <strong>24 horas</strong> a contar da autorização.
+              </li>
+              <li>
+                <strong>Cancelamento independente:</strong> cancelar uma linha{' '}
+                <strong>NUNCA afeta a nota parceira</strong> do par bipartido.
+              </li>
+            </ul>
+          </div>
+
+          {/* Listagem de Tentativas */}
+          <div className="space-y-3 py-2">
+            {loading && attempts.length === 0 ? (
+              <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500">
+                <Loader2 className="h-6 w-6 animate-spin text-teal-600" />
+                <span className="text-xs">Consultando situação na Focus NFe em tempo real...</span>
+              </div>
+            ) : attempts.length === 0 ? (
+              <div className="py-8 text-center bg-slate-50 border border-dashed border-slate-200 rounded-lg text-slate-500 text-xs">
+                Nenhuma referência ou tentativa de emissão registrada para esta fatura.
+              </div>
+            ) : (
+              <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-2xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase text-[10px] tracking-wider">
+                      <tr>
+                        <th className="py-2.5 px-3">Tipo</th>
+                        <th className="py-2.5 px-3">Nº / Referência</th>
+                        <th className="py-2.5 px-3">Status Real</th>
+                        <th className="py-2.5 px-3">Data Tentativa</th>
+                        <th className="py-2.5 px-3 text-right">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {attempts.map((att, idx) => {
+                        const danfeUrl = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(att.ref)}/danfe`
+                        const xmlUrl = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(att.ref)}/xml`
+                        return (
+                          <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3 px-3">
+                              <Badge
+                                variant="outline"
+                                className={`text-[11px] font-bold ${
+                                  att.tipo === 'produto'
+                                    ? 'border-amber-400 text-amber-900 bg-amber-50'
+                                    : 'border-blue-400 text-blue-900 bg-blue-50'
+                                }`}
+                              >
+                                {att.tipoLabel}
+                              </Badge>
+                            </td>
+                            <td className="py-3 px-3">
+                              <div className="font-mono font-bold text-slate-900">
+                                {att.numeroNota ? `Nº ${att.numeroNota}` : 'Sem nº emitido'}
+                              </div>
+                              <div
+                                className="font-mono text-[10px] text-slate-400 truncate max-w-[200px]"
+                                title={att.ref}
+                              >
+                                Ref: {att.ref}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3">
+                              <div>
+                                <Badge
+                                  className={`text-[10px] font-semibold ${
+                                    att.statusColor === 'emerald'
+                                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                      : att.statusColor === 'rose'
+                                        ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                        : att.statusColor === 'amber'
+                                          ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                          : 'bg-slate-100 text-slate-700 border-slate-300'
+                                  }`}
+                                >
+                                  {att.statusLabel}
+                                </Badge>
+                                {att.isRejeitada && att.mensagemErro && (
+                                  <div className="text-[10px] text-rose-700 font-medium mt-1 max-w-[240px] leading-tight">
+                                    {att.mensagemErro}
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 text-slate-500 text-[11px]">
+                              {att.dataTentativa ? (
+                                <div className="flex items-center gap-1">
+                                  <Calendar className="h-3 w-3 text-slate-400" />
+                                  <span>{new Date(att.dataTentativa).toLocaleString('pt-BR')}</span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 text-right">
+                              <div className="inline-flex items-center gap-1.5 justify-end">
+                                {/* Botão Abrir PDF */}
+                                <a
+                                  href={danfeUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-300 transition-colors shadow-2xs"
+                                  title="Abrir PDF oficial / DANFE via proxy"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                  <span>PDF</span>
+                                </a>
+
+                                {/* Botão XML (quando disponível) */}
+                                {att.isAutorizada && (
+                                  <a
+                                    href={xmlUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 h-7 px-1.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 transition-colors"
+                                    title="Baixar XML oficial"
+                                  >
+                                    <FileCode2 className="h-3 w-3 text-slate-600" />
+                                    <span>XML</span>
+                                  </a>
+                                )}
+
+                                {/* Botão Reenviar PDF ao Cliente (Item 3) */}
+                                {att.isAutorizada && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleOpenResendEmail(att)}
+                                    className="h-7 px-2 text-[11px] font-semibold border-teal-300 text-teal-800 bg-teal-50 hover:bg-teal-100"
+                                    title="Reenviar PDF ao cliente via SMTP próprio"
+                                  >
+                                    <Mail className="h-3 w-3 mr-1 text-teal-600" />
+                                    <span>Reenviar PDF</span>
+                                  </Button>
+                                )}
+
+                                {/* Botão Cancelar Linha */}
+                                {att.isAutorizada && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleOpenCancel(att)}
+                                    className="h-7 px-2 text-[11px] font-semibold border-rose-300 text-rose-800 bg-rose-50 hover:bg-rose-100"
+                                    title="Cancelar esta nota no provedor fiscal"
+                                  >
+                                    <Ban className="h-3 w-3 mr-1 text-rose-600" />
+                                    <span>Cancelar</span>
+                                  </Button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2 sm:justify-between">
+            <div className="text-[11px] text-slate-400 flex items-center gap-1">
+              <Layers className="h-3.5 w-3.5 text-slate-400" />
+              <span>Total de referências mapeadas: {attempts.length}</span>
+            </div>
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Confirmação de Cancelamento Individual */}
+      <Dialog
+        open={Boolean(cancelModalRef)}
+        onOpenChange={(open) => !open && setCancelModalRef(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-rose-700">
+              <Ban className="h-5 w-5 text-rose-600" />
+              Cancelar {cancelModalRef?.tipoLabel} ({cancelModalRef?.ref})
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              O cancelamento desta nota <strong>NÃO</strong> afetará a outra nota parceira da
+              fatura. A Focus NFe transmitirá a solicitação à Prefeitura/SEFAZ.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded text-rose-900 text-[11px]">
+              ⚠️ Certifique-se de que a nota ainda está no prazo legal de cancelamento (até o 10º
+              dia do mês seguinte para NFS-e SP ou 24h para NF-e).
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">
+                Justificativa do cancelamento (mínimo 15 caracteres) *
+              </label>
+              <Input
+                placeholder="Ex: Cancelamento solicitado pelo tomador devido a ajuste contratual"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                className="h-9 text-xs"
+              />
+              <div className="flex justify-between text-[10px] text-slate-400">
+                <span>Mínimo de 15 caracteres exigido pelo fisco</span>
+                <span
+                  className={
+                    cancelReason.length < 15
+                      ? 'text-amber-600 font-semibold'
+                      : 'text-emerald-600 font-semibold'
+                  }
+                >
+                  {cancelReason.length}/15+
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" disabled={canceling} onClick={() => setCancelModalRef(null)}>
+              Voltar
+            </Button>
+            <Button
+              className="bg-rose-700 hover:bg-rose-800 text-white font-semibold"
+              disabled={canceling || cancelReason.trim().length < 15}
+              onClick={handleConfirmCancel}
+            >
+              {canceling ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> Cancelando...
+                </>
+              ) : (
+                'Confirmar Cancelamento'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Reenvio do PDF por E-mail (Item 3) */}
+      <Dialog
+        open={Boolean(emailModalRef)}
+        onOpenChange={(open) => !open && setEmailModalRef(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-teal-800">
+              <Mail className="h-5 w-5 text-teal-600" />
+              Reenviar PDF da Nota ao Cliente
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              O PDF oficial da nota fiscal será enviado através do servidor SMTP próprio da empresa
+              (Google Workspace configurado em Configurações &gt; E-mail).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="p-3 bg-teal-50 border border-teal-200 rounded text-teal-900 text-[11px] space-y-1">
+              <p>
+                <strong>Nota:</strong> {emailModalRef?.tipoLabel}{' '}
+                {emailModalRef?.numeroNota
+                  ? `nº ${emailModalRef.numeroNota}`
+                  : `ref. ${emailModalRef?.ref}`}
+              </p>
+              <p className="text-slate-600">
+                O cliente receberá um e-mail com a identificação corporativa da RD Engenharia e
+                Segurança e o link direto do documento fiscal eletrônico.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">
+                E-mail do destinatário (cliente) *
+              </label>
+              <Input
+                type="email"
+                placeholder="cliente@empresa.com.br"
+                value={customEmail}
+                onChange={(e) => setCustomEmail(e.target.value)}
+                className="h-9 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              disabled={Boolean(resendingRef)}
+              onClick={() => setEmailModalRef(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              className="bg-teal-700 hover:bg-teal-800 text-white font-semibold"
+              disabled={Boolean(resendingRef) || !customEmail.includes('@')}
+              onClick={handleConfirmResendEmail}
+            >
+              {resendingRef ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> Enviando...
+                </>
+              ) : (
+                'Enviar PDF Agora'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+export default InvoiceNotesDialog
