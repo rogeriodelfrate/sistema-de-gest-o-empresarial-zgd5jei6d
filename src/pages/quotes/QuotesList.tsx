@@ -56,7 +56,7 @@ export default function QuotesList() {
       const [quotesRes, custsRes, itemsRes] = await Promise.all([
         pb.collection('quotes').getFullList<QuoteModel>({
           sort: '-created',
-          expand: 'cliente',
+          expand: 'cliente,orcamento_origem,vendedor,endereco_execucao',
         }),
         pb.collection('customers').getFullList<CustomerModel>({
           sort: 'nome_razao',
@@ -385,6 +385,7 @@ export default function QuotesList() {
           client={previewQuote.expand?.cliente || null}
           items={previewItems}
           quote={previewQuote}
+          enderecoExecucao={(previewQuote.expand as any)?.endereco_execucao || null}
         />
       )}
 

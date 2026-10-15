@@ -1,4 +1,4 @@
-import React, { useRef } from 'react'
+import React, { useRef, useState, useEffect } from 'react'
 import { rdLogoUrl } from '@/assets/logo'
 import { rdAssinaturaUrl } from '@/assets/assinatura'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'

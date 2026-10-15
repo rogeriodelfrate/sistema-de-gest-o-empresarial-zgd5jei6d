@@ -13,6 +13,7 @@ import {
   ProposalModel,
   getNextSequence,
   calculateLocacaoPricing,
+  ClientAddressModel,
 } from '@/types/erp'
 import {
   getNextProposalNumber,
@@ -174,6 +175,8 @@ export default function ProposalForm() {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [selectedEnderecoExecucaoObj, setSelectedEnderecoExecucaoObj] =
+    useState<ClientAddressModel | null>(null)
 
   // Meios disponíveis (configuráveis)
   const [availableMeios, setAvailableMeios] = useState<string[]>(DEFAULT_MEIOS)
@@ -237,6 +240,32 @@ export default function ProposalForm() {
   ])
 
   // Carregar dependências
+  // Carregar objeto completo do endereço caso venha de proposta existente com ID mas sem o objeto em memória
+  useEffect(() => {
+    if (!formData.endereco_execucao) {
+      setSelectedEnderecoExecucaoObj(null)
+      return
+    }
+
+    if (selectedEnderecoExecucaoObj?.id === formData.endereco_execucao) {
+      return
+    }
+
+    let isMounted = true
+    pb.collection('client_addresses')
+      .getOne<ClientAddressModel>(formData.endereco_execucao)
+      .then((addr) => {
+        if (isMounted) setSelectedEnderecoExecucaoObj(addr)
+      })
+      .catch(() => {
+        /* ignore */
+      })
+
+    return () => {
+      isMounted = false
+    }
+  }, [formData.endereco_execucao, selectedEnderecoExecucaoObj?.id])
+
   useEffect(() => {
     const init = async () => {
       try {
@@ -762,6 +791,7 @@ export default function ProposalForm() {
   // Preencher contato "Aos cuidados de" automaticamente ao selecionar cliente
   const handleClientChange = (clientId: string) => {
     const c = customers.find((cust) => cust.id === clientId)
+    setSelectedEnderecoExecucaoObj(null)
     setFormData((prev) => ({
       ...prev,
       cliente: clientId,
@@ -1617,6 +1647,7 @@ export default function ProposalForm() {
                   clienteId={formData.cliente}
                   value={formData.endereco_execucao}
                   onChange={(addressId, addrObj) => {
+                    setSelectedEnderecoExecucaoObj(addrObj || null)
                     setFormData((prev) => ({
                       ...prev,
                       endereco_execucao: addressId,
@@ -2749,6 +2780,10 @@ export default function ProposalForm() {
           {
             ...formData,
             valor: summary.totalGeral,
+            expand: {
+              ...(loadedProposal?.expand as any),
+              endereco_execucao: selectedEnderecoExecucaoObj || undefined,
+            },
           } as any
         }
         customPayment=""
@@ -2760,6 +2795,7 @@ export default function ProposalForm() {
         contatoAosCuidados={formData.contato_aos_cuidados}
         prazoExecucao={formData.prazo_execucao}
         ocultarValoresServicos={formData.ocultar_valores_servicos}
+        enderecoExecucao={selectedEnderecoExecucaoObj}
       />
 
       {/* DIÁLOGO DE ESCOLHA DO TÉCNICO AO MUDAR PARA EM ANDAMENTO (v0.0.93) */}

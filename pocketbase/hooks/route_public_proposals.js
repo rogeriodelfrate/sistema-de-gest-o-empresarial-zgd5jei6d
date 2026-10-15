@@ -41,6 +41,48 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
     } catch (_) {}
   }
 
+  // Buscar endereço de execução da proposta (ou do orçamento de origem)
+  let enderecoExecucao = null
+  let enderecoExecucaoId = proposal.getString('endereco_execucao')
+  if (!enderecoExecucaoId) {
+    const qOrigemId = proposal.getString('orcamento_origem')
+    if (qOrigemId) {
+      try {
+        const qOrigem = app.findRecordById('quotes', qOrigemId)
+        if (qOrigem) {
+          enderecoExecucaoId = qOrigem.getString('endereco_execucao')
+        }
+      } catch (_) {}
+    }
+  }
+
+  if (enderecoExecucaoId) {
+    try {
+      const addrRec = app.findRecordById('client_addresses', enderecoExecucaoId)
+      if (addrRec) {
+        enderecoExecucao = {
+          id: addrRec.id,
+          cliente: addrRec.getString('cliente'),
+          nome_unidade: addrRec.getString('nome_unidade'),
+          tipo_unidade: addrRec.getString('tipo_unidade'),
+          cep: addrRec.getString('cep'),
+          logradouro: addrRec.getString('logradouro'),
+          numero: addrRec.getString('numero'),
+          complemento: addrRec.getString('complemento'),
+          bairro: addrRec.getString('bairro'),
+          cidade: addrRec.getString('cidade'),
+          uf: addrRec.getString('uf'),
+          contato_nome: addrRec.getString('contato_nome'),
+          contato_telefone: addrRec.getString('contato_telefone'),
+          contato_email: addrRec.getString('contato_email'),
+          contato_cargo: addrRec.getString('contato_cargo'),
+          observacoes: addrRec.getString('observacoes'),
+          principal: addrRec.getBool('principal'),
+        }
+      }
+    } catch (_) {}
+  }
+
   // Buscar dados da empresa (singleton)
   let empresa = null
   try {
@@ -131,6 +173,7 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
       taxa_implantacao: proposal.getFloat('taxa_implantacao') || 0,
       indice_reajuste: proposal.getString('indice_reajuste') || '',
       vendedor,
+      endereco_execucao: enderecoExecucao,
       cliente: cliente
         ? {
             id: cliente.id,

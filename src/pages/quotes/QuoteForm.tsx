@@ -1,7 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { CustomerModel, ProductModel, ProductGroupModel, getNextSequence } from '@/types/erp'
+import {
+  CustomerModel,
+  ProductModel,
+  ProductGroupModel,
+  ClientAddressModel,
+  getNextSequence,
+} from '@/types/erp'
+import { DocumentPreviewDialog } from '@/components/documents/DocumentPreviewDialog'
 import { formatCurrency } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -37,6 +44,7 @@ import {
   Mail,
   Layers,
   Sparkles,
+  Eye,
 } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
@@ -82,10 +90,13 @@ export default function QuoteForm() {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [emailModalOpen, setEmailModalOpen] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
 
   // Header State
   const [clienteId, setClienteId] = useState('')
   const [enderecoExecucao, setEnderecoExecucao] = useState('')
+  const [selectedEnderecoExecucaoObj, setSelectedEnderecoExecucaoObj] =
+    useState<ClientAddressModel | null>(null)
   const [numero, setNumero] = useState('')
   const [ambienteGeral, setAmbienteGeral] = useState('')
   const [dataEmissao, setDataEmissao] = useState(new Date().toISOString().slice(0, 10))
@@ -140,9 +151,15 @@ export default function QuoteForm() {
         const q = await pb.collection('quotes').getOne(id, { expand: 'cliente' })
         setNumero(q.numero)
         setClienteId(q.cliente)
-        setEnderecoExecucao((q as any).endereco_execucao || '')
-        setAmbienteGeral(q.ambiente || '')
-        setDataEmissao(q.data_emissao ? q.data_emissao.slice(0, 10) : '')
+        const loadedEnderecoId = (q as any).endereco_execucao || ''
+        setEnderecoExecucao(loadedEnderecoId)
+        if (loadedEnderecoId) {
+          try {
+            const addr = await pb.collection('client_addresses').getOne<ClientAddressModel>(loadedEnderecoId)
+            setSelectedEnderecoExecucaoObj(addr)
+          } catch { /* intentionally ignored */ }
+        }
+        setAmbienteGeral(q.ambiente || '')        setDataEmissao(q.data_emissao ? q.data_emissao.slice(0, 10) : '')
         setValidade(q.validade ? q.validade.slice(0, 10) : '')
         setStatus(q.status || 'Rascunho')
         setObservacoes(q.observacoes || '')
@@ -207,6 +224,60 @@ export default function QuoteForm() {
     }
     loadQuote()
   }, [id])
+
+  // Carregar objeto do endereço caso mude externamente ou via selector
+  useEffect(() => {
+    if (!enderecoExecucao) {
+      setSelectedEnderecoExecucaoObj(null)
+      return
+    }
+    if (selectedEnderecoExecucaoObj?.id === enderecoExecucao) {
+      return
+    }
+
+    let isMounted = true
+    pb.collection('client_addresses')
+      .getOne<ClientAddressModel>(enderecoExecucao)
+      .then((addr) => {
+        if (isMounted) setSelectedEnderecoExecucaoObj(addr)
+      })
+      .catch(() => {
+        /* ignore */
+      })
+
+    return () => {
+      isMounted = false
+    }
+  }, [enderecoExecucao, selectedEnderecoExecucaoObj?.id])
+
+  // Achatamento de itens para alimentar a prévia do documento
+  const previewItems = useMemo(() => {
+    const list: any[] = []
+    environments.forEach((env) => {
+      env.groups.forEach((grp) => {
+        grp.items.forEach((it) => {
+          list.push({
+            id: it.id || it.produtoId || Math.random().toString(),
+            nome_item: it.nome,
+            ambiente: env.nome,
+            grupo_nome: grp.grupoNome,
+            quantidade: it.quantidade,
+            preco_unitario: it.preco,
+            desconto_percentual: it.desconto,
+            subtotal: it.subtotal,
+            tipo_item: it.tipo,
+            expand: {
+              produto: {
+                foto_url: it.foto_url,
+                unidade_medida: it.unidade,
+              },
+            },
+          })
+        })
+      })
+    })
+    return list
+  }, [environments])
 
   // Environment operations
   const addEnvironment = () => {
@@ -522,6 +593,14 @@ export default function QuoteForm() {
           <Button
             type="button"
             variant="outline"
+            onClick={() => setPreviewOpen(true)}
+            className="text-xs border-slate-300 bg-white shadow-2xs font-medium text-slate-800"
+          >
+            <Eye className="mr-1.5 h-3.5 w-3.5 text-slate-700" /> Prévia / Imprimir PDF
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             disabled={saving}
             onClick={() => handleSave('Rascunho')}
             className="text-xs border-slate-300"
@@ -536,8 +615,7 @@ export default function QuoteForm() {
           >
             <Send className="mr-1.5 h-3.5 w-3.5" /> Enviar Proposta
           </Button>
-        </div>
-      </div>
+        </div>      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Left Column: Form & Environment Blocks (2 cols) */}
@@ -558,6 +636,7 @@ export default function QuoteForm() {
                   onChange={(val) => {
                     setClienteId(val)
                     setEnderecoExecucao('')
+                    setSelectedEnderecoExecucaoObj(null)
                   }}
                   placeholder="Selecione o cliente (busque por nome fantasia, razão ou CNPJ)..."
                   required
@@ -577,11 +656,13 @@ export default function QuoteForm() {
                 <ClientAddressSelector
                   clienteId={clienteId}
                   value={enderecoExecucao}
-                  onChange={(addressId) => setEnderecoExecucao(addressId)}
+                  onChange={(addressId, addrObj) => {
+                    setEnderecoExecucao(addressId)
+                    setSelectedEnderecoExecucaoObj(addrObj || null)
+                  }}
                   helperText="Quando o cliente tem mais de uma unidade/obra, selecione aqui para constar no documento impresso."
                 />
               </div>
-
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">Número Orçamento</Label>
                 <Input
@@ -955,6 +1036,35 @@ export default function QuoteForm() {
           </Card>
         </div>
       </div>
+
+      {/* Modal de Prévia / Impressão */}
+      <DocumentPreviewDialog
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        type="orcamento"
+        documentNumber={numero}
+        title={ambienteGeral || (environments[0] ? environments[0].nome : 'Orçamento Comercial')}
+        client={selectedCustomer || null}
+        items={previewItems}
+        quote={
+          {
+            id: id || 'temp-quote',
+            numero,
+            cliente: clienteId,
+            ambiente: ambienteGeral,
+            data_emissao: dataEmissao,
+            validade,
+            status,
+            observacoes,
+            endereco_execucao: enderecoExecucao || null,
+            expand: {
+              cliente: selectedCustomer || undefined,
+              endereco_execucao: selectedEnderecoExecucaoObj || undefined,
+            },
+          } as any
+        }
+        enderecoExecucao={selectedEnderecoExecucaoObj}
+      />
 
       {/* Email Preview Modal */}
       <Dialog open={emailModalOpen} onOpenChange={setEmailModalOpen}>

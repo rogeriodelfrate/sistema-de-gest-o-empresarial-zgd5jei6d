@@ -30,7 +30,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone } from '@/lib/formatters'
+import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone, formatCEP } from '@/lib/formatters'
 import { calculateProposalTotals } from '@/lib/proposalDiscounts'
 import pb from '@/lib/pocketbase/client'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
@@ -67,6 +67,24 @@ interface ProposalPublicData {
   vendedor?: {
     name: string
     email: string
+  } | null
+  endereco_execucao?: {
+    id: string
+    nome_unidade?: string
+    tipo_unidade?: string
+    cep?: string
+    logradouro?: string
+    numero?: string
+    complemento?: string
+    bairro?: string
+    cidade?: string
+    uf?: string
+    contato_nome?: string
+    contato_telefone?: string
+    contato_email?: string
+    contato_cargo?: string
+    observacoes?: string
+    principal?: boolean
   } | null
   cliente?: {
     id: string
@@ -346,6 +364,7 @@ export const PublicProposalApprovalPage: React.FC = () => {
     forma_pagamento_detalhe,
     prazo_execucao,
     vendedor,
+    endereco_execucao,
   } = proposalData
 
   const proposalFormattedNum = formatProposalNumberDisplay(numero)
@@ -584,14 +603,81 @@ export const PublicProposalApprovalPage: React.FC = () => {
             </div>
             {cliente?.logradouro && (
               <div className="sm:col-span-2">
-                <span className="text-slate-500">Endereço:</span>{' '}
+                <span className="text-slate-500">Endereço (Sede/Faturamento):</span>{' '}
                 <strong className="text-slate-900">
                   {cliente.logradouro}, {cliente.numero || 's/n'} — {cliente.bairro || ''},{' '}
                   {cliente.cidade || ''}-{cliente.uf || ''}
+                  {cliente.cep ? ` · CEP ${formatCEP(cliente.cep)}` : ''}
                 </strong>
               </div>
             )}
           </div>
+
+          {/* Local de Execução da Atividade / Unidade Selecionada (Destaque Âmbar) */}
+          {endereco_execucao && (
+            <div className="mt-3 p-3 rounded-md bg-amber-50/70 border border-amber-200 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-amber-900 flex items-center gap-1.5 mb-1">
+                    <MapPin className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    <span>Local de Execução:</span>{' '}
+                    <span className="text-slate-900 font-black">
+                      {endereco_execucao.nome_unidade || 'Unidade de Atendimento'}
+                    </span>
+                  </div>
+                  <div className="text-slate-700 text-[11px] leading-relaxed">
+                    {endereco_execucao.logradouro ? (
+                      <div>
+                        {endereco_execucao.logradouro}
+                        {endereco_execucao.numero ? `, ${endereco_execucao.numero}` : ', s/n'}
+                        {endereco_execucao.complemento ? ` (${endereco_execucao.complemento})` : ''}
+                      </div>
+                    ) : null}
+                    {(endereco_execucao.bairro ||
+                      endereco_execucao.cidade ||
+                      endereco_execucao.uf) && (
+                      <div>
+                        {endereco_execucao.bairro ? `${endereco_execucao.bairro}, ` : ''}
+                        {endereco_execucao.cidade || ''}
+                        {endereco_execucao.uf ? `/${endereco_execucao.uf}` : ''}
+                      </div>
+                    )}
+                    {endereco_execucao.cep && <div>CEP: {formatCEP(endereco_execucao.cep)}</div>}
+                  </div>
+                </div>
+
+                <div className="space-y-1 md:border-l md:border-amber-200 md:pl-3 text-[11px] text-slate-700 flex flex-col justify-center">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-900 mb-0.5">
+                    Contato no Local
+                  </div>
+                  {endereco_execucao.contato_nome && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-slate-500">Responsável:</span>
+                      <span className="font-semibold text-slate-900">
+                        {endereco_execucao.contato_nome}
+                      </span>
+                    </div>
+                  )}
+                  {endereco_execucao.contato_telefone && (
+                    <div className="flex items-center gap-1.5">
+                      <Phone className="h-3 w-3 text-amber-700 shrink-0" />
+                      <span className="font-medium text-slate-900">
+                        {formatPhone(endereco_execucao.contato_telefone)}
+                      </span>
+                    </div>
+                  )}
+                  {cliente?.logradouro &&
+                    endereco_execucao.nome_unidade &&
+                    endereco_execucao.nome_unidade !== 'Matriz / Principal' && (
+                      <div className="pt-1 text-[10px] text-slate-500 border-t border-amber-200/60">
+                        <span className="font-semibold">Sede / Faturamento:</span>{' '}
+                        {cliente.cidade || ''}/{cliente.uf || ''}
+                      </div>
+                    )}
+                </div>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Escopo do Projeto */}
