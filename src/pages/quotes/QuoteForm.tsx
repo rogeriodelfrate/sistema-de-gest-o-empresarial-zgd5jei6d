@@ -8,7 +8,7 @@ import {
   ClientAddressModel,
   getNextSequence,
 } from '@/types/erp'
-import { DocumentPreviewDialog } from '@/components/documents/DocumentPreviewDialog'
+import DocumentPreviewDialog from '@/components/documents/DocumentPreviewDialog'
 import { formatCurrency } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -155,11 +155,16 @@ export default function QuoteForm() {
         setEnderecoExecucao(loadedEnderecoId)
         if (loadedEnderecoId) {
           try {
-            const addr = await pb.collection('client_addresses').getOne<ClientAddressModel>(loadedEnderecoId)
+            const addr = await pb
+              .collection('client_addresses')
+              .getOne<ClientAddressModel>(loadedEnderecoId)
             setSelectedEnderecoExecucaoObj(addr)
-          } catch { /* intentionally ignored */ }
+          } catch {
+            /* intentionally ignored */
+          }
         }
-        setAmbienteGeral(q.ambiente || '')        setDataEmissao(q.data_emissao ? q.data_emissao.slice(0, 10) : '')
+        setAmbienteGeral(q.ambiente || '')
+        setDataEmissao(q.data_emissao ? q.data_emissao.slice(0, 10) : '')
         setValidade(q.validade ? q.validade.slice(0, 10) : '')
         setStatus(q.status || 'Rascunho')
         setObservacoes(q.observacoes || '')
@@ -588,7 +593,6 @@ export default function QuoteForm() {
             </p>
           </div>
         </div>
-
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -615,7 +619,8 @@ export default function QuoteForm() {
           >
             <Send className="mr-1.5 h-3.5 w-3.5" /> Enviar Proposta
           </Button>
-        </div>      </div>
+        </div>{' '}
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Left Column: Form & Environment Blocks (2 cols) */}
