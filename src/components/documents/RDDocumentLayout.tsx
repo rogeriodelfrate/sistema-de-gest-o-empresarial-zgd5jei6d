@@ -11,7 +11,9 @@ import {
   CompanySettingsModel,
   DocTemplateModel,
   calculateLocacaoPricing,
+  ClientAddressModel,
 } from '@/types/erp'
+import pb from '@/lib/pocketbase/client'
 import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone, formatCEP } from '@/lib/formatters'
 import { calculateProposalTotals } from '@/lib/proposalDiscounts'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
@@ -33,6 +35,7 @@ import {
   ShieldCheck,
   UserCheck,
   QrCode,
+  MapPin,
 } from 'lucide-react'
 
 export interface RDDocumentLayoutProps {
@@ -57,6 +60,7 @@ export interface RDDocumentLayoutProps {
   contatoAosCuidados?: string
   prazoExecucao?: string
   ocultarValoresServicos?: boolean
+  enderecoExecucao?: ClientAddressModel | null
   onBack?: () => void
 }
 
@@ -78,9 +82,65 @@ export default function RDDocumentLayout({
   contatoAosCuidados,
   prazoExecucao,
   ocultarValoresServicos,
+  enderecoExecucao: propEnderecoExecucao,
   onBack,
 }: RDDocumentLayoutProps) {
   const printRef = useRef<HTMLDivElement>(null)
+  const [resolvedExecutionAddress, setResolvedExecutionAddress] =
+    useState<ClientAddressModel | null>(
+      propEnderecoExecucao ||
+        (proposal?.expand as any)?.endereco_execucao ||
+        (quote?.expand as any)?.endereco_execucao ||
+        null,
+    )
+
+  useEffect(() => {
+    if (propEnderecoExecucao) {
+      setResolvedExecutionAddress(propEnderecoExecucao)
+      return
+    }
+
+    const fromExpand =
+      (proposal?.expand as any)?.endereco_execucao ||
+      (quote?.expand as any)?.endereco_execucao ||
+      null
+    if (fromExpand) {
+      setResolvedExecutionAddress(fromExpand)
+      return
+    }
+
+    const addressId =
+      proposal?.endereco_execucao ||
+      quote?.endereco_execucao ||
+      (proposal?.expand as any)?.orcamento_origem?.endereco_execucao ||
+      null
+
+    if (addressId && typeof addressId === 'string') {
+      let isMounted = true
+      pb.collection('client_addresses')
+        .getOne<ClientAddressModel>(addressId)
+        .then((addr) => {
+          if (isMounted) setResolvedExecutionAddress(addr)
+        })
+        .catch(() => {
+          /* ignore */
+        })
+      return () => {
+        isMounted = false
+      }
+    } else {
+      setResolvedExecutionAddress(null)
+    }
+  }, [
+    propEnderecoExecucao,
+    proposal?.endereco_execucao,
+    quote?.endereco_execucao,
+    (proposal?.expand as any)?.endereco_execucao,
+    (quote?.expand as any)?.endereco_execucao,
+    (proposal?.expand as any)?.orcamento_origem,
+  ])
+
+  const executionAddress = resolvedExecutionAddress
   const documentNumber = formatProposalNumberDisplay(rawDocumentNumber)
 
   const handlePrint = () => {
@@ -563,6 +623,72 @@ export default function RDDocumentLayout({
               <span className="font-black text-blue-950 bg-amber-50 border border-amber-200 text-amber-950 px-2.5 py-0.5 rounded-sm">
                 {aosCuidadosNome}
               </span>
+            </div>
+          )}
+
+          {/* Local de Execução da Atividade / Unidade Selecionada (Destaque Âmbar) */}
+          {executionAddress && (
+            <div className="mt-3 p-3 rounded-md bg-amber-50/70 border border-amber-200 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-amber-900 flex items-center gap-1.5 mb-1">
+                    <MapPin className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    <span>Local de Execução:</span>{' '}
+                    <span className="text-slate-900 font-black">
+                      {executionAddress.nome_unidade || 'Unidade de Atendimento'}
+                    </span>
+                  </div>
+                  <div className="text-slate-700 text-[11px] leading-relaxed">
+                    {executionAddress.logradouro ? (
+                      <div>
+                        {executionAddress.logradouro}
+                        {executionAddress.numero ? `, ${executionAddress.numero}` : ', s/n'}
+                        {executionAddress.complemento ? ` (${executionAddress.complemento})` : ''}
+                      </div>
+                    ) : null}
+                    {(executionAddress.bairro ||
+                      executionAddress.cidade ||
+                      executionAddress.uf) && (
+                      <div>
+                        {executionAddress.bairro ? `${executionAddress.bairro}, ` : ''}
+                        {executionAddress.cidade || ''}
+                        {executionAddress.uf ? `/${executionAddress.uf}` : ''}
+                      </div>
+                    )}
+                    {executionAddress.cep && <div>CEP: {formatCEP(executionAddress.cep)}</div>}
+                  </div>
+                </div>
+
+                <div className="space-y-1 md:border-l md:border-amber-200 md:pl-3 text-[11px] text-slate-700 flex flex-col justify-center">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-900 mb-0.5">
+                    Contato no Local
+                  </div>
+                  {executionAddress.contato_nome && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-slate-500">Responsável:</span>
+                      <span className="font-semibold text-slate-900">
+                        {executionAddress.contato_nome}
+                      </span>
+                    </div>
+                  )}
+                  {executionAddress.contato_telefone && (
+                    <div className="flex items-center gap-1.5">
+                      <Phone className="h-3 w-3 text-amber-700 shrink-0" />
+                      <span className="font-medium text-slate-900">
+                        {formatPhone(executionAddress.contato_telefone)}
+                      </span>
+                    </div>
+                  )}
+                  {client?.logradouro &&
+                    executionAddress.nome_unidade &&
+                    executionAddress.nome_unidade !== 'Matriz / Principal' && (
+                      <div className="pt-1 text-[10px] text-slate-500 border-t border-amber-200/60">
+                        <span className="font-semibold">Sede / Faturamento:</span>{' '}
+                        {client.cidade || ''}/{client.uf || ''}
+                      </div>
+                    )}
+                </div>
+              </div>
             </div>
           )}
         </div>

@@ -119,7 +119,7 @@ export default function ProposalsList() {
       const [propsRes, custsRes, contsRes] = await Promise.all([
         pb.collection('proposals').getFullList<ProposalModel>({
           sort: '-created',
-          expand: 'cliente,orcamento_origem,vendedor',
+          expand: 'cliente,orcamento_origem,vendedor,endereco_execucao',
         }),
         pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
         pb.collection('contracts').getFullList<ContractModel>({

@@ -2,8 +2,15 @@ import pb from '@/lib/pocketbase/client'
 import { formatCurrency, formatDate, formatPhone, formatCPFCNPJ } from '@/lib/formatters'
 import { calculateProposalTotals } from '@/lib/proposalDiscounts'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
-import { CustomerModel, ProposalModel, QuoteItemModel, CompanySettingsModel } from '@/types/erp'
+import {
+  CustomerModel,
+  ProposalModel,
+  QuoteItemModel,
+  CompanySettingsModel,
+  ClientAddressModel,
+} from '@/types/erp'
 import { resolveCompanyLogoUrl } from '@/lib/companyLogo'
+import { formatCEP } from '@/lib/formatters'
 
 /**
  * Escapa strings para texto PDF seguro (ASCII / Latin-1 padrão WinAnsi / PDFDocEncoding).
@@ -288,6 +295,7 @@ class ProposalPdfDocumentBuilder {
     clienteFone: string
     clienteEmail: string
     clienteEndereco: string
+    enderecoExecucao?: ClientAddressModel | null
     dataEmissao: string
     validade: string
     vendedorNome: string
@@ -490,7 +498,7 @@ class ProposalPdfDocumentBuilder {
     curY = curY - metaH - 8
 
     // =========================================================================
-    // DADOS DO CLIENTE
+    // DADOS DO CLIENTE E LOCAL DE EXECUÇÃO
     // =========================================================================
     const clientBoxH = data.clienteEndereco ? 50 : 38
     currentPage.addRect(
@@ -571,6 +579,85 @@ class ProposalPdfDocumentBuilder {
     }
 
     curY = curY - clientBoxH - 8
+
+    // Bloco em destaque de LOCAL DE EXECUÇÃO (se houver unidade escolhida)
+    if (data.enderecoExecucao) {
+      const exec = data.enderecoExecucao
+      const hasContato = Boolean(exec.contato_nome || exec.contato_telefone)
+      const execBoxH = hasContato ? 50 : 38
+
+      // Fundo suave âmbar com borda âmbar
+      currentPage.addRect(
+        this.margin,
+        curY - execBoxH,
+        this.contentWidth,
+        execBoxH,
+        PALETTE.amberLight,
+        PALETTE.amber,
+        0.5,
+      )
+      // Tarja lateral âmbar (#f59e0b) identificadora
+      currentPage.addRect(this.margin, curY - execBoxH, 3, execBoxH, PALETTE.amber, PALETTE.amber)
+
+      currentPage.addText(
+        this.margin + 8,
+        curY - 12,
+        'LOCAL DE EXECUCAO / UNIDADE',
+        8,
+        '/F2',
+        PALETTE.amberDark,
+      )
+
+      // Nome da unidade
+      const unidadeTitle = exec.nome_unidade || 'Unidade de Atendimento'
+      currentPage.addText(
+        this.margin + 8,
+        curY - 24,
+        `Unidade: ${unidadeTitle}`,
+        8.5,
+        '/F2',
+        PALETTE.slateDark,
+      )
+
+      // Endereço formatado da unidade
+      const rua = exec.logradouro || ''
+      const num = exec.numero || 's/n'
+      const compl = exec.complemento ? ` (${exec.complemento})` : ''
+      const bairro = exec.bairro ? ` - ${exec.bairro}` : ''
+      const cidadeUf = exec.cidade ? `, ${exec.cidade}${exec.uf ? `/${exec.uf}` : ''}` : ''
+      const cep = exec.cep ? ` - CEP: ${formatCEP(exec.cep)}` : ''
+      const enderecoFormatado = `${rua}, ${num}${compl}${bairro}${cidadeUf}${cep}`.trim()
+
+      let nextExecLineY = curY - 35
+      if (enderecoFormatado && enderecoFormatado !== ', s/n') {
+        currentPage.addText(
+          this.margin + 8,
+          nextExecLineY,
+          `Endereco: ${enderecoFormatado.slice(0, 100)}`,
+          7.5,
+          '/F1',
+          PALETTE.slateDark,
+        )
+        nextExecLineY -= 11
+      }
+
+      // Linha Contato no Local
+      if (hasContato) {
+        const contatoParts: string[] = []
+        if (exec.contato_nome) contatoParts.push(`Contato no Local: ${exec.contato_nome}`)
+        if (exec.contato_telefone) contatoParts.push(`Tel: ${formatPhone(exec.contato_telefone)}`)
+        currentPage.addText(
+          this.margin + 8,
+          nextExecLineY,
+          contatoParts.join('  |  '),
+          7.5,
+          '/F1',
+          PALETTE.slateMuted,
+        )
+      }
+
+      curY = curY - execBoxH - 8
+    }
 
     // =========================================================================
     // ESCOPO TÉCNICO / OBJETO DA PROPOSTA (se informado)
@@ -1492,9 +1579,9 @@ export async function generateProposalPdfBlob(
   proposalId: string,
   clientOverride?: CustomerModel | null,
 ): Promise<Blob> {
-  // Buscar proposta com relacionamentos
+  // Buscar proposta com relacionamentos incluindo endereco_execucao
   const proposal = await pb.collection('proposals').getOne<ProposalModel>(proposalId, {
-    expand: 'cliente,orcamento_origem,vendedor',
+    expand: 'cliente,orcamento_origem,vendedor,endereco_execucao',
   })
 
   // Buscar cliente se não passado
@@ -1502,6 +1589,49 @@ export async function generateProposalPdfBlob(
   if (!client && proposal.cliente) {
     try {
       client = await pb.collection('customers').getOne<CustomerModel>(proposal.cliente)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Resolver unidade de execução (endereco_execucao)
+  let executionAddress: ClientAddressModel | null =
+    (proposal.expand as any)?.endereco_execucao || null
+
+  if (!executionAddress && proposal.endereco_execucao) {
+    try {
+      executionAddress = await pb
+        .collection('client_addresses')
+        .getOne<ClientAddressModel>(proposal.endereco_execucao)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Se ausente na proposta mas houver orçamento de origem com endereco_execucao, resolver pelo orçamento
+  if (!executionAddress && proposal.orcamento_origem) {
+    try {
+      const orcOrigem = (proposal.expand as any)?.orcamento_origem
+      const orcExecId = orcOrigem?.endereco_execucao
+      if (orcOrigem?.expand?.endereco_execucao) {
+        executionAddress = orcOrigem.expand.endereco_execucao
+      } else if (orcExecId) {
+        executionAddress = await pb
+          .collection('client_addresses')
+          .getOne<ClientAddressModel>(orcExecId)
+      } else {
+        // Tenta buscar o orçamento completo caso orcamento_origem não tenha vindo com todos os campos
+        const fullQuote = await pb.collection('quotes').getOne<any>(proposal.orcamento_origem, {
+          expand: 'endereco_execucao',
+        })
+        if (fullQuote?.expand?.endereco_execucao) {
+          executionAddress = fullQuote.expand.endereco_execucao
+        } else if (fullQuote?.endereco_execucao) {
+          executionAddress = await pb
+            .collection('client_addresses')
+            .getOne<ClientAddressModel>(fullQuote.endereco_execucao)
+        }
+      }
     } catch {
       /* ignore */
     }
@@ -1602,6 +1732,7 @@ export async function generateProposalPdfBlob(
     clienteFone: clientPhone ? formatPhone(clientPhone) : '',
     clienteEmail: clientEmail,
     clienteEndereco: clientAddress,
+    enderecoExecucao: executionAddress,
     dataEmissao: proposal.data ? formatDate(proposal.data) : formatDate(new Date().toISOString()),
     validade: proposal.validade ? formatDate(proposal.validade) : '',
     vendedorNome: proposal.expand?.vendedor?.name || 'Comercial RD',

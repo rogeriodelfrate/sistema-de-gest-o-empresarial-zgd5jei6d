@@ -2,12 +2,13 @@ import React, { useState, useEffect } from 'react'
 import pb from '@/lib/pocketbase/client'
 import {
   CustomerModel,
-  QuoteModel,
   QuoteItemModel,
+  QuoteModel,
   ProposalModel,
   ContractModel,
-  CompanySettingsModel,
   DocTemplateModel,
+  CompanySettingsModel,
+  ClientAddressModel,
 } from '@/types/erp'
 import RDDocumentLayout from './RDDocumentLayout'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
@@ -45,6 +46,7 @@ interface DocumentPreviewDialogProps {
   contatoAosCuidados?: string
   prazoExecucao?: string
   ocultarValoresServicos?: boolean
+  enderecoExecucao?: ClientAddressModel | null
 }
 
 export default function DocumentPreviewDialog({
@@ -67,6 +69,7 @@ export default function DocumentPreviewDialog({
   contatoAosCuidados,
   prazoExecucao,
   ocultarValoresServicos,
+  enderecoExecucao,
 }: DocumentPreviewDialogProps) {
   const [loading, setLoading] = useState(false)
   const [company, setCompany] = useState<CompanySettingsModel | null>(null)
@@ -183,6 +186,7 @@ export default function DocumentPreviewDialog({
               contatoAosCuidados={contatoAosCuidados}
               prazoExecucao={prazoExecucao}
               ocultarValoresServicos={ocultarValoresServicos}
+              enderecoExecucao={enderecoExecucao}
             />
           )}
         </div>
