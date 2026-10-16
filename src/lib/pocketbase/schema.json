@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-16T10:40:11.503Z",
+  "generatedAt": "2026-10-16T18:57:25.970Z",
   "collections": [
     {
       "name": "users",
@@ -4724,6 +4724,54 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "tipo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_gestor",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_gestor_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_gestor_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ciencia_gestor_data",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visto",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visto_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visto_em",
+          "type": "date",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -7101,6 +7149,48 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "justificativa_chegada",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "justificativa_texto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "distancia_destino_metros",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "destino_latitude",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "destino_longitude",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "rodizio_popup_ciencia",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "rodizio_popup_data",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -8568,6 +8658,421 @@
         "CREATE UNIQUE INDEX idx_po_numero ON purchase_orders (numero)",
         "CREATE INDEX idx_po_status ON purchase_orders (status)",
         "CREATE INDEX idx_po_solicitante ON purchase_orders (solicitante)"
+      ]
+    },
+    {
+      "name": "employee_contracts_manuals",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "versao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conteudo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "arquivo",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_publicacao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aceite_realizado",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aceite_data_hora",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aceite_assinatura",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aceite_ip",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "origem_upload",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "criado_por_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_emp_contracts_func ON employee_contracts_manuals (funcionario)",
+        "CREATE INDEX idx_emp_contracts_tipo ON employee_contracts_manuals (tipo)",
+        "CREATE INDEX idx_emp_contracts_status ON employee_contracts_manuals (status)"
+      ]
+    },
+    {
+      "name": "medical_certificates",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "data",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "dias",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "arquivo",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cid",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "medico_crm",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "registrado_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "data_registro",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visto",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visto_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visto_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_med_cert_func ON medical_certificates (funcionario)",
+        "CREATE INDEX idx_med_cert_data ON medical_certificates (data)",
+        "CREATE INDEX idx_med_cert_visto ON medical_certificates (visto)"
+      ]
+    },
+    {
+      "name": "rh_documents",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "versao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conteudo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "arquivo",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "documento_hash",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_rh_docs_tipo ON rh_documents (tipo)",
+        "CREATE INDEX idx_rh_docs_ativo ON rh_documents (ativo)"
+      ]
+    },
+    {
+      "name": "rh_document_assignments",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "documento",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "rh_documents"
+        },
+        {
+          "name": "funcionario",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "employees"
+        },
+        {
+          "name": "enviado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aceito_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "assinatura_url",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "assinatura_arquivo",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "progresso_leitura",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "versao_aceita",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "documento_hash_aceito",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ip_aceite",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes_dp",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "atribuido_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_rh_assign_doc ON rh_document_assignments (documento)",
+        "CREATE INDEX idx_rh_assign_func ON rh_document_assignments (funcionario)",
+        "CREATE INDEX idx_rh_assign_status ON rh_document_assignments (status)"
       ]
     }
   ]

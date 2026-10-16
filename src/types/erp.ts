@@ -288,6 +288,15 @@ export interface VehicleUsageLogModel extends RecordModel {
   destino_conhecido_tipo?: string
   destino_conhecido_id?: string
   destino_texto?: string
+  destino_latitude?: number
+  destino_longitude?: number
+  distancia_destino_metros?: number
+  justificativa_chegada?:
+    | 'MUDANÇA DE TRAJETO'
+    | 'INDICAÇÃO INICIAL ERRADA'
+    | 'Outro: especificar'
+    | string
+  justificativa_texto?: string
   os_vinculada?: string
   os_numero?: string
   km_rodado_segmento?: number
@@ -299,6 +308,8 @@ export interface VehicleUsageLogModel extends RecordModel {
   rodizio_origem_ciencia?: string
   rodizio_ciencia_data?: string
   ciencia_rodizio?: boolean
+  rodizio_popup_ciencia?: boolean
+  rodizio_popup_data?: string
   km_manual_motivo?: string
   divergencia_detectada?: boolean
   divergencia_tipo?: 'local' | 'km' | 'local_e_km' | string
@@ -474,6 +485,7 @@ export interface EmployeeItemModel extends RecordModel {
 
 export interface EmployeeAtestadoModel extends RecordModel {
   funcionario: string
+  tipo?: string
   data_emissao: string
   dias_afastamento?: number
   cid?: string
@@ -481,6 +493,37 @@ export interface EmployeeAtestadoModel extends RecordModel {
   motivo?: string
   arquivo?: string // PocketBase file name
   observacoes?: string
+  ciencia_gestor?: boolean
+  ciencia_gestor_id?: string
+  ciencia_gestor_nome?: string
+  ciencia_gestor_data?: string
+  expand?: {
+    funcionario?: EmployeeModel
+  }
+}
+
+export type EmployeeContractDocumentType =
+  | 'Contrato de Trabalho'
+  | 'Manual de Procedimentos'
+  | 'Termo de Conduta'
+  | 'Outro'
+
+export interface EmployeeContractManualModel extends RecordModel {
+  funcionario: string
+  titulo: string
+  tipo: EmployeeContractDocumentType
+  versao?: string
+  conteudo?: string
+  arquivo?: string
+  status?: 'pendente_aceite' | 'assinado' | 'arquivado'
+  data_publicacao?: string
+  aceite_realizado?: boolean
+  aceite_data_hora?: string
+  aceite_assinatura?: string
+  aceite_ip?: string
+  origem_upload?: boolean
+  observacoes?: string
+  criado_por_nome?: string
   expand?: {
     funcionario?: EmployeeModel
   }

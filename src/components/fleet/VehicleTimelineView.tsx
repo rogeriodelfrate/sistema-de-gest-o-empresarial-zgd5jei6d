@@ -576,6 +576,32 @@ export default function VehicleTimelineView({
                           </div>
                         )}
 
+                        {/* Justificativa de Chegada Divergente */}
+                        {item.justificativa_chegada && (
+                          <div className="bg-amber-50 border border-amber-300 rounded-lg p-2.5 space-y-1.5 mt-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                                <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+                                <span>Chegada com Coordenadas Divergentes do Destino</span>
+                              </div>
+                              <Badge className="bg-amber-700 text-white border-0 text-[10px]">
+                                {item.justificativa_chegada}
+                              </Badge>
+                            </div>
+                            {item.distancia_destino_metros != null && (
+                              <div className="text-[11px] text-amber-900">
+                                Distância até o destino planejado:{' '}
+                                <strong>~{formatDistance(item.distancia_destino_metros)}</strong>
+                              </div>
+                            )}
+                            {item.justificativa_texto && (
+                              <div className="text-xs text-slate-800 italic bg-white/80 p-1.5 rounded border border-amber-200">
+                                Detalhamento: "{item.justificativa_texto}"
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {/* PARTE 1: Auditoria de Divergência de Local / KM registrada na saída */}
                         {item.divergencia_detectada && (
                           <div className="bg-amber-50 border border-amber-300 rounded-lg p-2.5 space-y-2 mt-2">

@@ -38,9 +38,16 @@ export interface CreateUsageLogInput {
   dentroRodizio?: boolean
   destinoDentroRodizio?: boolean
   cienciaRodizio?: boolean
+  rodizioPopupCiencia?: boolean
+  rodizioPopupData?: string
   rodizioOrigemCiencia?: string
   rodizioCienciaData?: string
   kmManualMotivo?: string
+  destinoLatitude?: number
+  destinoLongitude?: number
+  distanciaDestinoMetros?: number
+  justificativaChegada?: string
+  justificativaTexto?: string
   divergenciaDetectada?: boolean
   divergenciaTipo?: 'local' | 'km' | 'local_e_km' | string
   divergenciaKmAnterior?: number
@@ -121,6 +128,11 @@ export interface CombinedTimelineItem {
   divergencia_motivo_codigo?: string
   divergencia_motivo_outro?: string
   divergencia_respondida_em?: string
+  distancia_destino_metros?: number
+  justificativa_chegada?: string
+  justificativa_texto?: string
+  destino_latitude?: number
+  destino_longitude?: number
   rawRecord: VehicleUsageLogModel | VehicleRefuelingModel
 }
 
@@ -341,6 +353,10 @@ export interface ActiveVehicleSession {
   initialKm?: number
   currentKm: number
   originLogId?: string
+  lastLogType?: VehicleUsageLogType
+  lastLogDestino?: string
+  lastLogDestinoLatitude?: number
+  lastLogDestinoLongitude?: number
   user: {
     id: string
     name: string
@@ -368,12 +384,39 @@ export async function getUserActiveVehicleSession(
       const userName =
         v.expand?.usuario_em_uso?.name || v.expand?.usuario_em_uso?.email || 'Usuário Atual'
       const userEmail = v.expand?.usuario_em_uso?.email || ''
+
+      // Busca o último log de uso desse veículo para identificar o estado atual da perna
+      let lastLogType: VehicleUsageLogType | undefined
+      let lastLogDestino: string | undefined
+      let lastLogDestinoLatitude: number | undefined
+      let lastLogDestinoLongitude: number | undefined
+      try {
+        const lastU = await pb
+          .collection('vehicle_usage_logs')
+          .getList<VehicleUsageLogModel>(1, 1, {
+            filter: `veiculo = "${v.id}"`,
+            sort: '-data_hora,-created',
+          })
+        if (lastU.items.length > 0) {
+          lastLogType = lastU.items[0].tipo_registro
+          lastLogDestino = lastU.items[0].destino || lastU.items[0].destino_texto
+          lastLogDestinoLatitude = lastU.items[0].destino_latitude
+          lastLogDestinoLongitude = lastU.items[0].destino_longitude
+        }
+      } catch {
+        /* ignore */
+      }
+
       return {
         vehicle: v,
         startedAt: v.uso_iniciado_em,
         initialKm: v.uso_km_inicial || v.km_atual || 0,
         currentKm: v.km_atual || 0,
         originLogId: v.uso_origem_log_id,
+        lastLogType,
+        lastLogDestino,
+        lastLogDestinoLatitude,
+        lastLogDestinoLongitude,
         user: {
           id: userId,
           name: userName,
@@ -422,6 +465,10 @@ export async function getUserActiveVehicleSession(
               initialKm: v.uso_km_inicial || lastLog.km,
               currentKm: v.km_atual || lastLog.km,
               originLogId: v.uso_origem_log_id || lastLog.id,
+              lastLogType: lastLog.tipo_registro,
+              lastLogDestino: lastLog.destino || lastLog.destino_texto,
+              lastLogDestinoLatitude: lastLog.destino_latitude,
+              lastLogDestinoLongitude: lastLog.destino_longitude,
               user: {
                 id: userId,
                 name: userName,
@@ -700,6 +747,27 @@ export async function createVehicleUsageLog(
   }
   if (input.destinoTexto) {
     fd.append('destino_texto', sanitizeText(input.destinoTexto) || '')
+  }
+  if (input.destinoLatitude != null && !isNaN(input.destinoLatitude)) {
+    fd.append('destino_latitude', String(input.destinoLatitude))
+  }
+  if (input.destinoLongitude != null && !isNaN(input.destinoLongitude)) {
+    fd.append('destino_longitude', String(input.destinoLongitude))
+  }
+  if (input.distanciaDestinoMetros != null && !isNaN(input.distanciaDestinoMetros)) {
+    fd.append('distancia_destino_metros', String(input.distanciaDestinoMetros))
+  }
+  if (input.justificativaChegada) {
+    fd.append('justificativa_chegada', sanitizeText(input.justificativaChegada) || '')
+  }
+  if (input.justificativaTexto) {
+    fd.append('justificativa_texto', sanitizeText(input.justificativaTexto) || '')
+  }
+  if (input.rodizioPopupCiencia !== undefined) {
+    fd.append('rodizio_popup_ciencia', input.rodizioPopupCiencia ? 'true' : 'false')
+  }
+  if (input.rodizioPopupData) {
+    fd.append('rodizio_popup_data', new Date(input.rodizioPopupData).toISOString())
   }
   if (input.osVinculadaId) {
     fd.append('os_vinculada', sanitizeText(input.osVinculadaId) || '')
@@ -1031,6 +1099,11 @@ export async function listVehicleTimeline(options?: {
       destino_conhecido_tipo: u.destino_conhecido_tipo,
       destino_conhecido_id: u.destino_conhecido_id,
       destino_texto: u.destino_texto,
+      distancia_destino_metros: u.distancia_destino_metros,
+      justificativa_chegada: u.justificativa_chegada,
+      justificativa_texto: u.justificativa_texto,
+      destino_latitude: u.destino_latitude,
+      destino_longitude: u.destino_longitude,
       os_vinculada: u.os_vinculada,
       os_numero: u.os_numero,
       km_rodado_segmento: u.km_rodado_segmento,
