@@ -216,6 +216,7 @@ export interface VehicleModel extends RecordModel {
   ano?: number
   combustivel_padrao?: 'Gasolina' | 'Etanol' | 'Diesel' | 'Flex' | 'Elétrico' | 'GNV'
   km_atual?: number
+  km_base_odometro?: number
   status?: 'Disponível' | 'Em Uso' | 'Em Manutenção' | 'Inativo'
   observacoes?: string
   // Propriedade & Vínculo de funcionário
@@ -273,6 +274,11 @@ export interface VehicleUsageLogModel extends RecordModel {
   avarias_pontos_json?: VehicleAvariaPonto[]
   observacoes_avarias?: string
   fotos_avarias?: string[]
+  conserto_realizado?: boolean
+  conserto_data?: string
+  conserto_descricao?: string
+  conserto_custo?: number
+  conserto_responsavel?: string
   data_hora: string
   latitude?: number
   longitude?: number
@@ -1799,6 +1805,7 @@ export interface CompanySettingsModel extends RecordModel {
   meios_pagamento_disponiveis?: string[]
   cnaes?: string[]
   tipo_operacao?: CompanyTipoOperacao
+  custo_deslocamento_km?: number
 }
 
 // Helper de cálculo de locação conforme Regra do Item 25:

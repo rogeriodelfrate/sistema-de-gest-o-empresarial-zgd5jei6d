@@ -85,6 +85,11 @@ export interface CombinedTimelineItem {
   avarias_pontos_json?: VehicleAvariaPonto[]
   observacoes_avarias?: string
   fotos_avarias?: string[]
+  conserto_realizado?: boolean
+  conserto_data?: string
+  conserto_descricao?: string
+  conserto_custo?: number
+  conserto_responsavel?: string
   latitude?: number
   longitude?: number
   localizacao_precisao?: number
@@ -509,26 +514,40 @@ export async function checkVehicleInUseByOther(
  * Retorna o último km registrado de um veículo (seja no cadastro, nos trajetos ou nos abastecimentos)
  */
 export async function getLatestVehicleKm(vehicleId: string): Promise<number> {
-  let highestKm = 0
+  let vehicleRecord: VehicleModel | null = null
 
   try {
-    const v = await getVehicleById(vehicleId)
-    if (v.km_atual && v.km_atual > highestKm) {
-      highestKm = v.km_atual
-    }
+    vehicleRecord = await getVehicleById(vehicleId)
   } catch {
     /* ignore */
   }
 
+  const kmBase = vehicleRecord?.km_base_odometro || 0
+  let highestKm = vehicleRecord?.km_atual || 0
+
+  // Se km_base_odometro foi configurado (odômetro zerado), os logs anteriores à zeragem
+  // registraram o km antigo absoluto (> km_base_odometro).
+  // No novo ciclo, o odômetro do veículo começa em 0 e registra apenas o novo odômetro.
+  // Somente logs cujo km é relativo ao novo ciclo ou mais recentes que o reset devem ser considerados.
   try {
     const latestUsage = await pb
       .collection('vehicle_usage_logs')
       .getList<VehicleUsageLogModel>(1, 1, {
         filter: `veiculo = "${vehicleId}"`,
-        sort: '-km',
+        sort: '-created,-data_hora',
       })
-    if (latestUsage.items.length > 0 && latestUsage.items[0].km > highestKm) {
-      highestKm = latestUsage.items[0].km
+    if (latestUsage.items.length > 0) {
+      const uKm = latestUsage.items[0].km
+      // Se não há km_base, uKm concorre com highestKm.
+      // Se há km_base, se o log mais recente tem km <= kmBase, significa que já está no novo ciclo
+      if (kmBase === 0) {
+        if (uKm > highestKm) highestKm = uKm
+      } else {
+        // Se o log mais recente for menor que o km_base (novo ciclo após zeragem)
+        if (uKm < kmBase && uKm > highestKm) {
+          highestKm = uKm
+        }
+      }
     }
   } catch {
     /* ignore */
@@ -539,16 +558,41 @@ export async function getLatestVehicleKm(vehicleId: string): Promise<number> {
       .collection('vehicle_refuelings')
       .getList<VehicleRefuelingModel>(1, 1, {
         filter: `veiculo = "${vehicleId}"`,
-        sort: '-km',
+        sort: '-created,-data_hora',
       })
-    if (latestRefuel.items.length > 0 && latestRefuel.items[0].km > highestKm) {
-      highestKm = latestRefuel.items[0].km
+    if (latestRefuel.items.length > 0) {
+      const rKm = latestRefuel.items[0].km
+      if (kmBase === 0) {
+        if (rKm > highestKm) highestKm = rKm
+      } else {
+        if (rKm < kmBase && rKm > highestKm) {
+          highestKm = rKm
+        }
+      }
     }
   } catch {
     /* ignore */
   }
 
   return highestKm
+}
+
+/**
+ * Retorna o odômetro oficial acumulado total (km_base_odometro + km_atual / km do odômetro)
+ */
+export async function getVehicleOfficialOdometer(vehicleId: string): Promise<{
+  kmOdometroPainel: number
+  kmBaseCorte: number
+  kmOficialTotal: number
+}> {
+  const v = await getVehicleById(vehicleId)
+  const kmBase = v.km_base_odometro || 0
+  const kmPainel = v.km_atual || 0
+  return {
+    kmOdometroPainel: kmPainel,
+    kmBaseCorte: kmBase,
+    kmOficialTotal: kmBase + kmPainel,
+  }
 }
 
 /**
@@ -570,6 +614,7 @@ export async function createVehicleUsageLog(
 
   // Validação: km informado deve ser >= km anterior registrado do veículo
   const latestKm = await getLatestVehicleKm(input.veiculoId)
+  // Se o veículo foi zerado (latestKm === 0), input.km >= 0 é aceito e passa como primeiro apontamento
   if (input.km < latestKm) {
     throw new Error(
       `O Km informado (${input.km} km) não pode ser menor que o último Km registrado do veículo (${latestKm} km).`,
@@ -972,6 +1017,11 @@ export async function listVehicleTimeline(options?: {
       avarias_pontos_json: u.avarias_pontos_json,
       observacoes_avarias: u.observacoes_avarias,
       fotos_avarias: u.fotos_avarias,
+      conserto_realizado: u.conserto_realizado,
+      conserto_data: u.conserto_data,
+      conserto_descricao: u.conserto_descricao,
+      conserto_custo: u.conserto_custo,
+      conserto_responsavel: u.conserto_responsavel,
       latitude: u.latitude,
       longitude: u.longitude,
       localizacao_precisao: u.localizacao_precisao,
@@ -1052,6 +1102,84 @@ export async function updateVehicleUsageLog(
 }
 
 /**
+ * Marca uma avaria como consertada
+ */
+export async function markVehicleDamageRepaired(params: {
+  logId: string
+  data: string
+  descricao: string
+  custo?: number
+  responsavel?: string
+}): Promise<VehicleUsageLogModel> {
+  return pb.collection('vehicle_usage_logs').update<VehicleUsageLogModel>(params.logId, {
+    conserto_realizado: true,
+    conserto_data: params.data ? new Date(params.data).toISOString() : new Date().toISOString(),
+    conserto_descricao: sanitizeText(params.descricao) || '',
+    conserto_custo: params.custo != null ? Number(params.custo) : 0,
+    conserto_responsavel: sanitizeText(params.responsavel) || '',
+  })
+}
+
+/**
+ * Reabre uma avaria desmarcando o status de conserto
+ */
+export async function unmarkVehicleDamageRepaired(logId: string): Promise<VehicleUsageLogModel> {
+  return pb.collection('vehicle_usage_logs').update<VehicleUsageLogModel>(logId, {
+    conserto_realizado: false,
+    conserto_data: null,
+    conserto_descricao: '',
+    conserto_custo: 0,
+    conserto_responsavel: '',
+  })
+}
+
+/**
+ * Zera o odômetro de um veículo preservando o histórico de quilometragem.
+ * Atualiza km_atual = 0 e km_base_odometro = corte (km atual anterior + base anterior).
+ * Registra o evento de manutenção/reset na coleção vehicle_expenses ou observações.
+ */
+export async function resetVehicleOdometer(params: {
+  veiculoId: string
+  motivo: string
+  usuarioNome?: string
+}): Promise<VehicleModel> {
+  const v = await getVehicleById(params.veiculoId)
+  const kmAtualAnterior = v.km_atual || 0
+  const kmBaseAnterior = v.km_base_odometro || 0
+  const novoKmBase = kmBaseAnterior + kmAtualAnterior
+
+  const dataISO = new Date().toISOString()
+  const dataFormatada = new Date().toLocaleDateString('pt-BR')
+  const notaReset = `[${dataFormatada}] Odômetro zerado por ${params.usuarioNome || 'Gestor'}. Km anterior: ${kmAtualAnterior.toLocaleString('pt-BR')} km (Km Base Acumulado: ${novoKmBase.toLocaleString('pt-BR')} km). Motivo: ${params.motivo}`
+
+  const observacoesAtualizadas = v.observacoes ? `${v.observacoes}\n${notaReset}` : notaReset
+
+  const updatedVehicle = await pb.collection('vehicles').update<VehicleModel>(params.veiculoId, {
+    km_atual: 0,
+    km_base_odometro: novoKmBase,
+    observacoes: observacoesAtualizadas,
+  })
+
+  // Registra despesa de auditoria/histórico do reset
+  try {
+    await pb.collection('vehicle_expenses').create({
+      veiculo: params.veiculoId,
+      tipo: 'Manutenção Corretiva',
+      data: dataISO.split('T')[0],
+      valor: 0,
+      km_registro: 0,
+      descricao: `Zerar Odômetro (Corte em ${kmAtualAnterior.toLocaleString('pt-BR')} km) - Motivo: ${params.motivo}`,
+      motorista_responsavel: params.usuarioNome || '',
+      observacoes: notaReset,
+    })
+  } catch (err) {
+    console.warn('Falha informativa ao registrar histórico de zeragem em vehicle_expenses:', err)
+  }
+
+  return updatedVehicle
+}
+
+/**
  * Resolve a URL exibível para fotos salvas nas coleções de frota
  */
 export function resolveFleetFileUrl(
@@ -1079,10 +1207,80 @@ export function resolveFleetFileUrl(
  *   consumo = deltaKm / litros_do_abastecimento_atual
  * - Veículos com menos de 2 abastecimentos válidos ou deltaKm <= 0 não têm histórico suficiente (retorna mediaKmL: null).
  */
+export const DEFAULT_CUSTO_DESLOCAMENTO_KM = 1.2
+
+/**
+ * Obtém o parâmetro configurado de custo de deslocamento por km (R$/km) da frota.
+ * Padrão singleton na company_settings com fallback padrão de R$ 1,20/km.
+ */
+export async function getCustoDeslocamentoKm(): Promise<number> {
+  try {
+    const list = await pb
+      .collection('company_settings')
+      .getList<CompanySettingsModel>(1, 1, { filter: 'singleton_key = "default"' })
+    if (
+      list.items.length > 0 &&
+      typeof list.items[0].custo_deslocamento_km === 'number' &&
+      list.items[0].custo_deslocamento_km > 0
+    ) {
+      return list.items[0].custo_deslocamento_km
+    }
+    // Fallback se não filtrar por singleton_key
+    const anySettings = await pb.collection('company_settings').getList<CompanySettingsModel>(1, 1)
+    if (
+      anySettings.items.length > 0 &&
+      typeof anySettings.items[0].custo_deslocamento_km === 'number' &&
+      anySettings.items[0].custo_deslocamento_km > 0
+    ) {
+      return anySettings.items[0].custo_deslocamento_km
+    }
+  } catch (err) {
+    console.warn('Erro ao carregar custo_deslocamento_km de company_settings:', err)
+  }
+  return DEFAULT_CUSTO_DESLOCAMENTO_KM
+}
+
+/**
+ * Atualiza o parâmetro global de custo de deslocamento por km (R$/km) da frota.
+ */
+export async function updateCustoDeslocamentoKm(novoCusto: number): Promise<number> {
+  const custoNormalizado = Math.max(0.01, Math.round(novoCusto * 100) / 100)
+  try {
+    const list = await pb
+      .collection('company_settings')
+      .getList<CompanySettingsModel>(1, 1, { filter: 'singleton_key = "default"' })
+    if (list.items.length > 0) {
+      await pb.collection('company_settings').update(list.items[0].id, {
+        custo_deslocamento_km: custoNormalizado,
+      })
+    } else {
+      const anySettings = await pb
+        .collection('company_settings')
+        .getList<CompanySettingsModel>(1, 1)
+      if (anySettings.items.length > 0) {
+        await pb.collection('company_settings').update(anySettings.items[0].id, {
+          custo_deslocamento_km: custoNormalizado,
+        })
+      } else {
+        await pb.collection('company_settings').create({
+          singleton_key: 'default',
+          nome: 'RD Engenharia',
+          custo_deslocamento_km: custoNormalizado,
+        })
+      }
+    }
+  } catch (err) {
+    console.error('Erro ao salvar custo_deslocamento_km:', err)
+    throw err
+  }
+  return custoNormalizado
+}
+
 export async function calculateVehiclesConsumption(
   vehicleIds?: string[],
 ): Promise<Map<string, VehicleConsumptionStats>> {
   const statsMap = new Map<string, VehicleConsumptionStats>()
+  const parametroCustoKm = await getCustoDeslocamentoKm()
 
   try {
     const filter =
@@ -1142,12 +1340,9 @@ export async function calculateVehiclesConsumption(
       const custoMedioPorLitro =
         totalLitros > 0 ? Math.round((totalValor / totalLitros) * 100) / 100 : null
 
-      let custoEstimadoPorKm: number | null = null
-      if (mediaKmL && custoMedioPorLitro && mediaKmL > 0) {
-        custoEstimadoPorKm = Math.round((custoMedioPorLitro / mediaKmL) * 100) / 100
-      } else if (totalKmRodados > 0 && totalValor > 0) {
-        custoEstimadoPorKm = Math.round((totalValor / totalKmRodados) * 100) / 100
-      }
+      // O parâmetro único configurado custo_deslocamento_km (default R$ 1,20/km) substitui
+      // o cálculo derivado de abastecimentos para precificação de deslocamento
+      const custoEstimadoPorKm = parametroCustoKm
 
       statsMap.set(vId, {
         veiculoId: vId,
@@ -1210,14 +1405,8 @@ export async function processMileageCostAllocation(params: {
     }
   }
 
-  // 1. Obter custo estimado por km do veículo
-  const statsMap = await calculateVehiclesConsumption([veiculoId])
-  const vStats = statsMap.get(veiculoId)
-
-  // Custo por km: se houver custoEstimadoPorKm calculável;
-  // senão fallback padrão defensável de mercado (R$ 0,75/km)
-  const custoPorKm =
-    vStats?.custoEstimadoPorKm && vStats.custoEstimadoPorKm > 0 ? vStats.custoEstimadoPorKm : 0.75
+  // 1. Obter parâmetro único custo_deslocamento_km configurado na empresa (default R$ 1,20/km)
+  const custoPorKm = await getCustoDeslocamentoKm()
 
   // Se kmSegmento for 0 (ex.: Início de Trajeto, ausência de log anterior ou anomalia), custo é sempre 0
   const valorCusto =

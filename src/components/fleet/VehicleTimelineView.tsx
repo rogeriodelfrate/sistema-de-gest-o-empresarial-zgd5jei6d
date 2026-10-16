@@ -119,6 +119,97 @@ export default function VehicleTimelineView({
     }
   }
 
+  // Subfiltro para avarias pendentes vs consertadas
+  const [avariaStatusFilter, setAvariaStatusFilter] = React.useState<
+    'todas' | 'pendentes' | 'consertadas'
+  >('todas')
+
+  // Estado do diálogo de marcar/editar conserto
+  const [consertoModalOpen, setConsertoModalOpen] = React.useState(false)
+  const [selectedAvariaItem, setSelectedAvariaItem] = React.useState<CombinedTimelineItem | null>(
+    null,
+  )
+  const [consertoForm, setConsertoForm] = React.useState({
+    data: new Date().toISOString().split('T')[0],
+    descricao: '',
+    custo: '',
+    responsavel: '',
+  })
+  const [submittingConserto, setSubmittingConserto] = React.useState(false)
+
+  const handleOpenConsertoModal = (item: CombinedTimelineItem) => {
+    setSelectedAvariaItem(item)
+    setConsertoForm({
+      data: item.conserto_data
+        ? item.conserto_data.split('T')[0]
+        : new Date().toISOString().split('T')[0],
+      descricao: item.conserto_descricao || '',
+      custo:
+        item.conserto_custo != null && item.conserto_custo > 0 ? String(item.conserto_custo) : '',
+      responsavel: item.conserto_responsavel || (currentUserId ? '' : ''),
+    })
+    setConsertoModalOpen(true)
+  }
+
+  const handleSaveConserto = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedAvariaItem) return
+    if (!consertoForm.descricao.trim()) {
+      toast({
+        title: 'Descrição obrigatória',
+        description: 'Informe os detalhes do conserto realizado (oficina, peças, reparo).',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setSubmittingConserto(true)
+    try {
+      const { markVehicleDamageRepaired } = await import('@/services/vehicleFleetService')
+      await markVehicleDamageRepaired({
+        logId: selectedAvariaItem.id,
+        data: consertoForm.data,
+        descricao: consertoForm.descricao,
+        custo: consertoForm.custo ? parseFloat(consertoForm.custo) : 0,
+        responsavel: consertoForm.responsavel,
+      })
+      toast({
+        title: 'Conserto registrado!',
+        description: 'A avaria foi marcada como consertada com sucesso.',
+      })
+      setConsertoModalOpen(false)
+      setSelectedAvariaItem(null)
+      onRefresh()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao salvar conserto',
+        description: err?.message || 'Falha ao registrar conserto da avaria.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSubmittingConserto(false)
+    }
+  }
+
+  const handleUnmarkConserto = async (item: CombinedTimelineItem) => {
+    if (!confirm('Deseja reabrir esta avaria e desmarcar o conserto?')) return
+    try {
+      const { unmarkVehicleDamageRepaired } = await import('@/services/vehicleFleetService')
+      await unmarkVehicleDamageRepaired(item.id)
+      toast({
+        title: 'Avaria reaberta',
+        description: 'O conserto foi desmarcado e a avaria voltou para pendente.',
+      })
+      onRefresh()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao desmarcar conserto',
+        description: err?.message || 'Falha ao desmarcar conserto.',
+        variant: 'destructive',
+      })
+    }
+  }
+
   // Filtragem
   const filteredTimeline = timeline.filter((item) => {
     if (selectedVehicleId && selectedVehicleId !== 'todos') {
@@ -131,6 +222,8 @@ export default function VehicleTimelineView({
       if (item.source !== 'usage') return false
     } else if (filterType === 'avarias') {
       if (item.source !== 'usage' || !item.houve_avaria) return false
+      if (avariaStatusFilter === 'pendentes' && item.conserto_realizado === true) return false
+      if (avariaStatusFilter === 'consertadas' && item.conserto_realizado !== true) return false
     } else if (filterType === 'abastecimentos') {
       if (item.source !== 'refueling') return false
     } else if (filterType === 'divergencias') {
@@ -142,6 +235,12 @@ export default function VehicleTimelineView({
   // Contadores para badges dos filtros
   const totalTrajetos = timeline.filter((i) => i.source === 'usage').length
   const totalAvarias = timeline.filter((i) => i.source === 'usage' && i.houve_avaria).length
+  const totalAvariasPendentes = timeline.filter(
+    (i) => i.source === 'usage' && i.houve_avaria && i.conserto_realizado !== true,
+  ).length
+  const totalAvariasConsertadas = timeline.filter(
+    (i) => i.source === 'usage' && i.houve_avaria && i.conserto_realizado === true,
+  ).length
   const totalAbastecimentos = timeline.filter((i) => i.source === 'refueling').length
   const totalDivergencias = timeline.filter((i) => i.divergencia_detectada).length
 
@@ -236,7 +335,7 @@ export default function VehicleTimelineView({
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              <AlertTriangle className="h-3 w-3" /> Avarias com Fotos ({totalAvarias})
+              <AlertTriangle className="h-3 w-3" /> Avarias ({totalAvarias})
             </button>
             <button
               type="button"
@@ -263,6 +362,46 @@ export default function VehicleTimelineView({
               </button>
             )}
           </div>
+
+          {/* Subfiltro de Avarias: Pendentes vs Consertadas */}
+          {filterType === 'avarias' && (
+            <div className="pt-2 border-t border-slate-100 flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-semibold text-slate-500">Status da avaria:</span>
+              <button
+                type="button"
+                onClick={() => setAvariaStatusFilter('todas')}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium transition-all ${
+                  avariaStatusFilter === 'todas'
+                    ? 'bg-slate-800 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                Todas ({totalAvarias})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvariaStatusFilter('pendentes')}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium transition-all flex items-center gap-1 ${
+                  avariaStatusFilter === 'pendentes'
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100'
+                }`}
+              >
+                <AlertTriangle className="h-3 w-3" /> Avarias Pendentes ({totalAvariasPendentes})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvariaStatusFilter('consertadas')}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium transition-all flex items-center gap-1 ${
+                  avariaStatusFilter === 'consertadas'
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100'
+                }`}
+              >
+                <CheckCircle2 className="h-3 w-3" /> Avarias Consertadas ({totalAvariasConsertadas})
+              </button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -659,27 +798,108 @@ export default function VehicleTimelineView({
                               <div className="flex items-center gap-1.5 text-xs font-bold text-rose-800">
                                 <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
                                 <span>Avaria Relatada no Trajeto</span>
+                                {item.conserto_realizado ? (
+                                  <Badge className="bg-emerald-600 text-white border-0 text-[10px] flex items-center gap-1">
+                                    <CheckCircle2 className="h-3 w-3" /> Conserto Concluído
+                                  </Badge>
+                                ) : (
+                                  <Badge className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px]">
+                                    Pendente de Reparo
+                                  </Badge>
+                                )}
                               </div>
-                              {item.tipo_avaria ? (
-                                <Badge
-                                  variant="outline"
-                                  className={`text-[10px] font-bold ${
-                                    isExterna
-                                      ? 'bg-amber-100 text-amber-900 border-amber-300'
-                                      : 'bg-indigo-100 text-indigo-900 border-indigo-300'
-                                  }`}
-                                >
-                                  {isExterna ? '🚗 Avaria Externa' : '💺 Avaria Interna'}
-                                </Badge>
-                              ) : (
-                                <Badge
-                                  variant="outline"
-                                  className="text-[10px] bg-slate-100 text-slate-700 border-slate-300"
-                                >
-                                  Registro Geral
-                                </Badge>
-                              )}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {item.tipo_avaria ? (
+                                  <Badge
+                                    variant="outline"
+                                    className={`text-[10px] font-bold ${
+                                      isExterna
+                                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                        : 'bg-indigo-100 text-indigo-900 border-indigo-300'
+                                    }`}
+                                  >
+                                    {isExterna ? '🚗 Avaria Externa' : '💺 Avaria Interna'}
+                                  </Badge>
+                                ) : (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] bg-slate-100 text-slate-700 border-slate-300"
+                                  >
+                                    Registro Geral
+                                  </Badge>
+                                )}
+                                {canManage &&
+                                  (item.conserto_realizado ? (
+                                    <div className="flex items-center gap-1">
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => handleOpenConsertoModal(item)}
+                                        className="h-6 px-2 text-[10px] border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                                      >
+                                        Editar Conserto
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => handleUnmarkConserto(item)}
+                                        className="h-6 px-1.5 text-[10px] text-slate-500 hover:text-rose-600"
+                                        title="Reabrir avaria"
+                                      >
+                                        Reabrir
+                                      </Button>
+                                    </div>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleOpenConsertoModal(item)}
+                                      className="h-6 px-2 text-[10px] bg-white border-emerald-600 text-emerald-700 hover:bg-emerald-50 font-bold"
+                                    >
+                                      <CheckCircle2 className="h-3 w-3 mr-1" /> Marcar Conserto
+                                      Realizado
+                                    </Button>
+                                  ))}
+                              </div>
                             </div>
+
+                            {/* Informações do Conserto Realizado */}
+                            {item.conserto_realizado && (
+                              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 text-xs space-y-1">
+                                <div className="flex items-center justify-between flex-wrap gap-1">
+                                  <span className="font-bold text-emerald-900 flex items-center gap-1">
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                                    Dados do Conserto Realizado:
+                                  </span>
+                                  {item.conserto_data && (
+                                    <span className="text-[11px] text-emerald-800 font-mono">
+                                      Data: {formatDate(item.conserto_data)}
+                                    </span>
+                                  )}
+                                </div>
+                                {item.conserto_descricao && (
+                                  <p className="text-slate-800 text-[11px] bg-white/80 p-1.5 rounded border border-emerald-100 leading-snug">
+                                    <strong>Descrição:</strong> {item.conserto_descricao}
+                                  </p>
+                                )}
+                                <div className="flex items-center gap-4 text-[11px] text-emerald-950 flex-wrap pt-0.5">
+                                  {item.conserto_custo != null && item.conserto_custo > 0 && (
+                                    <span>
+                                      <strong>Custo:</strong> {formatCurrency(item.conserto_custo)}
+                                    </span>
+                                  )}
+                                  {item.conserto_responsavel && (
+                                    <span>
+                                      <strong>Responsável / Oficina:</strong>{' '}
+                                      {item.conserto_responsavel}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            )}
 
                             {/* Se for externa e tiver pontos: exibe diagrama em miniatura com os marcadores */}
                             {isExterna && pontosList.length > 0 && (
@@ -772,6 +992,108 @@ export default function VehicleTimelineView({
           })}
         </div>
       )}
+
+      {/* Diálogo de Marcar / Editar Conserto de Avaria */}
+      <Dialog open={consertoModalOpen} onOpenChange={setConsertoModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              Registrar Conserto de Avaria
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveConserto} className="space-y-3 pt-2">
+            {selectedAvariaItem && (
+              <div className="bg-slate-50 p-2.5 rounded border border-slate-200 text-xs space-y-1">
+                <div className="font-semibold text-slate-800">
+                  Veículo:{' '}
+                  <span className="font-mono text-blue-900 font-bold">
+                    {selectedAvariaItem.veiculoPlaca}
+                  </span>{' '}
+                  — {selectedAvariaItem.veiculoModelo}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Data do registro: {formatDateTime(selectedAvariaItem.data_hora)}
+                </div>
+                {selectedAvariaItem.observacoes_avarias && (
+                  <div className="text-[11px] text-slate-700 italic border-l-2 border-slate-300 pl-2 mt-1">
+                    "{selectedAvariaItem.observacoes_avarias}"
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Data do Conserto *</Label>
+                <Input
+                  type="date"
+                  value={consertoForm.data}
+                  onChange={(e) => setConsertoForm({ ...consertoForm, data: e.target.value })}
+                  required
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Custo do Reparo (R$)</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="0,00"
+                  value={consertoForm.custo}
+                  onChange={(e) => setConsertoForm({ ...consertoForm, custo: e.target.value })}
+                  className="h-9 text-xs font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">
+                Descrição do Conserto / Oficina / Peças *
+              </Label>
+              <textarea
+                value={consertoForm.descricao}
+                onChange={(e) => setConsertoForm({ ...consertoForm, descricao: e.target.value })}
+                placeholder="Ex.: Troca da lanterna traseira direita e funilaria na Oficina AutoMax."
+                required
+                rows={3}
+                className="w-full text-xs p-2 rounded-md border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Oficina / Responsável</Label>
+              <Input
+                type="text"
+                placeholder="Ex.: Oficina AutoMax / Mecânico Carlos"
+                value={consertoForm.responsavel}
+                onChange={(e) => setConsertoForm({ ...consertoForm, responsavel: e.target.value })}
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setConsertoModalOpen(false)}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={submittingConserto}
+                className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
+              >
+                {submittingConserto ? 'Salvando...' : 'Confirmar Conserto'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Visualizador de Foto Expandida em Modal */}
       <Dialog open={photoViewerOpen} onOpenChange={setPhotoViewerOpen}>

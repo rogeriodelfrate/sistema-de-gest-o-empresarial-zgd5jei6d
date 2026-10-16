@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-15T20:05:39.851Z",
+  "generatedAt": "2026-10-16T10:00:41.967Z",
   "collections": [
     {
       "name": "users",
@@ -2692,6 +2692,12 @@
           "required": false,
           "system": false,
           "selectValues": ["Ambos", "Produtos", "Serviços"]
+        },
+        {
+          "name": "custo_deslocamento_km",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_company_singleton ON company_settings (singleton_key)"]
@@ -3219,6 +3225,12 @@
           "required": false,
           "system": false,
           "collectionRef": "employees"
+        },
+        {
+          "name": "km_base_odometro",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -7057,6 +7069,36 @@
         {
           "name": "divergencia_respondida_em",
           "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conserto_realizado",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conserto_data",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conserto_descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conserto_custo",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conserto_responsavel",
+          "type": "text",
           "required": false,
           "system": false
         }

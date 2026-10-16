@@ -49,6 +49,9 @@ import {
   listVehicleTimeline,
   getUserActiveVehicleSession,
   calculateVehiclesConsumption,
+  getCustoDeslocamentoKm,
+  updateCustoDeslocamentoKm,
+  resetVehicleOdometer,
   VehicleConsumptionStats,
   ActiveVehicleSession,
   CombinedTimelineItem,
@@ -144,6 +147,18 @@ export default function FleetModule() {
   // Modal de Abastecimento
   const [refuelDialogOpen, setRefuelDialogOpen] = useState(false)
 
+  // Parâmetro de custo de deslocamento por km (R$/km)
+  const [custoDeslocamentoKm, setCustoDeslocamentoKmState] = useState<number>(1.2)
+  const [editingCustoKm, setEditingCustoKm] = useState<string>('1,20')
+  const [savingCustoKm, setSavingCustoKm] = useState(false)
+  const [showConfigCusto, setShowConfigCusto] = useState(false)
+
+  // Dialog de Zerar Odômetro do Veículo
+  const [resetOdometerDialogOpen, setResetOdometerDialogOpen] = useState(false)
+  const [vehicleToReset, setVehicleToReset] = useState<VehicleModel | null>(null)
+  const [resetMotivo, setResetMotivo] = useState('')
+  const [submittingResetOdometer, setSubmittingResetOdometer] = useState(false)
+
   // Dialogs de Cadastro de Veículo e Despesas (gestão)
   const [vehicleDialogOpen, setVehicleDialogOpen] = useState(false)
   const [editingVehicle, setEditingVehicle] = useState<VehicleModel | null>(null)
@@ -191,7 +206,7 @@ export default function FleetModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [vRes, eRes, tRes, sRes, statsRes, empRes, locsRes] = await Promise.all([
+      const [vRes, eRes, tRes, sRes, statsRes, empRes, locsRes, custoKmVal] = await Promise.all([
         listVehicles(),
         pb.collection('vehicle_expenses').getFullList<VehicleExpenseModel>({
           sort: '-data',
@@ -208,6 +223,7 @@ export default function FleetModule() {
           })
           .catch(() => []),
         fetchAllKnownLocations().catch(() => []),
+        getCustoDeslocamentoKm().catch(() => 1.2),
       ])
 
       setVehicles(vRes)
@@ -216,6 +232,8 @@ export default function FleetModule() {
       setActiveSession(sRes)
       setConsumptionStats(statsRes)
       setKnownLocations(locsRes)
+      setCustoDeslocamentoKmState(custoKmVal)
+      setEditingCustoKm(custoKmVal.toFixed(2).replace('.', ','))
       // Ordenação alfabética pt-BR (acentos/pontuação corretos) para o seletor de funcionários
       setEmployees(sortByNome(empRes, (e) => e.nome))
 
@@ -277,6 +295,83 @@ export default function FleetModule() {
       )
     }
     setRefuelDialogOpen(true)
+  }
+
+  const handleSaveCustoKmConfig = async () => {
+    const parsed = parseFloat(editingCustoKm.replace(',', '.'))
+    if (isNaN(parsed) || parsed <= 0) {
+      toast({
+        title: 'Valor inválido',
+        description: 'Informe um valor numérico válido maior que zero (ex.: 1,20).',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setSavingCustoKm(true)
+    try {
+      const updated = await updateCustoDeslocamentoKm(parsed)
+      setCustoDeslocamentoKmState(updated)
+      setEditingCustoKm(updated.toFixed(2).replace('.', ','))
+      setShowConfigCusto(false)
+      toast({
+        title: 'Parâmetro salvo!',
+        description: `Custo de deslocamento atualizado para ${formatCurrency(updated)}/km.`,
+      })
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao salvar',
+        description: err?.message || 'Falha ao atualizar parâmetro de custo.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingCustoKm(false)
+    }
+  }
+
+  const handleOpenResetOdometerDialog = (v: VehicleModel) => {
+    setVehicleToReset(v)
+    setResetMotivo('')
+    setResetOdometerDialogOpen(true)
+  }
+
+  const handleConfirmResetOdometer = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!vehicleToReset) return
+    if (!resetMotivo.trim()) {
+      toast({
+        title: 'Motivo obrigatório',
+        description:
+          'Informe o motivo da zeragem do odômetro (ex.: troca de painel, reinício de ciclo).',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setSubmittingResetOdometer(true)
+    try {
+      await resetVehicleOdometer({
+        veiculoId: vehicleToReset.id,
+        motivo: resetMotivo,
+        usuarioNome: user?.name || user?.email || 'Gestor',
+      })
+      toast({
+        title: 'Odômetro zerado com sucesso!',
+        description: `O odômetro de ${vehicleToReset.placa} agora é 0 km. O histórico foi preservado na base.`,
+      })
+      setResetOdometerDialogOpen(false)
+      setVehicleToReset(null)
+      loadData()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao zerar odômetro',
+        description: err?.message || 'Falha ao executar a zeragem do veículo.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSubmittingResetOdometer(false)
+    }
   }
 
   const handleOpenVehicleDialog = (v?: VehicleModel) => {
@@ -404,6 +499,76 @@ export default function FleetModule() {
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-16">
+      {/* Painel Retrátil de Configurações de Custos de Frota (mesmo padrão do painel de custos do formulário de obras) */}
+      {canManage && showConfigCusto && (
+        <Card className="border-teal-200 bg-teal-50/70 shadow-xs animate-in fade-in duration-200">
+          <CardContent className="p-4 space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-teal-200/80">
+              <span className="font-bold text-teal-900 text-xs flex items-center gap-1.5">
+                <Fuel className="h-4 w-4 text-teal-700" />
+                Parâmetro Global de Custo de Deslocamento da Frota
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setEditingCustoKm('1,20')}
+                className="h-6 text-[10px] text-teal-800 hover:text-teal-950 gap-1"
+              >
+                <RotateCcw className="h-3 w-3" /> Restaurar Padrão (R$ 1,20/km)
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-teal-950">
+                  Custo por Quilômetro Rodado (R$ / km)
+                </Label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-teal-800">R$</span>
+                  <Input
+                    type="text"
+                    value={editingCustoKm}
+                    onChange={(e) => setEditingCustoKm(e.target.value)}
+                    placeholder="1,20"
+                    className="h-8 text-xs font-mono font-bold bg-white"
+                  />
+                  <span className="text-[11px] text-slate-500 whitespace-nowrap">/ km</span>
+                </div>
+                <span className="text-[10px] text-teal-800 leading-tight block">
+                  Substitui cálculo derivado de abastecimentos. Custo = km_rodado × custo_por_km.
+                </span>
+              </div>
+
+              <div className="text-xs text-slate-600 bg-white/70 p-2.5 rounded border border-teal-200">
+                <span className="font-semibold text-slate-700 block">Impacto automático:</span>
+                Diário de bordo, alocação de custos em projetos (OS) e despesas operacionais da
+                frota.
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  onClick={handleSaveCustoKmConfig}
+                  disabled={savingCustoKm}
+                  className="h-8 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold w-full"
+                >
+                  {savingCustoKm ? 'Salvando...' : 'Salvar Parâmetro'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowConfigCusto(false)}
+                  className="h-8 text-xs border-slate-300"
+                >
+                  Fechar
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -429,6 +594,18 @@ export default function FleetModule() {
 
           {canManage && (
             <>
+              <Button
+                size="sm"
+                variant={showConfigCusto ? 'default' : 'outline'}
+                onClick={() => setShowConfigCusto(!showConfigCusto)}
+                className={`text-xs h-9 border-slate-300 ${
+                  showConfigCusto ? 'bg-teal-700 hover:bg-teal-800 text-white' : 'hover:bg-slate-50'
+                }`}
+                title="Configurar Custo de Deslocamento R$/km"
+              >
+                <Fuel className="mr-1.5 h-3.5 w-3.5 text-teal-700 fill-teal-100" /> Custo R$/Km (
+                {formatCurrency(custoDeslocamentoKm)}/km)
+              </Button>
               <Button
                 size="sm"
                 variant="outline"
@@ -1015,7 +1192,14 @@ export default function FleetModule() {
                         </td>
 
                         <td className="px-4 py-3 text-right font-mono font-medium text-slate-800">
-                          {v.km_atual ? `${v.km_atual.toLocaleString('pt-BR')} km` : '0 km'}
+                          <div>
+                            {v.km_atual ? `${v.km_atual.toLocaleString('pt-BR')} km` : '0 km'}
+                          </div>
+                          {Boolean(v.km_base_odometro && v.km_base_odometro > 0) && (
+                            <div className="text-[10px] text-slate-400 font-normal">
+                              Base: {v.km_base_odometro.toLocaleString('pt-BR')} km
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-center text-slate-600">
                           {v.combustivel_padrao}
@@ -1143,6 +1327,17 @@ export default function FleetModule() {
                             </Button>
                             {canManage && (
                               <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleOpenResetOdometerDialog(v)}
+                                className="text-[11px] h-7 px-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-medium"
+                                title="Zerar odômetro preservando histórico acumulado"
+                              >
+                                <RotateCcw className="h-3 w-3 mr-1 text-slate-500" /> Zerar Km
+                              </Button>
+                            )}
+                            {canManage && (
+                              <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleOpenVehicleDialog(v)}
@@ -1242,6 +1437,76 @@ export default function FleetModule() {
           activeSession={activeSession}
         />
       )}
+
+      {/* DIALOG DE ZERAR ODÔMETRO (GUARD canManage) */}
+      <Dialog open={resetOdometerDialogOpen} onOpenChange={setResetOdometerDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+              <RotateCcw className="h-5 w-5 text-amber-600" />
+              Zerar Odômetro do Veículo
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleConfirmResetOdometer} className="space-y-3 pt-2">
+            {vehicleToReset && (
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs space-y-1.5">
+                <div className="font-bold text-amber-950">
+                  {vehicleToReset.marca_modelo} — Placa:{' '}
+                  <span className="font-mono">{vehicleToReset.placa}</span>
+                </div>
+                <div className="text-amber-900">
+                  Odômetro atual:{' '}
+                  <strong>{(vehicleToReset.km_atual || 0).toLocaleString('pt-BR')} km</strong>
+                </div>
+                {Boolean(
+                  vehicleToReset.km_base_odometro && vehicleToReset.km_base_odometro > 0,
+                ) && (
+                  <div className="text-[11px] text-amber-800">
+                    Corte base anterior acumulado:{' '}
+                    {vehicleToReset.km_base_odometro.toLocaleString('pt-BR')} km
+                  </div>
+                )}
+                <p className="text-[11px] text-amber-800 leading-tight pt-1">
+                  Ao confirmar, o odômetro exibido será reiniciado em <strong>0 km</strong>. O valor
+                  atual será transferido para a base acumulada de corte, preservando todo o
+                  histórico de uso e auditoria. O próximo apontamento deste veículo será considerado
+                  primeiro apontamento e não gerará custo contra 0.
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Motivo da Zeragem *</Label>
+              <textarea
+                value={resetMotivo}
+                onChange={(e) => setResetMotivo(e.target.value)}
+                placeholder="Ex.: Troca de painel / odômetro, manutenção estrutural, reinício de ciclo operacional."
+                required
+                rows={3}
+                className="w-full text-xs p-2 rounded-md border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </div>
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setResetOdometerDialogOpen(false)}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={submittingResetOdometer}
+                className="bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold"
+              >
+                {submittingResetOdometer ? 'Zerando...' : 'Confirmar Zeragem'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* DIALOG DE ABASTECIMENTO COM RECIBO */}
       {user?.id && (
