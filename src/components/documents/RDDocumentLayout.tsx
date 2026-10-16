@@ -1124,7 +1124,7 @@ export default function RDDocumentLayout({
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+          <div className="grid grid-cols-1 gap-3.5 text-xs">
             {/* CARD 1: MEIOS DE PAGAMENTO (SELEÇÃO MÚLTIPLA) */}
             <div className="rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2">
               <div className="flex items-center justify-between">
@@ -1154,33 +1154,6 @@ export default function RDDocumentLayout({
                   <p className="text-slate-600 text-xs font-medium">
                     Boleto Bancário ou Transferência Eletrônica.
                   </p>
-                )}
-              </div>
-            </div>
-
-            {/* CARD 2: DADOS BANCÁRIOS & PIX EM DESTAQUE */}
-            <div className="rounded-lg border border-slate-200 bg-gradient-to-br from-white to-blue-50/30 p-3.5 shadow-2xs space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-blue-950 text-xs uppercase tracking-tight flex items-center gap-1.5">
-                  <Building className="h-3.5 w-3.5 text-blue-900" />
-                  Dados Bancários Oficiais RD
-                </span>
-                <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-950 border border-amber-300 px-1.5 py-0.5 rounded text-[10px] font-bold">
-                  <QrCode className="h-3 w-3 text-amber-600" /> PIX
-                </span>
-              </div>
-
-              <div className="space-y-1 pt-0.5">
-                <p className="text-slate-700 font-mono text-[11px] leading-tight">
-                  {dadosBancarios}
-                </p>
-                {chavePix && (
-                  <div className="mt-2 pt-2 border-t border-slate-200/80 flex items-center justify-between text-[11px]">
-                    <span className="text-slate-600 font-medium">Chave PIX (CNPJ):</span>
-                    <strong className="font-mono text-blue-950 bg-white border border-slate-200 px-2 py-0.5 rounded font-black">
-                      {chavePix}
-                    </strong>
-                  </div>
                 )}
               </div>
             </div>

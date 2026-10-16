@@ -46,7 +46,9 @@ export default function FinancialWallets() {
   const canManage =
     isAdmin ||
     isGestor ||
-    hasPermission('financeiro', 'manage') ||
+    hasPermission('financeiro', 'editar') ||
+    hasPermission('financeiro', 'incluir') ||
+    hasPermission('financeiro', 'update') ||
     hasPermission('financeiro', 'create')
 
   const [wallets, setWallets] = useState<FinancialWalletModel[]>([])

@@ -406,6 +406,48 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           `Prestação de serviços ref. fatura ${invoice.getString('numero')}`
       }
 
+      // Rodapé com dados bancários e PIX para depósito na NFS-e
+      try {
+        const bancoNome = (cs ? cs.getString('banco_nome') || cs.getString('banco') : '').trim()
+        const bancoAg = (cs ? cs.getString('banco_agencia') || cs.getString('agencia') : '').trim()
+        const bancoCc = (cs ? cs.getString('banco_conta') || cs.getString('conta') : '').trim()
+        const chavePix = (
+          cs ? cs.getString('banco_chave_pix') || cs.getString('chave_pix') : ''
+        ).trim()
+        const favorecido =
+          (cs
+            ? cs.getString('banco_favorecido') ||
+              cs.getString('nome') ||
+              cs.getString('razao_social')
+            : ''
+          ).trim() || 'RD ENGENHARIA E SEGURANCA LTDA'
+        const dadosBancariosLegado = (cs ? cs.getString('dados_bancarios') : '').trim()
+
+        const bankLines = []
+        if (bancoNome || bancoAg || bancoCc) {
+          const partsConta = []
+          if (bancoNome) partsConta.push('Banco: ' + bancoNome)
+          if (bancoAg) partsConta.push('Agência: ' + bancoAg)
+          if (bancoCc) partsConta.push('Conta: ' + bancoCc)
+          bankLines.push(partsConta.join(' | '))
+        } else if (dadosBancariosLegado) {
+          bankLines.push(dadosBancariosLegado)
+        }
+
+        if (chavePix) {
+          bankLines.push(`Chave PIX: ${chavePix} (Favorecido: ${favorecido})`)
+        }
+
+        if (bankLines.length > 0) {
+          discriminacao += '\n\n--- DADOS PARA DEPÓSITO / PIX ---\n' + bankLines.join('\n')
+        }
+      } catch (errBank) {
+        console.warn(
+          '[route_provider_emit] Falha não bloqueante ao anexar dados bancários na NFS-e:',
+          errBank,
+        )
+      }
+
       const tomadorEnvio = getTomadorPayloadFor('servico')
 
       const endpoint = '/v2/nfse?ref=' + encodeURIComponent(refNota)
