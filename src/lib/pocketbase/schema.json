@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-16T20:55:25.935Z",
+  "generatedAt": "2026-10-16T22:40:31.284Z",
   "collections": [
     {
       "name": "users",
@@ -1220,6 +1220,18 @@
           "required": false,
           "system": false,
           "collectionRef": "client_addresses"
+        },
+        {
+          "name": "frete",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parcelas_json",
+          "type": "json",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -2076,6 +2088,24 @@
           "required": false,
           "system": false,
           "collectionRef": "client_addresses"
+        },
+        {
+          "name": "carteira",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "carteira_produto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "carteira_servico",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -2314,6 +2344,12 @@
         {
           "name": "historico_status",
           "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "carteira",
+          "type": "text",
           "required": false,
           "system": false
         }
@@ -2696,6 +2732,36 @@
         {
           "name": "custo_deslocamento_km",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_agencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_conta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_chave_pix",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_favorecido",
+          "type": "text",
           "required": false,
           "system": false
         }
@@ -9074,6 +9140,19 @@
         "CREATE INDEX idx_rh_assign_func ON rh_document_assignments (funcionario)",
         "CREATE INDEX idx_rh_assign_status ON rh_document_assignments (status)"
       ]
+    },
+    {
+      "name": "financial_wallets",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [],
+      "indexes": []
     }
   ]
 }

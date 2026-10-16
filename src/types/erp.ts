@@ -261,6 +261,7 @@ export type VehicleDivergenciaMotivoCodigo =
   | 'USO PARTICULAR'
   | 'REMOÇÃO POR GUINCHO'
   | 'ERRO DE APONTAMENTO'
+  | 'FALHA DO APLICATIVO'
   | 'OUTRO - INDICAR:'
 
 export interface VehicleUsageLogModel extends RecordModel {
@@ -294,6 +295,7 @@ export interface VehicleUsageLogModel extends RecordModel {
   justificativa_chegada?:
     | 'MUDANÇA DE TRAJETO'
     | 'INDICAÇÃO INICIAL ERRADA'
+    | 'FALHA DO APLICATIVO'
     | 'Outro: especificar'
     | string
   justificativa_texto?: string

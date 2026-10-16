@@ -1600,6 +1600,14 @@ export default function VehicleUsageLogDialog({
                         setGeoResult(res)
                         if (veiculoId) evaluateLocationAndRodizio(veiculoId, tipoRegistro, res)
                       })
+                      .catch((err) => {
+                        toast({
+                          title: 'Falha na captura do GPS',
+                          description:
+                            'Não foi possível obter coordenadas via satélite/mapa. Você ainda pode registrar selecionando justificativa de FALHA DO APLICATIVO.',
+                          variant: 'destructive',
+                        })
+                      })
                       .finally(() => setIsCapturingGps(false))
                   }}
                   className="text-[11px] text-blue-700 hover:text-blue-900 underline font-medium"
@@ -1619,12 +1627,25 @@ export default function VehicleUsageLogDialog({
                   showAccuracy={true}
                 />
               </div>
+
+              {geoResult?.withoutGeo && (
+                <div className="p-2 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-[11px] space-y-1">
+                  <p className="font-semibold flex items-center gap-1 text-amber-800">
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    Sinal de GPS/Mapa Indisponível no Momento
+                  </p>
+                  <p className="text-[10px] text-amber-700 leading-snug">
+                    O registro não será travado. Caso seja exigida justificativa de divergência ou
+                    parada, selecione <strong>"FALHA DO APLICATIVO"</strong>.
+                  </p>
+                </div>
+              )}
+
               <p className="text-[10px] text-slate-500">
                 O cruzamento é automático e identifica clientes, unidades/obras, fornecedores e sede
                 num raio de 500m. Não impede o registro.
               </p>
             </div>
-
             {/* ITEM 1: AVISO DE RODÍZIO PELO DESTINO DO APONTAMENTO */}
             {(avaliandoDestinoRodizio || destinoRodizioResult || destinoGeocodeFalhou) && (
               <div
@@ -2183,6 +2204,9 @@ export default function VehicleUsageLogDialog({
                   <SelectItem value="ERRO DE APONTAMENTO" className="text-xs font-medium">
                     ERRO DE APONTAMENTO
                   </SelectItem>
+                  <SelectItem value="FALHA DO APLICATIVO" className="text-xs font-medium">
+                    FALHA DO APLICATIVO
+                  </SelectItem>
                   <SelectItem value="OUTRO - INDICAR:" className="text-xs font-medium">
                     OUTRO - INDICAR:
                   </SelectItem>
@@ -2382,6 +2406,9 @@ export default function VehicleUsageLogDialog({
                   </SelectItem>
                   <SelectItem value="INDICAÇÃO INICIAL ERRADA" className="text-xs font-medium">
                     INDICAÇÃO INICIAL ERRADA
+                  </SelectItem>
+                  <SelectItem value="FALHA DO APLICATIVO" className="text-xs font-medium">
+                    FALHA DO APLICATIVO
                   </SelectItem>
                   <SelectItem value="Outro: especificar" className="text-xs font-medium">
                     Outro: especificar
