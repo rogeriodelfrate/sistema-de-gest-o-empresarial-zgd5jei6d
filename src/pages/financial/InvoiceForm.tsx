@@ -9,6 +9,7 @@ import {
   InvoiceModel,
   InvoiceStatus,
   SplitBlockStatus,
+  FinancialWalletModel,
   getNextSequence,
 } from '@/types/erp'
 import { formatCurrency, formatPercent } from '@/lib/formatters'
@@ -86,6 +87,10 @@ export default function InvoiceForm() {
 
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
+  const [wallets, setWallets] = useState<FinancialWalletModel[]>([])
+  const [carteira, setCarteira] = useState<string>('')
+  const [carteiraProduto, setCarteiraProduto] = useState<string>('')
+  const [carteiraServico, setCarteiraServico] = useState<string>('')
   const [loading, setLoading] = useState(false)
 
   // Origem da Fatura: 'avulsa' | 'proposta' | 'os'
@@ -143,15 +148,23 @@ export default function InvoiceForm() {
   useEffect(() => {
     const init = async () => {
       try {
-        const [custRes, prodRes] = await Promise.all([
+        const [custRes, prodRes, wallRes] = await Promise.all([
           pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
           pb.collection('products').getFullList<ProductModel>({
             sort: 'nome',
             filter: 'nao_faturavel != true', // Exclui itens marcados como uso interno / não faturáveis
           }),
+          pb
+            .collection('financial_wallets')
+            .getFullList<FinancialWalletModel>({
+              sort: 'nome',
+              filter: 'ativo = true',
+            })
+            .catch(() => []),
         ])
         setCustomers(sortByNome(custRes, (c) => c.nome_razao))
         setProducts(sortByNome(prodRes, (p) => p.nome))
+        setWallets(wallRes)
 
         // Carregar opções de propostas e OSs para vincular
         try {
@@ -218,6 +231,9 @@ export default function InvoiceForm() {
           setDataPagamentoServico(
             rec.data_pagamento_servico ? rec.data_pagamento_servico.slice(0, 10) : '',
           )
+          setCarteira(rec.carteira || '')
+          setCarteiraProduto(rec.carteira_produto || '')
+          setCarteiraServico(rec.carteira_servico || '')
           if (rec.link_proposta) {
             setOrigemTipo('proposta')
             setSelectedPropostaId(rec.link_proposta)
@@ -344,6 +360,27 @@ export default function InvoiceForm() {
             aliquota_ipi: matchedProd?.aliquota_ipi || 0,
           }
         })
+      }
+
+      // Se a proposta tiver valor de frete definido, incluir item de frete (transporte/produto)
+      if ((prop.frete || 0) > 0) {
+        importedItems.push({
+          produtoId: '',
+          nome: `Frete e Despacho de Materiais — Proposta ${prop.numero}`,
+          quantidade: 1,
+          preco: prop.frete || 0,
+          custo: 0,
+          subtotal: prop.frete || 0,
+          ncm: '',
+          cfop: '5.353',
+          codigo_emissao: '',
+          codigo_municipal: '',
+          cnae: '',
+          lc116: '',
+          aliquota_icms: 0,
+          aliquota_ipi: 0,
+        })
+        hasProd = true
       }
 
       // Se não havia quote_items ou se o orçamento não tinha itens cadastrados, cria item sintético com o valor da proposta
@@ -790,6 +827,9 @@ export default function InvoiceForm() {
           isMista && statusServico === 'Pago'
             ? sanitizeDate(dataPagamentoServico) || new Date().toISOString().slice(0, 10)
             : null,
+        carteira: sanitizeRelation(carteira),
+        carteira_produto: isMista ? sanitizeRelation(carteiraProduto) : null,
+        carteira_servico: isMista ? sanitizeRelation(carteiraServico) : null,
       }
 
       let invoiceId = id
@@ -852,6 +892,7 @@ export default function InvoiceForm() {
               custo_total: 0,
               margem: 100,
               provedor: 'manual',
+              carteira: sanitizeRelation(carteiraProduto || carteira),
               link_proposta:
                 origemTipo === 'proposta' && selectedPropostaId ? selectedPropostaId : null,
               link_os: origemTipo === 'os' && selectedOsId ? selectedOsId : null,
@@ -888,6 +929,7 @@ export default function InvoiceForm() {
               custo_total: 0,
               margem: 100,
               provedor: 'manual',
+              carteira: sanitizeRelation(carteiraServico || carteira),
               link_proposta:
                 origemTipo === 'proposta' && selectedPropostaId ? selectedPropostaId : null,
               link_os: origemTipo === 'os' && selectedOsId ? selectedOsId : null,
@@ -933,6 +975,9 @@ export default function InvoiceForm() {
               await pb.collection('invoices').update(child.id, {
                 data_vencimento: sanitizeDate(childVenc),
                 status: childStatus,
+                carteira: sanitizeRelation(
+                  isChildProd ? carteiraProduto || carteira : carteiraServico || carteira,
+                ),
               })
             }
           }
@@ -1308,6 +1353,35 @@ export default function InvoiceForm() {
                         </Select>
                       </div>
                     </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-slate-600">
+                        Carteira / Conta (Materiais)
+                      </Label>
+                      <Select
+                        value={carteiraProduto || 'none'}
+                        onValueChange={(val: string) =>
+                          setCarteiraProduto(val === 'none' ? '' : val)
+                        }
+                      >
+                        <SelectTrigger className="h-8 text-xs bg-amber-50/30">
+                          <SelectValue placeholder="Selecione a carteira..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">
+                            Padrão da Fatura{' '}
+                            {carteira
+                              ? `(${wallets.find((w) => w.id === carteira)?.nome || 'Selecionada'})`
+                              : ''}
+                          </SelectItem>
+                          {wallets.map((w) => (
+                            <SelectItem key={w.id} value={w.id}>
+                              {w.nome} ({w.tipo})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
                     {statusProduto === 'Pago' && (
                       <div className="pt-1">
                         <Label className="text-[10px] text-emerald-700">
@@ -1368,6 +1442,35 @@ export default function InvoiceForm() {
                         </Select>
                       </div>
                     </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-slate-600">
+                        Carteira / Conta (Serviços)
+                      </Label>
+                      <Select
+                        value={carteiraServico || 'none'}
+                        onValueChange={(val: string) =>
+                          setCarteiraServico(val === 'none' ? '' : val)
+                        }
+                      >
+                        <SelectTrigger className="h-8 text-xs bg-blue-50/30">
+                          <SelectValue placeholder="Selecione a carteira..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">
+                            Padrão da Fatura{' '}
+                            {carteira
+                              ? `(${wallets.find((w) => w.id === carteira)?.nome || 'Selecionada'})`
+                              : ''}
+                          </SelectItem>
+                          {wallets.map((w) => (
+                            <SelectItem key={w.id} value={w.id}>
+                              {w.nome} ({w.tipo})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
                     {statusServico === 'Pago' && (
                       <div className="pt-1">
                         <Label className="text-[10px] text-emerald-700">
@@ -1385,6 +1488,29 @@ export default function InvoiceForm() {
                 </div>
               </div>
             )}
+
+            {/* Seletor de Carteira para Fatura Única / Geral */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Carteira Financeira / Conta
+              </Label>
+              <Select
+                value={carteira || 'none'}
+                onValueChange={(val: string) => setCarteira(val === 'none' ? '' : val)}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue placeholder="Selecione a carteira de recebimento..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Nenhuma carteira vinculada</SelectItem>
+                  {wallets.map((w) => (
+                    <SelectItem key={w.id} value={w.id}>
+                      {w.nome} ({w.tipo})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
             <div className="md:col-span-2 space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">

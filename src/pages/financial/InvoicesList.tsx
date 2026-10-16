@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { InvoiceModel, FiscalSettingsModel } from '@/types/erp'
+import { InvoiceModel, FiscalSettingsModel, FinancialWalletModel } from '@/types/erp'
 import { formatCurrency, formatDate, formatPercent } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -54,6 +54,20 @@ export default function InvoicesList() {
   const [emittingId, setEmittingId] = useState<string | null>(null)
   const [consultingId, setConsultingId] = useState<string | null>(null)
   const [warningModalOpen, setWarningModalOpen] = useState(false)
+  const [wallets, setWallets] = useState<FinancialWalletModel[]>([])
+
+  // Modal de Baixa com Carteira (para fatura única ou desdobrada individual)
+  const [payWalletModalOpen, setPayWalletModalOpen] = useState(false)
+  const [invoiceToPay, setInvoiceToPay] = useState<InvoiceModel | null>(null)
+  const [selectedPayWalletId, setSelectedPayWalletId] = useState<string>('')
+  const [savingPayment, setSavingPayment] = useState(false)
+
+  // Modal de Baixa com Carteira para Bloco Bipartido (Produto ou Serviço)
+  const [payBlockModalOpen, setPayBlockModalOpen] = useState(false)
+  const [invoiceForBlockPay, setInvoiceForBlockPay] = useState<InvoiceModel | null>(null)
+  const [blockPayTipo, setBlockPayTipo] = useState<'produto' | 'servico'>('produto')
+  const [selectedBlockWalletId, setSelectedBlockWalletId] = useState<string>('')
+  const [savingBlockPayment, setSavingBlockPayment] = useState(false)
 
   // Consulta fiscal no Provedor / Focus
   const [consultModalOpen, setConsultModalOpen] = useState(false)
@@ -124,17 +138,25 @@ export default function InvoicesList() {
   const loadData = async () => {
     setLoading(true)
     try {
-      const [invRes, fsRes] = await Promise.all([
+      const [invRes, fsRes, wallRes] = await Promise.all([
         pb.collection('invoices').getFullList<InvoiceModel>({
           sort: '-created',
-          expand: 'cliente',
+          expand: 'cliente,carteira,carteira_produto,carteira_servico',
         }),
         pb.collection('fiscal_settings').getFullList<FiscalSettingsModel>({
           filter: 'singleton_key = "only"',
         }),
+        pb
+          .collection('financial_wallets')
+          .getFullList<FinancialWalletModel>({
+            sort: 'nome',
+            filter: 'ativo = true',
+          })
+          .catch(() => []),
       ])
       setInvoices(invRes)
       if (fsRes.length > 0) setFiscalSettings(fsRes[0])
+      setWallets(wallRes)
 
       // Consulta status em tempo real de cada metade das notas bipartidas
       const splitInvs = invRes.filter(
@@ -544,11 +566,22 @@ export default function InvoicesList() {
     }
   }
 
+  // Abertura do modal de baixa para bloco bipartido
+  const handleOpenBlockPaymentModal = (inv: InvoiceModel, bloco: 'produto' | 'servico') => {
+    setInvoiceForBlockPay(inv)
+    setBlockPayTipo(bloco)
+    const initialWallet =
+      (bloco === 'produto' ? inv.carteira_produto : inv.carteira_servico) || inv.carteira || ''
+    setSelectedBlockWalletId(initialWallet)
+    setPayBlockModalOpen(true)
+  }
+
   // Baixa / Estorno por bloco independente para faturas bipartidas
   const handleToggleBlockPayment = async (
     inv: InvoiceModel,
     bloco: 'produto' | 'servico',
     action: 'baixar' | 'estornar',
+    walletIdOverride?: string,
   ) => {
     try {
       const isProd = bloco === 'produto'
@@ -581,10 +614,14 @@ export default function InvoicesList() {
               : `Estorno de baixa ${labelBloco} — ${formatCurrency(currentBlockInfo.valor)}`,
         })
 
-        await pb.collection('invoices').update(targetChild.id, {
+        const childUpdatePayload: any = {
           status: newChildStatus,
           historico_status: childHist,
-        })
+        }
+        if (action === 'baixar' && walletIdOverride !== undefined) {
+          childUpdatePayload.carteira = walletIdOverride || null
+        }
+        await pb.collection('invoices').update(targetChild.id, childUpdatePayload)
       }
 
       // Agora calcular o novo status agregado da mãe
@@ -623,9 +660,15 @@ export default function InvoicesList() {
       if (isProd) {
         maeUpdatePayload.status_produto = action === 'baixar' ? 'Pago' : 'Pendente'
         maeUpdatePayload.data_pagamento_produto = action === 'baixar' ? todayStr : null
+        if (action === 'baixar' && walletIdOverride !== undefined) {
+          maeUpdatePayload.carteira_produto = walletIdOverride || null
+        }
       } else {
         maeUpdatePayload.status_servico = action === 'baixar' ? 'Pago' : 'Pendente'
         maeUpdatePayload.data_pagamento_servico = action === 'baixar' ? todayStr : null
+        if (action === 'baixar' && walletIdOverride !== undefined) {
+          maeUpdatePayload.carteira_servico = walletIdOverride || null
+        }
       }
 
       // Se a outra metade nunca foi explicitamente gravada na mãe, preserva status coerente
@@ -654,8 +697,33 @@ export default function InvoicesList() {
     }
   }
 
-  const handleMarkPaid = async (inv: InvoiceModel) => {
+  const handleConfirmBlockPayment = async () => {
+    if (!invoiceForBlockPay) return
+    setSavingBlockPayment(true)
     try {
+      await handleToggleBlockPayment(
+        invoiceForBlockPay,
+        blockPayTipo,
+        'baixar',
+        selectedBlockWalletId,
+      )
+      setPayBlockModalOpen(false)
+    } finally {
+      setSavingBlockPayment(false)
+    }
+  }
+
+  const handleOpenPayModal = (inv: InvoiceModel) => {
+    setInvoiceToPay(inv)
+    setSelectedPayWalletId(inv.carteira || '')
+    setPayWalletModalOpen(true)
+  }
+
+  const handleConfirmInvoicePayment = async () => {
+    if (!invoiceToPay) return
+    setSavingPayment(true)
+    try {
+      const inv = invoiceToPay
       const prevStatus = inv.status || 'Rascunho'
       const existingHistory = Array.isArray(inv.historico_status) ? [...inv.historico_status] : []
       existingHistory.unshift({
@@ -664,11 +732,12 @@ export default function InvoicesList() {
         usuario_nome: user?.name || user?.email || 'Usuário',
         status_anterior: prevStatus,
         novo_status: 'Paga',
-        motivo: 'Baixa total efetuada / Pagamento integral confirmado',
+        motivo: 'Baixa total efetuada com vinculação de carteira',
       })
 
       const payload: any = {
         status: 'Paga',
+        carteira: selectedPayWalletId || null,
         historico_status: existingHistory,
       }
 
@@ -679,6 +748,8 @@ export default function InvoicesList() {
         payload.status_servico = 'Pago'
         payload.data_pagamento_produto = todayStr
         payload.data_pagamento_servico = todayStr
+        if (!inv.carteira_produto) payload.carteira_produto = selectedPayWalletId || null
+        if (!inv.carteira_servico) payload.carteira_servico = selectedPayWalletId || null
 
         // Atualizar eventuais filhos
         const children = invoices.filter((c) => c.fatura_pai === inv.id)
@@ -686,6 +757,7 @@ export default function InvoicesList() {
           try {
             await pb.collection('invoices').update(child.id, {
               status: 'Paga',
+              carteira: selectedPayWalletId || null,
             })
           } catch {
             /* intentionally ignored */
@@ -694,10 +766,13 @@ export default function InvoicesList() {
       }
 
       await pb.collection('invoices').update(inv.id, payload)
-      toast({ title: 'Fatura marcada como Paga!' })
+      toast({ title: 'Fatura marcada como Paga com sucesso!' })
+      setPayWalletModalOpen(false)
       loadData()
     } catch (err: any) {
-      toast({ title: 'Erro', description: err?.message, variant: 'destructive' })
+      toast({ title: 'Erro ao baixar fatura', description: err?.message, variant: 'destructive' })
+    } finally {
+      setSavingPayment(false)
     }
   }
 
@@ -977,6 +1052,7 @@ export default function InvoicesList() {
                   <th className="px-4 py-3">Emissão / Vencimento</th>
                   <th className="px-4 py-3 text-right">Valor</th>
                   <th className="px-4 py-3 text-center">Margem</th>
+                  <th className="px-4 py-3 text-center">Carteira</th>
                   <th className="px-4 py-3 text-center">Provedor / NF</th>
                   <th className="px-4 py-3 text-center">Status</th>
                   <th className="px-4 py-3 text-right">Ações</th>
@@ -1063,6 +1139,36 @@ export default function InvoicesList() {
                       <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
                         {formatPercent(inv.margem || 0)}
                       </span>
+                    </td>
+                    <td className="px-4 py-3.5 text-center">
+                      {isBipartidaMae(inv) ? (
+                        <div className="flex flex-col gap-0.5 text-[10px]">
+                          <span className="text-amber-800" title="Carteira Materiais">
+                            Mat:{' '}
+                            {inv.expand?.carteira_produto?.nome ||
+                              inv.expand?.carteira?.nome ||
+                              wallets.find(
+                                (w) => w.id === inv.carteira_produto || w.id === inv.carteira,
+                              )?.nome ||
+                              '-'}
+                          </span>
+                          <span className="text-blue-800" title="Carteira Serviços">
+                            Serv:{' '}
+                            {inv.expand?.carteira_servico?.nome ||
+                              inv.expand?.carteira?.nome ||
+                              wallets.find(
+                                (w) => w.id === inv.carteira_servico || w.id === inv.carteira,
+                              )?.nome ||
+                              '-'}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-700 font-medium">
+                          {inv.expand?.carteira?.nome ||
+                            wallets.find((w) => w.id === inv.carteira)?.nome ||
+                            '-'}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3.5 text-center">
                       {inv.numero_provedor ? (
@@ -1569,9 +1675,7 @@ export default function InvoicesList() {
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    onClick={() =>
-                                      handleToggleBlockPayment(inv, 'produto', 'baixar')
-                                    }
+                                    onClick={() => handleOpenBlockPaymentModal(inv, 'produto')}
                                     disabled={!hasPermission('financeiro', 'alterar_status')}
                                     title="Confirmar recebimento do bloco de Materiais (NF-e)"
                                     className="h-6 text-[10px] px-1.5 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 font-semibold"
@@ -1602,9 +1706,7 @@ export default function InvoicesList() {
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    onClick={() =>
-                                      handleToggleBlockPayment(inv, 'servico', 'baixar')
-                                    }
+                                    onClick={() => handleOpenBlockPaymentModal(inv, 'servico')}
                                     disabled={!hasPermission('financeiro', 'alterar_status')}
                                     title="Confirmar recebimento do bloco de Serviços (NFS-e)"
                                     className="h-6 text-[10px] px-1.5 border-blue-300 text-blue-900 bg-blue-50 hover:bg-blue-100 font-semibold"
@@ -1621,9 +1723,9 @@ export default function InvoicesList() {
                                 hasPermission('financeiro', 'alterar_status') && (
                                   <button
                                     type="button"
-                                    onClick={() => handleMarkPaid(inv)}
+                                    onClick={() => handleOpenPayModal(inv)}
                                     className="text-[10px] text-slate-500 hover:text-emerald-700 underline pr-1"
-                                    title="Quitar ambos os blocos simultaneamente"
+                                    title="Quitar ambos os blocos simultaneamente com seleção de carteira"
                                   >
                                     Quitar Ambos de uma vez
                                   </button>
@@ -1640,8 +1742,8 @@ export default function InvoicesList() {
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                onClick={() => handleMarkPaid(inv)}
-                                title="Marcar como Paga"
+                                onClick={() => handleOpenPayModal(inv)}
+                                title="Marcar como Paga com seleção de carteira"
                                 className="h-7 text-xs text-emerald-700 hover:bg-emerald-50"
                               >
                                 <CheckCircle className="h-3.5 w-3.5 mr-1" /> Paga
@@ -2314,6 +2416,142 @@ export default function InvoicesList() {
         invoice={selectedInvoiceForNotes}
         onInvoiceUpdated={loadData}
       />
+
+      {/* Modal de Baixa com Seleção de Carteira (Fatura Única ou Desdobrada) */}
+      <Dialog open={payWalletModalOpen} onOpenChange={setPayWalletModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <CheckCircle className="h-5 w-5 text-emerald-600" />
+              Baixar Fatura {invoiceToPay?.numero}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Selecione a carteira financeira / conta bancária onde o recebimento foi creditado.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            <div className="p-2.5 bg-slate-50 rounded border border-slate-200 space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Cliente:</span>
+                <span className="font-semibold text-slate-800">
+                  {invoiceToPay?.expand?.cliente?.nome_razao || '-'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Valor Total:</span>
+                <span className="font-bold text-slate-900 font-mono">
+                  {formatCurrency(invoiceToPay?.valor)}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">Carteira de Destino</label>
+              <select
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
+                value={selectedPayWalletId}
+                onChange={(e) => setSelectedPayWalletId(e.target.value)}
+              >
+                <option value="">Nenhuma / Sem carteira definida</option>
+                {wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.nome} ({w.tipo})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setPayWalletModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              disabled={savingPayment}
+              onClick={handleConfirmInvoicePayment}
+            >
+              {savingPayment ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+              Confirmar Recebimento
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Baixa com Seleção de Carteira para Bloco Bipartido */}
+      <Dialog open={payBlockModalOpen} onOpenChange={setPayBlockModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <CheckCircle className="h-5 w-5 text-emerald-600" />
+              Baixar {blockPayTipo === 'produto' ? 'NF-e Materiais' : 'NFS-e Serviços'} —{' '}
+              {invoiceForBlockPay?.numero}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Confirme a liquidação desta metade da fatura e indique a carteira financeira
+              específica.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            <div className="p-2.5 bg-slate-50 rounded border border-slate-200 space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Cliente:</span>
+                <span className="font-semibold text-slate-800">
+                  {invoiceForBlockPay?.expand?.cliente?.nome_razao || '-'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Valor do Bloco:</span>
+                <span className="font-bold text-slate-900 font-mono">
+                  {formatCurrency(
+                    blockPayTipo === 'produto'
+                      ? invoiceForBlockPay?.valor_produtos || 0
+                      : invoiceForBlockPay?.valor_servicos || 0,
+                  )}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">
+                Carteira de Destino ({blockPayTipo === 'produto' ? 'Materiais' : 'Serviços'})
+              </label>
+              <select
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
+                value={selectedBlockWalletId}
+                onChange={(e) => setSelectedBlockWalletId(e.target.value)}
+              >
+                <option value="">
+                  {invoiceForBlockPay?.carteira
+                    ? `Padrão da fatura (${wallets.find((w) => w.id === invoiceForBlockPay?.carteira)?.nome || 'Selecionada'})`
+                    : 'Nenhuma / Sem carteira definida'}
+                </option>
+                {wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.nome} ({w.tipo})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setPayBlockModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              disabled={savingBlockPayment}
+              onClick={handleConfirmBlockPayment}
+            >
+              {savingBlockPayment ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+              Confirmar Baixa do Bloco
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>

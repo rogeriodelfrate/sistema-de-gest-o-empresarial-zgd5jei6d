@@ -671,6 +671,8 @@ export async function createProposalVariation(
       customFormData?.desconto_materiais_tipo ??
       originalProposal.desconto_materiais_tipo ??
       'percentual',
+    frete: customFormData?.frete ?? originalProposal.frete ?? 0,
+    parcelas_json: customFormData?.parcelas_json ?? originalProposal.parcelas_json ?? [],
     public_token:
       typeof crypto !== 'undefined' && crypto.randomUUID
         ? crypto.randomUUID().replace(/-/g, '')

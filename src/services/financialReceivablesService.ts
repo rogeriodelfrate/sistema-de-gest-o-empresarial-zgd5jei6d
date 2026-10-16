@@ -301,6 +301,12 @@ export async function generateReceivablesForProposal(
     if (!orcProdutosTotal) orcProdutosTotal = options.custoMateriais
   }
 
+  // Se houver frete cadastrado na proposta, soma na parte de produtos/transporte
+  if ((proposal.frete || 0) > 0) {
+    hasProdutos = true
+    orcProdutosTotal += proposal.frete || 0
+  }
+
   // Determinar tipo padrão: se tiver apenas produtos -> 'produto', caso contrário 'servico' (se for misto, tipo='servico' com nota_divisao='mae' para desdobramento na emissão fiscal)
   const isMisto = hasProdutos && hasServicos
   const defaultTipo: 'servico' | 'produto' = hasProdutos && !hasServicos ? 'produto' : 'servico'

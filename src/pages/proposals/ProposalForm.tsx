@@ -81,6 +81,9 @@ import {
   Wrench,
   Tag,
   Receipt,
+  Truck,
+  CalendarDays,
+  Calculator,
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
@@ -209,6 +212,8 @@ export default function ProposalForm() {
     desconto_servicos_tipo: 'percentual' as 'percentual' | 'valor',
     desconto_materiais_valor: 0,
     desconto_materiais_tipo: 'percentual' as 'percentual' | 'valor',
+    frete: 0,
+    parcelas_json: [] as Array<{ numero: number; vencimento: string; valor: number }>,
     // Se veio de um orçamento legado
     orcamento_origem: '',
   })
@@ -372,6 +377,8 @@ export default function ProposalForm() {
               desconto_materiais_tipo: (rec.desconto_materiais_tipo || 'percentual') as
                 | 'percentual'
                 | 'valor',
+              frete: Number(rec.frete) || 0,
+              parcelas_json: Array.isArray(rec.parcelas_json) ? rec.parcelas_json : [],
               orcamento_origem: rec.orcamento_origem || '',
             }
             setFormData(initialForm)
@@ -421,6 +428,10 @@ export default function ProposalForm() {
               desconto_materiais_tipo: ((q as any).desconto_materiais_tipo || 'percentual') as
                 | 'percentual'
                 | 'valor',
+              frete: Number((q as any).frete) || 0,
+              parcelas_json: Array.isArray((q as any).parcelas_json)
+                ? (q as any).parcelas_json
+                : [],
             }
             setFormData(fallbackForm)
             const loadedEnvs = await loadQuoteItems(q.id)
@@ -722,16 +733,22 @@ export default function ProposalForm() {
       desconto_materiais_tipo: formData.desconto_materiais_tipo || 'percentual',
     })
 
+    const freteVal = Number(formData.frete) || 0
+    const subtotal = calc.totalGeral
+    const totalComFrete = subtotal + freteVal
+
     return {
       totalProdutos: calc.subtotalMateriais,
       totalServicos: calc.subtotalServicos,
+      subtotalGeral: subtotal,
+      frete: freteVal,
       descontoServicosCalculado: calc.descontoServicosCalculado,
       descontoMateriaisCalculado: calc.descontoMateriaisCalculado,
       liquidoServicos: calc.liquidoServicos,
       liquidoMateriais: calc.liquidoMateriais,
       totalDescontos: Math.round((calc.totalDescontos + descontosItens) * 100) / 100,
       totalDescontosBloco: calc.totalDescontos,
-      totalGeral: calc.totalGeral,
+      totalGeral: totalComFrete,
     }
   }, [
     environments,
@@ -739,6 +756,7 @@ export default function ProposalForm() {
     formData.desconto_servicos_tipo,
     formData.desconto_materiais_valor,
     formData.desconto_materiais_tipo,
+    formData.frete,
   ])
 
   // Flatten items for preview layout
@@ -1219,6 +1237,8 @@ export default function ProposalForm() {
           desconto_servicos_tipo: formData.desconto_servicos_tipo || 'percentual',
           desconto_materiais_valor: formData.desconto_materiais_valor || 0,
           desconto_materiais_tipo: formData.desconto_materiais_tipo || 'percentual',
+          frete: Number(formData.frete) || 0,
+          parcelas_json: formData.parcelas_json || [],
           public_token: currentOrNewToken,
         }
 
@@ -2483,6 +2503,207 @@ export default function ProposalForm() {
                     )}
                   </div>
                 </div>
+
+                {/* Sub-bloco: Parcelas Editáveis (persistidas em parcelas_json) */}
+                <div className="mt-4 pt-4 border-t border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <CalendarDays className="h-4 w-4 text-slate-700" />
+                        Cronograma / Tabela de Parcelas (Opcional)
+                      </Label>
+                      <p className="text-[11px] text-slate-500">
+                        Informe as parcelas com número, vencimento e valor. Aparecerão na proposta e
+                        no PDF.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          // Gerar 2 ou 3 parcelas automaticamente com base no total
+                          const total = summary.totalGeral
+                          const qtd = 3
+                          const valorBase = Math.round((total / qtd) * 100) / 100
+                          const hoje = new Date()
+                          const geradas = Array.from({ length: qtd }, (_, i) => {
+                            const d = new Date(hoje)
+                            d.setDate(d.getDate() + (i + 1) * 30)
+                            const val =
+                              i === qtd - 1
+                                ? Math.round((total - valorBase * (qtd - 1)) * 100) / 100
+                                : valorBase
+                            return {
+                              numero: i + 1,
+                              vencimento: d.toISOString().slice(0, 10),
+                              valor: Math.max(0, val),
+                            }
+                          })
+                          setFormData((prev) => ({ ...prev, parcelas_json: geradas }))
+                        }}
+                        className="h-7 text-xs border-slate-300"
+                        title="Gerar 3 parcelas iguais automaticamente com vencimentos a cada 30 dias"
+                      >
+                        <Calculator className="h-3.5 w-3.5 mr-1 text-slate-600" />
+                        Sugerir 3x
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const nextNum = (formData.parcelas_json?.length || 0) + 1
+                          const lastDate = formData.parcelas_json?.length
+                            ? new Date(
+                                formData.parcelas_json[formData.parcelas_json.length - 1]
+                                  .vencimento || new Date(),
+                              )
+                            : new Date()
+                          lastDate.setDate(lastDate.getDate() + 30)
+                          setFormData((prev) => ({
+                            ...prev,
+                            parcelas_json: [
+                              ...(prev.parcelas_json || []),
+                              {
+                                numero: nextNum,
+                                vencimento: lastDate.toISOString().slice(0, 10),
+                                valor: 0,
+                              },
+                            ],
+                          }))
+                        }}
+                        className="h-7 text-xs bg-slate-50 border-slate-300 font-semibold"
+                      >
+                        <Plus className="h-3.5 w-3.5 mr-1" />
+                        Adicionar Parcela
+                      </Button>
+                    </div>
+                  </div>
+
+                  {formData.parcelas_json && formData.parcelas_json.length > 0 ? (
+                    <div className="space-y-2">
+                      <div className="overflow-x-auto border border-slate-200 rounded-md bg-white">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-left">
+                              <th className="py-2 px-3 w-16 text-center">Nº</th>
+                              <th className="py-2 px-3">Vencimento</th>
+                              <th className="py-2 px-3 text-right">Valor (R$)</th>
+                              <th className="py-2 px-3 w-12 text-center">Ação</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {formData.parcelas_json.map((p, idx) => (
+                              <tr key={idx} className="hover:bg-slate-50/50">
+                                <td className="py-1.5 px-3 text-center font-bold text-slate-700">
+                                  {p.numero || idx + 1}ª
+                                </td>
+                                <td className="py-1.5 px-3">
+                                  <Input
+                                    type="date"
+                                    value={p.vencimento ? p.vencimento.slice(0, 10) : ''}
+                                    onChange={(e) => {
+                                      const val = e.target.value
+                                      setFormData((prev) => {
+                                        const list = [...(prev.parcelas_json || [])]
+                                        list[idx] = { ...list[idx], vencimento: val }
+                                        return { ...prev, parcelas_json: list }
+                                      })
+                                    }}
+                                    className="h-7 text-xs max-w-[150px]"
+                                  />
+                                </td>
+                                <td className="py-1.5 px-3 text-right">
+                                  <Input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    value={p.valor || ''}
+                                    onChange={(e) => {
+                                      const val = parseFloat(e.target.value) || 0
+                                      setFormData((prev) => {
+                                        const list = [...(prev.parcelas_json || [])]
+                                        list[idx] = { ...list[idx], valor: val }
+                                        return { ...prev, parcelas_json: list }
+                                      })
+                                    }}
+                                    className="h-7 text-xs text-right max-w-[140px] ml-auto font-mono"
+                                  />
+                                </td>
+                                <td className="py-1.5 px-3 text-center">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => {
+                                      setFormData((prev) => {
+                                        const list = (prev.parcelas_json || [])
+                                          .filter((_, i) => i !== idx)
+                                          .map((item, i) => ({ ...item, numero: i + 1 }))
+                                        return { ...prev, parcelas_json: list }
+                                      })
+                                    }}
+                                    className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Somatório das parcelas e aviso não bloqueante de divergência */}
+                      {(() => {
+                        const somaParcelas =
+                          Math.round(
+                            (formData.parcelas_json || []).reduce(
+                              (acc, cur) => acc + (Number(cur.valor) || 0),
+                              0,
+                            ) * 100,
+                          ) / 100
+                        const totalGeral = Math.round(summary.totalGeral * 100) / 100
+                        const diferenca =
+                          Math.round(Math.abs(somaParcelas - totalGeral) * 100) / 100
+                        const diverge = diferenca > 0.05
+
+                        return (
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-xs">
+                            <div className="flex items-center gap-2">
+                              <span className="text-slate-500">Soma das Parcelas:</span>
+                              <span className="font-bold font-mono text-slate-800">
+                                {formatCurrency(somaParcelas)}
+                              </span>
+                              <span className="text-slate-400">/ Total:</span>
+                              <span className="font-bold font-mono text-slate-900">
+                                {formatCurrency(totalGeral)}
+                              </span>
+                            </div>
+
+                            {diverge && (
+                              <div className="flex items-center gap-1 text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded text-[11px]">
+                                <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                <span>
+                                  Atenção: A soma das parcelas diverge do Total em{' '}
+                                  {formatCurrency(diferenca)} (aviso informativo, gravação
+                                  permitida).
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })()}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-slate-400 italic bg-slate-50 p-2.5 rounded border border-dashed border-slate-200">
+                      Nenhuma parcela individual configurada. A condição seguirá a forma selecionada
+                      acima.
+                    </div>
+                  )}
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -2569,8 +2790,61 @@ export default function ProposalForm() {
                 </div>
               )}
 
-              <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
-                <span className="text-sm font-bold text-slate-900">Total:</span>
+              {/* Rótulo Subtotal (produtos + serviços) */}
+              <div className="flex items-center justify-between text-slate-700 pt-2 border-t border-slate-200 font-medium">
+                <span>Subtotal:</span>
+                <span className="font-bold font-mono text-slate-900">
+                  {formatCurrency(summary.subtotalGeral)}
+                </span>
+              </div>
+
+              {/* Campo Frete (BRL, default 0, linha oculta se zero no documento) */}
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between text-slate-700">
+                  <span className="flex items-center gap-1 font-medium">
+                    <Truck className="h-3.5 w-3.5 text-slate-600" />
+                    Frete / Transporte:
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <span className="text-xs text-slate-400">R$</span>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={formData.frete || ''}
+                      placeholder="0,00"
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          frete: Math.max(0, parseFloat(e.target.value) || 0),
+                        }))
+                      }
+                      className="h-7 w-24 text-right font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                {summary.frete > 0 && (
+                  <div className="flex items-center justify-between text-slate-600 text-[11px] pl-2 border-l-2 border-amber-300">
+                    <span>Frete Adicionado:</span>
+                    <span className="font-mono font-semibold text-amber-800">
+                      + {formatCurrency(summary.frete)}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Total destacado substituindo antigo Investimento Total */}
+              <div className="pt-3 border-t-2 border-slate-900 flex items-center justify-between bg-slate-50 p-2.5 rounded-md">
+                <div className="flex flex-col">
+                  <span className="text-sm font-black text-slate-900 uppercase tracking-wide">
+                    Total
+                  </span>
+                  {summary.frete > 0 && (
+                    <span className="text-[10px] text-slate-500">
+                      Inclui frete ({formatCurrency(summary.frete)})
+                    </span>
+                  )}
+                </div>
                 <span className="text-xl font-black text-slate-900 font-mono">
                   {formatCurrency(summary.totalGeral)}
                 </span>
