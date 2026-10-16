@@ -19,7 +19,13 @@ import { Badge } from '@/components/ui/badge'
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
-import { TimeClockEntryModel, TimeClockType, TimeAdjustmentModel } from '@/types/erp'
+import {
+  TimeClockEntryModel,
+  TimeClockType,
+  TimeAdjustmentModel,
+  ServiceOrderModel,
+  OSPausaRegistro,
+} from '@/types/erp'
 import {
   captureCurrentCoordinates,
   GeoLocationResult,
@@ -438,6 +444,88 @@ export function MobilePunchView() {
         geo: geo,
         origem: 'app',
       })
+
+      // Automação Ponto -> OS: sincronizar pausa/retomada se houver OS em execução do técnico
+      if (selectedType === 'intervalo_saida' || selectedType === 'intervalo_retorno') {
+        try {
+          const agoraPonto = new Date(newEntry.timestamp_servidor)
+          const dataFormatada = agoraPonto.toLocaleDateString('pt-BR')
+          const horaFormatada = agoraPonto.toLocaleTimeString('pt-BR', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+          const timePontoStr = `${dataFormatada} ${horaFormatada}`
+
+          // Buscar OS em execução do técnico (status = 'Em Andamento', mais recente primeiro)
+          // Técnico pode ser referenciado pelo id de user diretamente ou via empregado
+          const activeOsList = await pb
+            .collection('service_orders')
+            .getList<ServiceOrderModel>(1, 5, {
+              filter: `status = "Em Andamento" && responsavel = "${user.id}"`,
+              sort: '-created',
+            })
+
+          const targetOs = activeOsList.items[0]
+          if (targetOs) {
+            const currentPausas: OSPausaRegistro[] = Array.isArray(targetOs.pausas_json)
+              ? [...targetOs.pausas_json]
+              : []
+
+            if (selectedType === 'intervalo_saida') {
+              // Se já não tiver uma pausa aberta, adiciona a pausa de refeição/intervalo
+              const temPausaAberta = currentPausas.some((p) => !p.fim)
+              if (!temPausaAberta) {
+                const novaPausa: OSPausaRegistro = {
+                  id: String(Date.now()),
+                  motivo: 'Refeição',
+                  inicio: timePontoStr,
+                  descricao_interrupcao: 'Pausa automática via registro de ponto (Saída Intervalo)',
+                }
+                const updatedPausas = [...currentPausas, novaPausa]
+                await pb.collection('service_orders').update(targetOs.id, {
+                  pausas_json: updatedPausas,
+                })
+                // Registrar apontamento no histórico da OS
+                await pb
+                  .collection('service_order_notes')
+                  .create({
+                    os: targetOs.id,
+                    texto: `[Automação Ponto] Pausa de intervalo iniciada às ${horaFormatada} pelo técnico.`,
+                    criado_por: user.id,
+                  })
+                  .catch(() => null)
+              }
+            } else if (selectedType === 'intervalo_retorno') {
+              // Finaliza a pausa aberta mais recente
+              const openPausaIdx = currentPausas.reduceRight((foundIdx, p, idx) => {
+                return foundIdx === -1 && !p.fim ? idx : foundIdx
+              }, -1)
+
+              if (openPausaIdx !== -1) {
+                currentPausas[openPausaIdx] = {
+                  ...currentPausas[openPausaIdx],
+                  fim: timePontoStr,
+                }
+                await pb.collection('service_orders').update(targetOs.id, {
+                  pausas_json: currentPausas,
+                })
+                // Registrar apontamento no histórico da OS
+                await pb
+                  .collection('service_order_notes')
+                  .create({
+                    os: targetOs.id,
+                    texto: `[Automação Ponto] Retorno de intervalo registrado às ${horaFormatada}. OS retomada.`,
+                    criado_por: user.id,
+                  })
+                  .catch(() => null)
+              }
+            }
+          }
+        } catch (osSyncErr) {
+          // Se o técnico não tiver OS em execução ou der erro de busca, ignorar silenciosamente
+          console.warn('Sincronização de pausa da OS ignorada:', osSyncErr)
+        }
+      }
 
       // Sucesso
       const nowStr = formatDateTime(newEntry.timestamp_servidor)

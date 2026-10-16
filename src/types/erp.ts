@@ -1403,6 +1403,8 @@ export interface ProposalModel extends RecordModel {
   desconto_servicos_tipo?: 'percentual' | 'valor'
   desconto_materiais_valor?: number
   desconto_materiais_tipo?: 'percentual' | 'valor'
+  frete?: number
+  parcelas_json?: Array<{ numero: number; vencimento: string; valor: number }>
   expand?: {
     cliente?: CustomerModel
     endereco_execucao?: ClientAddressModel
@@ -1638,11 +1640,17 @@ export interface InvoiceModel extends RecordModel {
   data_vencimento_servico?: string
   data_pagamento_produto?: string
   data_pagamento_servico?: string
+  carteira?: string
+  carteira_produto?: string
+  carteira_servico?: string
   expand?: {
     cliente?: CustomerModel
     endereco_execucao?: ClientAddressModel
     link_proposta?: ProposalModel
     fatura_pai?: InvoiceModel
+    carteira?: FinancialWalletModel
+    carteira_produto?: FinancialWalletModel
+    carteira_servico?: FinancialWalletModel
   }
 }
 
@@ -1668,9 +1676,22 @@ export interface ExpenseModel extends RecordModel {
   numero_nota?: string
   fornecedor?: string
   historico_status?: StatusChangeLog[]
+  carteira?: string
   expand?: {
     link_nota_entrada?: InboundInvoiceModel
+    carteira?: FinancialWalletModel
   }
+}
+
+export interface FinancialWalletModel extends RecordModel {
+  nome: string
+  tipo: 'Conta Bancária' | 'Caixa Físico' | 'PIX' | 'Outro'
+  banco?: string
+  agencia?: string
+  conta?: string
+  saldo_inicial?: number
+  ativo: boolean
+  observacoes?: string
 }
 
 export interface FiscalSettingsModel extends RecordModel {
@@ -1843,6 +1864,10 @@ export interface CompanySettingsModel extends RecordModel {
   crea_responsavel?: string
   chave_pix?: string
   dados_bancarios?: string
+  banco_nome?: string
+  agencia?: string
+  conta?: string
+  favorecido?: string
   texto_padrao_proposta?: string
   texto_padrao_garantia?: string
   texto_padrao_pagamento?: string

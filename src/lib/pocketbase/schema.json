@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-16T22:40:31.284Z",
+  "generatedAt": "2026-10-16T22:45:20.097Z",
   "collections": [
     {
       "name": "users",
@@ -9145,13 +9145,63 @@
       "name": "financial_wallets",
       "type": "base",
       "apiRules": {
-        "list": null,
-        "view": null,
-        "create": null,
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
         "update": "@request.auth.id != \"\"",
         "delete": "@request.auth.id != \"\""
       },
-      "fields": [],
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Conta Bancária", "Caixa Físico", "PIX", "Outro"]
+        },
+        {
+          "name": "banco",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "agencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "saldo_inicial",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        }
+      ],
       "indexes": []
     }
   ]
