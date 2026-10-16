@@ -793,6 +793,15 @@ export async function createVehicleUsageLog(
   if (input.kmManualMotivo) {
     fd.append('km_manual_motivo', sanitizeText(input.kmManualMotivo) || '')
   }
+  if (input.destinoLatitude !== undefined && input.destinoLatitude !== null) {
+    fd.append('destino_latitude', String(input.destinoLatitude))
+  }
+  if (input.destinoLongitude !== undefined && input.destinoLongitude !== null) {
+    fd.append('destino_longitude', String(input.destinoLongitude))
+  }
+  if (input.distanciaDestinoMetros !== undefined && input.distanciaDestinoMetros !== null) {
+    fd.append('distancia_destino_metros', String(input.distanciaDestinoMetros))
+  }
   if (input.divergenciaDetectada !== undefined) {
     fd.append('divergencia_detectada', input.divergenciaDetectada ? 'true' : 'false')
   }

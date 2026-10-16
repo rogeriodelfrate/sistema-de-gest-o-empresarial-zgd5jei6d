@@ -273,8 +273,11 @@ export default function FleetModule() {
     }
 
     setUsageDialogType(tipo)
-    // Se há sessão ativa e a ação for Chegada ou Fim, o veículo é automaticamente o da sessão
-    if (activeSession && (tipo === 'Chegada a Destino' || tipo === 'Fim de Trajeto')) {
+    // Se há sessão ativa e a ação for Chegada, Fim ou Início (retomar perna), o veículo é automaticamente o da sessão
+    if (
+      activeSession &&
+      (tipo === 'Chegada a Destino' || tipo === 'Fim de Trajeto' || tipo === 'Início de Trajeto')
+    ) {
       setTargetVehicleId(activeSession.vehicle.id)
     } else {
       setTargetVehicleId(
@@ -782,29 +785,67 @@ export default function FleetModule() {
             })()}
 
             {/* Ações Rápidas Diretas para a Sessão Ativa (sem re-pergunta do veículo) */}
-            <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <Button
-                type="button"
-                onClick={() => handleOpenUsageDialog('Chegada a Destino', activeSession.vehicle.id)}
-                className="flex-1 bg-amber-600 hover:bg-amber-500 text-white font-bold h-10 text-xs sm:text-sm shadow-sm"
-              >
-                <Navigation className="h-4 w-4 mr-1.5" /> Registrar Chegada / Destino
-              </Button>
-              <Button
-                type="button"
-                onClick={() => handleOpenRefuelDialog(activeSession.vehicle.id)}
-                className="flex-1 bg-orange-600 hover:bg-orange-500 text-white font-bold h-10 text-xs sm:text-sm shadow-sm"
-              >
-                <Fuel className="h-4 w-4 mr-1.5" /> Abastecer ({activeSession.vehicle.placa})
-              </Button>
-              <Button
-                type="button"
-                onClick={() => handleOpenUsageDialog('Fim de Trajeto', activeSession.vehicle.id)}
-                className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold h-10 text-xs sm:text-sm shadow-sm"
-              >
-                <CheckCircle2 className="h-4 w-4 mr-1.5" /> Finalizar Trajeto (Liberar)
-              </Button>
-            </div>
+            {(() => {
+              const isChegadaLast = activeSession.lastLogType === 'Chegada a Destino'
+              return (
+                <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <Button
+                    type="button"
+                    disabled={isChegadaLast}
+                    onClick={() =>
+                      handleOpenUsageDialog('Chegada a Destino', activeSession.vehicle.id)
+                    }
+                    className={`flex-1 font-bold h-10 text-xs sm:text-sm shadow-sm ${
+                      !isChegadaLast
+                        ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                        : 'bg-slate-700/60 text-slate-400 border border-slate-600 cursor-not-allowed opacity-60'
+                    }`}
+                    title={
+                      isChegadaLast
+                        ? 'Chegada já registrada neste ponto'
+                        : 'Registrar Chegada / Destino'
+                    }
+                  >
+                    <Navigation className="h-4 w-4 mr-1.5" /> Registrar Chegada
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={!isChegadaLast}
+                    onClick={() =>
+                      handleOpenUsageDialog('Início de Trajeto', activeSession.vehicle.id)
+                    }
+                    className={`flex-1 font-bold h-10 text-xs sm:text-sm shadow-sm ${
+                      isChegadaLast
+                        ? 'bg-indigo-600 hover:bg-indigo-500 text-white ring-1 ring-indigo-400'
+                        : 'bg-slate-700/60 text-slate-400 border border-slate-600 cursor-not-allowed opacity-60'
+                    }`}
+                    title={
+                      isChegadaLast
+                        ? 'Retomar trajeto / Iniciar nova perna para outro destino'
+                        : 'Habilitado após registrar chegada'
+                    }
+                  >
+                    <Play className="h-4 w-4 mr-1.5 fill-current" /> Retomar Trajeto
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => handleOpenRefuelDialog(activeSession.vehicle.id)}
+                    className="bg-orange-600 hover:bg-orange-500 text-white font-bold h-10 text-xs sm:text-sm shadow-sm px-3"
+                  >
+                    <Fuel className="h-4 w-4 mr-1.5" /> Abastecer
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      handleOpenUsageDialog('Fim de Trajeto', activeSession.vehicle.id)
+                    }
+                    className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold h-10 text-xs sm:text-sm shadow-sm"
+                  >
+                    <CheckCircle2 className="h-4 w-4 mr-1.5" /> Finalizar Trajeto
+                  </Button>
+                </div>
+              )
+            })()}
           </CardContent>
         </Card>
       )}
@@ -832,90 +873,155 @@ export default function FleetModule() {
             </div>
           </div>
 
-          {/* 4 Botões Principais de Ação — Grandes e Fáceis de tocar no celular */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 pt-1">
-            {/* 1. Iniciar Trajeto / Nova Perna
-                ITEM 2: a jornada NÃO termina na chegada — com sessão ativa o botão segue
-                habilitado para registrar uma NOVA perna (novo destino) no mesmo dia de trabalho.
-                O encerramento continua sendo a ação explícita separada "Finalizar Trajeto". */}
-            <Button
-              type="button"
-              onClick={() =>
-                handleOpenUsageDialog(
-                  'Início de Trajeto',
-                  activeSession ? activeSession.vehicle.id : undefined,
-                )
-              }
-              className={`h-auto py-3 px-3 sm:px-4 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95 ${
-                activeSession
-                  ? 'bg-indigo-600 hover:bg-indigo-500 ring-2 ring-white/20'
-                  : 'bg-blue-600 hover:bg-blue-500'
-              }`}
-            >
-              <div className="p-2 rounded-lg bg-white/20 text-white">
-                <Play className="h-5 w-5 fill-white" />
-              </div>
-              <span className="text-xs sm:text-sm font-bold leading-tight">
-                {activeSession ? 'Iniciar Nova Perna' : 'Iniciar Trajeto'}
-              </span>
-              <span className="text-[10px] text-blue-100 font-normal leading-tight hidden sm:block">
-                {activeSession
-                  ? `Novo destino (${activeSession.vehicle.placa})`
-                  : 'Km inicial + avarias'}
-              </span>
-            </Button>
+          {/* 4 Botões Principais de Ação — MÁQUINA DE ESTADOS COM TRAVAS SEQUENCIAIS */}
+          {(() => {
+            // Máquina de estados prescrita:
+            // 1. SEM_TRAJETO (!activeSession): só "Iniciar Trajeto" habilitado (se não alocado a outro). Chegada, Retomar e Finalizar DESLIGADOS.
+            // 2. TRAJETO_ATIVO (activeSession && lastLogType !== 'Chegada a Destino'): "Iniciar" e "Nova Perna" desligados; "Registrar Chegada" e "Finalizar Trajeto" HABILITADOS.
+            // 3. APÓS CHEGADA (activeSession && lastLogType === 'Chegada a Destino'): "Nova Perna" muda para "Retomar Trajeto" e FICA HABILITADO; "Finalizar Trajeto" habilitado; "Registrar Chegada" desligado; "Iniciar Trajeto" (inicial) desligado.
+            const hasSession = Boolean(activeSession)
+            const isChegadaLast = activeSession?.lastLogType === 'Chegada a Destino'
 
-            {/* 2. Registrar Chegada/Destino */}
-            <Button
-              type="button"
-              onClick={() => handleOpenUsageDialog('Chegada a Destino')}
-              className="h-auto py-3 px-3 sm:px-4 bg-amber-600 hover:bg-amber-500 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95"
-            >
-              <div className="p-2 rounded-lg bg-white/20 text-white">
-                <Navigation className="h-5 w-5" />
-              </div>
-              <span className="text-xs sm:text-sm font-bold leading-tight">Registrar Chegada</span>
-              <span className="text-[10px] text-amber-100 font-normal leading-tight hidden sm:block">
-                {activeSession
-                  ? `Atualizar destino (${activeSession.vehicle.placa})`
-                  : 'Atualizar km no destino'}
-              </span>
-            </Button>
+            const canIniciarTrajeto = !hasSession
+            const canRegistrarChegada = hasSession && !isChegadaLast
+            const canRetomarTrajeto = hasSession && isChegadaLast
+            const canFinalizarTrajeto = hasSession
 
-            {/* 3. Finalizar Trajeto */}
-            <Button
-              type="button"
-              onClick={() => handleOpenUsageDialog('Fim de Trajeto')}
-              className="h-auto py-3 px-3 sm:px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95"
-            >
-              <div className="p-2 rounded-lg bg-white/20 text-white">
-                <CheckCircle2 className="h-5 w-5" />
-              </div>
-              <span className="text-xs sm:text-sm font-bold leading-tight">Finalizar Trajeto</span>
-              <span className="text-[10px] text-emerald-100 font-normal leading-tight hidden sm:block">
-                {activeSession
-                  ? `Liberar ${activeSession.vehicle.placa}`
-                  : 'Km final + novas avarias?'}
-              </span>
-            </Button>
+            return (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 pt-1">
+                {/* 1. Iniciar Trajeto (quando sem sessão) OU Retomar Trajeto (quando com sessão) */}
+                {!hasSession ? (
+                  <Button
+                    type="button"
+                    disabled={!canIniciarTrajeto}
+                    onClick={() => handleOpenUsageDialog('Início de Trajeto')}
+                    className={`h-auto py-3 px-3 sm:px-4 font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95 ${
+                      canIniciarTrajeto
+                        ? 'bg-blue-600 hover:bg-blue-500 text-white ring-2 ring-white/20'
+                        : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-50'
+                    }`}
+                  >
+                    <div className="p-2 rounded-lg bg-white/20 text-white">
+                      <Play className="h-5 w-5 fill-white" />
+                    </div>
+                    <span className="text-xs sm:text-sm font-bold leading-tight">
+                      Iniciar Trajeto
+                    </span>
+                    <span className="text-[10px] text-blue-100 font-normal leading-tight hidden sm:block">
+                      Km inicial + destino
+                    </span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    disabled={!canRetomarTrajeto}
+                    onClick={() =>
+                      handleOpenUsageDialog('Início de Trajeto', activeSession.vehicle.id)
+                    }
+                    className={`h-auto py-3 px-3 sm:px-4 font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95 ${
+                      canRetomarTrajeto
+                        ? 'bg-indigo-600 hover:bg-indigo-500 text-white ring-2 ring-white/20 animate-pulse'
+                        : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-50'
+                    }`}
+                    title={
+                      canRetomarTrajeto
+                        ? 'Retomar trajeto para novo destino'
+                        : 'Desligado durante perna ativa. Habilita após registrar chegada.'
+                    }
+                  >
+                    <div className="p-2 rounded-lg bg-white/20 text-white">
+                      <Play className="h-5 w-5 fill-white" />
+                    </div>
+                    <span className="text-xs sm:text-sm font-bold leading-tight">
+                      Retomar Trajeto
+                    </span>
+                    <span className="text-[10px] text-indigo-100 font-normal leading-tight hidden sm:block">
+                      {canRetomarTrajeto ? 'Nova perna / destino' : 'Aguardando chegada'}
+                    </span>
+                  </Button>
+                )}
 
-            {/* 4. Abastecer */}
-            <Button
-              type="button"
-              onClick={() => handleOpenRefuelDialog()}
-              className="h-auto py-3 px-3 sm:px-4 bg-gradient-to-r from-orange-600 to-amber-700 hover:from-orange-500 hover:to-amber-600 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95"
-            >
-              <div className="p-2 rounded-lg bg-white/20 text-white">
-                <Fuel className="h-5 w-5" />
+                {/* 2. Registrar Chegada */}
+                <Button
+                  type="button"
+                  disabled={!canRegistrarChegada}
+                  onClick={() => handleOpenUsageDialog('Chegada a Destino')}
+                  className={`h-auto py-3 px-3 sm:px-4 font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95 ${
+                    canRegistrarChegada
+                      ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                      : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-50'
+                  }`}
+                  title={
+                    !hasSession
+                      ? 'Desligado: inicie um trajeto primeiro'
+                      : isChegadaLast
+                        ? 'Chegada já registrada neste ponto'
+                        : 'Registrar chegada no destino'
+                  }
+                >
+                  <div className="p-2 rounded-lg bg-white/20 text-white">
+                    <Navigation className="h-5 w-5" />
+                  </div>
+                  <span className="text-xs sm:text-sm font-bold leading-tight">
+                    Registrar Chegada
+                  </span>
+                  <span className="text-[10px] text-amber-100 font-normal leading-tight hidden sm:block">
+                    {canRegistrarChegada
+                      ? `Destino (${activeSession?.vehicle.placa})`
+                      : !hasSession
+                        ? 'Inicie o trajeto primeiro'
+                        : 'Chegada já marcada'}
+                  </span>
+                </Button>
+
+                {/* 3. Finalizar Trajeto */}
+                <Button
+                  type="button"
+                  disabled={!canFinalizarTrajeto}
+                  onClick={() => handleOpenUsageDialog('Fim de Trajeto')}
+                  className={`h-auto py-3 px-3 sm:px-4 font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95 ${
+                    canFinalizarTrajeto
+                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-50'
+                  }`}
+                  title={
+                    !hasSession
+                      ? 'Desligado: nenhum trajeto em andamento'
+                      : 'Finalizar trajeto e liberar veículo'
+                  }
+                >
+                  <div className="p-2 rounded-lg bg-white/20 text-white">
+                    <CheckCircle2 className="h-5 w-5" />
+                  </div>
+                  <span className="text-xs sm:text-sm font-bold leading-tight">
+                    Finalizar Trajeto
+                  </span>
+                  <span className="text-[10px] text-emerald-100 font-normal leading-tight hidden sm:block">
+                    {canFinalizarTrajeto
+                      ? `Liberar ${activeSession?.vehicle.placa}`
+                      : 'Sem trajeto ativo'}
+                  </span>
+                </Button>
+
+                {/* 4. Abastecer */}
+                <Button
+                  type="button"
+                  onClick={() => handleOpenRefuelDialog()}
+                  className="h-auto py-3 px-3 sm:px-4 bg-gradient-to-r from-orange-600 to-amber-700 hover:from-orange-500 hover:to-amber-600 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95"
+                >
+                  <div className="p-2 rounded-lg bg-white/20 text-white">
+                    <Fuel className="h-5 w-5" />
+                  </div>
+                  <span className="text-xs sm:text-sm font-bold leading-tight">Abastecer</span>
+                  <span className="text-[10px] text-orange-100 font-normal leading-tight hidden sm:block">
+                    {activeSession
+                      ? `Direto p/ ${activeSession.vehicle.placa}`
+                      : 'Km, R$, L e foto recibo'}
+                  </span>
+                </Button>
               </div>
-              <span className="text-xs sm:text-sm font-bold leading-tight">Abastecer</span>
-              <span className="text-[10px] text-orange-100 font-normal leading-tight hidden sm:block">
-                {activeSession
-                  ? `Direto p/ ${activeSession.vehicle.placa}`
-                  : 'Km, R$, L e foto recibo'}
-              </span>
-            </Button>
-          </div>
+            )
+          })()}
         </CardContent>
       </Card>
 

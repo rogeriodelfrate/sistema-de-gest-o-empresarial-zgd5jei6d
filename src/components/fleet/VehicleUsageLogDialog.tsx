@@ -135,6 +135,22 @@ export default function VehicleUsageLogDialog({
   const [rodizioResult, setRodizioResult] = useState<RodizioCheckResult | null>(null)
   const [cienciaRodizio, setCienciaRodizio] = useState<boolean>(false)
 
+  // POP-UP BLOQUEANTE DE RODÍZIO (Destino ou Veículo em área/horário de restrição)
+  const [rodizioPopupModalOpen, setRodizioPopupModalOpen] = useState<boolean>(false)
+  const [rodizioPopupAccepted, setRodizioPopupAccepted] = useState<boolean>(false)
+
+  // DESTINO DIVERGENTE NA CHEGADA: modal bloqueante com opções prescritas
+  const [chegadaDivergenciaModalOpen, setChegadaDivergenciaModalOpen] = useState<boolean>(false)
+  const [chegadaDivergenciaDistancia, setChegadaDivergenciaDistancia] = useState<number>(0)
+  const [chegadaJustificativaOpcao, setChegadaJustificativaOpcao] =
+    useState<string>('MUDANÇA DE TRAJETO')
+  const [chegadaJustificativaOutro, setChegadaJustificativaOutro] = useState<string>('')
+  const [chegadaConfirmadaPayload, setChegadaConfirmadaPayload] = useState<{
+    opcao: string
+    outro?: string
+    distancia: number
+  } | null>(null)
+
   // Estados ITEM 1: Aviso de Rodízio SP pelo DESTINO do apontamento
   const [destinoRodizioResult, setDestinoRodizioResult] = useState<RodizioCheckResult | null>(null)
   const [destinoRodizioFonte, setDestinoRodizioFonte] = useState<
@@ -149,6 +165,20 @@ export default function VehicleUsageLogDialog({
   const [destinoCienciaRodizio, setDestinoCienciaRodizio] = useState<boolean>(false)
   const [avaliandoDestinoRodizio, setAvaliandoDestinoRodizio] = useState<boolean>(false)
   const destinoRodizioSeqRef = useRef(0)
+
+  // Coordenadas resolvidas do destino (cadastrado ou geocodificado)
+  const destinoGeoCoordinates = React.useMemo<{ lat: number; lng: number } | null>(() => {
+    if (selectedLocationKey && selectedLocationKey !== 'outro') {
+      const loc = knownLocations.find((l) => l.id === selectedLocationKey)
+      if (loc && typeof loc.latitude === 'number' && typeof loc.longitude === 'number') {
+        return { lat: loc.latitude, lng: loc.longitude }
+      }
+    }
+    if (destinoGeocodeCoords) {
+      return { lat: destinoGeocodeCoords.latitude, lng: destinoGeocodeCoords.longitude }
+    }
+    return null
+  }, [selectedLocationKey, knownLocations, destinoGeocodeCoords])
 
   // Ordenação alfabética pt-BR defensiva usando marca_modelo e placa com fallback seguro
   const sortedVehicles = React.useMemo(
@@ -259,6 +289,13 @@ export default function VehicleUsageLogDialog({
       setDestinoGeocodeCoords(null)
       setDestinoManualDentroRodizio(false)
       setDestinoCienciaRodizio(false)
+      setRodizioPopupModalOpen(false)
+      setRodizioPopupAccepted(false)
+      setChegadaDivergenciaModalOpen(false)
+      setChegadaDivergenciaDistancia(0)
+      setChegadaJustificativaOpcao('MUDANÇA DE TRAJETO')
+      setChegadaJustificativaOutro('')
+      setChegadaConfirmadaPayload(null)
 
       if (initialVehicle) {
         fetchLastKm(initialVehicle)
@@ -516,10 +553,17 @@ export default function VehicleUsageLogDialog({
   }
 
   // Executa o salvamento efetivo do log (chamado diretamente ou após confirmação da divergência)
-  const executeSaveLog = async (divergenciaConfirmation?: {
-    codigo: VehicleDivergenciaMotivoCodigo
-    outro?: string
-  }) => {
+  const executeSaveLog = async (
+    divergenciaConfirmation?: {
+      codigo: VehicleDivergenciaMotivoCodigo
+      outro?: string
+    },
+    chegadaConfirmation?: {
+      opcao: string
+      outro?: string
+      distancia: number
+    },
+  ) => {
     const kmNumber = Number(km)
     const selectedVeh = vehicles.find((v) => v.id === veiculoId)
 
@@ -608,6 +652,17 @@ export default function VehicleUsageLogDialog({
         divergenciaMotivoCodigo: divergenciaConfirmation?.codigo,
         divergenciaMotivoOutro: divergenciaConfirmation?.outro,
         divergenciaRespondidaEm: divergenciaConfirmation ? new Date().toISOString() : undefined,
+        // Destino e coordenadas do destino para conferência na chegada
+        destinoLatitude: destinoGeoCoordinates?.lat,
+        destinoLongitude: destinoGeoCoordinates?.lng,
+        distanciaDestinoMetros: chegadaConfirmation ? chegadaConfirmation.distancia : undefined,
+        justificativaChegada: chegadaConfirmation?.opcao,
+        justificativaTexto:
+          chegadaConfirmation?.opcao === 'Outro: especificar'
+            ? chegadaConfirmation.outro
+            : undefined,
+        rodizioPopupCiencia: rodizioPopupAccepted,
+        rodizioPopupData: rodizioPopupAccepted ? new Date().toISOString() : undefined,
       })
 
       toast({
@@ -709,14 +764,14 @@ export default function VehicleUsageLogDialog({
       return
     }
 
-    // Validação ITEM 1: Se o DESTINO está dentro da área de rodízio no dia/horário da placa, ciência é OBRIGATÓRIA
-    if (destinoRodizioResult?.isRodizioActiveForVehicle && !destinoCienciaRodizio) {
-      toast({
-        title: 'Ciência de Rodízio Obrigatória (Destino)',
-        description:
-          'O DESTINO deste apontamento está dentro do Centro Expandido de SP no horário de restrição da placa. Confirme a ciência das regras de rodízio para prosseguir.',
-        variant: 'destructive',
-      })
+    // Validação ITEM 1 e ITEM 3: Pop-up BLOQUEANTE de rodízio
+    const isRodizioEmRisco =
+      Boolean(rodizioResult?.isRodizioActiveForVehicle) ||
+      Boolean(destinoRodizioResult?.isRodizioActiveForVehicle) ||
+      destinoManualDentroRodizio
+
+    if (isRodizioEmRisco && !rodizioPopupAccepted) {
+      setRodizioPopupModalOpen(true)
       return
     }
 
@@ -737,11 +792,17 @@ export default function VehicleUsageLogDialog({
       destinoTipo = 'outro'
     }
 
-    // Se for Chegada a Destino, destino é obrigatório
-    if (tipoRegistro === 'Chegada a Destino' && !finalDestinoNome) {
+    // Se for Início de Trajeto ou Chegada a Destino, destino é obrigatório conforme prescrito
+    if (
+      (tipoRegistro === 'Início de Trajeto' || tipoRegistro === 'Chegada a Destino') &&
+      !finalDestinoNome
+    ) {
       toast({
-        title: 'Informe o destino',
-        description: 'Selecione um endereço cadastrado ou digite o local de chegada.',
+        title: 'Destino obrigatório',
+        description:
+          tipoRegistro === 'Início de Trajeto'
+            ? 'Ao iniciar um trajeto, o condutor deve indicar o destino previsto.'
+            : 'Selecione um endereço cadastrado ou digite o local de chegada.',
         variant: 'destructive',
       })
       return
@@ -1186,8 +1247,8 @@ export default function VehicleUsageLogDialog({
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
                   <Navigation className="h-3.5 w-3.5 text-amber-700" />
-                  {tipoRegistro === 'Chegada a Destino'
-                    ? 'Destino / Endereço da Visita *'
+                  {tipoRegistro === 'Chegada a Destino' || tipoRegistro === 'Início de Trajeto'
+                    ? 'Destino / Endereço da Viagem *'
                     : 'Destino Previsto (Opcional)'}
                 </Label>
                 <span className="text-[10px] text-amber-900/70 font-medium">
@@ -1307,7 +1368,9 @@ export default function VehicleUsageLogDialog({
                     }}
                     placeholder="Ex: Av. Paulista 1000, Obra do Metrô, Cartório central..."
                     className="h-10 text-xs bg-white"
-                    required={tipoRegistro === 'Chegada a Destino'}
+                    required={
+                      tipoRegistro === 'Chegada a Destino' || tipoRegistro === 'Início de Trajeto'
+                    }
                   />
                 </div>
               )}
