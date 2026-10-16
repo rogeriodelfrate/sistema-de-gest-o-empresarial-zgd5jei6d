@@ -22,7 +22,7 @@ export interface DrilldownColumn<T = any> {
 }
 
 export interface DrilldownAction<T = any> {
-  label?: string
+  label?: string | ((row: T) => string)
   href?: (row: T) => string
   onClick?: (row: T) => void
   icon?: React.ElementType
@@ -41,7 +41,7 @@ export interface DrilldownModalProps<T = any> {
   searchPlaceholder?: string
   searchFilter?: (item: T, search: string) => boolean
   emptyMessage?: string
-  footerNote?: string
+  footerNote?: React.ReactNode
   viewAllLink?: {
     label: string
     href: string
@@ -192,8 +192,16 @@ export function DashboardDrilldownModal<T = any>({
                               variant="outline"
                               className="h-6 px-2 text-[11px] gap-1 hover:bg-slate-100"
                             >
-                              <span>{primaryAction.label || 'Ver'}</span>
-                              <ExternalLink className="h-3 w-3" />
+                              <span>
+                                {typeof primaryAction.label === 'function'
+                                  ? primaryAction.label(row)
+                                  : primaryAction.label || 'Ver'}
+                              </span>
+                              {primaryAction.icon ? (
+                                <primaryAction.icon className="h-3 w-3" />
+                              ) : (
+                                <ExternalLink className="h-3 w-3" />
+                              )}
                             </Button>
                           </Link>
                         ) : primaryAction.onClick ? (
@@ -203,11 +211,18 @@ export function DashboardDrilldownModal<T = any>({
                             className="h-6 px-2 text-[11px] gap-1 hover:bg-slate-100"
                             onClick={() => {
                               primaryAction.onClick!(row)
-                              onOpenChange(false)
                             }}
                           >
-                            <span>{primaryAction.label || 'Ver'}</span>
-                            <ExternalLink className="h-3 w-3" />
+                            <span>
+                              {typeof primaryAction.label === 'function'
+                                ? primaryAction.label(row)
+                                : primaryAction.label || 'Ver'}
+                            </span>
+                            {primaryAction.icon ? (
+                              <primaryAction.icon className="h-3 w-3" />
+                            ) : (
+                              <ExternalLink className="h-3 w-3" />
+                            )}
                           </Button>
                         ) : null}
                       </td>
@@ -221,9 +236,9 @@ export function DashboardDrilldownModal<T = any>({
 
         {/* Footer com link opcional para tela completa */}
         <div className="p-3 sm:p-4 border-t border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <span className="text-[11px] text-slate-500">
+          <div className="text-[11px] text-slate-500">
             {footerNote || `${filteredData.length} registro(s) exibido(s)`}
-          </span>
+          </div>
           <div className="flex items-center gap-2">
             {viewAllLink && (
               <Link to={viewAllLink.href} onClick={() => onOpenChange(false)}>

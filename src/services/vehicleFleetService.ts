@@ -7,6 +7,7 @@ import {
   VehicleFuelType,
   VehicleAvariaTipo,
   VehicleAvariaPonto,
+  CompanySettingsModel,
 } from '@/types/erp'
 import { sanitizeText } from '@/lib/pocketbase/payload'
 import { compressImageToJpegFile, dataURLtoFile } from '@/services/serviceOrderFiles'

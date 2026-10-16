@@ -9,7 +9,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Input } from '@/components/ui/input'
 import {
   Play,
   Navigation,
@@ -38,7 +46,7 @@ import {
 } from '@/services/vehicleFleetService'
 import { VehicleModel, VehicleAvariaPonto } from '@/types/erp'
 import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
-import { formatCurrency, formatDateTime } from '@/lib/formatters'
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/formatters'
 import {
   KnownLocation,
   fetchAllKnownLocations,

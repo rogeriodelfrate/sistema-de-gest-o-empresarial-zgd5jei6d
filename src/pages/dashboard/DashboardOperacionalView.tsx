@@ -1,10 +1,21 @@
 import React, { useEffect, useState, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { formatCurrency, formatDate } from '@/lib/formatters'
+import { useAuth } from '@/contexts/AuthContext'
+import { useToast } from '@/hooks/use-toast'
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/formatters'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog'
 import {
   VehicleModel,
   VehicleUsageLogModel,
@@ -21,6 +32,8 @@ import {
   getVehicleInsuranceStatus,
   listVehicleTimeline,
   calculateFleetCostMetrics,
+  markVehicleDamageRepaired,
+  unmarkVehicleDamageRepaired,
   CombinedTimelineItem,
   FleetCostSummary,
 } from '@/services/vehicleFleetService'
@@ -48,6 +61,22 @@ import {
 } from '@/components/dashboard/DashboardDrilldownModal'
 
 export function DashboardOperacionalView() {
+  const { user, role, isAdmin, isGestor, isSupervisor, isCoordenador, hasRole, hasPermission } =
+    useAuth()
+  const { toast } = useToast()
+
+  // Guard de permissão idêntico ao FleetModule: Admin, Gestor, Supervisor, Coordenador
+  const canManageConserto = Boolean(
+    isAdmin ||
+    isGestor ||
+    isSupervisor ||
+    isCoordenador ||
+    role === 'Admin' ||
+    hasRole('Supervisor') ||
+    hasPermission('frota', 'editar') ||
+    hasPermission('frota', 'incluir'),
+  )
+
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
   const [expenses, setExpenses] = useState<VehicleExpenseModel[]>([])
   const [timeline, setTimeline] = useState<CombinedTimelineItem[]>([])
@@ -61,6 +90,20 @@ export function DashboardOperacionalView() {
   const [projects, setProjects] = useState<ProjectModel[]>([])
   const [costEntries, setCostEntries] = useState<ProjectCostEntryModel[]>([])
   const [loading, setLoading] = useState(true)
+
+  // Subfiltro do drill-down de avarias (pendentes vs consertadas)
+  const [avariasTab, setAvariasTab] = useState<'pendentes' | 'consertadas' | 'todas'>('pendentes')
+
+  // Modal de marcar conserto de avaria direto do drill-down
+  const [consertoModalOpen, setConsertoModalOpen] = useState(false)
+  const [selectedAvariaLog, setSelectedAvariaLog] = useState<VehicleUsageLogModel | null>(null)
+  const [consertoForm, setConsertoForm] = useState({
+    data: new Date().toISOString().split('T')[0],
+    descricao: '',
+    custo: '',
+    responsavel: '',
+  })
+  const [submittingConserto, setSubmittingConserto] = useState(false)
 
   // Estados dos modais de drill-down
   const [drilldownModal, setDrilldownModal] = useState<
@@ -161,13 +204,23 @@ export function DashboardOperacionalView() {
     loadAll()
   }, [])
 
-  // 1. Frota & Avarias reportadas
+  // Avarias pendentes vs consertadas (separação clara de status)
+  const avariasPendentes = useMemo(
+    () => usageLogs.filter((log) => log.conserto_realizado !== true),
+    [usageLogs],
+  )
+  const avariasConsertadas = useMemo(
+    () => usageLogs.filter((log) => log.conserto_realizado === true),
+    [usageLogs],
+  )
+
+  // 1. Frota & Avarias reportadas — o card principal conta estritamente avarias PENDENTES
   const frotaStats = useMemo(() => {
     const totalVeiculos = vehicles.length
     const ativos = vehicles.filter((v) => v.ativo !== false).length
 
-    // Avarias reportadas recentes nos diários de bordo
-    const avariasRecentes = usageLogs.slice(0, 10)
+    // Avarias reportadas recentes pendentes de reparo
+    const avariasRecentes = avariasPendentes.slice(0, 10)
 
     // Métricas consolidadas de custos da frota (mesma fonte da aba Frota)
     const metrics: FleetCostSummary = calculateFleetCostMetrics(expenses, timeline)
@@ -175,12 +228,84 @@ export function DashboardOperacionalView() {
     return {
       totalVeiculos,
       ativos,
-      avariasCount: usageLogs.length,
+      avariasCount: avariasPendentes.length,
       avariasRecentes,
       metrics,
       custoTotalFrota: metrics.totalGeral,
     }
-  }, [vehicles, usageLogs, expenses, timeline])
+  }, [vehicles, avariasPendentes, expenses, timeline])
+
+  // Handlers do fluxo de conserto direto do drill-down modal
+  const handleOpenConsertoFromDrilldown = (log: VehicleUsageLogModel) => {
+    setSelectedAvariaLog(log)
+    setConsertoForm({
+      data: log.conserto_data
+        ? log.conserto_data.split('T')[0]
+        : new Date().toISOString().split('T')[0],
+      descricao: log.conserto_descricao || '',
+      custo: log.conserto_custo != null && log.conserto_custo > 0 ? String(log.conserto_custo) : '',
+      responsavel: log.conserto_responsavel || user?.name || '',
+    })
+    setConsertoModalOpen(true)
+  }
+
+  const handleSaveConsertoFromDrilldown = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedAvariaLog) return
+    if (!consertoForm.descricao.trim()) {
+      toast({
+        title: 'Descrição obrigatória',
+        description: 'Informe os detalhes do conserto realizado (oficina, peças, reparo).',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setSubmittingConserto(true)
+    try {
+      await markVehicleDamageRepaired({
+        logId: selectedAvariaLog.id,
+        data: consertoForm.data,
+        descricao: consertoForm.descricao,
+        custo: consertoForm.custo ? parseFloat(consertoForm.custo) : 0,
+        responsavel: consertoForm.responsavel,
+      })
+      toast({
+        title: 'Conserto registrado!',
+        description: 'A avaria foi marcada como consertada e removida das pendências.',
+      })
+      setConsertoModalOpen(false)
+      setSelectedAvariaLog(null)
+      // Recarrega lista atualizada
+      loadAll()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao registrar conserto',
+        description: err?.message || 'Falha ao salvar dados do conserto.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSubmittingConserto(false)
+    }
+  }
+
+  const handleUnmarkConsertoFromDrilldown = async (log: VehicleUsageLogModel) => {
+    if (!confirm('Deseja reabrir esta avaria e desmarcar o conserto?')) return
+    try {
+      await unmarkVehicleDamageRepaired(log.id)
+      toast({
+        title: 'Avaria reaberta',
+        description: 'O conserto foi desmarcado e a avaria retornou à lista de pendentes.',
+      })
+      loadAll()
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao desmarcar conserto',
+        description: err?.message || 'Falha ao reabrir avaria.',
+        variant: 'destructive',
+      })
+    }
+  }
 
   // 2. Situação de Documentação com Validade (Semáforo de Veículos e CNH de Funcionários)
   const semaforoDocumentos = useMemo(() => {
@@ -1113,15 +1238,61 @@ export function DashboardOperacionalView() {
         }}
       />
 
-      {/* 2. Avarias Reportadas */}
+      {/* 2. Avarias Reportadas — Drill-down com suporte a Pendentes vs Consertadas e Conserto Direto */}
       <DashboardDrilldownModal
         open={drilldownModal === 'avarias'}
         onOpenChange={(open) => !open && setDrilldownModal(null)}
         title="Avarias e Ocorrências da Frota"
         subtitle="Registros com avaria apontada nos diários de bordo e checklists"
-        data={usageLogs}
-        badgeText={`${usageLogs.length} avaria(s)`}
-        badgeVariant="destructive"
+        data={
+          avariasTab === 'pendentes'
+            ? avariasPendentes
+            : avariasTab === 'consertadas'
+              ? avariasConsertadas
+              : usageLogs
+        }
+        badgeText={`${avariasPendentes.length} pendente(s)`}
+        badgeVariant={avariasPendentes.length > 0 ? 'destructive' : 'outline'}
+        footerNote={
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-slate-600 text-xs font-semibold">Exibir:</span>
+            <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setAvariasTab('pendentes')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold transition-all ${
+                  avariasTab === 'pendentes'
+                    ? 'bg-rose-700 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Pendentes ({avariasPendentes.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvariasTab('consertadas')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold transition-all ${
+                  avariasTab === 'consertadas'
+                    ? 'bg-emerald-700 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Consertadas ({avariasConsertadas.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvariasTab('todas')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold transition-all ${
+                  avariasTab === 'todas'
+                    ? 'bg-slate-800 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Todas ({usageLogs.length})
+              </button>
+            </div>
+          </div>
+        }
         columns={[
           {
             header: 'Data/Hora',
@@ -1166,21 +1337,73 @@ export function DashboardOperacionalView() {
             ),
           },
           {
-            header: 'Descrição do Dano',
+            header: 'Status',
+            render: (log) =>
+              log.conserto_realizado ? (
+                <div className="space-y-0.5">
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold flex items-center gap-1 w-fit"
+                  >
+                    <CheckCircle2 className="h-3 w-3 text-emerald-600" /> Consertado
+                  </Badge>
+                  {log.conserto_data && (
+                    <span className="text-[10px] text-slate-500 block font-mono">
+                      {formatDate(log.conserto_data)}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <Badge
+                  variant="outline"
+                  className="text-[10px] bg-amber-50 border-amber-300 text-amber-900 font-semibold flex items-center gap-1 w-fit"
+                >
+                  <AlertTriangle className="h-3 w-3 text-amber-600" /> Pendente
+                </Badge>
+              ),
+          },
+          {
+            header: 'Descrição do Dano / Conserto',
             render: (log) => (
-              <span className="text-slate-800 font-medium">
-                {log.observacoes_avarias ||
-                  (log as any).avaria_descricao ||
-                  (log as any).descricaoAvaria ||
-                  '—'}
-              </span>
+              <div className="space-y-1 max-w-[280px]">
+                <p className="text-slate-800 font-medium">
+                  {log.observacoes_avarias ||
+                    (log as any).avaria_descricao ||
+                    (log as any).descricaoAvaria ||
+                    '—'}
+                </p>
+                {log.conserto_realizado && log.conserto_descricao && (
+                  <p className="text-[11px] text-emerald-900 bg-emerald-50/90 p-1.5 rounded border border-emerald-200">
+                    <strong>Reparo:</strong> {log.conserto_descricao}
+                    {log.conserto_custo != null && log.conserto_custo > 0 && (
+                      <span className="block text-emerald-800 font-mono font-semibold mt-0.5">
+                        Custo: {formatCurrency(log.conserto_custo)}
+                      </span>
+                    )}
+                  </p>
+                )}
+              </div>
             ),
           },
         ]}
-        primaryAction={{
-          label: 'Tratar na Frota',
-          href: () => '/frota',
-        }}
+        primaryAction={
+          canManageConserto
+            ? {
+                label: (log) => (log.conserto_realizado ? 'Reabrir Avaria' : 'Marcar Conserto'),
+                icon: CheckCircle2,
+                onClick: (log) => {
+                  if (log.conserto_realizado) {
+                    handleUnmarkConsertoFromDrilldown(log)
+                  } else {
+                    handleOpenConsertoFromDrilldown(log)
+                  }
+                },
+              }
+            : {
+                label: () => 'Ver na Frota',
+                href: () => '/frota',
+              }
+        }
         viewAllLink={{
           label: 'Ir para Módulo Frota',
           href: '/frota',
@@ -1609,6 +1832,112 @@ export function DashboardOperacionalView() {
           href: '/propostas',
         }}
       />
+
+      {/* Diálogo de Marcar Conserto Realizado a partir do Dashboard */}
+      <Dialog open={consertoModalOpen} onOpenChange={setConsertoModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              Registrar Conserto de Avaria
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveConsertoFromDrilldown} className="space-y-3 pt-2">
+            {selectedAvariaLog && (
+              <div className="bg-slate-50 p-2.5 rounded border border-slate-200 text-xs space-y-1">
+                <div className="font-semibold text-slate-800">
+                  Veículo:{' '}
+                  <span className="font-mono text-blue-900 font-bold">
+                    {selectedAvariaLog.expand?.veiculo?.placa || 'Veículo'}
+                  </span>{' '}
+                  —{' '}
+                  {selectedAvariaLog.expand?.veiculo?.marca_modelo ||
+                    (selectedAvariaLog.expand?.veiculo as any)?.modelo ||
+                    ''}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Data do registro:{' '}
+                  {formatDateTime(selectedAvariaLog.data_hora || selectedAvariaLog.created)}
+                </div>
+                {selectedAvariaLog.observacoes_avarias && (
+                  <div className="text-[11px] text-slate-700 italic border-l-2 border-slate-300 pl-2 mt-1">
+                    "{selectedAvariaLog.observacoes_avarias}"
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Data do Conserto *</Label>
+                <Input
+                  type="date"
+                  value={consertoForm.data}
+                  onChange={(e) => setConsertoForm({ ...consertoForm, data: e.target.value })}
+                  required
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700">Custo do Reparo (R$)</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="0,00"
+                  value={consertoForm.custo}
+                  onChange={(e) => setConsertoForm({ ...consertoForm, custo: e.target.value })}
+                  className="h-9 text-xs font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">
+                Descrição do Conserto / Oficina / Peças *
+              </Label>
+              <textarea
+                value={consertoForm.descricao}
+                onChange={(e) => setConsertoForm({ ...consertoForm, descricao: e.target.value })}
+                placeholder="Ex.: Troca da lanterna traseira direita e funilaria na Oficina AutoMax."
+                required
+                rows={3}
+                className="w-full text-xs p-2 rounded-md border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Oficina / Responsável</Label>
+              <Input
+                type="text"
+                placeholder="Ex.: Oficina AutoMax / Mecânico Carlos"
+                value={consertoForm.responsavel}
+                onChange={(e) => setConsertoForm({ ...consertoForm, responsavel: e.target.value })}
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setConsertoModalOpen(false)}
+                className="text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={submittingConserto}
+                className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
+              >
+                {submittingConserto ? 'Salvando...' : 'Confirmar Conserto'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
