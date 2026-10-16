@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
+import { FinancialWalletModel } from '@/types/erp'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -36,6 +37,7 @@ export default function ExpenseForm() {
   const navigate = useNavigate()
   const { toast } = useToast()
 
+  const [wallets, setWallets] = useState<FinancialWalletModel[]>([])
   const [loading, setLoading] = useState(false)
   const [formData, setFormData] = useState({
     descricao: '',
@@ -44,10 +46,16 @@ export default function ExpenseForm() {
     data: new Date().toISOString().slice(0, 10),
     status: 'Pendente' as 'Paga' | 'Pendente',
     forma_pagamento: 'Pix' as any,
+    carteira: '',
     observacoes: '',
   })
 
   useEffect(() => {
+    pb.collection('financial_wallets')
+      .getFullList<FinancialWalletModel>({ filter: 'ativo = true', sort: 'nome' })
+      .then((wList) => setWallets(wList))
+      .catch((err) => console.warn('Erro ao carregar carteiras:', err))
+
     if (id) {
       const load = async () => {
         try {
@@ -59,6 +67,7 @@ export default function ExpenseForm() {
             data: rec.data ? rec.data.slice(0, 10) : '',
             status: rec.status || 'Pendente',
             forma_pagamento: rec.forma_pagamento || 'Pix',
+            carteira: (rec as any).carteira || '',
             observacoes: rec.observacoes || '',
           })
         } catch (err) {
@@ -199,7 +208,7 @@ export default function ExpenseForm() {
                 </Select>
               </div>
 
-              <div className="sm:col-span-2 space-y-1.5">
+              <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">Status</Label>
                 <Select
                   value={formData.status}
@@ -211,6 +220,30 @@ export default function ExpenseForm() {
                   <SelectContent>
                     <SelectItem value="Paga">Paga (Liquidada)</SelectItem>
                     <SelectItem value="Pendente">Pendente (A Pagar)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Carteira Financeira / Conta
+                </Label>
+                <Select
+                  value={formData.carteira || 'none'}
+                  onValueChange={(val: string) =>
+                    setFormData({ ...formData, carteira: val === 'none' ? '' : val })
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Selecione a carteira de saída..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Nenhuma carteira vinculada</SelectItem>
+                    {wallets.map((w) => (
+                      <SelectItem key={w.id} value={w.id}>
+                        {w.nome} ({w.tipo})
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

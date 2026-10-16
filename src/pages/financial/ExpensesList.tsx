@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { ExpenseModel } from '@/types/erp'
+import { ExpenseModel, FinancialWalletModel } from '@/types/erp'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -52,16 +52,24 @@ export default function ExpensesList() {
   const [selectedExpenseForHistory, setSelectedExpenseForHistory] = useState<ExpenseModel | null>(
     null,
   )
+  const [wallets, setWallets] = useState<FinancialWalletModel[]>([])
 
   const { user, hasPermission } = useAuth()
   const { toast } = useToast()
   const loadExpenses = async () => {
     setLoading(true)
     try {
-      const res = await pb.collection('expenses').getFullList<ExpenseModel>({
-        sort: '-data',
-      })
+      const [res, walRes] = await Promise.all([
+        pb.collection('expenses').getFullList<ExpenseModel>({
+          sort: '-data',
+          expand: 'carteira',
+        }),
+        pb.collection('financial_wallets').getFullList<FinancialWalletModel>({
+          sort: 'nome',
+        }),
+      ])
       setExpenses(res)
+      setWallets(walRes)
     } catch (err) {
       console.error(err)
       toast({ title: 'Erro ao carregar despesas', variant: 'destructive' })
@@ -86,10 +94,23 @@ export default function ExpensesList() {
     }
   }
 
+  const [payWalletModalOpen, setPayWalletModalOpen] = useState(false)
+  const [expenseToPay, setExpenseToPay] = useState<ExpenseModel | null>(null)
+  const [selectedPayWalletId, setSelectedPayWalletId] = useState<string>('')
+  const [savingPayment, setSavingPayment] = useState(false)
+
   const handleToggleStatus = async (exp: ExpenseModel) => {
+    const prevStatus = exp.status || 'Pendente'
+    if (prevStatus === 'Pendente') {
+      // Abrir modal de seleção de carteira para baixa da despesa
+      setExpenseToPay(exp)
+      setSelectedPayWalletId(exp.carteira || '')
+      setPayWalletModalOpen(true)
+      return
+    }
+
     try {
-      const prevStatus = exp.status || 'Pendente'
-      const newStatus = prevStatus === 'Paga' ? 'Pendente' : 'Paga'
+      const newStatus = 'Pendente'
       const existingHistory = Array.isArray(exp.historico_status) ? [...exp.historico_status] : []
       existingHistory.unshift({
         data: new Date().toISOString(),
@@ -97,7 +118,7 @@ export default function ExpensesList() {
         usuario_nome: user?.name || user?.email || 'Usuário',
         status_anterior: prevStatus,
         novo_status: newStatus,
-        motivo: newStatus === 'Pendente' ? 'Status revertido para Pendente' : 'Pagamento efetuado',
+        motivo: 'Status revertido para Pendente',
       })
 
       await pb.collection('expenses').update(exp.id, {
@@ -108,6 +129,41 @@ export default function ExpensesList() {
       loadExpenses()
     } catch (err: any) {
       toast({ title: 'Erro', description: err?.message, variant: 'destructive' })
+    }
+  }
+
+  const handleConfirmExpensePayment = async () => {
+    if (!expenseToPay) return
+    setSavingPayment(true)
+    try {
+      const prevStatus = expenseToPay.status || 'Pendente'
+      const newStatus = 'Paga'
+      const existingHistory = Array.isArray(expenseToPay.historico_status)
+        ? [...expenseToPay.historico_status]
+        : []
+      existingHistory.unshift({
+        data: new Date().toISOString(),
+        usuario: user?.id,
+        usuario_nome: user?.name || user?.email || 'Usuário',
+        status_anterior: prevStatus,
+        novo_status: newStatus,
+        motivo: 'Pagamento efetuado com baixa em carteira',
+      })
+
+      await pb.collection('expenses').update(expenseToPay.id, {
+        status: newStatus,
+        carteira: selectedPayWalletId || undefined,
+        historico_status: existingHistory,
+      })
+
+      toast({ title: 'Despesa baixada como Paga!' })
+      setPayWalletModalOpen(false)
+      setExpenseToPay(null)
+      loadExpenses()
+    } catch (err: any) {
+      toast({ title: 'Erro', description: err?.message, variant: 'destructive' })
+    } finally {
+      setSavingPayment(false)
     }
   }
 
@@ -304,6 +360,7 @@ export default function ExpensesList() {
                 <tr>
                   <th className="px-4 py-3">Descrição</th>
                   <th className="px-4 py-3">Categoria</th>
+                  <th className="px-4 py-3">Carteira</th>
                   <th className="px-4 py-3">Data</th>
                   <th className="px-4 py-3 text-right">Valor</th>
                   <th className="px-4 py-3 text-center">Pagamento</th>
@@ -324,6 +381,13 @@ export default function ExpensesList() {
                       <Badge variant="outline" className="border-slate-200 text-slate-700">
                         {e.categoria}
                       </Badge>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className="text-slate-600 font-medium">
+                        {wallets.find((w) => w.id === e.carteira)?.nome ||
+                          (e as any).expand?.carteira?.nome ||
+                          '-'}
+                      </span>
                     </td>
                     <td className="px-4 py-3.5 text-slate-500">{formatDate(e.data)}</td>
                     <td className="px-4 py-3.5 text-right font-bold text-slate-900 font-mono">
@@ -415,7 +479,7 @@ export default function ExpensesList() {
                 ))}
                 {!loading && filtered.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                    <td colSpan={8} className="py-8 text-center text-slate-400">
                       Nenhuma despesa cadastrada.
                     </td>
                   </tr>
@@ -425,6 +489,66 @@ export default function ExpensesList() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Modal de Confirmação de Baixa da Despesa com Seletor de Carteira */}
+      <Dialog open={payWalletModalOpen} onOpenChange={setPayWalletModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <CheckCircle className="h-5 w-5 text-emerald-600" />
+              Baixar Despesa (Liquidação)
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Selecione a carteira / conta de onde saiu o valor para registro do fluxo financeiro.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            <div className="p-3 bg-slate-50 rounded border border-slate-200 space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Descrição:</span>
+                <span className="font-semibold text-slate-800">{expenseToPay?.descricao}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Valor a liquidar:</span>
+                <span className="font-bold text-rose-700 font-mono text-sm">
+                  {formatCurrency(expenseToPay?.valor)}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">Carteira Financeira / Conta</label>
+              <select
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
+                value={selectedPayWalletId}
+                onChange={(e) => setSelectedPayWalletId(e.target.value)}
+              >
+                <option value="">Nenhuma carteira vinculada</option>
+                {wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.nome} ({w.tipo})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setPayWalletModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              disabled={savingPayment}
+              onClick={handleConfirmExpensePayment}
+            >
+              {savingPayment ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+              Confirmar Pagamento
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Modal de Reversão de Status da Despesa */}
       <Dialog open={revertModalOpen} onOpenChange={setRevertModalOpen}>

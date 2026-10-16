@@ -44,6 +44,7 @@ import InvoicesList from '@/pages/financial/InvoicesList'
 import InvoiceForm from '@/pages/financial/InvoiceForm'
 import ExpensesList from '@/pages/financial/ExpensesList'
 import ExpenseForm from '@/pages/financial/ExpenseForm'
+import FinancialWallets from '@/pages/financial/FinancialWallets'
 
 import FiscalModule from '@/pages/fiscal/FiscalModule'
 import { ReceivedInvoicesPage } from '@/pages/fiscal/ReceivedInvoicesPage'
@@ -428,6 +429,14 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredModule="financeiro" requiredAction="consultar">
                     <CostCenters />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/financeiro/carteiras"
+                element={
+                  <ProtectedRoute requiredModule="financeiro" requiredAction="consultar">
+                    <FinancialWallets />
                   </ProtectedRoute>
                 }
               />

@@ -1,40 +1,44 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import { InvoiceModel, ExpenseModel } from '@/types/erp'
+import { InvoiceModel, ExpenseModel, FinancialWalletModel } from '@/types/erp'
 import { formatCurrency, formatPercent } from '@/lib/formatters'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import {
   DollarSign,
   Receipt,
   TrendingDown,
-  TrendingUp,
   Percent,
   ChevronRight,
   ArrowUpRight,
   ArrowDownLeft,
   Building2,
-  PieChart,
+  Wallet,
 } from 'lucide-react'
 
 export default function FinancialOverview() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
   const [expenses, setExpenses] = useState<ExpenseModel[]>([])
+  const [wallets, setWallets] = useState<FinancialWalletModel[]>([])
   const [loading, setLoading] = useState(true)
 
   const loadData = async () => {
     setLoading(true)
     try {
-      const [invRes, expRes] = await Promise.all([
+      const [invRes, expRes, walRes] = await Promise.all([
         pb.collection('invoices').getFullList<InvoiceModel>({
           sort: '-created',
           expand: 'cliente',
         }),
         pb.collection('expenses').getFullList<ExpenseModel>({ sort: '-data' }),
+        pb.collection('financial_wallets').getFullList<FinancialWalletModel>({
+          sort: '-ativo,nome',
+        }),
       ])
       setInvoices(invRes)
       setExpenses(expRes)
+      setWallets(walRes)
     } catch (err) {
       console.error(err)
     } finally {
@@ -140,6 +144,97 @@ export default function FinancialOverview() {
 
   const saldoLiquido = faturamento.recebido - totalDespesas
 
+  // Resumo de saldos por carteira: saldo inicial + recebimentos vinculados à carteira − despesas vinculadas
+  const walletSummaries = useMemo(() => {
+    let totalGeralSaldos = 0
+
+    const list = wallets.map((w) => {
+      const saldoInicial = Number(w.saldo_inicial) || 0
+      let totalRecebimentos = 0
+      let totalDespesasCarteira = 0
+
+      // Faturas com recebimentos vinculados a esta carteira
+      invoices.forEach((inv) => {
+        // Evitar somar filhas se a mãe estiver na lista
+        if (inv.fatura_pai && invoices.some((m) => m.id === inv.fatura_pai)) {
+          return
+        }
+
+        const isBipartida =
+          inv.nota_divisao === 'mae' ||
+          (Boolean(inv.valor_produtos && inv.valor_servicos) &&
+            (inv.valor_produtos || 0) > 0 &&
+            (inv.valor_servicos || 0) > 0)
+
+        if (isBipartida) {
+          const valProd = inv.valor_produtos || (inv.valor || 0) * 0.5
+          const valServ = inv.valor_servicos || (inv.valor || 0) * 0.5
+
+          const prodPago =
+            inv.status_produto === 'Pago' ||
+            inv.status === 'Paga' ||
+            invoices.some(
+              (c) =>
+                c.fatura_pai === inv.id &&
+                (c.nota_divisao === 'desdobrada_produto' || c.tipo === 'produto') &&
+                c.status === 'Paga',
+            )
+
+          const servPago =
+            inv.status_servico === 'Pago' ||
+            inv.status === 'Paga' ||
+            invoices.some(
+              (c) =>
+                c.fatura_pai === inv.id &&
+                (c.nota_divisao === 'desdobrada_servico' || c.tipo === 'servico') &&
+                c.status === 'Paga',
+            )
+
+          // Baixa produto na carteira
+          const carteiraProd = inv.carteira_produto || inv.carteira
+          if (prodPago && carteiraProd === w.id) {
+            totalRecebimentos += valProd
+          }
+
+          // Baixa serviço na carteira
+          const carteiraServ = inv.carteira_servico || inv.carteira
+          if (servPago && carteiraServ === w.id) {
+            totalRecebimentos += valServ
+          }
+        } else {
+          const carteiraFatura = inv.carteira
+          if (carteiraFatura === w.id) {
+            if (inv.status === 'Paga') {
+              totalRecebimentos += inv.valor || 0
+            } else if (inv.status === 'Parcialmente Paga') {
+              totalRecebimentos += (inv.valor || 0) * 0.5
+            }
+          }
+        }
+      })
+
+      // Despesas pagas vinculadas a esta carteira
+      expenses.forEach((exp) => {
+        if (exp.carteira === w.id && exp.status === 'Paga') {
+          totalDespesasCarteira += exp.valor || 0
+        }
+      })
+
+      const saldoAtual = saldoInicial + totalRecebimentos - totalDespesasCarteira
+      totalGeralSaldos += saldoAtual
+
+      return {
+        wallet: w,
+        saldoInicial,
+        totalRecebimentos,
+        totalDespesasCarteira,
+        saldoAtual,
+      }
+    })
+
+    return { list, totalGeralSaldos }
+  }, [wallets, invoices, expenses])
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -154,6 +249,15 @@ export default function FinancialOverview() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Link to="/financeiro/carteiras">
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs border-teal-300 text-teal-800 bg-teal-50/50 hover:bg-teal-50 font-medium"
+            >
+              <Wallet className="mr-1.5 h-3.5 w-3.5 text-teal-700" /> Carteiras & Contas
+            </Button>
+          </Link>
           <Link to="/financeiro/faturas">
             <Button
               size="sm"
@@ -171,9 +275,9 @@ export default function FinancialOverview() {
             <Button
               size="sm"
               variant="outline"
-              className="text-xs border-teal-300 text-teal-800 bg-teal-50/50 hover:bg-teal-50"
+              className="text-xs border-slate-300 text-slate-700 hover:bg-slate-50"
             >
-              <Building2 className="mr-1.5 h-3.5 w-3.5 text-teal-700" /> Custos de Projetos / Obras
+              <Building2 className="mr-1.5 h-3.5 w-3.5 text-slate-600" /> Custos de Projetos
             </Button>
           </Link>
         </div>
@@ -255,6 +359,97 @@ export default function FinancialOverview() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Resumo de Saldos por Carteira */}
+      <Card className="border-slate-200 bg-white shadow-sm">
+        <CardHeader className="pb-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Wallet className="h-4 w-4 text-teal-700" />
+              Resumo de Saldos por Carteira & Contas
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              Saldo Inicial + Recebimentos Vinculados − Despesas Vinculadas
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-500 font-medium">Total Geral Consolidado:</span>
+            <span
+              className={`text-base font-extrabold font-mono ${
+                walletSummaries.totalGeralSaldos >= 0 ? 'text-teal-700' : 'text-rose-600'
+              }`}
+            >
+              {formatCurrency(walletSummaries.totalGeralSaldos)}
+            </span>
+            <Link to="/financeiro/carteiras">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 text-xs text-teal-700 hover:text-teal-800"
+              >
+                Gerenciar <ChevronRight className="ml-1 h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-4">
+          {wallets.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400">
+              Nenhuma carteira financeira cadastrada.{' '}
+              <Link to="/financeiro/carteiras" className="text-teal-700 underline font-semibold">
+                Cadastrar agora
+              </Link>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {walletSummaries.list.map((item) => (
+                <div
+                  key={item.wallet.id}
+                  className={`p-3.5 rounded-lg border transition-all ${
+                    item.wallet.ativo
+                      ? 'border-slate-200 bg-slate-50/50 hover:bg-white hover:border-teal-300'
+                      : 'border-slate-200 bg-slate-100/50 opacity-60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 mb-2">
+                    <span className="font-bold text-xs text-slate-900 truncate">
+                      {item.wallet.nome}
+                    </span>
+                    <span className="text-[10px] font-medium text-slate-500 bg-white border border-slate-200 px-1.5 py-0.5 rounded">
+                      {item.wallet.tipo}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1 text-[11px] text-slate-600 font-mono">
+                    <div className="flex justify-between">
+                      <span className="text-slate-400 font-sans">Saldo Inicial:</span>
+                      <span>{formatCurrency(item.saldoInicial)}</span>
+                    </div>
+                    <div className="flex justify-between text-emerald-700">
+                      <span className="text-slate-400 font-sans">Recebimentos:</span>
+                      <span>+{formatCurrency(item.totalRecebimentos)}</span>
+                    </div>
+                    <div className="flex justify-between text-rose-600">
+                      <span className="text-slate-400 font-sans">Despesas:</span>
+                      <span>-{formatCurrency(item.totalDespesasCarteira)}</span>
+                    </div>
+                    <div className="flex justify-between pt-1.5 mt-1 border-t border-slate-200 text-xs font-bold text-slate-900">
+                      <span className="font-sans">Saldo Atual:</span>
+                      <span
+                        className={
+                          item.saldoAtual >= 0 ? 'text-teal-700 font-extrabold' : 'text-rose-600'
+                        }
+                      >
+                        {formatCurrency(item.saldoAtual)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Saldo Líquido do Mês Banner */}
       <Card className="border-teal-200 bg-gradient-to-r from-teal-900 to-slate-900 text-white shadow-md">

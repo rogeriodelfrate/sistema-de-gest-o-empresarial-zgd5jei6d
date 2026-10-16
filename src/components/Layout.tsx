@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   Sparkles,
   Briefcase,
+  Wallet,
 } from 'lucide-react'
 import { rdLogoUrl } from '@/assets/logo'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
@@ -97,6 +98,12 @@ const navItems: NavItem[] = [
     module: 'ponto_jornada',
   },
   { label: 'Financeiro', path: '/financeiro', icon: DollarSign, module: 'financeiro' },
+  {
+    label: 'Carteiras & Contas',
+    path: '/financeiro/carteiras',
+    icon: Wallet,
+    module: 'financeiro',
+  },
   {
     label: 'Projetos & Obras',
     path: '/financeiro/projetos',
