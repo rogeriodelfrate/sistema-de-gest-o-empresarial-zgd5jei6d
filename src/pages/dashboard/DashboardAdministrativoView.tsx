@@ -67,11 +67,20 @@ import {
   Eye,
   Filter,
   ChevronRight,
+  FileText,
+  ExternalLink,
+  Check,
 } from 'lucide-react'
 import {
   DashboardDrilldownModal,
   DashboardKpiCard,
 } from '@/components/dashboard/DashboardDrilldownModal'
+import {
+  listAllMedicalCertificates,
+  acknowledgeMedicalCertificate,
+  getMedicalCertificateFileUrl,
+  MedicalCertificateModel,
+} from '@/services/medicalCertificatesService'
 
 export function DashboardAdministrativoView() {
   const { user, isGestor, isAdmin, isSupervisor, isCoordenador } = useAuth()
@@ -128,6 +137,10 @@ export function DashboardAdministrativoView() {
     'no_horario',
   )
 
+  // Atestados médicos
+  const [medicalCerts, setMedicalCerts] = useState<MedicalCertificateModel[]>([])
+  const [acknowledgingCertId, setAcknowledgingCertId] = useState<string | null>(null)
+
   // Estados dos modais de drill-down administrativo
   const [adminDrilldownModal, setAdminDrilldownModal] = useState<
     | 'sancoes_pendentes'
@@ -141,6 +154,7 @@ export function DashboardAdministrativoView() {
     | 'pedidos_compra'
     | 'nf_entrada'
     | 'faturas_recentes'
+    | 'atestados_pendentes'
     | null
   >(null)
 
@@ -156,7 +170,7 @@ export function DashboardAdministrativoView() {
       setLoading(true)
       const todayStr = new Date().toISOString().split('T')[0]
 
-      const [depts, emps, invs, exps, inbound, pos, supps, punches] = await Promise.all([
+      const [depts, emps, invs, exps, inbound, pos, supps, punches, certs] = await Promise.all([
         listDepartments(),
         pb.collection('employees').getFullList<EmployeeModel>({
           sort: 'nome',
@@ -185,6 +199,7 @@ export function DashboardAdministrativoView() {
             expand: 'funcionario',
           })
           .catch(() => [] as TimeClockEntryModel[]),
+        listAllMedicalCertificates().catch(() => [] as MedicalCertificateModel[]),
       ])
 
       setDepartments(depts)
@@ -195,6 +210,7 @@ export function DashboardAdministrativoView() {
       setPurchaseOrders(pos)
       setSuppliers(supps)
       setTodayPunches(punches)
+      setMedicalCerts(certs)
     } catch (err) {
       console.error('Erro ao carregar Dashboard Administrativo:', err)
     } finally {
@@ -205,6 +221,40 @@ export function DashboardAdministrativoView() {
   useEffect(() => {
     loadAll()
   }, [])
+
+  // 0. Atestados médicos aguardando ciência da gestão
+  const atestadosPendentesCiencia = useMemo(() => {
+    return medicalCerts.filter((c) => !c.visto)
+  }, [medicalCerts])
+
+  const handleDarCienciaAtestado = async (certId: string) => {
+    try {
+      setAcknowledgingCertId(certId)
+      const gestorNome = user?.name || user?.email || 'Gestão RD'
+      await acknowledgeMedicalCertificate(certId, gestorNome)
+      toast({
+        title: 'Ciência registrada com sucesso',
+        description: `Visto registrado por ${gestorNome}.`,
+      })
+      // Atualiza estado local
+      setMedicalCerts((prev) =>
+        prev.map((c) =>
+          c.id === certId
+            ? { ...c, visto: true, visto_por: gestorNome, visto_em: new Date().toISOString() }
+            : c,
+        ),
+      )
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao registrar ciência'
+      toast({
+        title: 'Erro ao registrar ciência',
+        description: msg,
+        variant: 'destructive',
+      })
+    } finally {
+      setAcknowledgingCertId(null)
+    }
+  }
 
   // 1. Programação de Férias por Departamento
   const feriasPorDepartamento = useMemo(() => {
@@ -623,6 +673,31 @@ export function DashboardAdministrativoView() {
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Indicadores de Status - Todos Clicáveis com Drill-down */}
+          {/* Card de Destaque: Atestados Médicos Aguardando Ciência (Pendência 5) */}
+          <div className="mb-2">
+            <DashboardKpiCard
+              title="Atestados aguardando ciência"
+              value={
+                <div className="flex items-center gap-2">
+                  <span>{atestadosPendentesCiencia.length}</span>
+                  {atestadosPendentesCiencia.length > 0 && (
+                    <Badge variant="destructive" className="text-xs px-2 py-0.5 animate-pulse">
+                      Ação Requerida
+                    </Badge>
+                  )}
+                </div>
+              }
+              subtitle={
+                atestadosPendentesCiencia.length > 0
+                  ? `${atestadosPendentesCiencia.length} documento(s) anexado(s) por colaboradores aguardam visto`
+                  : 'Todos os atestados médicos foram vistos pela gestão'
+              }
+              icon={<FileText className="h-5 w-5 text-rose-600" />}
+              onClick={() => setAdminDrilldownModal('atestados_pendentes')}
+              colorVariant={atestadosPendentesCiencia.length > 0 ? 'rose' : 'emerald'}
+            />
+          </div>
+
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <DashboardKpiCard
               title="1. Pendentes Avaliação"
@@ -2186,6 +2261,147 @@ export function DashboardAdministrativoView() {
         viewAllLink={{
           label: 'Módulo de Notas de Entrada',
           href: '/financeiro/notas-entrada',
+        }}
+      />
+
+      {/* 9. Atestados Médicos — Drill-down com Ação de Ciência (Pendência 5) */}
+      <DashboardDrilldownModal
+        open={adminDrilldownModal === 'atestados_pendentes'}
+        onOpenChange={(open) => !open && setAdminDrilldownModal(null)}
+        title="Atestados Médicos da Equipe"
+        subtitle="Atestados e afastamentos médicos enviados pelos colaboradores — análise e visto gerencial"
+        data={medicalCerts}
+        badgeText={`${atestadosPendentesCiencia.length} aguardando ciência`}
+        badgeVariant={atestadosPendentesCiencia.length > 0 ? 'destructive' : 'default'}
+        searchFilter={(cert, query) => {
+          const emp =
+            cert.expand?.funcionario?.nome_completo ||
+            cert.expand?.funcionario?.name ||
+            employees.find((e) => e.id === cert.funcionario)?.nome ||
+            ''
+          const cid = cert.cid || ''
+          const crm = cert.medico_crm || ''
+          const obs = cert.observacao || ''
+          const q = query.toLowerCase()
+          return (
+            emp.toLowerCase().includes(q) ||
+            cid.toLowerCase().includes(q) ||
+            crm.toLowerCase().includes(q) ||
+            obs.toLowerCase().includes(q)
+          )
+        }}
+        columns={[
+          {
+            header: 'Colaborador',
+            render: (cert) => {
+              const emp =
+                cert.expand?.funcionario?.nome_completo ||
+                cert.expand?.funcionario?.name ||
+                employees.find((e) => e.id === cert.funcionario)?.nome ||
+                'Funcionário'
+              const cargo =
+                cert.expand?.funcionario?.cargo ||
+                employees.find((e) => e.id === cert.funcionario)?.cargo ||
+                ''
+              return (
+                <div>
+                  <div className="font-bold text-slate-900 text-xs">{emp}</div>
+                  {cargo && <div className="text-[10px] text-slate-500">{cargo}</div>}
+                </div>
+              )
+            },
+          },
+          {
+            header: 'Data / Afastamento',
+            render: (cert) => (
+              <div className="text-xs">
+                <span className="font-semibold text-slate-800">{formatDate(cert.data)}</span>
+                <div className="text-[10px] text-slate-500">
+                  {cert.dias > 0 ? `${cert.dias} dia(s) afastado` : 'Comparecimento (0d)'}
+                </div>
+              </div>
+            ),
+          },
+          {
+            header: 'CID / CRM',
+            render: (cert) => (
+              <div className="text-xs space-y-0.5">
+                {cert.cid && (
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] font-mono px-1.5 py-0 bg-slate-50"
+                  >
+                    CID: {cert.cid}
+                  </Badge>
+                )}
+                {cert.medico_crm && (
+                  <div className="text-[10px] text-slate-500">{cert.medico_crm}</div>
+                )}
+                {!cert.cid && !cert.medico_crm && (
+                  <span className="text-slate-400 text-[10px]">—</span>
+                )}
+              </div>
+            ),
+          },
+          {
+            header: 'Documento',
+            render: (cert) => {
+              const url = getMedicalCertificateFileUrl(cert)
+              if (!url) {
+                return <span className="text-[10px] text-slate-400 italic">Sem anexo</span>
+              }
+              return (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  asChild
+                  className="h-7 px-2 text-[11px] text-blue-900 border-blue-200 hover:bg-blue-50"
+                >
+                  <a href={url} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="h-3 w-3 mr-1" />
+                    Ver Arquivo
+                  </a>
+                </Button>
+              )
+            },
+          },
+          {
+            header: 'Ciência / Gestão',
+            align: 'right',
+            render: (cert) => {
+              if (cert.visto) {
+                return (
+                  <div className="text-right">
+                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] font-semibold gap-1">
+                      <Check className="h-3 w-3 text-emerald-600" /> Visto por{' '}
+                      {cert.visto_por || 'Gestão'}
+                    </Badge>
+                    {cert.visto_em && (
+                      <div className="text-[9px] text-slate-400 mt-0.5">
+                        {new Date(cert.visto_em).toLocaleDateString('pt-BR')}
+                      </div>
+                    )}
+                  </div>
+                )
+              }
+
+              return (
+                <Button
+                  size="sm"
+                  disabled={acknowledgingCertId === cert.id}
+                  onClick={() => handleDarCienciaAtestado(cert.id)}
+                  className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                >
+                  <Check className="h-3.5 w-3.5 mr-1" />
+                  {acknowledgingCertId === cert.id ? 'Registrando...' : 'Dar Ciência'}
+                </Button>
+              )
+            },
+          },
+        ]}
+        viewAllLink={{
+          label: 'Ir para Módulo de Funcionários & RH',
+          href: '/colaboradores',
         }}
       />
     </div>

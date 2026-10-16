@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import {
   Camera,
   MapPin,
@@ -469,6 +469,72 @@ export function MobilePunchView() {
 
   const suggestion = suggestNextTimeClockType(dayEntries)
 
+  // Determina o último registro do dia e o estado das travas sequenciais
+  const sortedDayEntries = useMemo(() => {
+    return [...dayEntries].sort(
+      (a, b) => new Date(a.timestamp_servidor).getTime() - new Date(b.timestamp_servidor).getTime(),
+    )
+  }, [dayEntries])
+
+  const lastEntryToday =
+    sortedDayEntries.length > 0 ? sortedDayEntries[sortedDayEntries.length - 1] : null
+
+  // Regra estrita de travas sequenciais:
+  // Estado inicial (sem batida hoje): só "Entrada" habilitado
+  // Após Entrada: habilita "Saída Intervalo" e "Saída Final"
+  // Após Saída Intervalo: habilita "Retorno Intervalo" e "Saída Final"
+  // Após Retorno Intervalo: só "Saída Final" habilitado
+  // Após Saída Final: permite nova Entrada (para novo turno) e bloqueia as outras
+  const allowedPunchTypes = useMemo<{ [key in TimeClockType]: boolean }>(() => {
+    if (!lastEntryToday) {
+      return {
+        entrada: true,
+        intervalo_saida: false,
+        intervalo_retorno: false,
+        saida: false,
+      }
+    }
+
+    switch (lastEntryToday.tipo) {
+      case 'entrada':
+        return {
+          entrada: false,
+          intervalo_saida: true,
+          intervalo_retorno: false,
+          saida: true,
+        }
+      case 'intervalo_saida':
+        return {
+          entrada: false,
+          intervalo_saida: false,
+          intervalo_retorno: true,
+          saida: true,
+        }
+      case 'intervalo_retorno':
+        return {
+          entrada: false,
+          intervalo_saida: false,
+          intervalo_retorno: false,
+          saida: true,
+        }
+      case 'saida':
+        // Dia encerrado — permite nova entrada de turno extraordinário
+        return {
+          entrada: true,
+          intervalo_saida: false,
+          intervalo_retorno: false,
+          saida: false,
+        }
+      default:
+        return {
+          entrada: true,
+          intervalo_saida: false,
+          intervalo_retorno: false,
+          saida: false,
+        }
+    }
+  }, [lastEntryToday])
+
   const getPunchTypeLabel = (t: TimeClockType) => {
     switch (t) {
       case 'entrada':
@@ -479,6 +545,32 @@ export function MobilePunchView() {
         return 'Retorno Intervalo'
       case 'saida':
         return 'Saída Final'
+    }
+  }
+
+  const getPunchBlockedReason = (t: TimeClockType) => {
+    if (!lastEntryToday) {
+      return 'Disponível após registrar a Entrada'
+    }
+    switch (lastEntryToday.tipo) {
+      case 'entrada':
+        if (t === 'entrada') return 'Entrada já registrada neste turno'
+        if (t === 'intervalo_retorno') return 'Necessário registrar Saída Intervalo antes'
+        return ''
+      case 'intervalo_saida':
+        if (t === 'entrada') return 'Em intervalo de repouso'
+        if (t === 'intervalo_saida') return 'Saída de intervalo já registrada'
+        return ''
+      case 'intervalo_retorno':
+        if (t === 'entrada') return 'Turno em andamento'
+        if (t === 'intervalo_saida') return 'Intervalo já concluído hoje'
+        if (t === 'intervalo_retorno') return 'Retorno já registrado'
+        return ''
+      case 'saida':
+        if (t !== 'entrada') return 'Turno encerrado. Inicie nova entrada se necessário'
+        return ''
+      default:
+        return 'Ação bloqueada pela sequência da jornada'
     }
   }
 
@@ -796,112 +888,197 @@ export function MobilePunchView() {
             {/* BOTÃO 1: ENTRADA */}
             <button
               type="button"
-              onClick={() => handleInitiatePunch('entrada')}
-              className={`p-5 rounded-2xl text-left border-2 transition-all active:scale-[0.98] shadow-sm flex flex-col justify-between min-h-[110px] ${
-                suggestion.nextType === 'entrada'
-                  ? 'border-emerald-500 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100 ring-2 ring-emerald-500/30'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:border-slate-300'
+              disabled={!allowedPunchTypes.entrada}
+              onClick={() => allowedPunchTypes.entrada && handleInitiatePunch('entrada')}
+              title={!allowedPunchTypes.entrada ? getPunchBlockedReason('entrada') : undefined}
+              className={`p-5 rounded-2xl text-left border-2 transition-all shadow-sm flex flex-col justify-between min-h-[115px] ${
+                !allowedPunchTypes.entrada
+                  ? 'opacity-40 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500'
+                  : suggestion.nextType === 'entrada'
+                    ? 'active:scale-[0.98] border-emerald-500 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100 ring-2 ring-emerald-500/30 cursor-pointer'
+                    : 'active:scale-[0.98] border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:border-slate-300 cursor-pointer'
               }`}
             >
               <div className="flex items-center justify-between w-full">
-                <span className="text-xs uppercase font-extrabold tracking-wider text-emerald-600 dark:text-emerald-400">
+                <span
+                  className={`text-xs uppercase font-extrabold tracking-wider ${allowedPunchTypes.entrada ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}
+                >
                   Início da Jornada
                 </span>
-                {suggestion.nextType === 'entrada' && (
+                {allowedPunchTypes.entrada && suggestion.nextType === 'entrada' ? (
                   <Badge className="bg-emerald-600 text-white text-[10px] px-1.5 py-0">
-                    Sugerido
+                    Próximo Passo
                   </Badge>
-                )}
+                ) : !allowedPunchTypes.entrada ? (
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] px-1.5 py-0 border-slate-300 text-slate-400"
+                  >
+                    Bloqueado
+                  </Badge>
+                ) : null}
               </div>
               <div className="text-xl font-black mt-2 flex items-center gap-2">
-                <Clock className="w-5 h-5 text-emerald-600" />
+                <Clock
+                  className={`w-5 h-5 ${allowedPunchTypes.entrada ? 'text-emerald-600' : 'text-slate-400'}`}
+                />
                 Entrada
               </div>
               <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Registra início do expediente
+                {!allowedPunchTypes.entrada
+                  ? getPunchBlockedReason('entrada')
+                  : 'Registra início do expediente'}
               </span>
             </button>
 
             {/* BOTÃO 2: INTERVALO SAÍDA */}
             <button
               type="button"
-              onClick={() => handleInitiatePunch('intervalo_saida')}
-              className={`p-5 rounded-2xl text-left border-2 transition-all active:scale-[0.98] shadow-sm flex flex-col justify-between min-h-[110px] ${
-                suggestion.nextType === 'intervalo_saida'
-                  ? 'border-amber-500 bg-amber-500/10 text-amber-950 dark:text-amber-100 ring-2 ring-amber-500/30'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:border-slate-300'
+              disabled={!allowedPunchTypes.intervalo_saida}
+              onClick={() =>
+                allowedPunchTypes.intervalo_saida && handleInitiatePunch('intervalo_saida')
+              }
+              title={
+                !allowedPunchTypes.intervalo_saida
+                  ? getPunchBlockedReason('intervalo_saida')
+                  : undefined
+              }
+              className={`p-5 rounded-2xl text-left border-2 transition-all shadow-sm flex flex-col justify-between min-h-[115px] ${
+                !allowedPunchTypes.intervalo_saida
+                  ? 'opacity-40 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500'
+                  : suggestion.nextType === 'intervalo_saida'
+                    ? 'active:scale-[0.98] border-amber-500 bg-amber-500/10 text-amber-950 dark:text-amber-100 ring-2 ring-amber-500/30 cursor-pointer'
+                    : 'active:scale-[0.98] border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:border-slate-300 cursor-pointer'
               }`}
             >
               <div className="flex items-center justify-between w-full">
-                <span className="text-xs uppercase font-extrabold tracking-wider text-amber-600 dark:text-amber-400">
+                <span
+                  className={`text-xs uppercase font-extrabold tracking-wider ${allowedPunchTypes.intervalo_saida ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}
+                >
                   Pausa / Almoço
                 </span>
-                {suggestion.nextType === 'intervalo_saida' && (
+                {allowedPunchTypes.intervalo_saida && suggestion.nextType === 'intervalo_saida' ? (
                   <Badge className="bg-amber-500 text-slate-950 text-[10px] px-1.5 py-0 font-bold">
-                    Sugerido
+                    Próximo Passo
                   </Badge>
-                )}
+                ) : !allowedPunchTypes.intervalo_saida ? (
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] px-1.5 py-0 border-slate-300 text-slate-400"
+                  >
+                    Bloqueado
+                  </Badge>
+                ) : null}
               </div>
               <div className="text-xl font-black mt-2 flex items-center gap-2">
-                <Clock className="w-5 h-5 text-amber-600" />
+                <Clock
+                  className={`w-5 h-5 ${allowedPunchTypes.intervalo_saida ? 'text-amber-600' : 'text-slate-400'}`}
+                />
                 Saída Intervalo
               </div>
               <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Início de repouso / refeição
+                {!allowedPunchTypes.intervalo_saida
+                  ? getPunchBlockedReason('intervalo_saida')
+                  : 'Início de repouso / refeição'}
               </span>
             </button>
 
             {/* BOTÃO 3: INTERVALO RETORNO */}
             <button
               type="button"
-              onClick={() => handleInitiatePunch('intervalo_retorno')}
-              className={`p-5 rounded-2xl text-left border-2 transition-all active:scale-[0.98] shadow-sm flex flex-col justify-between min-h-[110px] ${
-                suggestion.nextType === 'intervalo_retorno'
-                  ? 'border-sky-500 bg-sky-500/10 text-sky-950 dark:text-sky-100 ring-2 ring-sky-500/30'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:border-slate-300'
+              disabled={!allowedPunchTypes.intervalo_retorno}
+              onClick={() =>
+                allowedPunchTypes.intervalo_retorno && handleInitiatePunch('intervalo_retorno')
+              }
+              title={
+                !allowedPunchTypes.intervalo_retorno
+                  ? getPunchBlockedReason('intervalo_retorno')
+                  : undefined
+              }
+              className={`p-5 rounded-2xl text-left border-2 transition-all shadow-sm flex flex-col justify-between min-h-[115px] ${
+                !allowedPunchTypes.intervalo_retorno
+                  ? 'opacity-40 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500'
+                  : suggestion.nextType === 'intervalo_retorno'
+                    ? 'active:scale-[0.98] border-sky-500 bg-sky-500/10 text-sky-950 dark:text-sky-100 ring-2 ring-sky-500/30 cursor-pointer'
+                    : 'active:scale-[0.98] border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:border-slate-300 cursor-pointer'
               }`}
             >
               <div className="flex items-center justify-between w-full">
-                <span className="text-xs uppercase font-extrabold tracking-wider text-sky-600 dark:text-sky-400">
+                <span
+                  className={`text-xs uppercase font-extrabold tracking-wider ${allowedPunchTypes.intervalo_retorno ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'}`}
+                >
                   Retorno à Atividade
                 </span>
-                {suggestion.nextType === 'intervalo_retorno' && (
-                  <Badge className="bg-sky-600 text-white text-[10px] px-1.5 py-0">Sugerido</Badge>
-                )}
+                {allowedPunchTypes.intervalo_retorno &&
+                suggestion.nextType === 'intervalo_retorno' ? (
+                  <Badge className="bg-sky-600 text-white text-[10px] px-1.5 py-0">
+                    Próximo Passo
+                  </Badge>
+                ) : !allowedPunchTypes.intervalo_retorno ? (
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] px-1.5 py-0 border-slate-300 text-slate-400"
+                  >
+                    Bloqueado
+                  </Badge>
+                ) : null}
               </div>
               <div className="text-xl font-black mt-2 flex items-center gap-2">
-                <Clock className="w-5 h-5 text-sky-600" />
+                <Clock
+                  className={`w-5 h-5 ${allowedPunchTypes.intervalo_retorno ? 'text-sky-600' : 'text-slate-400'}`}
+                />
                 Retorno Intervalo
               </div>
               <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Fim do almoço e volta ao turno
+                {!allowedPunchTypes.intervalo_retorno
+                  ? getPunchBlockedReason('intervalo_retorno')
+                  : 'Fim do almoço e volta ao turno'}
               </span>
             </button>
 
             {/* BOTÃO 4: SAÍDA FINAL */}
             <button
               type="button"
-              onClick={() => handleInitiatePunch('saida')}
-              className={`p-5 rounded-2xl text-left border-2 transition-all active:scale-[0.98] shadow-sm flex flex-col justify-between min-h-[110px] ${
-                suggestion.nextType === 'saida'
-                  ? 'border-rose-500 bg-rose-500/10 text-rose-950 dark:text-rose-100 ring-2 ring-rose-500/30'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:border-slate-300'
+              disabled={!allowedPunchTypes.saida}
+              onClick={() => allowedPunchTypes.saida && handleInitiatePunch('saida')}
+              title={!allowedPunchTypes.saida ? getPunchBlockedReason('saida') : undefined}
+              className={`p-5 rounded-2xl text-left border-2 transition-all shadow-sm flex flex-col justify-between min-h-[115px] ${
+                !allowedPunchTypes.saida
+                  ? 'opacity-40 cursor-not-allowed bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500'
+                  : suggestion.nextType === 'saida'
+                    ? 'active:scale-[0.98] border-rose-500 bg-rose-500/10 text-rose-950 dark:text-rose-100 ring-2 ring-rose-500/30 cursor-pointer'
+                    : 'active:scale-[0.98] border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:border-slate-300 cursor-pointer'
               }`}
             >
               <div className="flex items-center justify-between w-full">
-                <span className="text-xs uppercase font-extrabold tracking-wider text-rose-600 dark:text-rose-400">
+                <span
+                  className={`text-xs uppercase font-extrabold tracking-wider ${allowedPunchTypes.saida ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}`}
+                >
                   Término do Turno
                 </span>
-                {suggestion.nextType === 'saida' && (
-                  <Badge className="bg-rose-600 text-white text-[10px] px-1.5 py-0">Sugerido</Badge>
-                )}
+                {allowedPunchTypes.saida && suggestion.nextType === 'saida' ? (
+                  <Badge className="bg-rose-600 text-white text-[10px] px-1.5 py-0">
+                    Próximo Passo
+                  </Badge>
+                ) : !allowedPunchTypes.saida ? (
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] px-1.5 py-0 border-slate-300 text-slate-400"
+                  >
+                    Bloqueado
+                  </Badge>
+                ) : null}
               </div>
               <div className="text-xl font-black mt-2 flex items-center gap-2">
-                <Clock className="w-5 h-5 text-rose-600" />
+                <Clock
+                  className={`w-5 h-5 ${allowedPunchTypes.saida ? 'text-rose-600' : 'text-slate-400'}`}
+                />
                 Saída Final
               </div>
               <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Encerra jornada de trabalho
+                {!allowedPunchTypes.saida
+                  ? getPunchBlockedReason('saida')
+                  : 'Encerra jornada de trabalho'}
               </span>
             </button>
           </div>

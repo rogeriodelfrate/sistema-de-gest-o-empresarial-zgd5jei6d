@@ -1,4 +1,4 @@
-import { pb } from '@/lib/pocketbase/client'
+import pb from '@/lib/pocketbase/client'
 import type { EmployeeModel } from '@/types/erp'
 
 export interface RhDocumentModel {
@@ -170,6 +170,22 @@ export async function acceptDocumentAssignment(
     .update<RhDocumentAssignmentModel>(assignmentId, payload)
 }
 
+// Aliases para máxima facilidade de uso
+export const listPendingAssignmentsForEmployee = listAssignmentsByEmployee
+
+export async function acknowledgeAssignmentWithSignature(
+  assignmentId: string,
+  assinaturaDataUrl: string,
+  versao: string,
+  documentoHash?: string,
+): Promise<RhDocumentAssignmentModel> {
+  return acceptDocumentAssignment(assignmentId, {
+    assinaturaDataUrl,
+    versao,
+    documentoHash,
+  })
+}
+
 export async function uploadPhysicalSignedAssignment(
   assignmentId: string,
   arquivo: File,
@@ -179,7 +195,7 @@ export async function uploadPhysicalSignedAssignment(
   fd.append('assinatura_arquivo', arquivo)
   fd.append('status', 'fisico_digitalizado')
   fd.append('aceito_em', new Date().toISOString())
-  fd.append('progresso_leitura', 100)
+  fd.append('progresso_leitura', '100')
   if (observacoes) {
     fd.append('observacoes_dp', observacoes)
   }

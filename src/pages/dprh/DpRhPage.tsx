@@ -41,7 +41,7 @@ import {
   UserModel,
 } from '@/types/erp'
 import { DpSancoesTab } from './DpSancoesTab'
-import { DpContratosPlaceholder } from './DpContratosPlaceholder'
+import { DpContratosManuaisTab } from './DpContratosManuaisTab'
 
 // Sub-abas do RH
 import { RhCargosSalariosTab } from './RhCargosSalariosTab'
@@ -441,8 +441,8 @@ export default function DpRhPage() {
                   value="contratos"
                   className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-slate-900 data-[state=active]:shadow-2xs rounded-lg py-2 px-3"
                 >
-                  <FileCheck2 className="h-3.5 w-3.5 mr-1.5 text-slate-500" />
-                  Contratos (Em Definição)
+                  <FileCheck2 className="h-3.5 w-3.5 mr-1.5 text-blue-800" />
+                  Contratos &amp; Manuais
                 </TabsTrigger>
               </TabsList>
             </div>
@@ -609,9 +609,13 @@ export default function DpRhPage() {
               />
             </TabsContent>
 
-            {/* Sub-aba 9: Contratos de Trabalho (Placeholder reservado) */}
+            {/* Sub-aba 9: Contratos de Trabalho & Manuais Corporativos */}
             <TabsContent value="contratos" className="pt-2">
-              <DpContratosPlaceholder />
+              <DpContratosManuaisTab
+                employees={visibleEmployees}
+                canManage={canManage}
+                onUpdated={loadData}
+              />
             </TabsContent>
           </Tabs>
         </div>

@@ -166,6 +166,18 @@ export default function VehicleUsageLogDialog({
   const [avaliandoDestinoRodizio, setAvaliandoDestinoRodizio] = useState<boolean>(false)
   const destinoRodizioSeqRef = useRef(0)
 
+  const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])
+  const [geoResult, setGeoResult] = useState<GeoLocationResult | null>(null)
+  const [isCapturingGps, setIsCapturingGps] = useState(false)
+
+  // Camera modal & file input
+  const [cameraModalOpen, setCameraModalOpen] = useState(false)
+  const galleryInputRef = useRef<HTMLInputElement | null>(null)
+
+  // Destino conhecido selecionado vs outro local
+  const [selectedLocationKey, setSelectedLocationKey] = useState<string>('outro')
+  const [destinoTextoLivre, setDestinoTextoLivre] = useState<string>('')
+
   // Coordenadas resolvidas do destino (cadastrado ou geocodificado)
   const destinoGeoCoordinates = React.useMemo<{ lat: number; lng: number } | null>(() => {
     if (selectedLocationKey && selectedLocationKey !== 'outro') {
@@ -190,17 +202,6 @@ export default function VehicleUsageLogDialog({
       }),
     [vehicles],
   )
-  const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])
-  const [geoResult, setGeoResult] = useState<GeoLocationResult | null>(null)
-  const [isCapturingGps, setIsCapturingGps] = useState(false)
-
-  // Camera modal & file input
-  const [cameraModalOpen, setCameraModalOpen] = useState(false)
-  const galleryInputRef = useRef<HTMLInputElement | null>(null)
-
-  // Destino conhecido selecionado vs outro local
-  const [selectedLocationKey, setSelectedLocationKey] = useState<string>('outro')
-  const [destinoTextoLivre, setDestinoTextoLivre] = useState<string>('')
 
   // Vínculo com Ordem de Serviço
   const [vinculadaOs, setVinculadaOs] = useState<boolean>(false)
@@ -764,7 +765,7 @@ export default function VehicleUsageLogDialog({
       return
     }
 
-    // Validação ITEM 1 e ITEM 3: Pop-up BLOQUEANTE de rodízio
+    // Validação ITEM 1 e ITEM 3: Pop-up BLOQUEANTE de rodízio SP
     const isRodizioEmRisco =
       Boolean(rodizioResult?.isRodizioActiveForVehicle) ||
       Boolean(destinoRodizioResult?.isRodizioActiveForVehicle) ||
@@ -773,6 +774,31 @@ export default function VehicleUsageLogDialog({
     if (isRodizioEmRisco && !rodizioPopupAccepted) {
       setRodizioPopupModalOpen(true)
       return
+    }
+
+    // VALIDAÇÃO DE CHEGADA DIVERGENTE: tolerância ~200m
+    if (tipoRegistro === 'Chegada a Destino' && !chegadaConfirmadaPayload) {
+      const targetLat = activeSession?.lastLogDestinoLatitude ?? destinoGeoCoordinates?.lat
+      const targetLng = activeSession?.lastLogDestinoLongitude ?? destinoGeoCoordinates?.lng
+
+      if (
+        typeof targetLat === 'number' &&
+        typeof targetLng === 'number' &&
+        typeof geoResult?.latitude === 'number' &&
+        typeof geoResult?.longitude === 'number'
+      ) {
+        const distAteDestino = calculateHaversineDistance(
+          geoResult.latitude,
+          geoResult.longitude,
+          targetLat,
+          targetLng,
+        )
+        if (distAteDestino > 200) {
+          setChegadaDivergenciaDistancia(Math.round(distAteDestino))
+          setChegadaDivergenciaModalOpen(true)
+          return
+        }
+      }
     }
 
     // Resolução do Destino (se selecionou endereço conhecido ou texto livre)
@@ -957,7 +983,41 @@ export default function VehicleUsageLogDialog({
 
     setDivergenciaConfirmadaPayload(payload)
     setDivergenciaModalOpen(false)
-    executeSaveLog(payload)
+    executeSaveLog(payload, chegadaConfirmadaPayload || undefined)
+  }
+
+  const handleConfirmChegadaDivergencia = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (chegadaJustificativaOpcao === 'Outro: especificar' && !chegadaJustificativaOutro.trim()) {
+      toast({
+        title: 'Especificação obrigatória',
+        description: 'Digite o motivo específico da divergência de chegada.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    const payload = {
+      opcao: chegadaJustificativaOpcao,
+      outro:
+        chegadaJustificativaOpcao === 'Outro: especificar'
+          ? chegadaJustificativaOutro.trim()
+          : undefined,
+      distancia: chegadaDivergenciaDistancia,
+    }
+
+    setChegadaConfirmadaPayload(payload)
+    setChegadaDivergenciaModalOpen(false)
+    executeSaveLog(divergenciaConfirmadaPayload || undefined, payload)
+  }
+
+  const handleAcceptRodizioPopup = () => {
+    setRodizioPopupAccepted(true)
+    setRodizioPopupModalOpen(false)
+    toast({
+      title: 'Ciência de Rodízio confirmada',
+      description: 'Você registrou ciência do risco de multa e restrição de rodízio SP.',
+    })
   }
 
   const selectedVehicleObj =
@@ -2190,6 +2250,193 @@ export default function VehicleUsageLogDialog({
         onCapture={handleCaptureLivePhoto}
         title="Fotografar Avaria do Veículo"
       />
+
+      {/* POP-UP BLOQUEANTE DE RODÍZIO SP: Não-dispensável, ciência de risco de multa */}
+      <Dialog
+        open={rodizioPopupModalOpen}
+        onOpenChange={() => {
+          // Modal bloqueante não-dispensável (não fecha clicando fora nem escape)
+        }}
+      >
+        <DialogContent
+          className="max-w-md p-0 overflow-hidden rounded-2xl z-[80]"
+          onPointerDownOutside={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => e.preventDefault()}
+        >
+          <div className="bg-gradient-to-r from-rose-700 via-rose-800 to-red-900 text-white p-4 shrink-0">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-white/20 backdrop-blur-xs text-white">
+                <AlertTriangle className="h-6 w-6 text-white" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-bold text-white">
+                  ATENÇÃO: RISCO DE MULTA — RODÍZIO SP
+                </DialogTitle>
+                <p className="text-xs text-rose-100 mt-0.5 font-medium">
+                  Veículo ou destino na área de restrição no horário proibido
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 space-y-3.5 text-xs">
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-2 text-rose-950">
+              <p className="font-bold text-rose-900 text-xs">
+                ⚠️ O trajeto informado ou o veículo ({selectedVehicleObj?.placa || 'Placa'})
+                coincide com as regras de restrição do Rodízio Municipal de São Paulo:
+              </p>
+              <ul className="list-disc pl-4 space-y-1 text-[11px] text-rose-800">
+                <li>
+                  Horários de restrição: <strong>07h00 às 10h00</strong> e{' '}
+                  <strong>17h00 às 20h00</strong>.
+                </li>
+                <li>Área do Centro Expandido (Mini-anel viário / Marginais).</li>
+                <li>
+                  Infração de trânsito: <strong>Multa de trânsito e 4 pontos na CNH</strong>.
+                </li>
+              </ul>
+            </div>
+
+            <p className="text-slate-600 text-[11px] leading-relaxed">
+              O tráfego durante o horário de rodízio acarreta infração média e autuação automática
+              por radares da CET. Caso necessite prosseguir em caráter emergencial ou sob
+              autorização da empresa, sua ciência expressa ficará registrada no diário de bordo com
+              data e hora.
+            </p>
+
+            <DialogFooter className="gap-2 pt-2 sm:flex-row flex-col">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setRodizioPopupModalOpen(false)
+                  setRodizioPopupAccepted(false)
+                }}
+                className="text-xs h-10 flex-1 border-slate-300"
+              >
+                Desistir / Voltar
+              </Button>
+              <Button
+                type="button"
+                onClick={handleAcceptRodizioPopup}
+                className="bg-rose-700 hover:bg-rose-800 text-white text-xs h-10 font-bold flex-1"
+              >
+                Dou ciência e quero prosseguir
+              </Button>
+            </DialogFooter>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* JUSTIFICATIVA DE CHEGADA DIVERGENTE: tolerância ~200m */}
+      <Dialog
+        open={chegadaDivergenciaModalOpen}
+        onOpenChange={(val) => {
+          if (!saving && !val) setChegadaDivergenciaModalOpen(false)
+        }}
+      >
+        <DialogContent className="max-w-md p-0 overflow-hidden rounded-2xl z-[80]">
+          <div className="bg-gradient-to-r from-amber-600 via-amber-700 to-orange-800 text-white p-4 shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-white/20 backdrop-blur-xs text-white">
+                <Navigation className="h-5 w-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-bold text-white">
+                  Local de Chegada Divergente
+                </DialogTitle>
+                <p className="text-xs text-amber-100 mt-0.5">
+                  Distância de ~{formatDistance(chegadaDivergenciaDistancia)} do destino original
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleConfirmChegadaDivergencia} className="p-4 space-y-4">
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-1.5 text-xs">
+              <p className="text-amber-950 font-semibold">
+                Sua posição GPS atual está a{' '}
+                <strong>{formatDistance(chegadaDivergenciaDistancia)}</strong> do endereço previsto
+                para esta viagem (tolerância de 200m excedida).
+              </p>
+              <p className="text-[11px] text-amber-800">
+                Para manter a integridade do diário de bordo e auditoria operacional, selecione a
+                justificativa da divergência:
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-xs font-bold text-slate-900 block">
+                Motivo da Chegada em Local Divergente *
+              </Label>
+              <Select
+                value={chegadaJustificativaOpcao}
+                onValueChange={(val) => setChegadaJustificativaOpcao(val)}
+              >
+                <SelectTrigger className="h-11 text-xs font-semibold bg-white border-slate-300">
+                  <SelectValue placeholder="Selecione o motivo..." />
+                </SelectTrigger>
+                <SelectContent className="z-[90]">
+                  <SelectItem value="MUDANÇA DE TRAJETO" className="text-xs font-medium">
+                    MUDANÇA DE TRAJETO
+                  </SelectItem>
+                  <SelectItem value="INDICAÇÃO INICIAL ERRADA" className="text-xs font-medium">
+                    INDICAÇÃO INICIAL ERRADA
+                  </SelectItem>
+                  <SelectItem value="Outro: especificar" className="text-xs font-medium">
+                    Outro: especificar
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {chegadaJustificativaOpcao === 'Outro: especificar' && (
+              <div className="space-y-1.5 animate-in fade-in">
+                <Label className="text-xs font-semibold text-slate-800">
+                  Especifique a Justificativa *
+                </Label>
+                <Textarea
+                  rows={3}
+                  value={chegadaJustificativaOutro}
+                  onChange={(e) => setChegadaJustificativaOutro(e.target.value)}
+                  placeholder="Descreva o motivo da chegada neste local..."
+                  className="text-xs"
+                  required
+                />
+              </div>
+            )}
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() => setChegadaDivergenciaModalOpen(false)}
+                className="text-xs h-10 flex-1 sm:flex-none"
+              >
+                Voltar
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  saving ||
+                  (chegadaJustificativaOpcao === 'Outro: especificar' &&
+                    !chegadaJustificativaOutro.trim())
+                }
+                className="bg-amber-700 hover:bg-amber-800 text-white text-xs h-10 font-bold flex-1 sm:flex-none"
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Registrando...
+                  </>
+                ) : (
+                  'Confirmar Chegada'
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

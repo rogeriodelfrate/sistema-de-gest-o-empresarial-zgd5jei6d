@@ -22,6 +22,11 @@ import { EscalaSemanalEditor } from '@/components/ponto/EscalaSemanalEditor'
 import { EmployeeItemsDialog } from './EmployeeItemsDialog'
 import { EmployeeAtestadosDialog } from './EmployeeAtestadosDialog'
 import { CnhFinesModule } from '@/components/employees/CnhFinesModule'
+import { EmployeeContractsReader } from '@/components/dprh/EmployeeContractsReader'
+import {
+  listPendingAssignmentsForEmployee,
+  RhDocumentAssignmentModel,
+} from '@/services/rhDocumentsService'
 import { PartnerCompaniesTab } from '@/components/dprh/PartnerCompaniesTab'
 import {
   PartnerCompanyModel,
@@ -236,9 +241,10 @@ export default function EmployeesModule() {
     'Todos',
   )
   const [searchTerm, setSearchTerm] = useState('')
-  const [activeTab, setActiveTab] = useState<'funcionarios' | 'cursos' | 'multas-cnh'>(
-    'funcionarios',
-  )
+  const [activeTab, setActiveTab] = useState<
+    'funcionarios' | 'cursos' | 'multas-cnh' | 'contratos'
+  >('funcionarios')
+  const [pendingDocsCount, setPendingDocsCount] = useState<number>(0)
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
 
   // Dialog Funcionário
@@ -711,6 +717,22 @@ export default function EmployeesModule() {
       null
     )
   }, [employees, user])
+
+  // Busca de contratos/manuais pendentes do funcionário logado
+  useEffect(() => {
+    if (!loggedEmployee?.id) return
+    let active = true
+    listPendingAssignmentsForEmployee(loggedEmployee.id)
+      .then((res) => {
+        if (!active) return
+        const count = res.filter((r) => r.status === 'pendente').length
+        setPendingDocsCount(count)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [loggedEmployee?.id])
 
   // Filtragem de funcionários: Perfil "Funcionário" só vê a própria ficha em modo leitura
   const filteredEmployees = useMemo(() => {
@@ -1774,9 +1796,17 @@ export default function EmployeesModule() {
             className="w-full space-y-4"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <TabsList className="bg-slate-100 p-1 w-full sm:w-auto">
+              <TabsList className="bg-slate-100 p-1 w-full sm:w-auto flex-wrap">
                 <TabsTrigger value="funcionarios" className="text-xs font-semibold px-4">
                   <Users className="h-3.5 w-3.5 mr-1.5" /> Funcionários ({filteredEmployees.length})
+                </TabsTrigger>
+                <TabsTrigger value="contratos" className="text-xs font-semibold px-4 relative">
+                  <FileText className="h-3.5 w-3.5 mr-1.5 text-blue-800" /> Contratos &amp; Manuais
+                  {pendingDocsCount > 0 && (
+                    <Badge className="ml-1.5 bg-rose-600 text-white text-[10px] px-1.5 py-0 h-4">
+                      {pendingDocsCount}
+                    </Badge>
+                  )}
                 </TabsTrigger>
                 <TabsTrigger value="cursos" className="text-xs font-semibold px-4">
                   <Award className="h-3.5 w-3.5 mr-1.5" /> Cursos & Treinamentos ({courses.length})
@@ -2289,6 +2319,34 @@ export default function EmployeesModule() {
                   </div>
                 </CardContent>
               </Card>
+            </TabsContent>
+
+            {/* ========================================================= */}
+            {/* TAB 4: CONTRATOS & MANUAIS (ÁREA DO COLABORADOR)          */}
+            {/* ========================================================= */}
+            <TabsContent value="contratos" className="m-0 space-y-4">
+              {loggedEmployee ? (
+                <EmployeeContractsReader
+                  employeeId={loggedEmployee.id}
+                  employeeName={loggedEmployee.nome}
+                  onAcknowledged={() => {
+                    listPendingAssignmentsForEmployee(loggedEmployee.id).then((res) => {
+                      setPendingDocsCount(res.filter((r) => r.status === 'pendente').length)
+                    })
+                  }}
+                />
+              ) : (
+                <Card className="border-slate-200">
+                  <CardContent className="p-8 text-center text-xs text-slate-500">
+                    <FileText className="h-8 w-8 mx-auto text-slate-300 mb-2" />
+                    <p className="font-semibold text-slate-800">Identificação de Colaborador</p>
+                    <p className="text-slate-400 mt-0.5">
+                      Vincule seu usuário a uma ficha de funcionário para visualizar seus contratos
+                      e manuais.
+                    </p>
+                  </CardContent>
+                </Card>
+              )}
             </TabsContent>
 
             {/* ========================================================= */}
