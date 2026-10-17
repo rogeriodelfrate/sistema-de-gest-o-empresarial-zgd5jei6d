@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { useLocation } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import {
   InboundInvoiceModel,
@@ -57,8 +58,20 @@ import {
   Calendar,
   AlertTriangle,
   Save,
+  PackagePlus,
+  Loader2,
 } from 'lucide-react'
 import { ExpenseModel, getNextSequence } from '@/types/erp'
+import { fetchAndPopulateInboundInvoiceItems } from '@/services/receivedInvoicesService'
+import {
+  ServiceInvoicePayDialog,
+  type ServiceInvoicePayTarget,
+} from '@/components/financial/ServiceInvoicePayDialog'
+import {
+  ServiceInvoiceScheduleDialog,
+  type ServiceInvoiceScheduleTarget,
+} from '@/components/financial/ServiceInvoiceScheduleDialog'
+import { useAuth } from '@/contexts/AuthContext'
 
 interface ParsedItemWithForm {
   codigo: string
@@ -85,6 +98,8 @@ interface ParsedItemWithForm {
 }
 
 export default function InboundInvoicesModule() {
+  const location = useLocation()
+  const { hasPermission } = useAuth()
   const [invoices, setInvoices] = useState<InboundInvoiceModel[]>([])
   const [units, setUnits] = useState<UnitModel[]>([])
   const [catalogProducts, setCatalogProducts] = useState<ProductModel[]>([])
@@ -119,6 +134,13 @@ export default function InboundInvoicesModule() {
   const [loadingInstallments, setLoadingInstallments] = useState(false)
   const [savingInstallmentId, setSavingInstallmentId] = useState<string | null>(null)
   const [deleteInstallmentConfirmId, setDeleteInstallmentConfirmId] = useState<string | null>(null)
+
+  // Diálogos de pagamento de notas de serviço
+  const [payTarget, setPayTarget] = useState<ServiceInvoicePayTarget | null>(null)
+  const [payDialogOpen, setPayDialogOpen] = useState(false)
+  const [scheduleTarget, setScheduleTarget] = useState<ServiceInvoiceScheduleTarget | null>(null)
+  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false)
+  const [fetchingItemsId, setFetchingItemsId] = useState<string | null>(null)
 
   // Abrir diálogo de vínculo
   const handleOpenLinkDialog = (itemIdx: number) => {
@@ -588,6 +610,257 @@ export default function InboundInvoicesModule() {
   useEffect(() => {
     loadData()
   }, [])
+
+  // Classificações e regras dos Itens A e B
+  const isServiceNota = (inv: InboundInvoiceModel) => {
+    const st = String(inv.status || '')
+    return (
+      inv.tipo_documento === 'nfse' ||
+      st === 'Processada sem Estoque' ||
+      st === 'Dispensada de Manifestação SEFAZ' ||
+      inv.dispensa_estoque_servico === true
+    )
+  }
+
+  const isNfeMaterial = (inv: InboundInvoiceModel) => {
+    return inv.tipo_documento !== 'nfse' && !inv.dispensa_estoque_servico
+  }
+
+  const canDarEntradaEstoque = (inv: InboundInvoiceModel) => {
+    if (!isNfeMaterial(inv)) return false
+    const statusLower = String(inv.status || '').toLowerCase()
+    if (
+      statusLower === 'processada com estoque' ||
+      statusLower === 'processada sem estoque' ||
+      statusLower === 'processado'
+    ) {
+      return false
+    }
+
+    const manifestTipo = (inv.manifestacao_tipo || '').toLowerCase()
+    const manifestStatus = (inv.manifestacao_status || '').toLowerCase()
+    const statusAuto = (inv.status_automacao || '').toLowerCase()
+
+    const isManifestada =
+      Boolean(inv.manifestacao_tipo) ||
+      manifestTipo.includes('ciencia') ||
+      manifestTipo.includes('ciência') ||
+      manifestTipo.includes('confirm') ||
+      manifestStatus.includes('ciencia') ||
+      manifestStatus.includes('ciência') ||
+      manifestStatus.includes('confirm') ||
+      statusAuto.includes('manifestada')
+
+    const hasItens = Array.isArray(inv.itens_json) && inv.itens_json.length > 0
+
+    return isManifestada || hasItens
+  }
+
+  const openInvoiceInConferenciaModal = (
+    inv: InboundInvoiceModel,
+    itemsToLoad: any[],
+    rawXml = '',
+  ) => {
+    const totalNota = Number(inv.valor_total) || 0
+    const vProd = Number(inv.valor_produtos) || totalNota
+
+    const mappedItems: ParsedItemWithForm[] = itemsToLoad.map((it: any, idx: number) => {
+      const q = Number(it.quantidade) || 1
+      const pUnit = Number(it.preco_unitario) || 0
+      const sub = Number(it.subtotal) || Number((q * pUnit).toFixed(2))
+
+      const uCom = (it.unidade || 'UN').trim()
+      const uComLower = uCom.toLowerCase()
+      let suggestedDestUnit = 'un'
+      if (uComLower.includes('rolo') || uComLower.includes('bobina') || uComLower.includes('rl')) {
+        suggestedDestUnit = 'm'
+      }
+
+      const match = findMatchingLink(
+        {
+          supplierCnpj: inv.emitente_cnpj,
+          supplierProductCode: it.codigo,
+          supplierDescription: it.descricao,
+          ncm: it.ncm,
+        },
+        cachedLinks,
+      )
+
+      let autoProdId = match?.productId || it.produto_id
+      let autoProdCodigo = match?.productCode || it.produto_codigo
+      let autoProdNome = match?.productName || it.produto_nome
+      let isAutoLinked = Boolean(match || it.produto_id)
+
+      if (!autoProdId) {
+        const exactProd = catalogProducts.find(
+          (p) =>
+            (p.codigo &&
+              p.codigo.trim().toLowerCase() === (it.codigo || '').trim().toLowerCase()) ||
+            (p.nome && normalizeItemText(p.nome) === normalizeItemText(it.descricao || '')),
+        )
+        if (exactProd) {
+          autoProdId = exactProd.id
+          autoProdCodigo = exactProd.codigo
+          autoProdNome = exactProd.nome
+          isAutoLinked = true
+        }
+      }
+
+      return {
+        codigo: it.codigo || `ITEM-${idx + 1}`,
+        descricao: it.descricao || 'Item da NF-e',
+        nome_personalizado: it.nome_personalizado || match?.customName || '',
+        produto_id: autoProdId || undefined,
+        produto_codigo: autoProdCodigo || undefined,
+        produto_nome: autoProdNome || undefined,
+        vinculo_automatico: isAutoLinked,
+        link_id: match?.linkId || it.link_id,
+        ncm: it.ncm || '',
+        cfop: it.cfop || '',
+        unidade: uCom,
+        quantidade: q,
+        preco_unitario: pUnit,
+        subtotal: sub,
+        movimentar_estoque: it.movimentar_estoque !== false,
+        desmembramento: it.desmembramento || {
+          ativo: false,
+          fator_conversao: 1,
+          unidade_destino: suggestedDestUnit,
+          quantidade_final: q,
+        },
+      }
+    })
+
+    setFirstDueDate(
+      inv.data_emissao ||
+        new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    )
+    setNumInstallments(1)
+    setPaymentMode('a_vista')
+    setCustomPayableAmount(totalNota)
+    setIsManualAmountEdited(false)
+    setDontTrackStock(false)
+    setXmlContent(rawXml || inv.xml_raw || '')
+
+    setParsedData({
+      chave_acesso: inv.chave_acesso,
+      numero_nota: inv.numero_nota || '0000',
+      serie: inv.serie || '1',
+      emitente_nome: inv.emitente_nome || 'Fornecedor',
+      emitente_cnpj: inv.emitente_cnpj || '',
+      destinatario_cnpj: inv.destinatario_cnpj || '',
+      data_emissao:
+        (inv.data_emissao || '').split('T')[0] || new Date().toISOString().split('T')[0],
+      data_entrada: new Date().toISOString().split('T')[0],
+      valor_total: totalNota,
+      valor_produtos: vProd,
+      origem: 'Upload XML Manual',
+      itens: mappedItems,
+    })
+
+    setUploadDialogOpen(true)
+  }
+
+  const handleDarEntradaEstoque = async (inv: InboundInvoiceModel) => {
+    let items = inv.itens_json || []
+    const xmlContentFound = inv.xml_raw || ''
+
+    if (items.length === 0) {
+      setFetchingItemsId(inv.id)
+      try {
+        const res = await fetchAndPopulateInboundInvoiceItems(inv)
+        if (!res.ok || !res.itens || res.itens.length === 0) {
+          toast({
+            title: 'Itens da nota indisponíveis',
+            description:
+              'Itens da nota ainda não disponíveis na SEFAZ — tente novamente em alguns minutos',
+            variant: 'destructive',
+          })
+          return
+        }
+        items = res.itens
+        setInvoices((prev) => prev.map((i) => (i.id === inv.id ? { ...i, itens_json: items } : i)))
+      } catch (err: any) {
+        toast({
+          title: 'Itens da nota indisponíveis',
+          description:
+            'Itens da nota ainda não disponíveis na SEFAZ — tente novamente em alguns minutos',
+          variant: 'destructive',
+        })
+        return
+      } finally {
+        setFetchingItemsId(null)
+      }
+    }
+
+    openInvoiceInConferenciaModal(inv, items, xmlContentFound)
+  }
+
+  // Interceptar state de navegação vindo da página fiscal (/notas-fiscais-recebidas)
+  useEffect(() => {
+    const st = location.state as { openEntradaNotaId?: string } | null
+    if (st?.openEntradaNotaId && invoices.length > 0) {
+      const target = invoices.find((i) => i.id === st.openEntradaNotaId)
+      if (target) {
+        handleDarEntradaEstoque(target)
+      }
+    }
+  }, [location.state, invoices.length])
+
+  const handleOpenPayDialog = (inv: InboundInvoiceModel) => {
+    setPayTarget({
+      id: inv.id,
+      numero: inv.numero_nota || 'S/N',
+      fornecedorOuCliente: inv.emitente_nome || 'Prestador de Serviço',
+      valor: Number(inv.valor_total) || 0,
+      tipoOrigem: 'inbound',
+      carteiraAtual: inv.carteira_pagamento,
+      observacoesAtuais: inv.pagamento_observacoes,
+    })
+    setPayDialogOpen(true)
+  }
+
+  const handleOpenScheduleDialog = (inv: InboundInvoiceModel) => {
+    setScheduleTarget({
+      id: inv.id,
+      numero: inv.numero_nota || 'S/N',
+      fornecedorOuCliente: inv.emitente_nome || 'Prestador de Serviço',
+      valor: Number(inv.valor_total) || 0,
+      tipoOrigem: 'inbound',
+      parcelasIniciais: inv.pagamento_parcelas_json,
+    })
+    setScheduleDialogOpen(true)
+  }
+
+  const renderPaymentBadge = (inv: InboundInvoiceModel) => {
+    const status = inv.pagamento_status || 'pendente'
+    if (status === 'pago') {
+      const dataPaga = inv.pagamento_pago_em || (inv as any).pagamento_data
+      return (
+        <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] gap-1 font-semibold whitespace-nowrap">
+          <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+          Pago {dataPaga ? `(${formatDate(dataPaga)})` : ''}
+        </Badge>
+      )
+    }
+    if (status === 'programado') {
+      const primeiraData = inv.pagamento_parcelas_json?.[0]?.vencimento
+      return (
+        <Badge className="bg-blue-100 text-blue-800 border-blue-300 text-[10px] gap-1 font-semibold whitespace-nowrap">
+          <Calendar className="h-3 w-3 text-blue-600 shrink-0" />
+          Programado {primeiraData ? `(${formatDate(primeiraData)})` : ''}
+        </Badge>
+      )
+    }
+    return (
+      <Badge
+        variant="outline"
+        className="text-slate-600 border-slate-300 bg-slate-50 text-[10px] whitespace-nowrap"
+      >
+        Pendente
+      </Badge>
+    )
+  }
 
   // Parser client-side de XML de NF-e
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1507,19 +1780,74 @@ export default function InboundInvoicesModule() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <Badge
-                          variant="outline"
-                          className={
-                            inv.status?.includes('sem Estoque')
-                              ? 'text-amber-800 border-amber-300 bg-amber-50'
-                              : 'text-blue-900 border-blue-200 bg-blue-50'
-                          }
-                        >
-                          {inv.status || 'Importada'}
-                        </Badge>
+                        <div className="flex flex-col items-center gap-1">
+                          <Badge
+                            variant="outline"
+                            className={
+                              inv.status?.includes('sem Estoque')
+                                ? 'text-amber-800 border-amber-300 bg-amber-50'
+                                : 'text-blue-900 border-blue-200 bg-blue-50'
+                            }
+                          >
+                            {inv.status || 'Importada'}
+                          </Badge>
+                          {isServiceNota(inv) && renderPaymentBadge(inv)}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex items-center justify-end gap-1 flex-wrap">
+                          {/* Botão Dar Entrada no Estoque (NF-e de materiais) */}
+                          {canDarEntradaEstoque(inv) && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={fetchingItemsId === inv.id}
+                              onClick={() => handleDarEntradaEstoque(inv)}
+                              className="h-7 text-xs gap-1.5 bg-blue-900 hover:bg-blue-950 text-white font-semibold shadow-xs"
+                              title="Dar entrada no estoque e conferir desmembramento"
+                            >
+                              {fetchingItemsId === inv.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <PackagePlus className="h-3.5 w-3.5 text-blue-200" />
+                              )}
+                              <span>Dar Entrada no Estoque</span>
+                              {(!inv.itens_json || inv.itens_json.length === 0) && (
+                                <span className="text-[9px] bg-blue-800 text-blue-200 px-1 py-0.2 rounded font-normal border border-blue-700/60">
+                                  baixar itens
+                                </span>
+                              )}
+                            </Button>
+                          )}
+
+                          {/* Botões de Pagamento (NFS-e / notas de serviço) */}
+                          {isServiceNota(inv) && hasPermission('financeiro', 'editar') && (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleOpenPayDialog(inv)}
+                                className="h-7 text-xs gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-semibold"
+                                title="Marcar nota de serviço como paga"
+                              >
+                                <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                                Marcar como Paga
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleOpenScheduleDialog(inv)}
+                                className="h-7 text-xs gap-1 border-indigo-300 text-indigo-900 hover:bg-indigo-50 font-semibold"
+                                title="Programar vencimentos da nota de serviço"
+                              >
+                                <Calendar className="h-3 w-3 text-indigo-700" />
+                                Programar Pagamento
+                              </Button>
+                            </>
+                          )}
+
                           <Button
                             variant="outline"
                             size="sm"
@@ -3097,6 +3425,25 @@ export default function InboundInvoicesModule() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* DIÁLOGOS DE PAGAMENTO DE NOTAS DE SERVIÇO */}
+      <ServiceInvoicePayDialog
+        open={payDialogOpen}
+        onOpenChange={setPayDialogOpen}
+        target={payTarget}
+        onSuccess={() => {
+          loadData()
+        }}
+      />
+
+      <ServiceInvoiceScheduleDialog
+        open={scheduleDialogOpen}
+        onOpenChange={setScheduleDialogOpen}
+        target={scheduleTarget}
+        onSuccess={() => {
+          loadData()
+        }}
+      />
     </div>
   )
 }
