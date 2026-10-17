@@ -42,9 +42,12 @@ export const NotificationBellPopover: React.FC = () => {
         isGestorOrAdmin,
         limit: 25,
       })
-      setNotifications(list)
+      setNotifications(Array.isArray(list) ? list : [])
     } catch (e) {
-      console.warn('[NotificationBell] Erro ao carregar:', e)
+      // Falha graciosa e silenciosa no polling de notificações:
+      // nunca propaga erro, nem trava a aplicação ou exibe alertas intrusivos
+      console.debug('[NotificationBell] Consulta de notificações indisponível momentaneamente:', e)
+      setNotifications((prev) => prev || [])
     } finally {
       setLoading(false)
     }

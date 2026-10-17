@@ -302,7 +302,7 @@ export async function listInAppNotifications(params: {
   const orClauses: string[] = []
 
   if (params.userId) {
-    orClauses.push(`destinatario_user = "${params.userId}" || user = "${params.userId}"`)
+    orClauses.push(`destinatario_user = "${params.userId}"`)
   }
   if (params.employeeId) {
     orClauses.push(`destinatario_employee = "${params.employeeId}"`)
