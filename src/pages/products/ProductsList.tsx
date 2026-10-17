@@ -1014,6 +1014,15 @@ export default function ProductsList() {
                                       </Badge>
                                     ) : (
                                       <>
+                                        {p.lc116_codigo6 && (
+                                          <Badge
+                                            variant="outline"
+                                            className="font-mono text-[9px] font-semibold text-purple-700 bg-purple-50 border-purple-200 px-1 py-0 h-4"
+                                            title="Código NFS-e Nacional (6 dígitos)"
+                                          >
+                                            Nac: {p.lc116_codigo6}
+                                          </Badge>
+                                        )}
                                         <span className="text-slate-500">
                                           {p.codigo_emissao ? `LC: ${p.codigo_emissao}` : 'LC: -'}
                                           {p.lc116 ? ` (${p.lc116})` : ''}

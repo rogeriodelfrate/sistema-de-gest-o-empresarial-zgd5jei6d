@@ -57,6 +57,7 @@ import { COMMON_CFOPS } from '@/lib/fiscalData'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { NcmCombobox } from '@/components/products/NcmCombobox'
 import { Lc116Combobox } from '@/components/products/Lc116Combobox'
+import { NfseNacionalCombobox } from '@/components/products/NfseNacionalCombobox'
 
 const UNIDADES_PRODUTO = ['UN', 'Pç', 'CX', 'M', 'BR', 'KG', 'M²', 'L', 'PAR']
 const UNIDADES_SERVICO = ['H', 'SERVIÇO', 'DIA', 'MÊS', 'UN', 'M²', 'PONTOS']
@@ -122,6 +123,7 @@ export default function ProductForm() {
     cfop: initialTipo === 'Serviço' ? '5.933' : '5.102',
     codigo_emissao: '',
     lc116: '',
+    lc116_codigo6: '',
     cnae: '',
     codigo_municipal: '',
     nao_faturavel: false,
@@ -247,6 +249,7 @@ export default function ProductForm() {
             cfop: rec.cfop || (recTipo === 'Serviço' ? '5.933' : '5.102'),
             codigo_emissao: rec.codigo_emissao || '',
             lc116: rec.lc116 || '',
+            lc116_codigo6: rec.lc116_codigo6 || '',
             cnae: rec.cnae || '',
             codigo_municipal: rec.codigo_municipal || '',
             nao_faturavel: Boolean(rec.nao_faturavel),
@@ -407,6 +410,7 @@ export default function ProductForm() {
         payload.cfop = formData.cfop?.trim() || '5.933'
         payload.codigo_emissao = formData.codigo_emissao?.trim() || ''
         payload.lc116 = formData.lc116?.trim() || ''
+        payload.lc116_codigo6 = formData.lc116_codigo6?.trim() || ''
         payload.cnae = formData.cnae?.trim() || ''
         payload.codigo_municipal = formData.codigo_municipal?.trim() || ''
         payload.nao_faturavel = Boolean(formData.nao_faturavel)
@@ -430,6 +434,7 @@ export default function ProductForm() {
         payload.cfop = formData.cfop?.trim() || '5.102'
         payload.codigo_emissao = formData.codigo_emissao?.trim() || '' // Código EAN / Barras
         payload.lc116 = ''
+        payload.lc116_codigo6 = ''
         payload.cnae = ''
         payload.codigo_municipal = ''
         payload.nao_faturavel = false
@@ -1380,6 +1385,57 @@ export default function ProductForm() {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Código de Serviço (6 dígitos) - Tabela NFS-e Nacional */}
+                  <div className="space-y-1.5 md:col-span-2 bg-purple-50/40 p-3 rounded-md border border-purple-200">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-bold text-purple-950 flex items-center gap-1.5">
+                        <span>Código de serviço (6 dígitos) — NFS-e Nacional</span>
+                        <span className="bg-purple-200 text-purple-800 text-[10px] px-1.5 py-0.2 rounded font-semibold">
+                          Receita Federal
+                        </span>
+                      </Label>
+                      <span className="text-[10px] text-purple-700 font-medium">
+                        Padrão Nacional (ex: 07.03.01, 07.03.02, 14.01.01)
+                      </span>
+                    </div>
+                    <NfseNacionalCombobox
+                      value={formData.lc116_codigo6}
+                      onChange={(val, opt) => {
+                        const newFields: any = { lc116_codigo6: val }
+                        // Auto-preencher o campo de 4 dígitos da LC 116 quando vazio ou compatível
+                        if (opt && opt.lc116_4) {
+                          if (
+                            !formData.lc116 ||
+                            formData.lc116 === '07.03' ||
+                            formData.lc116.startsWith(opt.lc116_4.substring(0, 2))
+                          ) {
+                            newFields.lc116 = opt.lc116_4
+                          }
+                          if (
+                            !formData.codigo_emissao ||
+                            formData.codigo_emissao === '07.03' ||
+                            formData.codigo_emissao.startsWith(opt.lc116_4.substring(0, 2))
+                          ) {
+                            newFields.codigo_emissao = opt.lc116_4
+                          }
+                        } else if (val && val.includes('.')) {
+                          const parts = val.split('.')
+                          if (parts.length >= 2) {
+                            const lc4 = `${parts[0]}.${parts[1]}`
+                            if (!formData.lc116) newFields.lc116 = lc4
+                            if (!formData.codigo_emissao) newFields.codigo_emissao = lc4
+                          }
+                        }
+                        setFormData((prev) => ({ ...prev, ...newFields }))
+                      }}
+                      placeholder="Ex: 07.03.01, 07.03.02 ou busque por planos diretores, anteprojetos..."
+                    />
+                    <p className="text-[11px] text-purple-800">
+                      Tabela oficial de desdobramento da NFS-e Nacional em 3 blocos. Ao selecionar,
+                      preenche automaticamente o subitem da LC 116 de 4 dígitos (ex: 07.03).
+                    </p>
+                  </div>
+
                   {/* Código de Serviço LC 116 / Portal GOV */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
@@ -1418,21 +1474,21 @@ export default function ProductForm() {
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <Label className="text-xs font-semibold text-slate-900">
-                        Item LC 116 (Subitem Complementar)
+                        Item LC 116 (Subitem Complementar 4 dígitos)
                       </Label>
                       <span className="text-[10px] text-slate-400 font-mono">
-                        Ex: 14.06 ou 07.02
+                        Ex: 07.03 ou 14.01
                       </span>
                     </div>
                     <Input
                       value={formData.lc116}
                       onChange={(e) => setFormData({ ...formData, lc116: e.target.value })}
-                      placeholder="Ex: 14.06"
-                      className="h-9 text-xs font-mono"
+                      placeholder="Ex: 07.03"
+                      className="h-9 text-xs font-mono font-medium"
                     />
                     <p className="text-[10px] text-slate-500">
                       Alíquota ou enquadramento na Lei Complementar 116/2003 para retenção e
-                      apuração de ISS.
+                      apuração de ISS (4 dígitos).
                     </p>
                   </div>
 

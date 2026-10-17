@@ -160,6 +160,7 @@ export interface ProductModel extends RecordModel {
   cfop?: string
   codigo_emissao?: string
   lc116?: string
+  lc116_codigo6?: string // Código de serviço 6 dígitos NFS-e Nacional (ex: 07.03.01)
   cnae?: string
   codigo_municipal?: string
   aliquota_icms?: number

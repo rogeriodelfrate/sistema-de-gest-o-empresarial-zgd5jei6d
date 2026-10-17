@@ -274,6 +274,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               if (!codMunicipal) codMunicipal = prodRecord.getString('codigo_municipal') || ''
               if (!codLc116) codLc116 = prodRecord.getString('lc116') || ''
               if (!codEmissao) codEmissao = prodRecord.getString('codigo_emissao') || ''
+              var codLc116_6 = prodRecord.getString('lc116_codigo6') || ''
               if (!cnaeItem) cnaeItem = prodRecord.getString('cnae') || ''
               if (!ncmItem) ncmItem = prodRecord.getString('ncm') || ''
               if (!cfopItem) cfopItem = prodRecord.getString('cfop') || ''
@@ -291,6 +292,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           codigo_emissao: codEmissao,
           codigo_servico_municipal: codMunicipal,
           lc116: codLc116,
+          lc116_codigo6: codLc116_6 || it.getString('lc116_codigo6') || '',
           cnae: cnaeItem,
         }
 
@@ -333,6 +335,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
                 if (prodRecord) {
                   codMunicipal = prodRecord.getString('codigo_municipal') || ''
                   codLc116 = prodRecord.getString('lc116') || ''
+                  var codLc116_6_qi = prodRecord.getString('lc116_codigo6') || ''
                   cnaeItem = prodRecord.getString('cnae') || ''
                   ncmItem = prodRecord.getString('ncm') || ''
                   cfopItem = prodRecord.getString('cfop') || ''
@@ -350,6 +353,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               cfop: cfopItem,
               codigo_servico_municipal: codMunicipal,
               lc116: codLc116,
+              lc116_codigo6: codLc116_6_qi || qi.getString('lc116_codigo6') || '',
               cnae: cnaeItem,
             }
 
@@ -390,10 +394,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       ).trim()
       const codMunicipalFs = (fs.getString('codigo_municipal') || '').trim()
       const codLc116Item = (listaSrv.find((it) => it.lc116)?.lc116 || '').trim()
+      const codLc116_6Item = (listaSrv.find((it) => it.lc116_codigo6)?.lc116_codigo6 || '').trim()
       const codigoMunPrestador = '3550308' // São Paulo/SP
       const isSaoPaulo = codigoMunPrestador === '3550308'
       const codMunicipalFinal = codMunicipalItem || codMunicipalFs || '07498'
-      const codLc116Final = codLc116Item || '14.02'
+      const codLc116Final = codLc116Item || '14.01'
       const itemListaServicoEnvio = isSaoPaulo ? codMunicipalFinal : codLc116Final
       const codMunTribEnvio = codMunicipalFinal
 
@@ -467,6 +472,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           iss_retido: false,
           item_lista_servico: itemListaServicoEnvio,
           codigo_tributario_municipio: codMunTribEnvio,
+          ...(codLc116_6Item
+            ? {
+                codigo_servico_nacional: codLc116_6Item,
+                codigo_tributacao_nacional: codLc116_6Item,
+              }
+            : {}),
           discriminacao: discriminacao.substring(0, 2000),
           codigo_municipio: tomadorEnvio.endereco?.codigo_municipio || '3550308',
         },

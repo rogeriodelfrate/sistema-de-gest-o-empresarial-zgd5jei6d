@@ -4,7 +4,7 @@ import { PDF_SERVICES } from './pdfServicesData'
 // GRUPO 1: instalacao, montagem, configuracao, conectorizacao, conexao, fixacao, fusao, reinstalacao, retrofit, organizacao
 //   -> lc116: "14.06", item_lc116: "14.06", codigo_municipal: "07285", cnae: "43.21-5-00"
 // GRUPO 2: manutencao, contrato de manutencao, conserto, reparo, desmontagem, diaria, reforma, remanejamento, remocao, substituicao, visita
-//   -> lc116: "14.02", item_lc116: "14.02", codigo_municipal: "07498", cnae: "43.21-5-00"
+//   -> lc116: "14.01", item_lc116: "14.01", codigo_municipal: "07498", cnae: "43.21-5-00"
 // GRUPO 3: assessoria, projeto, consultoria, gestao
 //   -> lc116: "07.03", item_lc116: "07.03", codigo_municipal: "01694", cnae: "71.12-0-00"
 // GRUPO 4: monitoramento, gravacao, monit. (prefixo "monit")
@@ -68,8 +68,8 @@ export const FISCAL_RULES = [
       'visita',
     ],
     data: {
-      codigo_emissao: '14.02',
-      lc116: '14.02',
+      codigo_emissao: '14.01',
+      lc116: '14.01',
       codigo_municipal: '07498',
       cnae: '43.21-5-00',
     },

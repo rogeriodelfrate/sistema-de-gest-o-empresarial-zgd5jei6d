@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-17T18:29:41.159Z",
+  "generatedAt": "2026-10-17T19:16:29.687Z",
   "collections": [
     {
       "name": "users",
@@ -604,6 +604,12 @@
           "type": "number",
           "required": false,
           "system": false
+        },
+        {
+          "name": "lc116_codigo6",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -1009,6 +1015,12 @@
         },
         {
           "name": "sistema_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lc116_codigo6",
           "type": "text",
           "required": false,
           "system": false
@@ -2425,6 +2437,12 @@
         },
         {
           "name": "lc116",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lc116_codigo6",
           "type": "text",
           "required": false,
           "system": false
