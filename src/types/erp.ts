@@ -184,6 +184,9 @@ export interface ProductModel extends RecordModel {
     | '2 técnicos'
     | '1 técnico + 2 auxiliares'
     | '2 técnicos + 2 auxiliares'
+    | '1 engenheiro'
+    | '1 engenheiro + 1 técnico'
+    | '1 engenheiro + 2 técnicos + 2 auxiliares'
   custo_materiais?: number
   custo_mao_de_obra?: number
   expand?: {
@@ -238,6 +241,7 @@ export interface PricingSettingsModel extends RecordModel {
   // Bloco 1: Parâmetros de mão de obra de serviços
   salario_ref_tecnico?: number
   salario_ref_auxiliar?: number
+  salario_ref_engenheiro?: number
   encargos_medios_folha_percentual?: number // Default: 70%
   // Bloco 3: Simples Nacional faixas e cálculo
   simples_faixas_produtos?: SimplesFaixa[]

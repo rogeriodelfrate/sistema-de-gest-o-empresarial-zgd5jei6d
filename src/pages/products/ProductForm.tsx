@@ -286,6 +286,7 @@ export default function ProductForm() {
     estrutura: formData.estrutura_execucao,
     custoHoraTecnico: laborRates?.custoHoraTecnico || 0,
     custoHoraAuxiliar: laborRates?.custoHoraAuxiliar || 0,
+    custoHoraEngenheiro: laborRates?.custoHoraEngenheiro || 0,
   })
 
   // Recalcula o custo total do serviço (mão de obra + materiais) e alimenta o preço de venda oficial
@@ -299,6 +300,7 @@ export default function ProductForm() {
       estrutura,
       custoHoraTecnico: laborRates?.custoHoraTecnico || 0,
       custoHoraAuxiliar: laborRates?.custoHoraAuxiliar || 0,
+      custoHoraEngenheiro: laborRates?.custoHoraEngenheiro || 0,
     })
 
     const custoTotal = Number((cLabor.custoTotalMaoDeObra + (Number(materiais) || 0)).toFixed(2))
@@ -887,7 +889,13 @@ export default function ProductForm() {
                       </SelectContent>
                     </Select>
                     <span className="text-[10px] text-slate-500">
-                      {laborCalc.tecnicos} técnico(s) + {laborCalc.auxiliares} auxiliar(es)
+                      {[
+                        laborCalc.engenheiros > 0 ? `${laborCalc.engenheiros} eng.` : null,
+                        laborCalc.tecnicos > 0 ? `${laborCalc.tecnicos} téc.` : null,
+                        laborCalc.auxiliares > 0 ? `${laborCalc.auxiliares} aux.` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' + ') || `${laborCalc.tecnicos} técnico(s)`}
                     </span>
                   </div>
 
@@ -967,6 +975,17 @@ export default function ProductForm() {
                   {/* Detalhe dos salários de referência adotados */}
                   {laborRates && (
                     <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
+                      {laborCalc.engenheiros > 0 && (
+                        <span className="text-purple-900 font-semibold bg-purple-100/70 px-1.5 py-0.5 rounded">
+                          • Engenheiro: R$ {laborRates.salarioEngenheiro.toFixed(2)}/mês (R${' '}
+                          {laborRates.custoHoraEngenheiro.toFixed(2)}/h) —{' '}
+                          {laborRates.origemEngenheiro === 'funcionarios'
+                            ? 'média coord. técnicos'
+                            : laborRates.origemEngenheiro === 'cargos_rh'
+                              ? 'tabela de cargos RH'
+                              : 'ref. configuração'}
+                        </span>
+                      )}
                       <span>
                         • Técnico: R$ {laborRates.salarioTecnico.toFixed(2)}/mês (R${' '}
                         {laborRates.custoHoraTecnico.toFixed(2)}/h) —{' '}

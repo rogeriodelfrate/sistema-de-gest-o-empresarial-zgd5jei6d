@@ -146,6 +146,9 @@ export type EstruturaExecucaoTipo =
   | '2 técnicos'
   | '1 técnico + 2 auxiliares'
   | '2 técnicos + 2 auxiliares'
+  | '1 engenheiro'
+  | '1 engenheiro + 1 técnico'
+  | '1 engenheiro + 2 técnicos + 2 auxiliares'
 
 export const ESTRUTURA_EXECUCAO_OPCOES: EstruturaExecucaoTipo[] = [
   '1 técnico',
@@ -153,17 +156,23 @@ export const ESTRUTURA_EXECUCAO_OPCOES: EstruturaExecucaoTipo[] = [
   '2 técnicos',
   '1 técnico + 2 auxiliares',
   '2 técnicos + 2 auxiliares',
+  '1 engenheiro',
+  '1 engenheiro + 1 técnico',
+  '1 engenheiro + 2 técnicos + 2 auxiliares',
 ]
 
 export const ESTRUTURA_COMPOSICAO: Record<
   EstruturaExecucaoTipo,
-  { tecnicos: number; auxiliares: number }
+  { engenheiros: number; tecnicos: number; auxiliares: number }
 > = {
-  '1 técnico': { tecnicos: 1, auxiliares: 0 },
-  '1 técnico + 1 auxiliar': { tecnicos: 1, auxiliares: 1 },
-  '2 técnicos': { tecnicos: 2, auxiliares: 0 },
-  '1 técnico + 2 auxiliares': { tecnicos: 1, auxiliares: 2 },
-  '2 técnicos + 2 auxiliares': { tecnicos: 2, auxiliares: 2 },
+  '1 técnico': { engenheiros: 0, tecnicos: 1, auxiliares: 0 },
+  '1 técnico + 1 auxiliar': { engenheiros: 0, tecnicos: 1, auxiliares: 1 },
+  '2 técnicos': { engenheiros: 0, tecnicos: 2, auxiliares: 0 },
+  '1 técnico + 2 auxiliares': { engenheiros: 0, tecnicos: 1, auxiliares: 2 },
+  '2 técnicos + 2 auxiliares': { engenheiros: 0, tecnicos: 2, auxiliares: 2 },
+  '1 engenheiro': { engenheiros: 1, tecnicos: 0, auxiliares: 0 },
+  '1 engenheiro + 1 técnico': { engenheiros: 1, tecnicos: 1, auxiliares: 0 },
+  '1 engenheiro + 2 técnicos + 2 auxiliares': { engenheiros: 1, tecnicos: 2, auxiliares: 2 },
 }
 
 // Horas mensais padrão CLT: 220 horas (fixo por convenção trabalhista brasileira)
@@ -172,11 +181,14 @@ export const HORAS_MENSAIS_PADRAO = 220
 export interface LaborRateReference {
   salarioTecnico: number
   salarioAuxiliar: number
+  salarioEngenheiro: number
   origemTecnico: 'funcionarios' | 'configuracao'
   origemAuxiliar: 'funcionarios' | 'configuracao'
+  origemEngenheiro: 'funcionarios' | 'cargos_rh' | 'configuracao'
   encargosPercentual: number
   custoHoraTecnico: number
   custoHoraAuxiliar: number
+  custoHoraEngenheiro: number
 }
 
 /**
@@ -222,10 +234,12 @@ export async function getLaborRateReferences(
   const currentSettings = settings || (await getPricingSettings())
   const fallbackTecnico = Number(currentSettings.salario_ref_tecnico) || 3500
   const fallbackAuxiliar = Number(currentSettings.salario_ref_auxiliar) || 2200
+  const fallbackEngenheiro = Number(currentSettings.salario_ref_engenheiro) || 6250
   const encargos = Number(currentSettings.encargos_medios_folha_percentual) || 70
 
   let menorTecnico: number | null = null
   let maiorAuxiliar: number | null = null
+  const salariosCoordenadores: number[] = []
 
   try {
     const employees = await pb.collection('employees').getFullList<EmployeeModel>({
@@ -234,11 +248,18 @@ export async function getLaborRateReferences(
 
     for (const emp of employees) {
       const cargo = (emp.cargo || '').toLowerCase()
-      const sal = Number(emp.salario) || 0
+      // Suporte tanto a emp.salario_base quanto a emp.salario se existir em modelo legado
+      const sal = Number(emp.salario_base) || Number((emp as any).salario) || 0
       if (sal <= 0) continue
 
-      const isTecnico = cargo.includes('técnic') || cargo.includes('tecnic')
+      const isCoordenador =
+        cargo.includes('coordenador') && (cargo.includes('técnic') || cargo.includes('tecnic'))
+      const isTecnico = !isCoordenador && (cargo.includes('técnic') || cargo.includes('tecnic'))
       const isAuxiliar = cargo.includes('auxiliar') || cargo.includes('ajudante')
+
+      if (isCoordenador) {
+        salariosCoordenadores.push(sal)
+      }
 
       if (isTecnico) {
         if (menorTecnico === null || sal < menorTecnico) {
@@ -255,8 +276,40 @@ export async function getLaborRateReferences(
     console.warn('Erro ao derivar salários de referência dos funcionários:', err)
   }
 
+  // Se não houver coordenadores técnicos ativos no cadastro de employees,
+  // consulta a tabela de cargos e salários (rh_job_positions) como segundo critério dinâmico
+  let mediaCoordenador: number | null = null
+  let origemEngenheiro: 'funcionarios' | 'cargos_rh' | 'configuracao' = 'configuracao'
+
+  if (salariosCoordenadores.length > 0) {
+    const soma = salariosCoordenadores.reduce((acc, v) => acc + v, 0)
+    mediaCoordenador = Number((soma / salariosCoordenadores.length).toFixed(2))
+    origemEngenheiro = 'funcionarios'
+  } else {
+    try {
+      const jobPositions = await pb.collection('rh_job_positions').getList(1, 10, {
+        filter: 'titulo ~ "Coordenador" && ativo = true',
+      })
+      const pos = jobPositions.items.find((p: any) => {
+        const tit = (p.titulo || '').toLowerCase()
+        return tit.includes('coordenador') && (tit.includes('técnic') || tit.includes('tecnic'))
+      })
+      if (pos) {
+        const salMedio = Number((pos as any).salario_medio) || 0
+        if (salMedio > 0) {
+          mediaCoordenador = salMedio
+          origemEngenheiro = 'cargos_rh'
+        }
+      }
+    } catch (rhErr) {
+      console.warn('Erro ao consultar cargo de Coordenador Técnico em rh_job_positions:', rhErr)
+    }
+  }
+
   const salarioTecnico = menorTecnico !== null ? menorTecnico : fallbackTecnico
   const salarioAuxiliar = maiorAuxiliar !== null ? maiorAuxiliar : fallbackAuxiliar
+  const salarioEngenheiro = mediaCoordenador !== null ? mediaCoordenador : fallbackEngenheiro
+
   const origemTecnico = menorTecnico !== null ? 'funcionarios' : 'configuracao'
   const origemAuxiliar = maiorAuxiliar !== null ? 'funcionarios' : 'configuracao'
 
@@ -268,15 +321,21 @@ export async function getLaborRateReferences(
   const custoHoraAuxiliar = Number(
     ((salarioAuxiliar * multiplicadorEncargos) / HORAS_MENSAIS_PADRAO).toFixed(2),
   )
+  const custoHoraEngenheiro = Number(
+    ((salarioEngenheiro * multiplicadorEncargos) / HORAS_MENSAIS_PADRAO).toFixed(2),
+  )
 
   return {
     salarioTecnico,
     salarioAuxiliar,
+    salarioEngenheiro,
     origemTecnico,
     origemAuxiliar,
+    origemEngenheiro,
     encargosPercentual: encargos,
     custoHoraTecnico,
     custoHoraAuxiliar,
+    custoHoraEngenheiro,
   }
 }
 
@@ -288,21 +347,34 @@ export function calculateServiceLaborCost(params: {
   estrutura: EstruturaExecucaoTipo | string | null | undefined
   custoHoraTecnico: number
   custoHoraAuxiliar: number
+  custoHoraEngenheiro?: number
 }): {
   horas: number
+  engenheiros: number
   tecnicos: number
   auxiliares: number
+  custoHoraEngenheiro: number
+  custoHoraTecnico: number
+  custoHoraAuxiliar: number
   custoHoraEquipe: number
   custoTotalMaoDeObra: number
 } {
   const horas = Math.max(0, Number(params.tempoHoras) || 0)
   const estrutura = (params.estrutura || '1 técnico') as EstruturaExecucaoTipo
-  const composicao = ESTRUTURA_COMPOSICAO[estrutura] || { tecnicos: 1, auxiliares: 0 }
+  const composicao = ESTRUTURA_COMPOSICAO[estrutura] || {
+    engenheiros: 0,
+    tecnicos: 1,
+    auxiliares: 0,
+  }
+  const custoHoraEng = Number(params.custoHoraEngenheiro) || 0
+  const custoHoraTec = Number(params.custoHoraTecnico) || 0
+  const custoHoraAux = Number(params.custoHoraAuxiliar) || 0
 
   const custoHoraEquipe = Number(
     (
-      composicao.tecnicos * params.custoHoraTecnico +
-      composicao.auxiliares * params.custoHoraAuxiliar
+      (composicao.engenheiros || 0) * custoHoraEng +
+      (composicao.tecnicos || 0) * custoHoraTec +
+      (composicao.auxiliares || 0) * custoHoraAux
     ).toFixed(2),
   )
 
@@ -310,8 +382,12 @@ export function calculateServiceLaborCost(params: {
 
   return {
     horas,
-    tecnicos: composicao.tecnicos,
-    auxiliares: composicao.auxiliares,
+    engenheiros: composicao.engenheiros || 0,
+    tecnicos: composicao.tecnicos || 0,
+    auxiliares: composicao.auxiliares || 0,
+    custoHoraEngenheiro: custoHoraEng,
+    custoHoraTecnico: custoHoraTec,
+    custoHoraAuxiliar: custoHoraAux,
     custoHoraEquipe,
     custoTotalMaoDeObra,
   }
@@ -968,7 +1044,7 @@ export async function savePricingSettings(
   settings: Partial<PricingSettingsModel>,
   existingId?: string,
 ): Promise<PricingSettingsModel> {
-  const payload = {
+  const payload: any = {
     singleton_key: 'default',
     componentes: settings.componentes || DEFAULT_PRICING_COMPONENTS,
     componentes_produtos: settings.componentes_produtos || DEFAULT_PRODUTOS_COMPONENTS,
@@ -983,6 +1059,25 @@ export async function savePricingSettings(
     taxa_adm_sugerida_calculada: Number(settings.taxa_adm_sugerida_calculada) || 0,
   }
 
+  if (settings.salario_ref_tecnico !== undefined) {
+    payload.salario_ref_tecnico = Number(settings.salario_ref_tecnico) || 0
+  }
+  if (settings.salario_ref_auxiliar !== undefined) {
+    payload.salario_ref_auxiliar = Number(settings.salario_ref_auxiliar) || 0
+  }
+  if (settings.salario_ref_engenheiro !== undefined) {
+    payload.salario_ref_engenheiro = Number(settings.salario_ref_engenheiro) || 0
+  }
+  if (settings.encargos_medios_folha_percentual !== undefined) {
+    payload.encargos_medios_folha_percentual =
+      Number(settings.encargos_medios_folha_percentual) || 0
+  }
+  if (settings.simples_faixas_produtos !== undefined) {
+    payload.simples_faixas_produtos = settings.simples_faixas_produtos
+  }
+  if (settings.simples_faixas_servicos !== undefined) {
+    payload.simples_faixas_servicos = settings.simples_faixas_servicos
+  }
   if (existingId && existingId !== 'default') {
     return await pb.collection('pricing_settings').update<PricingSettingsModel>(existingId, payload)
   }

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-17T10:44:26.232Z",
+  "generatedAt": "2026-10-17T11:27:51.640Z",
   "collections": [
     {
       "name": "users",
@@ -587,7 +587,10 @@
             "1 técnico + 1 auxiliar",
             "2 técnicos",
             "1 técnico + 2 auxiliares",
-            "2 técnicos + 2 auxiliares"
+            "2 técnicos + 2 auxiliares",
+            "1 engenheiro",
+            "1 engenheiro + 1 técnico",
+            "1 engenheiro + 2 técnicos + 2 auxiliares"
           ]
         },
         {
@@ -9521,6 +9524,12 @@
         {
           "name": "simples_mes_vigente",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "salario_ref_engenheiro",
+          "type": "number",
           "required": false,
           "system": false
         }

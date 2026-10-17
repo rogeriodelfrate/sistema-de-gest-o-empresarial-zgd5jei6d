@@ -83,6 +83,7 @@ export function PricingSettingsTab() {
   // Bloco 1: Parâmetros de referência de mão de obra de serviços
   const [salarioRefTecnico, setSalarioRefTecnico] = useState<number>(3500)
   const [salarioRefAuxiliar, setSalarioRefAuxiliar] = useState<number>(2200)
+  const [salarioRefEngenheiro, setSalarioRefEngenheiro] = useState<number>(6250)
   const [encargosMediosPercentual, setEncargosMediosPercentual] = useState<number>(70)
   const [laborReferences, setLaborReferences] = useState<LaborRateReference | null>(null)
 
@@ -166,6 +167,7 @@ export function PricingSettingsTab() {
       // Bloco 1: Salários de referência e encargos
       setSalarioRefTecnico(Number(pricingData.salario_ref_tecnico) || 3500)
       setSalarioRefAuxiliar(Number(pricingData.salario_ref_auxiliar) || 2200)
+      setSalarioRefEngenheiro(Number(pricingData.salario_ref_engenheiro) || 6250)
       setEncargosMediosPercentual(Number(pricingData.encargos_medios_folha_percentual) || 70)
 
       // Bloco 3: Faixas do Simples
@@ -357,6 +359,7 @@ export function PricingSettingsTab() {
           // Bloco 1: Parâmetros de mão de obra
           salario_ref_tecnico: salarioRefTecnico,
           salario_ref_auxiliar: salarioRefAuxiliar,
+          salario_ref_engenheiro: salarioRefEngenheiro,
           encargos_medios_folha_percentual: encargosMediosPercentual,
           // Bloco 3: Faixas do Simples
           simples_faixas_produtos: faixasProdutos,
@@ -443,6 +446,7 @@ export function PricingSettingsTab() {
         componentes_servicos: componentesServicos,
         salario_ref_tecnico: salarioRefTecnico,
         salario_ref_auxiliar: salarioRefAuxiliar,
+        salario_ref_engenheiro: salarioRefEngenheiro,
         encargos_medios_folha_percentual: encargosMediosPercentual,
         simples_faixas_produtos: faixasProdutos,
         simples_faixas_servicos: faixasServicos,
@@ -974,7 +978,27 @@ export function PricingSettingsTab() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-4 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-800">
+                      Salário ref. engenheiro / coord. (R$/mês)
+                    </Label>
+                    <Input
+                      type="number"
+                      step="50"
+                      value={salarioRefEngenheiro}
+                      onChange={(e) => setSalarioRefEngenheiro(parseFloat(e.target.value) || 0)}
+                      className="h-9 text-xs font-mono"
+                    />
+                    <span className="text-[10px] text-slate-500 block">
+                      {laborReferences?.origemEngenheiro === 'funcionarios'
+                        ? `Ativo na folha: média coordenadores = R$ ${laborReferences.salarioEngenheiro.toFixed(2)}`
+                        : laborReferences?.origemEngenheiro === 'cargos_rh'
+                          ? `Tabela de cargos: R$ ${laborReferences.salarioEngenheiro.toFixed(2)}`
+                          : 'Fallback padrão'}
+                    </span>
+                  </div>
+
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-slate-800">
                       Salário ref. técnico sênior (R$/mês)
@@ -1034,7 +1058,20 @@ export function PricingSettingsTab() {
                     <div className="font-bold text-amber-950 text-[11px]">
                       Custo-Hora Derivado (Regra CLT: 220 horas mensais):
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-slate-700">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-slate-700">
+                      <div className="p-2 bg-white rounded border border-amber-200/60">
+                        <div className="text-[10px] text-slate-500">
+                          Custo/Hora Engenheiro (Coord. Técnico)
+                        </div>
+                        <div className="text-sm font-bold text-amber-950 font-mono">
+                          R$ {laborReferences.custoHoraEngenheiro.toFixed(2)}/h
+                        </div>
+                        <div className="text-[9px] text-slate-400">
+                          (R$ {laborReferences.salarioEngenheiro.toFixed(2)} × (1 +{' '}
+                          {laborReferences.encargosPercentual}%)) ÷ 220h
+                        </div>
+                      </div>
+
                       <div className="p-2 bg-white rounded border border-amber-200/60">
                         <div className="text-[10px] text-slate-500">Custo/Hora Técnico Sênior</div>
                         <div className="text-sm font-bold text-amber-950 font-mono">

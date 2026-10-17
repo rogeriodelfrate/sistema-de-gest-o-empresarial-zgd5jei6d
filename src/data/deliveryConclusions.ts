@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-277',
+    version: 'v0.0.277',
+    title:
+      'Estrutura de Custo de Serviços com Engenheiro (Salário Médio de Coordenador Técnico) e Breakdown Detalhado',
+    conclusion:
+      'Evolução completa na estrutura de precificação de serviços: 1) Novas opções de equipe com engenheiro no cadastro de serviços: "1 engenheiro", "1 engenheiro + 1 técnico", "1 engenheiro + 2 técnicos + 2 auxiliares", mantendo as 5 opções existentes totalmente intactas e retrocompatíveis; 2) Salário de referência do engenheiro derivado automaticamente da média salarial dos coordenadores técnicos ativos no cadastro de colaboradores ou da tabela de cargos do RH, com fallback configurável em Configurações → Precificação (aba "Parâmetros de Equipe / Mão de Obra": salario_ref_engenheiro), aplicando encargos médios e divisor de 220h mensais; 3) Breakdown de custos em tela atualizado para exibir o custo/hora do engenheiro separadamente quando a estrutura o contiver, integrando ao fluxo de materiais + mão de obra = custo total → preço de venda pela fórmula oficial → markup resultante; 4) Migração de banco 1741500060 aplicada e validação completa.',
+    date: '2026-10-17',
+    category: 'Precificação & Serviços',
+  },
+  {
     id: 'v0-0-246',
     version: 'v0.0.246',
     title:
