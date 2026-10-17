@@ -1,5 +1,10 @@
 import pb from '@/lib/pocketbase/client'
-import type { FinancialWalletModel, InboundInvoiceModel, InvoiceModel } from '@/types/erp'
+import type {
+  ExpenseModel,
+  FinancialWalletModel,
+  InboundInvoiceModel,
+  InvoiceModel,
+} from '@/types/erp'
 
 export interface PaymentScheduleItem {
   numero: number
@@ -17,6 +22,200 @@ export interface MarkAsPaidParams {
 
 export interface SchedulePaymentParams {
   parcelas: PaymentScheduleItem[]
+}
+
+export interface SyncInboundPurchaseExpenseParams {
+  inboundId: string
+  numeroNota: string
+  fornecedorNome: string
+  fornecedorCnpj?: string
+  valorTotal: number
+  dataEmissao?: string
+  dataVencimento?: string
+  formaPagamento?: string
+  numParcelas?: number
+  parcelas?: Array<{ numero: number; vencimento: string; valor: number; observacao?: string }>
+  userName?: string
+  observacoes?: string
+}
+
+export interface SyncInboundPurchaseExpenseResult {
+  success: boolean
+  parcelasGeradas: number
+  valorTotal: number
+  expenses: ExpenseModel[]
+  error?: string
+}
+
+/**
+ * Cria ou sincroniza os lançamentos de Contas a Pagar (expenses) de uma NOTA DE COMPRA (NF-e de entrada):
+ * - Proteção contra duplicidade: remove despesas pendentes anteriores vinculadas a esta nota
+ * - Preserva despesas que já foram baixadas como 'Paga'
+ * - Cria parcelas com link_nota_entrada, categoria='Compras', fornecedor, numero_nota
+ * - Atualiza inbound_invoices com financeiro_auto_gerado=true, pagamento_status e trilha de auditoria
+ */
+export async function syncInboundPurchaseExpense(
+  params: SyncInboundPurchaseExpenseParams,
+): Promise<SyncInboundPurchaseExpenseResult> {
+  const {
+    inboundId,
+    numeroNota,
+    fornecedorNome,
+    valorTotal,
+    dataEmissao,
+    dataVencimento,
+    formaPagamento = 'Boleto',
+    numParcelas = 1,
+    parcelas,
+    userName = 'Sistema',
+    observacoes,
+  } = params
+
+  if (!inboundId || valorTotal <= 0) {
+    return {
+      success: false,
+      parcelasGeradas: 0,
+      valorTotal: 0,
+      expenses: [],
+      error: 'ID da nota ou valor total inválido.',
+    }
+  }
+
+  // 1. Buscar despesas já vinculadas para evitar duplicidade
+  const existingExpenses = await pb
+    .collection('expenses')
+    .getFullList<ExpenseModel>({
+      filter: `link_nota_entrada = "${inboundId}" || (numero_nota = "${numeroNota}" && fornecedor ~ "${fornecedorNome.slice(0, 15)}")`,
+      requestKey: null,
+    })
+    .catch(() => [])
+
+  // 2. Verificar se já há parcelas pagas
+  const paidExpenses = existingExpenses.filter((e) => e.status === 'Paga')
+  const hasPaid = paidExpenses.length > 0
+
+  // 3. Remover despesas pendentes anteriores desta nota para evitar duplicidade
+  for (const exp of existingExpenses) {
+    if (exp.status !== 'Paga') {
+      try {
+        await pb.collection('expenses').delete(exp.id)
+      } catch (delErr) {
+        console.warn('Aviso ao remover despesa pendente antiga da nota de compra:', delErr)
+      }
+    }
+  }
+
+  // 4. Montar lista de parcelas
+  let parcelasToCreate: Array<{
+    numero: number
+    vencimento: string
+    valor: number
+    observacao?: string
+  }> = []
+
+  if (parcelas && parcelas.length > 0) {
+    parcelasToCreate = parcelas
+  } else {
+    const nParc = Math.max(1, numParcelas)
+    const valorPorParcela = Math.round((valorTotal / nParc) * 100) / 100
+    let acumulado = 0
+
+    let baseVencDate: Date
+    if (dataVencimento && dataVencimento.trim()) {
+      baseVencDate = new Date(dataVencimento)
+    } else if (dataEmissao && dataEmissao.trim()) {
+      const emDate = new Date(dataEmissao)
+      baseVencDate = new Date(emDate.getTime() + 30 * 24 * 60 * 60 * 1000)
+    } else {
+      baseVencDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+    }
+
+    if (isNaN(baseVencDate.getTime())) {
+      baseVencDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+    }
+
+    for (let i = 1; i <= nParc; i++) {
+      const isLast = i === nParc
+      const valorFinal = isLast ? Math.round((valorTotal - acumulado) * 100) / 100 : valorPorParcela
+      acumulado += valorFinal
+
+      const dueDate = new Date(baseVencDate.getTime())
+      dueDate.setDate(dueDate.getDate() + (i - 1) * 30)
+
+      parcelasToCreate.push({
+        numero: i,
+        vencimento: dueDate.toISOString().slice(0, 10),
+        valor: valorFinal,
+      })
+    }
+  }
+
+  // 5. Criar parcelas na collection expenses
+  const createdExpenses: ExpenseModel[] = []
+  const totalParcs = parcelasToCreate.length
+
+  for (const p of parcelasToCreate) {
+    const labelParcela = totalParcs > 1 ? ` (Parcela ${p.numero}/${totalParcs})` : ''
+    const desc = `NF-e ${numeroNota} - ${fornecedorNome}${labelParcela}`
+    const obsFinal =
+      p.observacao ||
+      observacoes ||
+      `Contas a Pagar gerado pela entrada da NF-e ${numeroNota}. Fornecedor: ${fornecedorNome}.`
+
+    const exp = await pb.collection('expenses').create<ExpenseModel>({
+      descricao: desc,
+      categoria: 'Compras',
+      valor: p.valor,
+      data: p.vencimento ? p.vencimento.split('T')[0] : new Date().toISOString().split('T')[0],
+      status: 'Pendente',
+      forma_pagamento: formaPagamento as any,
+      link_nota_entrada: inboundId,
+      numero_nota: numeroNota,
+      fornecedor: fornecedorNome,
+      observacoes: obsFinal,
+    })
+    createdExpenses.push(exp)
+  }
+
+  // 6. Atualizar a nota em inbound_invoices
+  try {
+    const currentInv = await pb
+      .collection('inbound_invoices')
+      .getOne<InboundInvoiceModel>(inboundId)
+    const auditLog = Array.isArray(currentInv.audit_log_json) ? [...currentInv.audit_log_json] : []
+    auditLog.unshift({
+      data: new Date().toISOString(),
+      usuario: userName,
+      acao: 'Entrada Financeira Concluída',
+      detalhe: `Contas a Pagar gerado no valor de R$ ${valorTotal.toFixed(2)} (${totalParcs} parcela(s)). Vencimento inicial: ${parcelasToCreate[0]?.vencimento || '-'}.`,
+    })
+
+    const payloadUpdate: any = {
+      financeiro_auto_gerado: true,
+      pagamento_status: hasPaid ? 'pago' : totalParcs > 1 ? 'programado' : 'pendente',
+      pagamento_parcelas_json: parcelasToCreate,
+      audit_log_json: auditLog,
+    }
+
+    if (
+      !currentInv.status_automacao ||
+      currentInv.status_automacao === 'Pendente' ||
+      currentInv.status_automacao === 'Aguardando conferência manual'
+    ) {
+      payloadUpdate.status_automacao = 'Entrada completa gerada'
+    }
+
+    await pb.collection('inbound_invoices').update(inboundId, payloadUpdate)
+  } catch (invErr) {
+    console.warn('Aviso ao atualizar inbound_invoices após geração financeira:', invErr)
+  }
+
+  return {
+    success: true,
+    parcelasGeradas: createdExpenses.length,
+    valorTotal,
+    expenses: createdExpenses,
+  }
 }
 
 /**
