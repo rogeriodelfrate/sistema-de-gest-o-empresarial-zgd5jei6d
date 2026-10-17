@@ -235,6 +235,19 @@ routerAdd(
       })
 
       invoice.set('status', finalInvoiceStatus)
+      // Se cancelou a nota de serviço ou a nota inteira, estornar o lançamento financeiro automático
+      if (finalInvoiceStatus === 'Cancelada') {
+        invoice.set('lancamento_financeiro_auto', false)
+        invoice.set(
+          'financeiro_status_detalhe',
+          `Lançamento cancelado / estornado devido ao cancelamento da nota fiscal (${targetCancelRef}) em ${new Date().toLocaleDateString('pt-BR')}`,
+        )
+      } else if (isBipartida && isIndividualPart && isServico) {
+        invoice.set(
+          'financeiro_status_detalhe',
+          `NFS-e de Serviços (${targetCancelRef}) cancelada / estornada no Financeiro`,
+        )
+      }
       invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
       invoice.set(
         'observacoes',

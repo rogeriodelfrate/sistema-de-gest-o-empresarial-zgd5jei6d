@@ -1237,6 +1237,23 @@ export interface InboundInvoiceModel extends RecordModel {
   manifestacao_data?: string
   manifestacao_protocolo?: string
   manifestacao_motivo?: string
+  tipo_documento?: 'nfe' | 'nfse' | 'cte'
+  url_danfe?: string
+  data_cancelamento_provedor?: string
+  situacao_provedor?: string
+  financeiro_auto_gerado?: boolean
+  dispensa_estoque_servico?: boolean
+  pagamento_status?: 'pendente' | 'programado' | 'pago'
+  pagamento_pago_em?: string
+  pagamento_parcelas_json?: Array<{
+    numero: number
+    vencimento: string
+    valor: number
+    pago?: boolean
+    observacao?: string
+  }>
+  carteira_pagamento?: string
+  pagamento_observacoes?: string
   regras_aplicadas_json?: {
     manifestacao_automatica?: boolean
     entrada_financeiro_automatica?: boolean

@@ -833,6 +833,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       invoice.set('nota_divisao', 'mae')
       invoice.set('valor_produtos', totalProdutos)
       invoice.set('valor_servicos', totalServicos)
+      // Lançamento financeiro automático para a parte de serviço
+      invoice.set('lancamento_financeiro_auto', true)
+      invoice.set(
+        'financeiro_status_detalhe',
+        `Receita NFS-e de serviços (${refNfseSrv}) vinculada automaticamente ao Financeiro no valor de R$ ${totalServicos.toFixed(2)} (Emissão dividida)`,
+      )
       invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
       invoice.set(
         'observacoes',
@@ -1052,6 +1058,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       invoice.set('tipo', isServico ? 'servico' : 'produto')
       invoice.set('numero_provedor', refFocus)
       invoice.set('nota_divisao', 'unica')
+    }
+
+    // Regra do usuário: Se a nota for de serviço, lançar automaticamente o financeiro de receita
+    if (isServico) {
+      invoice.set('lancamento_financeiro_auto', true)
+      invoice.set(
+        'financeiro_status_detalhe',
+        `Receita NFS-e (${refFocus}) vinculada automaticamente ao Financeiro no valor de R$ ${valorNotaFinal.toFixed(2)}`,
+      )
     }
 
     invoice.set(

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-17T13:46:15.659Z",
+  "generatedAt": "2026-10-17T14:09:35.607Z",
   "collections": [
     {
       "name": "users",
@@ -2296,6 +2296,12 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "pagamento_parcelas_json",
+          "type": "json",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -4451,6 +4457,37 @@
         {
           "name": "dispensa_estoque_servico",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pagamento_status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["pendente", "programado", "pago"]
+        },
+        {
+          "name": "pagamento_pago_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pagamento_parcelas_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "carteira_pagamento",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pagamento_observacoes",
+          "type": "text",
           "required": false,
           "system": false
         }
