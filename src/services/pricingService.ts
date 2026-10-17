@@ -5,6 +5,10 @@ import {
   PriceTableModel,
   CustomerClassification,
   ProductModel,
+  EmployeeModel,
+  SimplesFaixa,
+  SimplesHistoryModel,
+  HrProvisionModel,
 } from '@/types/erp'
 
 export const DEFAULT_PRICING_COMPONENTS: PricingComponent[] = [
@@ -131,6 +135,585 @@ export const DEFAULT_ADMIN_SUGGESTION = {
   custo_operacional_anual: 180000,
   custo_materiais_anual: 120000,
   meta_faturamento_anual: 4400000,
+}
+
+// -------------------------------------------------------------
+// BLOCO 1: ESTRUTURA DE EQUIPE E CUSTO DE MÃO DE OBRA
+// -------------------------------------------------------------
+export type EstruturaExecucaoTipo =
+  | '1 técnico'
+  | '1 técnico + 1 auxiliar'
+  | '2 técnicos'
+  | '1 técnico + 2 auxiliares'
+  | '2 técnicos + 2 auxiliares'
+
+export const ESTRUTURA_EXECUCAO_OPCOES: EstruturaExecucaoTipo[] = [
+  '1 técnico',
+  '1 técnico + 1 auxiliar',
+  '2 técnicos',
+  '1 técnico + 2 auxiliares',
+  '2 técnicos + 2 auxiliares',
+]
+
+export const ESTRUTURA_COMPOSICAO: Record<
+  EstruturaExecucaoTipo,
+  { tecnicos: number; auxiliares: number }
+> = {
+  '1 técnico': { tecnicos: 1, auxiliares: 0 },
+  '1 técnico + 1 auxiliar': { tecnicos: 1, auxiliares: 1 },
+  '2 técnicos': { tecnicos: 2, auxiliares: 0 },
+  '1 técnico + 2 auxiliares': { tecnicos: 1, auxiliares: 2 },
+  '2 técnicos + 2 auxiliares': { tecnicos: 2, auxiliares: 2 },
+}
+
+// Horas mensais padrão CLT: 220 horas (fixo por convenção trabalhista brasileira)
+export const HORAS_MENSAIS_PADRAO = 220
+
+export interface LaborRateReference {
+  salarioTecnico: number
+  salarioAuxiliar: number
+  origemTecnico: 'funcionarios' | 'configuracao'
+  origemAuxiliar: 'funcionarios' | 'configuracao'
+  encargosPercentual: number
+  custoHoraTecnico: number
+  custoHoraAuxiliar: number
+}
+
+/**
+ * Converte string 'H:MM' ou 'HH:MM' (ex: '1:30') em horas decimais (ex: 1.5).
+ */
+export function timeStringToDecimalHours(val: string | number | null | undefined): number {
+  if (val === null || val === undefined) return 0
+  if (typeof val === 'number') return isNaN(val) ? 0 : val
+  const str = String(val).trim()
+  if (!str) return 0
+
+  if (str.includes(':')) {
+    const parts = str.split(':')
+    const h = parseInt(parts[0], 10) || 0
+    const m = parseInt(parts[1], 10) || 0
+    return Number((h + m / 60).toFixed(4))
+  }
+
+  const num = parseFloat(str.replace(',', '.'))
+  return isNaN(num) ? 0 : num
+}
+
+/**
+ * Converte horas decimais (ex: 1.5) para string formatada '1:30'.
+ */
+export function decimalHoursToTimeString(hours: number | null | undefined): string {
+  if (hours === null || hours === undefined || isNaN(hours) || hours <= 0) return '0:00'
+  const totalMinutes = Math.round(hours * 60)
+  const h = Math.floor(totalMinutes / 60)
+  const m = totalMinutes % 60
+  return `${h}:${String(m).padStart(2, '0')}`
+}
+
+/**
+ * Deriva os salários de referência a partir dos funcionários cadastrados ativos:
+ * - Salário técnico = MENOR salário entre ativos com cargo de técnico (sênior)
+ * - Salário auxiliar = MAIOR salário entre ativos com cargo de auxiliar (auxiliar 2)
+ * Se não houver, utiliza os placeholders configuráveis de pricing_settings.
+ */
+export async function getLaborRateReferences(
+  settings?: PricingSettingsModel | null,
+): Promise<LaborRateReference> {
+  const currentSettings = settings || (await getPricingSettings())
+  const fallbackTecnico = Number(currentSettings.salario_ref_tecnico) || 3500
+  const fallbackAuxiliar = Number(currentSettings.salario_ref_auxiliar) || 2200
+  const encargos = Number(currentSettings.encargos_medios_folha_percentual) || 70
+
+  let menorTecnico: number | null = null
+  let maiorAuxiliar: number | null = null
+
+  try {
+    const employees = await pb.collection('employees').getFullList<EmployeeModel>({
+      filter: 'status = "Ativo"',
+    })
+
+    for (const emp of employees) {
+      const cargo = (emp.cargo || '').toLowerCase()
+      const sal = Number(emp.salario) || 0
+      if (sal <= 0) continue
+
+      const isTecnico = cargo.includes('técnic') || cargo.includes('tecnic')
+      const isAuxiliar = cargo.includes('auxiliar') || cargo.includes('ajudante')
+
+      if (isTecnico) {
+        if (menorTecnico === null || sal < menorTecnico) {
+          menorTecnico = sal
+        }
+      }
+      if (isAuxiliar) {
+        if (maiorAuxiliar === null || sal > maiorAuxiliar) {
+          maiorAuxiliar = sal
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Erro ao derivar salários de referência dos funcionários:', err)
+  }
+
+  const salarioTecnico = menorTecnico !== null ? menorTecnico : fallbackTecnico
+  const salarioAuxiliar = maiorAuxiliar !== null ? maiorAuxiliar : fallbackAuxiliar
+  const origemTecnico = menorTecnico !== null ? 'funcionarios' : 'configuracao'
+  const origemAuxiliar = maiorAuxiliar !== null ? 'funcionarios' : 'configuracao'
+
+  // Custo/hora = (salário mensal × (1 + encargos%/100)) ÷ 220
+  const multiplicadorEncargos = 1 + encargos / 100
+  const custoHoraTecnico = Number(
+    ((salarioTecnico * multiplicadorEncargos) / HORAS_MENSAIS_PADRAO).toFixed(2),
+  )
+  const custoHoraAuxiliar = Number(
+    ((salarioAuxiliar * multiplicadorEncargos) / HORAS_MENSAIS_PADRAO).toFixed(2),
+  )
+
+  return {
+    salarioTecnico,
+    salarioAuxiliar,
+    origemTecnico,
+    origemAuxiliar,
+    encargosPercentual: encargos,
+    custoHoraTecnico,
+    custoHoraAuxiliar,
+  }
+}
+
+/**
+ * Calcula o custo de mão de obra de um serviço com base no tempo e na estrutura da equipe.
+ */
+export function calculateServiceLaborCost(params: {
+  tempoHoras: number
+  estrutura: EstruturaExecucaoTipo | string | null | undefined
+  custoHoraTecnico: number
+  custoHoraAuxiliar: number
+}): {
+  horas: number
+  tecnicos: number
+  auxiliares: number
+  custoHoraEquipe: number
+  custoTotalMaoDeObra: number
+} {
+  const horas = Math.max(0, Number(params.tempoHoras) || 0)
+  const estrutura = (params.estrutura || '1 técnico') as EstruturaExecucaoTipo
+  const composicao = ESTRUTURA_COMPOSICAO[estrutura] || { tecnicos: 1, auxiliares: 0 }
+
+  const custoHoraEquipe = Number(
+    (
+      composicao.tecnicos * params.custoHoraTecnico +
+      composicao.auxiliares * params.custoHoraAuxiliar
+    ).toFixed(2),
+  )
+
+  const custoTotalMaoDeObra = Number((horas * custoHoraEquipe).toFixed(2))
+
+  return {
+    horas,
+    tecnicos: composicao.tecnicos,
+    auxiliares: composicao.auxiliares,
+    custoHoraEquipe,
+    custoTotalMaoDeObra,
+  }
+}
+
+// -------------------------------------------------------------
+// BLOCO 3: SIMPLES NACIONAL (FAIXAS OFICIAIS, RBT12 E CÁLCULO)
+// -------------------------------------------------------------
+export const DEFAULT_SIMPLES_FAIXAS_PRODUTOS: SimplesFaixa[] = [
+  { faixa: 1, limite_superior: 180000, aliquota: 4.0, deducao: 0 },
+  { faixa: 2, limite_superior: 360000, aliquota: 7.3, deducao: 5940 },
+  { faixa: 3, limite_superior: 720000, aliquota: 9.5, deducao: 13860 },
+  { faixa: 4, limite_superior: 1800000, aliquota: 10.7, deducao: 22500 },
+  { faixa: 5, limite_superior: 3600000, aliquota: 14.3, deducao: 87300 },
+  { faixa: 6, limite_superior: 4800000, aliquota: 19.0, deducao: 378000 },
+]
+
+export const DEFAULT_SIMPLES_FAIXAS_SERVICOS: SimplesFaixa[] = [
+  { faixa: 1, limite_superior: 180000, aliquota: 6.0, deducao: 0 },
+  { faixa: 2, limite_superior: 360000, aliquota: 11.2, deducao: 9360 },
+  { faixa: 3, limite_superior: 720000, aliquota: 13.5, deducao: 17640 },
+  { faixa: 4, limite_superior: 1800000, aliquota: 16.0, deducao: 35640 },
+  { faixa: 5, limite_superior: 3600000, aliquota: 21.0, deducao: 125640 },
+  { faixa: 6, limite_superior: 4800000, aliquota: 33.0, deducao: 648000 },
+]
+
+export interface SimplesCalculationResult {
+  rbt12: number
+  mesCompetencia: string
+  produtos: {
+    faixa: number
+    faixaNome: string
+    aliquotaNominal: number
+    deducao: number
+    aliquotaEfetiva: number
+  }
+  servicos: {
+    faixa: number
+    faixaNome: string
+    aliquotaNominal: number
+    deducao: number
+    aliquotaEfetiva: number
+  }
+  faturamentoMeses: Array<{ mes: string; total: number; qtdNotas: number }>
+}
+
+/**
+ * Fórmula oficial do Simples Nacional:
+ * Alíquota Efetiva = ((RBT12 × Alíquota Nominal) − Parcela a Deduzir) ÷ RBT12
+ * Para 1ª faixa ou RBT12 pequeno, a dedução é zero e a efetiva = nominal.
+ */
+export function calculateSimplesEffectiveRate(
+  rbt12: number,
+  faixas: SimplesFaixa[],
+): {
+  faixa: number
+  faixaNome: string
+  aliquotaNominal: number
+  deducao: number
+  aliquotaEfetiva: number
+} {
+  const safeRbt = Math.max(0, Number(rbt12) || 0)
+  const sorted = [...faixas].sort((a, b) => a.limite_superior - b.limite_superior)
+
+  // Seleciona a faixa com base no RBT12
+  let matched = sorted[0]
+  for (const f of sorted) {
+    if (safeRbt <= f.limite_superior) {
+      matched = f
+      break
+    }
+    matched = f
+  }
+
+  if (!matched) {
+    matched = { faixa: 1, limite_superior: 180000, aliquota: 4.0, deducao: 0 }
+  }
+
+  // Se o faturamento for 0 ou dentro da 1ª faixa (sem dedução), alíquota é a nominal da faixa 1
+  if (safeRbt <= 0 || matched.deducao === 0) {
+    return {
+      faixa: matched.faixa,
+      faixaNome: `${matched.faixa}ª Faixa (até R$ ${matched.limite_superior.toLocaleString('pt-BR')})`,
+      aliquotaNominal: matched.aliquota,
+      deducao: matched.deducao,
+      aliquotaEfetiva: Number(matched.aliquota.toFixed(2)),
+    }
+  }
+
+  // Alíquota Efetiva = ((RBT12 * Aliq% - Parcela) / RBT12) * 100
+  const aliqDecimal = matched.aliquota / 100
+  const valorImposto = safeRbt * aliqDecimal - matched.deducao
+  const efetiva = (valorImposto / safeRbt) * 100
+  const safeEfetiva = Math.max(0, Number(efetiva.toFixed(2)))
+
+  return {
+    faixa: matched.faixa,
+    faixaNome: `${matched.faixa}ª Faixa (até R$ ${matched.limite_superior.toLocaleString('pt-BR')})`,
+    aliquotaNominal: matched.aliquota,
+    deducao: matched.deducao,
+    aliquotaEfetiva: safeEfetiva,
+  }
+}
+
+/**
+ * Calcula a Receita Bruta Total dos últimos 12 meses (RBT12) a partir de faturas/receitas no PocketBase.
+ */
+export async function calculateRBT12FromFinancial(): Promise<{
+  rbt12: number
+  faturamentoMeses: Array<{ mes: string; total: number; qtdNotas: number }>
+}> {
+  const agora = new Date()
+  // 12 meses anteriores ao mês corrente
+  const dozeMesesAtras = new Date(agora.getFullYear(), agora.getMonth() - 12, 1)
+  const dataIsoInicio = dozeMesesAtras.toISOString().split('T')[0]
+
+  let totalRbt12 = 0
+  const mapaMeses: Record<string, { total: number; qtdNotas: number }> = {}
+
+  // Inicializar os últimos 12 meses com 0
+  for (let i = 12; i >= 1; i--) {
+    const d = new Date(agora.getFullYear(), agora.getMonth() - i, 1)
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    mapaMeses[key] = { total: 0, qtdNotas: 0 }
+  }
+
+  try {
+    // Buscar faturas emitidas / pagas nos últimos 12 meses
+    const filterInvoices = `data_emissao >= "${dataIsoInicio}" && status != "Cancelada"`
+    const invoices = await pb.collection('invoices').getFullList<any>({
+      filter: filterInvoices,
+    })
+
+    for (const inv of invoices) {
+      const valor = Number(inv.valor_total) || 0
+      const dStr = inv.data_emissao || inv.created || ''
+      const mes = dStr.slice(0, 7) // "YYYY-MM"
+      if (mapaMeses[mes]) {
+        mapaMeses[mes].total += valor
+        mapaMeses[mes].qtdNotas++
+        totalRbt12 += valor
+      }
+    }
+  } catch (err) {
+    console.warn('Erro ao consultar faturas para cálculo do RBT12:', err)
+  }
+
+  const faturamentoMeses = Object.entries(mapaMeses)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([mes, dados]) => ({
+      mes,
+      total: Number(dados.total.toFixed(2)),
+      qtdNotas: dados.qtdNotas,
+    }))
+
+  return {
+    rbt12: Number(totalRbt12.toFixed(2)),
+    faturamentoMeses,
+  }
+}
+
+/**
+ * Atualiza o componente de impostos nas cadeias de produtos e serviços COM a alíquota calculada do Simples.
+ * PRESERVA os demais percentuais da cadeia (taxa adm, comissão, margem etc).
+ */
+export async function updateSimplesTaxInPricingSettings(
+  params: {
+    aliquotaProdutos: number
+    aliquotaServicos: number
+    rbt12: number
+    faixaProdutosNome: string
+    faixaServicosNome: string
+    origem: 'cron_mensal' | 'manual_painel' | 'on_demand_view'
+    executadoPor?: string
+  },
+  settingsOverride?: PricingSettingsModel,
+): Promise<{
+  settings: PricingSettingsModel
+  recalculateResult: RecalculateBaseResult
+}> {
+  const current = settingsOverride || (await getPricingSettings())
+  const mesAtual = new Date().toISOString().slice(0, 7)
+
+  // 1. Atualizar componente de imposto em produtos
+  const compsProd = [
+    ...(current.componentes_produtos && current.componentes_produtos.length > 0
+      ? current.componentes_produtos
+      : DEFAULT_PRODUTOS_COMPONENTS),
+  ]
+  const idxProdImposto = compsProd.findIndex(
+    (c) =>
+      c.tipo === 'imposto' ||
+      c.id.includes('imposto') ||
+      c.nome.toLowerCase().includes('simples') ||
+      c.nome.toLowerCase().includes('imposto'),
+  )
+  if (idxProdImposto >= 0) {
+    compsProd[idxProdImposto] = {
+      ...compsProd[idxProdImposto],
+      percentual: params.aliquotaProdutos,
+    }
+  }
+
+  // 2. Atualizar componente de imposto em serviços
+  const compsServ = [
+    ...(current.componentes_servicos && current.componentes_servicos.length > 0
+      ? current.componentes_servicos
+      : DEFAULT_SERVICOS_COMPONENTS),
+  ]
+  const idxServImposto = compsServ.findIndex(
+    (c) =>
+      c.tipo === 'imposto' ||
+      c.id.includes('imposto') ||
+      c.nome.toLowerCase().includes('simples') ||
+      c.nome.toLowerCase().includes('imposto') ||
+      c.nome.toLowerCase().includes('iss'),
+  )
+  if (idxServImposto >= 0) {
+    compsServ[idxServImposto] = {
+      ...compsServ[idxServImposto],
+      percentual: params.aliquotaServicos,
+    }
+  }
+
+  const updatedSettingsPayload: Partial<PricingSettingsModel> = {
+    ...current,
+    componentes_produtos: compsProd,
+    componentes_servicos: compsServ,
+    simples_rbt12_atual: params.rbt12,
+    simples_faixa_aplicada_produtos: params.faixaProdutosNome,
+    simples_faixa_aplicada_servicos: params.faixaServicosNome,
+    simples_aliquota_produtos: params.aliquotaProdutos,
+    simples_aliquota_servicos: params.aliquotaServicos,
+    simples_ultimo_calculo: new Date().toISOString(),
+    simples_mes_vigente: mesAtual,
+  }
+
+  const savedSettings = await savePricingSettings(updatedSettingsPayload, current.id)
+
+  // 3. Recalcular toda a base de itens de produtos e serviços
+  const recalculateResult = await recalculateAllProductsAndServices(savedSettings)
+
+  // 4. Gravar auditoria em simples_history
+  try {
+    const existingHistory = await pb
+      .collection('simples_history')
+      .getList<SimplesHistoryModel>(1, 1, {
+        filter: `mes_competencia = "${mesAtual}"`,
+      })
+      .catch(() => ({ items: [] }))
+
+    const historyPayload = {
+      mes_competencia: mesAtual,
+      data_calculo: new Date().toISOString(),
+      rbt12: params.rbt12,
+      faixa_produtos: params.faixaProdutosNome,
+      aliquota_produtos: params.aliquotaProdutos,
+      faixa_servicos: params.faixaServicosNome,
+      aliquota_servicos: params.aliquotaServicos,
+      origem_calculo: params.origem,
+      itens_recalculados: recalculateResult.recalculados,
+      executado_por: params.executadoPor || 'Sistema',
+    }
+
+    if (existingHistory.items.length > 0) {
+      await pb.collection('simples_history').update(existingHistory.items[0].id, historyPayload)
+    } else {
+      await pb.collection('simples_history').create(historyPayload)
+    }
+  } catch (err) {
+    console.warn('Erro ao salvar simples_history:', err)
+  }
+
+  return {
+    settings: savedSettings,
+    recalculateResult,
+  }
+}
+
+// -------------------------------------------------------------
+// BLOCO 2: PROVISÃO DE FÉRIAS E 13º (RH / DASHBOARD ADMINISTRATIVO)
+// -------------------------------------------------------------
+export interface EmployeeProvisionCalc {
+  funcionario: EmployeeModel
+  salario: number
+  mesesDecorridos: number
+  provisaoFerias: number // Salário × (meses/12) × (4/3)  [1/12 de férias + 1/3 constitucional]
+  provisao13: number // Salário × (meses/12) [1/12 por mês decorrido]
+  totalProvisao: number
+}
+
+export interface CompanyProvisionsSummary {
+  mesAno: string
+  mesesDecorridos: number
+  totalAtivos: number
+  totalFolhaMensal: number
+  totalProvisaoFerias: number
+  totalProvisao13: number
+  totalGeral: number
+  funcionarios: EmployeeProvisionCalc[]
+}
+
+/**
+ * Calcula a provisão de férias (+1/3 constitucional) e 13º para todos os funcionários ativos.
+ * Regra do enunciado:
+ * - Provisão 13º = 1/12 do salário por mês decorrido no ano.
+ * - Provisão Férias = 1/12 do salário + 1/3 constitucional = salário × (1/12) × (4/3).
+ */
+export function calculateCompanyProvisions(
+  employees: EmployeeModel[],
+  mesReferenciaDate?: Date,
+): CompanyProvisionsSummary {
+  const ref = mesReferenciaDate || new Date()
+  const mesesDecorridos = ref.getMonth() + 1 // Jan = 1, Out = 10, Dez = 12
+  const mesAno = `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, '0')}`
+
+  const ativos = employees.filter((e) => e.status === 'Ativo' || e.status === 'Férias')
+
+  let totalFolhaMensal = 0
+  let totalProvisaoFerias = 0
+  let totalProvisao13 = 0
+
+  const items: EmployeeProvisionCalc[] = ativos.map((emp) => {
+    const salario = Number(emp.salario) || 0
+    totalFolhaMensal += salario
+
+    // Cálculo pro-rata no ano:
+    // 13º: (Salário / 12) × mesesDecorridos
+    const provisao13 = Number(((salario / 12) * mesesDecorridos).toFixed(2))
+
+    // Férias: (Salário / 12) × (4 / 3) × mesesDecorridos
+    const provisaoFerias = Number(((salario / 12) * (4 / 3) * mesesDecorridos).toFixed(2))
+
+    const totalProvisao = Number((provisao13 + provisaoFerias).toFixed(2))
+
+    totalProvisao13 += provisao13
+    totalProvisaoFerias += provisaoFerias
+
+    return {
+      funcionario: emp,
+      salario,
+      mesesDecorridos,
+      provisaoFerias,
+      provisao13,
+      totalProvisao,
+    }
+  })
+
+  return {
+    mesAno,
+    mesesDecorridos,
+    totalAtivos: ativos.length,
+    totalFolhaMensal: Number(totalFolhaMensal.toFixed(2)),
+    totalProvisaoFerias: Number(totalProvisaoFerias.toFixed(2)),
+    totalProvisao13: Number(totalProvisao13.toFixed(2)),
+    totalGeral: Number((totalProvisaoFerias + totalProvisao13).toFixed(2)),
+    funcionarios: items,
+  }
+}
+
+/**
+ * Salva um snapshot mensal da provisão de férias e 13º na coleção hr_provisions.
+ */
+export async function saveHrProvisionSnapshot(
+  summary: CompanyProvisionsSummary,
+  usuario?: { id: string; nome: string },
+): Promise<HrProvisionModel> {
+  const payload = {
+    mes_ano: summary.mesAno,
+    data_referencia: new Date().toISOString(),
+    total_funcionarios_ativos: summary.totalAtivos,
+    total_folha_mensal: summary.totalFolhaMensal,
+    total_provisao_ferias: summary.totalProvisaoFerias,
+    total_provisao_13: summary.totalProvisao13,
+    total_geral_provisao: summary.totalGeral,
+    detalhes_funcionarios: summary.funcionarios.map((f) => ({
+      funcionario_id: f.funcionario.id,
+      funcionario_nome: f.funcionario.nome,
+      cargo: f.funcionario.cargo || 'Não especificado',
+      tipo_contrato: f.funcionario.tipo_contrato || 'CLT',
+      salario_base: f.salario,
+      meses_decorridos: f.mesesDecorridos,
+      provisao_ferias: f.provisaoFerias,
+      provisao_13: f.provisao13,
+      total: f.totalProvisao,
+    })),
+    registrado_por_id: usuario?.id || '',
+    registrado_por_nome: usuario?.nome || 'Gestor',
+  }
+
+  const existing = await pb
+    .collection('hr_provisions')
+    .getList<HrProvisionModel>(1, 1, { filter: `mes_ano = "${summary.mesAno}"` })
+    .catch(() => ({ items: [] }))
+
+  if (existing.items.length > 0) {
+    return await pb
+      .collection('hr_provisions')
+      .update<HrProvisionModel>(existing.items[0].id, payload)
+  }
+
+  return await pb.collection('hr_provisions').create<HrProvisionModel>(payload)
 }
 
 /**

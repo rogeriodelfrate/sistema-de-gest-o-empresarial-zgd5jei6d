@@ -54,7 +54,15 @@ import {
   RecalculateBaseResult,
   DEFAULT_PRODUTOS_COMPONENTS,
   DEFAULT_SERVICOS_COMPONENTS,
+  DEFAULT_SIMPLES_FAIXAS_PRODUTOS,
+  DEFAULT_SIMPLES_FAIXAS_SERVICOS,
+  calculateSimplesEffectiveRate,
+  calculateRBT12FromFinancial,
+  updateSimplesTaxInPricingSettings,
+  getLaborRateReferences,
+  LaborRateReference,
 } from '@/services/pricingService'
+import { SimplesFaixa } from '@/types/erp'
 import pb from '@/lib/pocketbase/client'
 import { formatCurrency } from '@/lib/formatters'
 
@@ -64,9 +72,22 @@ export function PricingSettingsTab() {
   const [settings, setSettings] = useState<PricingSettingsModel | null>(null)
 
   // Duas cadeias percentuais oficiais: PRODUTOS e SERVIÇOS
-  const [activeChainTab, setActiveChainTab] = useState<'produtos' | 'servicos'>('produtos')
+  const [activeChainTab, setActiveChainTab] = useState<'produtos' | 'servicos' | 'simples' | 'mao_de_obra'>('produtos')
   const [componentesProdutos, setComponentesProdutos] = useState<PricingComponent[]>([])
   const [componentesServicos, setComponentesServicos] = useState<PricingComponent[]>([])
+
+  // Bloco 1: Parâmetros de referência de mão de obra de serviços
+  const [salarioRefTecnico, setSalarioRefTecnico] = useState<number>(3500)
+  const [salarioRefAuxiliar, setSalarioRefAuxiliar] = useState<number>(2200)
+  const [encargosMediosPercentual, setEncargosMediosPercentual] = useState<number>(70)
+  const [laborReferences, setLaborReferences] = useState<LaborRateReference | null>(null)
+
+  // Bloco 3: Simples Nacional faixas e cálculo
+  const [faixasProdutos, setFaixasProdutos] = useState<SimplesFaixa[]>(DEFAULT_SIMPLES_FAIXAS_PRODUTOS)
+  const [faixasServicos, setFaixasServicos] = useState<SimplesFaixa[]>(DEFAULT_SIMPLES_FAIXAS_SERVICOS)
+  const [rbt12Calculado, setRbt12Calculado] = useState<number>(0)
+  const [rbt12MesesDetalhe, setRbt12MesesDetalhe] = useState<Array<{ mes: string; total: number; qtdNotas: number }>>([])
+  const [isCalculatingSimples, setIsCalculatingSimples] = useState<boolean>(false)
 
   // Taxa administrativa oficial geral
   const [taxaOficial, setTaxaOficial] = useState<number>(15)
@@ -132,7 +153,56 @@ export function PricingSettingsTab() {
       setCustoOperacional(Number(pricingData.custo_operacional_anual) || 180000)
       setCustoMateriais(Number(pricingData.custo_materiais_anual) || 120000)
       setMetaFaturamento(Number(pricingData.meta_faturamento_anual) || 4400000)
+      // Bloco 1: Salários de referência e encargos
+      setSalarioRefTecnico(Number(pricingData.salario_ref_tecnico) || 3500)
+      setSalarioRefAuxiliar(Number(pricingData.salario_ref_auxiliar) || 2200)
+      setEncargosMediosPercentual(Number(pricingData.encargos_medios_folha_percentual) || 70)
+
+      // Bloco 3: Faixas do Simples
+      if (pricingData.simples_faixas_produtos && pricingData.simples_faixas_produtos.length > 0) {
+        setFaixasProdutos(pricingData.simples_faixas_produtos)
+      } else {
+        setFaixasProdutos(DEFAULT_SIMPLES_FAIXAS_PRODUTOS)
+      }
+
+      if (pricingData.simples_faixas_servicos && pricingData.simples_faixas_servicos.length > 0) {
+        setFaixasServicos(pricingData.simples_faixas_servicos)
+      } else {
+        setFaixasServicos(DEFAULT_SIMPLES_FAIXAS_SERVICOS)
+      }
+
       setTables(tablesData)
+
+      // Derivar salários de referência reais
+      const labor = await getLaborRateReferences(pricingData)
+      setLaborReferences(labor)
+
+      // Calcular RBT12 real a partir do financeiro
+      const rbtRes = await calculateRBT12FromFinancial()
+      setRbt12Calculado(rbtRes.rbt12)
+      setRbt12MesesDetalhe(rbtRes.faturamentoMeses)
+
+      // Se o mês vigente estiver desatualizado em relação ao mês atual, disparar recálculo on-demand
+      const mesAtual = new Date().toISOString().slice(0, 7)
+      if (pricingData.simples_mes_vigente !== mesAtual && rbtRes.rbt12 >= 0) {
+        const prodEff = calculateSimplesEffectiveRate(
+          rbtRes.rbt12,
+          pricingData.simples_faixas_produtos || DEFAULT_SIMPLES_FAIXAS_PRODUTOS,
+        )
+        const servEff = calculateSimplesEffectiveRate(
+          rbtRes.rbt12,
+          pricingData.simples_faixas_servicos || DEFAULT_SIMPLES_FAIXAS_SERVICOS,
+        )
+        // Executa atualização automática do mês vigente silenciosamente
+        updateSimplesTaxInPricingSettings({
+          aliquotaProdutos: prodEff.aliquotaEfetiva,
+          aliquotaServicos: servEff.aliquotaEfetiva,
+          rbt12: rbtRes.rbt12,
+          faixaProdutosNome: prodEff.faixaNome,
+          faixaServicosNome: servEff.faixaNome,
+          origem: 'on_demand_view',
+        }, pricingData).catch((err) => console.warn('Aviso ao sincronizar alíquota do mês:', err))
+      }
     } catch (err: any) {
       console.error('Erro ao carregar dados de precificação:', err)
       toast({
@@ -271,6 +341,13 @@ export function PricingSettingsTab() {
           custo_materiais_anual: custoMateriais,
           meta_faturamento_anual: metaFaturamento,
           taxa_adm_sugerida_calculada: adminCalculo.taxaSugerida,
+          // Bloco 1: Parâmetros de mão de obra
+          salario_ref_tecnico: salarioRefTecnico,
+          salario_ref_auxiliar: salarioRefAuxiliar,
+          encargos_medios_folha_percentual: encargosMediosPercentual,
+          // Bloco 3: Faixas do Simples
+          simples_faixas_produtos: faixasProdutos,
+          simples_faixas_servicos: faixasServicos,
         },
         settings?.id,
       )
@@ -295,6 +372,51 @@ export function PricingSettingsTab() {
   }
 
   // Execução do Recálculo Geral em Massa
+  // Executar recálculo do Simples Nacional agora (on-demand)
+  const handleRecalcularSimplesAgora = async () => {
+    try {
+      setIsCalculatingSimples(true)
+      const rbtRes = await calculateRBT12FromFinancial()
+      setRbt12Calculado(rbtRes.rbt12)
+      setRbt12MesesDetalhe(rbtRes.faturamentoMeses)
+
+      const prodEff = calculateSimplesEffectiveRate(rbtRes.rbt12, faixasProdutos)
+      const servEff = calculateSimplesEffectiveRate(rbtRes.rbt12, faixasServicos)
+
+      const updateRes = await updateSimplesTaxInPricingSettings({
+        aliquotaProdutos: prodEff.aliquotaEfetiva,
+        aliquotaServicos: servEff.aliquotaEfetiva,
+        rbt12: rbtRes.rbt12,
+        faixaProdutosNome: prodEff.faixaNome,
+        faixaServicosNome: servEff.faixaNome,
+        origem: 'manual_painel',
+        executadoPor: 'Gestor (Painel)',
+      })
+
+      setSettings(updateRes.settings)
+      if (updateRes.settings.componentes_produtos) {
+        setComponentesProdutos(updateRes.settings.componentes_produtos)
+      }
+      if (updateRes.settings.componentes_servicos) {
+        setComponentesServicos(updateRes.settings.componentes_servicos)
+      }
+
+      toast({
+        title: 'Alíquotas do Simples recalculadas!',
+        description: `RBT12: ${formatCurrency(rbtRes.rbt12)} → Produtos: ${prodEff.aliquotaEfetiva.toFixed(2)}% | Serviços: ${servEff.aliquotaEfetiva.toFixed(2)}%. ${updateRes.recalculateResult.recalculados} itens atualizados.`,
+      })
+    } catch (err: any) {
+      console.error('Erro ao recalcular Simples Nacional:', err)
+      toast({
+        title: 'Erro ao recalcular Simples',
+        description: err?.message || 'Falha ao processar alíquotas do Simples.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsCalculatingSimples(false)
+    }
+  }
+
   const handleExecuteRecalculateBase = async () => {
     setConfirmRecalcOpen(false)
     setIsRecalculating(true)
@@ -306,6 +428,11 @@ export function PricingSettingsTab() {
         componentes: componentesProdutos,
         componentes_produtos: componentesProdutos,
         componentes_servicos: componentesServicos,
+        salario_ref_tecnico: salarioRefTecnico,
+        salario_ref_auxiliar: salarioRefAuxiliar,
+        encargos_medios_folha_percentual: encargosMediosPercentual,
+        simples_faixas_produtos: faixasProdutos,
+        simples_faixas_servicos: faixasServicos,
       }
 
       await handleSaveAll()
@@ -474,17 +601,17 @@ export function PricingSettingsTab() {
       {/* TABS DE SEPARAÇÃO PRODUTOS VS SERVIÇOS (PEDIDOS 4 E 5) */}
       <Tabs
         value={activeChainTab}
-        onValueChange={(v) => setActiveChainTab(v as 'produtos' | 'servicos')}
+        onValueChange={(v) => setActiveChainTab(v as any)}
         className="w-full"
       >
-        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-          <TabsList className="bg-slate-100 p-1">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 pb-2 gap-2">
+          <TabsList className="bg-slate-100 p-1 flex-wrap h-auto">
             <TabsTrigger
               value="produtos"
               className="text-xs font-bold gap-2 data-[state=active]:bg-white data-[state=active]:text-teal-900"
             >
               <Package className="h-3.5 w-3.5 text-teal-700" />
-              Cadeia de Produtos Físicos
+              Cadeia de Produtos
               <Badge className="bg-teal-100 text-teal-800 text-[10px] ml-1">
                 {totalPercentualProdutos.toFixed(2)}%
               </Badge>
@@ -494,21 +621,412 @@ export function PricingSettingsTab() {
               className="text-xs font-bold gap-2 data-[state=active]:bg-white data-[state=active]:text-purple-900"
             >
               <Wrench className="h-3.5 w-3.5 text-purple-700" />
-              Cadeia de Serviços Prestados
+              Cadeia de Serviços
               <Badge className="bg-purple-100 text-purple-800 text-[10px] ml-1">
                 {totalPercentualServicos.toFixed(2)}%
               </Badge>
             </TabsTrigger>
+            <TabsTrigger
+              value="simples"
+              className="text-xs font-bold gap-2 data-[state=active]:bg-white data-[state=active]:text-blue-900"
+            >
+              <Receipt className="h-3.5 w-3.5 text-blue-700" />
+              Simples Nacional (RBT12)
+            </TabsTrigger>
+            <TabsTrigger
+              value="mao_de_obra"
+              className="text-xs font-bold gap-2 data-[state=active]:bg-white data-[state=active]:text-amber-900"
+            >
+              <Users className="h-3.5 w-3.5 text-amber-700" />
+              Parâmetros de Equipe / Mão de Obra
+            </TabsTrigger>
           </TabsList>
 
-          <div className="text-xs text-slate-500 hidden sm:block">
-            {activeChainTab === 'produtos'
-              ? 'Custos de técnicos não incidem na cadeia de produtos (apenas administrativo)'
-              : 'Salários dos técnicos e operacionais interferem no cálculo dos serviços'}
+          <div className="text-xs text-slate-500 hidden md:block">
+            {activeChainTab === 'produtos' && 'Custos de técnicos não incidem na cadeia de produtos (apenas administrativo)'}
+            {activeChainTab === 'servicos' && 'Salários dos técnicos e operacionais interferem no cálculo dos serviços'}
+            {activeChainTab === 'simples' && 'Alíquota calculada automaticamente via RBT12 com cron mensal e tabelas editáveis'}
+            {activeChainTab === 'mao_de_obra' && 'Salários de referência e encargos sobre folha (fixo em 220h mensais CLT)'}
           </div>
         </div>
 
+        {/* SUB-ABA: SIMPLES NACIONAL (BLOCO 3) */}
+        {activeChainTab === 'simples' && (
+          <div className="mt-4 space-y-6">
+            {/* QUADRO ALÍQUOTA EFETIVA VIGENTE */}
+            <Card className="border-blue-200 bg-gradient-to-br from-blue-50/60 to-white shadow-sm">
+              <CardHeader className="pb-3 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-sm font-bold text-blue-950 flex items-center gap-2">
+                    <Receipt className="h-4 w-4 text-blue-700" />
+                    Alíquota Efetiva Vigente (Simples Nacional)
+                  </CardTitle>
+                  <CardDescription className="text-xs text-blue-800/80 mt-0.5">
+                    Calculada automaticamente no início de cada mês ou on-demand pela fórmula oficial:
+                    <code className="font-mono ml-1 px-1 py-0.5 bg-blue-100/60 rounded text-[11px]">
+                      ((RBT12 × Alíquota Nominal) − Parcela a Deduzir) ÷ RBT12
+                    </code>
+                  </CardDescription>
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleRecalcularSimplesAgora}
+                  disabled={isCalculatingSimples}
+                  className="h-8 text-xs bg-blue-800 hover:bg-blue-900 text-white font-semibold gap-1.5 shrink-0"
+                >
+                  <RotateCcw className={`h-3.5 w-3.5 ${isCalculatingSimples ? 'animate-spin' : ''}`} />
+                  {isCalculatingSimples ? 'Calculando...' : 'Recalcular Agora'}
+                </Button>
+              </CardHeader>
+
+              <CardContent className="pt-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  <div className="p-3 bg-white rounded-lg border border-slate-200">
+                    <span className="text-[10px] text-slate-500 uppercase font-semibold block">
+                      Receita Bruta 12 Meses (RBT12)
+                    </span>
+                    <strong className="text-base font-bold text-slate-900 font-mono">
+                      {formatCurrency(rbt12Calculado)}
+                    </strong>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      {rbt12MesesDetalhe.reduce((acc, m) => acc + m.qtdNotas, 0)} notas faturadas no período
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-teal-50/70 rounded-lg border border-teal-200">
+                    <span className="text-[10px] text-teal-800 uppercase font-semibold block">
+                      Faixa Aplicada Produtos
+                    </span>
+                    <strong className="text-xs font-bold text-teal-950 block">
+                      {settings?.simples_faixa_aplicada_produtos || '1ª Faixa (até R$ 180.000)'}
+                    </strong>
+                    <span className="text-[10px] text-teal-700">Anexo I - Comércio</span>
+                  </div>
+
+                  <div className="p-3 bg-teal-100/60 rounded-lg border border-teal-300">
+                    <span className="text-[10px] text-teal-900 uppercase font-semibold block">
+                      Alíquota Efetiva Produtos
+                    </span>
+                    <strong className="text-xl font-black text-teal-950 font-mono">
+                      {(settings?.simples_aliquota_produtos || 4.0).toFixed(2)}%
+                    </strong>
+                    <div className="text-[10px] text-teal-700">Atualiza imposto de produtos</div>
+                  </div>
+
+                  <div className="p-3 bg-purple-50/70 rounded-lg border border-purple-200">
+                    <span className="text-[10px] text-purple-800 uppercase font-semibold block">
+                      Faixa Aplicada Serviços
+                    </span>
+                    <strong className="text-xs font-bold text-purple-950 block">
+                      {settings?.simples_faixa_aplicada_servicos || '1ª Faixa (até R$ 180.000)'}
+                    </strong>
+                    <span className="text-[10px] text-purple-700">Anexo III - Serviços</span>
+                  </div>
+
+                  <div className="p-3 bg-purple-100/60 rounded-lg border border-purple-300">
+                    <span className="text-[10px] text-purple-900 uppercase font-semibold block">
+                      Alíquota Efetiva Serviços
+                    </span>
+                    <strong className="text-xl font-black text-purple-950 font-mono">
+                      {(settings?.simples_aliquota_servicos || 6.0).toFixed(2)}%
+                    </strong>
+                    <div className="text-[10px] text-purple-700">Atualiza imposto de serviços</div>
+                  </div>
+                </div>
+
+                <div className="mt-3 p-2.5 bg-slate-50 rounded border border-slate-200 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    <strong>Competência Vigente:</strong> {settings?.simples_mes_vigente || new Date().toISOString().slice(0, 7)}
+                    {settings?.simples_ultimo_calculo && (
+                      <span className="text-slate-400 ml-2">
+                        (Último recálculo: {new Date(settings.simples_ultimo_calculo).toLocaleString('pt-BR')})
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-slate-500 italic">
+                    Cron automático ativo todo dia 01 às 04:00 (pb_hooks)
+                  </span>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* TABELAS DE FAIXAS EDITÁVEIS: PRODUTOS E SERVIÇOS */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* TABELA PRODUTOS (ANEXO I) */}
+              <Card className="border-teal-200 shadow-sm bg-white">
+                <CardHeader className="pb-3 border-b border-teal-100 bg-teal-50/40">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <CardTitle className="text-sm font-bold text-teal-950 flex items-center gap-2">
+                        <Package className="h-4 w-4 text-teal-700" />
+                        Faixas do Simples — Produtos (Anexo I)
+                      </CardTitle>
+                      <CardDescription className="text-xs text-teal-800/80 mt-0.5">
+                        Tabela oficial com limites, alíquotas nominais e deduções editáveis.
+                      </CardDescription>
+                    </div>
+                    <Badge className="bg-teal-100 text-teal-800 text-[10px]">Anexo I</Badge>
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-3 p-0">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 text-slate-600 font-semibold border-b">
+                        <tr>
+                          <th className="px-3 py-2">Faixa</th>
+                          <th className="px-3 py-2">Limite Superior (R$)</th>
+                          <th className="px-3 py-2 text-right">Alíquota (%)</th>
+                          <th className="px-3 py-2 text-right">Dedução (R$)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {faixasProdutos.map((f, idx) => (
+                          <tr key={idx} className="hover:bg-slate-50 font-mono">
+                            <td className="px-3 py-2 font-sans font-bold text-slate-800">
+                              {f.faixa}ª Faixa
+                            </td>
+                            <td className="px-3 py-2">
+                              <Input
+                                type="number"
+                                step="1000"
+                                value={f.limite_superior}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value) || 0
+                                  setFaixasProdutos((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, limite_superior: val } : item)),
+                                  )
+                                }}
+                                className="h-7 text-xs font-mono w-28 bg-white"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <Input
+                                type="number"
+                                step="0.01"
+                                value={f.aliquota}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value) || 0
+                                  setFaixasProdutos((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, aliquota: val } : item)),
+                                  )
+                                }}
+                                className="h-7 text-xs font-mono w-20 bg-white text-right ml-auto"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <Input
+                                type="number"
+                                step="10"
+                                value={f.deducao}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value) || 0
+                                  setFaixasProdutos((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, deducao: val } : item)),
+                                  )
+                                }}
+                                className="h-7 text-xs font-mono w-24 bg-white text-right ml-auto"
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* TABELA SERVIÇOS (ANEXO III) */}
+              <Card className="border-purple-200 shadow-sm bg-white">
+                <CardHeader className="pb-3 border-b border-purple-100 bg-purple-50/40">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <CardTitle className="text-sm font-bold text-purple-950 flex items-center gap-2">
+                        <Wrench className="h-4 w-4 text-purple-700" />
+                        Faixas do Simples — Serviços (Anexo III)
+                      </CardTitle>
+                      <CardDescription className="text-xs text-purple-800/80 mt-0.5">
+                        Tabela oficial com limites, alíquotas nominais e deduções editáveis.
+                      </CardDescription>
+                    </div>
+                    <Badge className="bg-purple-100 text-purple-800 text-[10px]">Anexo III</Badge>
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-3 p-0">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 text-slate-600 font-semibold border-b">
+                        <tr>
+                          <th className="px-3 py-2">Faixa</th>
+                          <th className="px-3 py-2">Limite Superior (R$)</th>
+                          <th className="px-3 py-2 text-right">Alíquota (%)</th>
+                          <th className="px-3 py-2 text-right">Dedução (R$)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {faixasServicos.map((f, idx) => (
+                          <tr key={idx} className="hover:bg-slate-50 font-mono">
+                            <td className="px-3 py-2 font-sans font-bold text-slate-800">
+                              {f.faixa}ª Faixa
+                            </td>
+                            <td className="px-3 py-2">
+                              <Input
+                                type="number"
+                                step="1000"
+                                value={f.limite_superior}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value) || 0
+                                  setFaixasServicos((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, limite_superior: val } : item)),
+                                  )
+                                }}
+                                className="h-7 text-xs font-mono w-28 bg-white"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <Input
+                                type="number"
+                                step="0.01"
+                                value={f.aliquota}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value) || 0
+                                  setFaixasServicos((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, aliquota: val } : item)),
+                                  )
+                                }}
+                                className="h-7 text-xs font-mono w-20 bg-white text-right ml-auto"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <Input
+                                type="number"
+                                step="10"
+                                value={f.deducao}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value) || 0
+                                  setFaixasServicos((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, deducao: val } : item)),
+                                  )
+                                }}
+                                className="h-7 text-xs font-mono w-24 bg-white text-right ml-auto"
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        )}
+
+        {/* SUB-ABA: PARÂMETROS DE MÃO DE OBRA (BLOCO 1) */}
+        {activeChainTab === 'mao_de_obra' && (
+          <div className="mt-4 space-y-6">
+            <Card className="border-amber-200 bg-white shadow-sm">
+              <CardHeader className="pb-3 border-b border-amber-100 bg-amber-50/40">
+                <CardTitle className="text-sm font-bold text-amber-950 flex items-center gap-2">
+                  <Users className="h-4 w-4 text-amber-700" />
+                  Salários de Referência e Encargos da Mão de Obra
+                </CardTitle>
+                <CardDescription className="text-xs text-amber-800/80 mt-0.5">
+                  Estes valores são utilizados pelo cadastro de <strong>SERVIÇOS</strong> para derivar o custo/hora da equipe quando não for possível obtê-los diretamente dos funcionários ativos.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-800">
+                      Salário ref. técnico sênior (R$/mês)
+                    </Label>
+                    <Input
+                      type="number"
+                      step="50"
+                      value={salarioRefTecnico}
+                      onChange={(e) => setSalarioRefTecnico(parseFloat(e.target.value) || 0)}
+                      className="h-9 text-xs font-mono"
+                    />
+                    <span className="text-[10px] text-slate-500 block">
+                      {laborReferences?.origemTecnico === 'funcionarios'
+                        ? `Ativo na folha: menor técnico = R$ ${laborReferences.salarioTecnico.toFixed(2)}`
+                        : 'Placeholder usado como fallback'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-800">
+                      Salário ref. auxiliar (R$/mês)
+                    </Label>
+                    <Input
+                      type="number"
+                      step="50"
+                      value={salarioRefAuxiliar}
+                      onChange={(e) => setSalarioRefAuxiliar(parseFloat(e.target.value) || 0)}
+                      className="h-9 text-xs font-mono"
+                    />
+                    <span className="text-[10px] text-slate-500 block">
+                      {laborReferences?.origemAuxiliar === 'funcionarios'
+                        ? `Ativo na folha: maior auxiliar = R$ ${laborReferences.salarioAuxiliar.toFixed(2)}`
+                        : 'Placeholder usado como fallback'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-800">
+                      Encargos médios sobre folha (%)
+                    </Label>
+                    <Input
+                      type="number"
+                      step="1"
+                      value={encargosMediosPercentual}
+                      onChange={(e) => setEncargosMediosPercentual(parseFloat(e.target.value) || 0)}
+                      className="h-9 text-xs font-mono"
+                    />
+                    <span className="text-[10px] text-slate-500 block">
+                      Padrão 70% (encargos trabalhistas CLT típicos)
+                    </span>
+                  </div>
+                </div>
+
+                {/* Resumo do custo/hora calculado com base nas 220h mensais */}
+                {laborReferences && (
+                  <div className="p-3 bg-amber-50/60 rounded-lg border border-amber-200 text-xs space-y-2">
+                    <div className="font-bold text-amber-950 text-[11px]">
+                      Custo-Hora Derivado (Regra CLT: 220 horas mensais):
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-slate-700">
+                      <div className="p-2 bg-white rounded border border-amber-200/60">
+                        <div className="text-[10px] text-slate-500">Custo/Hora Técnico Sênior</div>
+                        <div className="text-sm font-bold text-amber-950 font-mono">
+                          R$ {laborReferences.custoHoraTecnico.toFixed(2)}/h
+                        </div>
+                        <div className="text-[9px] text-slate-400">
+                          (R$ {laborReferences.salarioTecnico.toFixed(2)} × (1 + {laborReferences.encargosPercentual}%)) ÷ 220h
+                        </div>
+                      </div>
+
+                      <div className="p-2 bg-white rounded border border-amber-200/60">
+                        <div className="text-[10px] text-slate-500">Custo/Hora Auxiliar</div>
+                        <div className="text-sm font-bold text-amber-950 font-mono">
+                          R$ {laborReferences.custoHoraAuxiliar.toFixed(2)}/h
+                        </div>
+                        <div className="text-[9px] text-slate-400">
+                          (R$ {laborReferences.salarioAuxiliar.toFixed(2)} × (1 + {laborReferences.encargosPercentual}%)) ÷ 220h
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
         {/* CORPO PRINCIPAL EM DUAS COLUNAS */}
+        {(activeChainTab === 'produtos' || activeChainTab === 'servicos') && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-4">
           {/* BLOCO 1A: CADEIA PERCENTUAL DA ABA ATIVA (7 COLUNAS) */}
           <div className="lg:col-span-7 space-y-6">

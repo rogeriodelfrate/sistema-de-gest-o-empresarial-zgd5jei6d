@@ -16,6 +16,13 @@ import {
   calculateResultingMarkup,
   calculateTotalMarkupRate,
   getComponentsForType,
+  getLaborRateReferences,
+  calculateServiceLaborCost,
+  decimalHoursToTimeString,
+  timeStringToDecimalHours,
+  ESTRUTURA_EXECUCAO_OPCOES,
+  LaborRateReference,
+  EstruturaExecucaoTipo,
 } from '@/services/pricingService'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -81,6 +88,10 @@ export default function ProductForm() {
 
   // Configuração global de precificação oficial (Bloco 1)
   const [pricingSettings, setPricingSettings] = useState<PricingSettingsModel | null>(null)
+  const [laborRates, setLaborRates] = useState<LaborRateReference | null>(null)
+
+  // Bloco 1: tempo de execução em string (H:MM) para exibição/edição
+  const [tempoExecucaoInput, setTempoExecucaoInput] = useState<string>('01:00')
 
   const [formData, setFormData] = useState({
     codigo: '',
@@ -94,6 +105,11 @@ export default function ProductForm() {
     unidade_comercial: initialTipo === 'Serviço' ? 'H' : 'Pç',
     preco_venda: 0,
     custo_unitario: 0,
+    // Bloco 1: Campos de tempo de execução e estrutura de equipe para serviços
+    tempo_execucao_horas: 1.0,
+    estrutura_execucao: '1 técnico' as EstruturaExecucaoTipo,
+    custo_materiais: 0,
+    custo_mao_de_obra: 0,
     markup: 1.5,
     desconto_maximo: 10,
     fabricante: '',
@@ -146,6 +162,10 @@ export default function ProductForm() {
         setPriceTables(ptRes)
         if (prSett) setPricingSettings(prSett)
 
+        // Derivar salários de referência de técnico e auxiliar
+        const labor = await getLaborRateReferences(prSett)
+        setLaborRates(labor)
+
         // Carregar CNAEs configurados na empresa
         const foundCnaes: string[] = []
         if (fiscalRes.length > 0) {
@@ -195,6 +215,10 @@ export default function ProductForm() {
           const rec = await pb.collection('products').getOne(id)
           const recTipo = (rec.tipo === 'Serviço' ? 'Serviço' : 'Produto') as 'Produto' | 'Serviço'
           setItemType(recTipo)
+
+          const tempoHoras = Number(rec.tempo_execucao_horas) || 1.0
+          setTempoExecucaoInput(decimalHoursToTimeString(tempoHoras))
+
           setFormData({
             codigo: rec.codigo || '',
             nome: rec.nome || '',
@@ -207,6 +231,10 @@ export default function ProductForm() {
             unidade_comercial: rec.unidade_comercial || (recTipo === 'Serviço' ? 'H' : 'Pç'),
             preco_venda: rec.preco_venda || 0,
             custo_unitario: rec.custo_unitario || 0,
+            tempo_execucao_horas: tempoHoras,
+            estrutura_execucao: (rec.estrutura_execucao || '1 técnico') as EstruturaExecucaoTipo,
+            custo_materiais: Number(rec.custo_materiais) || 0,
+            custo_mao_de_obra: Number(rec.custo_mao_de_obra) || 0,
             markup: rec.markup || 1.5,
             desconto_maximo: rec.desconto_maximo || 10,
             fabricante: rec.fabricante || '',
@@ -251,6 +279,42 @@ export default function ProductForm() {
   const isServico = itemType === 'Serviço'
   const compsAtivos = getComponentsForType(pricingSettings, itemType)
   const totalPercentualOficial = calculateTotalMarkupRate(compsAtivos)
+
+  // Bloco 1: Cálculo em tempo real do custo da equipe de serviço
+  const laborCalc = calculateServiceLaborCost({
+    tempoHoras: formData.tempo_execucao_horas,
+    estrutura: formData.estrutura_execucao,
+    custoHoraTecnico: laborRates?.custoHoraTecnico || 0,
+    custoHoraAuxiliar: laborRates?.custoHoraAuxiliar || 0,
+  })
+
+  // Recalcula o custo total do serviço (mão de obra + materiais) e alimenta o preço de venda oficial
+  const handleRecalculateServiceCostAndPrice = (
+    tempoHoras: number,
+    estrutura: EstruturaExecucaoTipo,
+    materiais: number,
+  ) => {
+    const cLabor = calculateServiceLaborCost({
+      tempoHoras,
+      estrutura,
+      custoHoraTecnico: laborRates?.custoHoraTecnico || 0,
+      custoHoraAuxiliar: laborRates?.custoHoraAuxiliar || 0,
+    })
+
+    const custoTotal = Number((cLabor.custoTotalMaoDeObra + (Number(materiais) || 0)).toFixed(2))
+    const calc = calculateOfficialPrice(custoTotal, compsAtivos)
+
+    setFormData((prev) => ({
+      ...prev,
+      tempo_execucao_horas: tempoHoras,
+      estrutura_execucao: estrutura,
+      custo_materiais: materiais,
+      custo_mao_de_obra: cLabor.custoTotalMaoDeObra,
+      custo_unitario: custoTotal,
+      preco_venda: calc.precoSugerido,
+      markup: calc.markupResultante,
+    }))
+  }
 
   // Aplica o cálculo oficial de precificação a partir do custo com a fórmula PV = PC / [(100 - %)/100]
   const handleRecalculateOfficialPrice = (custo: number) => {
@@ -346,6 +410,12 @@ export default function ProductForm() {
         payload.nao_faturavel = Boolean(formData.nao_faturavel)
         payload.aliquota_icms = Number(formData.aliquota_icms) || 0 // usado para ISS municipal
         payload.aliquota_ipi = 0
+        // Bloco 1: Tempo de execução e equipe de serviços
+        payload.tempo_execucao_horas = Number(formData.tempo_execucao_horas) || 0
+        payload.estrutura_execucao = formData.estrutura_execucao || '1 técnico'
+        payload.custo_materiais = Number(formData.custo_materiais) || 0
+        payload.custo_mao_de_obra =
+          Number(formData.custo_mao_de_obra) || laborCalc.custoTotalMaoDeObra
       } else {
         // PRODUTOS: campos físicos e fiscais de NF-e
         payload.fabricante = formData.fabricante?.trim() || ''
@@ -741,13 +811,187 @@ export default function ProductForm() {
               </div>
             )}
 
+            {/* BLOCO 1: PAINEL DE CUSTO DE SERVIÇO POR TEMPO E EQUIPE */}
+            {isServico && (
+              <div className="p-4 bg-purple-50/50 border border-purple-200 rounded-lg space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-purple-200/60 pb-3">
+                  <div>
+                    <h4 className="text-xs font-bold text-purple-950 flex items-center gap-1.5">
+                      <Wrench className="h-3.5 w-3.5 text-purple-700" /> Composição de Equipe &
+                      Tempo de Execução
+                    </h4>
+                    <p className="text-[11px] text-purple-700">
+                      Calcula o custo da mão de obra multiplicando o tempo em horas pela equipe
+                      alocada, baseado nos salários de referência e encargos médios (
+                      {laborRates?.encargosPercentual || 70}%).
+                    </p>
+                  </div>
+                  <div className="text-[10px] text-purple-900 bg-purple-100/80 px-2.5 py-1 rounded font-mono shrink-0">
+                    Base: 220h/mês CLT | Encargos: +{laborRates?.encargosPercentual || 70}%
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                  {/* Tempo de Execução (horas:minutos) */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-800">
+                      Tempo de execução (horas) *
+                    </Label>
+                    <div className="space-y-1">
+                      <Input
+                        type="text"
+                        placeholder="Ex: 1:30"
+                        value={tempoExecucaoInput}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setTempoExecucaoInput(val)
+                          const dec = timeStringToDecimalHours(val)
+                          handleRecalculateServiceCostAndPrice(
+                            dec,
+                            formData.estrutura_execucao,
+                            formData.custo_materiais,
+                          )
+                        }}
+                        className="h-9 text-xs font-mono font-medium bg-white"
+                      />
+                      <span className="text-[10px] text-slate-500">
+                        Persistido: {formData.tempo_execucao_horas.toFixed(2)}h decimais
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Estrutura Necessária */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-800">
+                      Estrutura necessária para execução *
+                    </Label>
+                    <Select
+                      value={formData.estrutura_execucao}
+                      onValueChange={(val: EstruturaExecucaoTipo) => {
+                        handleRecalculateServiceCostAndPrice(
+                          formData.tempo_execucao_horas,
+                          val,
+                          formData.custo_materiais,
+                        )
+                      }}
+                    >
+                      <SelectTrigger className="h-9 text-xs bg-white">
+                        <SelectValue placeholder="Selecione a equipe..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ESTRUTURA_EXECUCAO_OPCOES.map((opt) => (
+                          <SelectItem key={opt} value={opt} className="text-xs">
+                            {opt}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <span className="text-[10px] text-slate-500">
+                      {laborCalc.tecnicos} técnico(s) + {laborCalc.auxiliares} auxiliar(es)
+                    </span>
+                  </div>
+
+                  {/* Insumos / Materiais do Serviço */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-800">
+                      Insumos / Materiais do Serviço (R$)
+                    </Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={formData.custo_materiais || ''}
+                      onChange={(e) => {
+                        const mat = parseFloat(e.target.value) || 0
+                        handleRecalculateServiceCostAndPrice(
+                          formData.tempo_execucao_horas,
+                          formData.estrutura_execucao,
+                          mat,
+                        )
+                      }}
+                      placeholder="0,00"
+                      className="h-9 text-xs bg-white"
+                    />
+                    <span className="text-[10px] text-slate-500">
+                      Materiais de consumo ou peças agregadas
+                    </span>
+                  </div>
+                </div>
+
+                {/* Breakdown de custos da equipe e materiais */}
+                <div className="p-3 bg-white rounded-md border border-purple-200/80 text-xs space-y-2">
+                  <div className="font-semibold text-purple-950 flex items-center justify-between text-[11px]">
+                    <span>Breakdown do Custo de Serviço:</span>
+                    <span className="text-purple-700 font-normal">
+                      Custo Equipe/Hora: R$ {laborCalc.custoHoraEquipe.toFixed(2)}/h
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-slate-100">
+                    <div className="p-2 bg-slate-50 rounded border border-slate-200/60">
+                      <div className="text-[10px] text-slate-500">Custo Materiais</div>
+                      <div className="text-xs font-bold text-slate-800">
+                        R$ {Number(formData.custo_materiais || 0).toFixed(2)}
+                      </div>
+                    </div>
+
+                    <div className="p-2 bg-purple-50/70 rounded border border-purple-200/70">
+                      <div className="text-[10px] text-purple-700">Custo Mão de Obra</div>
+                      <div className="text-xs font-bold text-purple-900">
+                        R$ {laborCalc.custoTotalMaoDeObra.toFixed(2)}
+                      </div>
+                      <div className="text-[9px] text-purple-600">
+                        {formData.tempo_execucao_horas.toFixed(2)}h × R${' '}
+                        {laborCalc.custoHoraEquipe.toFixed(2)}
+                      </div>
+                    </div>
+
+                    <div className="p-2 bg-blue-50/70 rounded border border-blue-200/70">
+                      <div className="text-[10px] text-blue-700">Custo Total (PC)</div>
+                      <div className="text-xs font-bold text-blue-950">
+                        R$ {formData.custo_unitario.toFixed(2)}
+                      </div>
+                    </div>
+
+                    <div className="p-2 bg-emerald-50/70 rounded border border-emerald-200/70">
+                      <div className="text-[10px] text-emerald-700">Preço Venda Calculado (PV)</div>
+                      <div className="text-xs font-bold text-emerald-900">
+                        R$ {formData.preco_venda.toFixed(2)}
+                      </div>
+                      <div className="text-[9px] text-emerald-700">
+                        Markup: {markupResultante.toFixed(4)}x
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Detalhe dos salários de referência adotados */}
+                  {laborRates && (
+                    <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
+                      <span>
+                        • Técnico: R$ {laborRates.salarioTecnico.toFixed(2)}/mês (R${' '}
+                        {laborRates.custoHoraTecnico.toFixed(2)}/h) —{' '}
+                        {laborRates.origemTecnico === 'funcionarios'
+                          ? 'menor salário ativo'
+                          : 'ref. configuração'}
+                      </span>
+                      <span>
+                        • Auxiliar: R$ {laborRates.salarioAuxiliar.toFixed(2)}/mês (R${' '}
+                        {laborRates.custoHoraAuxiliar.toFixed(2)}/h) —{' '}
+                        {laborRates.origemAuxiliar === 'funcionarios'
+                          ? 'maior salário ativo'
+                          : 'ref. configuração'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 items-end">
               {/* CUSTO DO ITEM */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">
-                  {isServico
-                    ? 'Custo Base / Hora-Técnica (R$)'
-                    : 'Custo de Aquisição / Unitário (R$)'}
+                  {isServico ? 'Custo Total do Serviço (PC)' : 'Custo de Aquisição / Unitário (R$)'}
                 </Label>
                 <Input
                   type="number"

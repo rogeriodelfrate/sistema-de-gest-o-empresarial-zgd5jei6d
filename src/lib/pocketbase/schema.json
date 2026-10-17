@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-17T09:39:49.149Z",
+  "generatedAt": "2026-10-17T10:44:26.232Z",
   "collections": [
     {
       "name": "users",
@@ -568,6 +568,37 @@
         {
           "name": "nao_movimentar_estoque",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tempo_execucao_horas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estrutura_execucao",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "1 técnico",
+            "1 técnico + 1 auxiliar",
+            "2 técnicos",
+            "1 técnico + 2 auxiliares",
+            "2 técnicos + 2 auxiliares"
+          ]
+        },
+        {
+          "name": "custo_materiais",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "custo_mao_de_obra",
+          "type": "number",
           "required": false,
           "system": false
         }
@@ -9420,10 +9451,270 @@
           "type": "number",
           "required": false,
           "system": false
+        },
+        {
+          "name": "salario_ref_tecnico",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "salario_ref_auxiliar",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "encargos_medios_folha_percentual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "simples_faixas_produtos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "simples_faixas_servicos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "simples_rbt12_atual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "simples_faixa_aplicada_produtos",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "simples_faixa_aplicada_servicos",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "simples_aliquota_produtos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "simples_aliquota_servicos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "simples_ultimo_calculo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "simples_mes_vigente",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE UNIQUE INDEX idx_pricing_settings_singleton ON pricing_settings (singleton_key)"
+      ]
+    },
+    {
+      "name": "hr_provisions",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "mes_ano",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_referencia",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_funcionarios_ativos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_folha_mensal",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_provisao_ferias",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_provisao_13",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_geral_provisao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "detalhes_funcionarios",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "registrado_por_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "registrado_por_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_hr_provisions_mes_ano ON hr_provisions (mes_ano)",
+        "CREATE INDEX idx_hr_provisions_data ON hr_provisions (data_referencia)"
+      ]
+    },
+    {
+      "name": "simples_history",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "mes_competencia",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_calculo",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "rbt12",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "faixa_produtos",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aliquota_produtos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "faixa_servicos",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aliquota_servicos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "faturamento_12m_detalhe",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "origem_calculo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "itens_recalculados",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "executado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_simples_history_mes ON simples_history (mes_competencia)",
+        "CREATE INDEX idx_simples_history_data ON simples_history (data_calculo)"
       ]
     }
   ]

@@ -176,6 +176,16 @@ export interface ProductModel extends RecordModel {
   unidade_comercial?: string // ex: /Pç, /m, /br, /CX, /UN
   nao_faturavel?: boolean // Item interno / não faturável (excluído de classificação e emissão fiscal)
   nao_movimentar_estoque?: boolean // Memória de itens: não movimentar / não dar entrada no estoque
+  // Bloco 1: Tempo de execução e equipe de serviços
+  tempo_execucao_horas?: number // Horas decimais (ex: 1.5 = 1h30min)
+  estrutura_execucao?:
+    | '1 técnico'
+    | '1 técnico + 1 auxiliar'
+    | '2 técnicos'
+    | '1 técnico + 2 auxiliares'
+    | '2 técnicos + 2 auxiliares'
+  custo_materiais?: number
+  custo_mao_de_obra?: number
   expand?: {
     grupo?: ProductGroupModel
   }
@@ -205,6 +215,13 @@ export interface PricingComponent {
   incide_departamentos?: boolean // Toggle: aplicar custos de departamentos (pessoal/operacional) neste componente
 }
 
+export interface SimplesFaixa {
+  faixa: number
+  limite_superior: number
+  aliquota: number // percentual nominal, ex: 4.0
+  deducao: number // valor em R$, ex: 5940.00
+}
+
 export interface PricingSettingsModel extends RecordModel {
   singleton_key: string
   componentes: PricingComponent[] // compatibilidade geral
@@ -218,6 +235,59 @@ export interface PricingSettingsModel extends RecordModel {
   custo_materiais_anual?: number
   meta_faturamento_anual?: number
   taxa_adm_sugerida_calculada?: number
+  // Bloco 1: Parâmetros de mão de obra de serviços
+  salario_ref_tecnico?: number
+  salario_ref_auxiliar?: number
+  encargos_medios_folha_percentual?: number // Default: 70%
+  // Bloco 3: Simples Nacional faixas e cálculo
+  simples_faixas_produtos?: SimplesFaixa[]
+  simples_faixas_servicos?: SimplesFaixa[]
+  simples_rbt12_atual?: number
+  simples_faixa_aplicada_produtos?: string
+  simples_faixa_aplicada_servicos?: string
+  simples_aliquota_produtos?: number
+  simples_aliquota_servicos?: number
+  simples_ultimo_calculo?: string
+  simples_mes_vigente?: string
+}
+
+export interface HrProvisionDetailEmployee {
+  funcionario_id: string
+  funcionario_nome: string
+  cargo: string
+  tipo_contrato: string
+  salario_base: number
+  meses_decorridos: number
+  provisao_ferias: number
+  provisao_13: number
+  total: number
+}
+
+export interface HrProvisionModel extends RecordModel {
+  mes_ano: string // ex: "2026-10"
+  data_referencia?: string
+  total_funcionarios_ativos: number
+  total_folha_mensal: number
+  total_provisao_ferias: number
+  total_provisao_13: number
+  total_geral_provisao: number
+  detalhes_funcionarios: HrProvisionDetailEmployee[]
+  registrado_por_id?: string
+  registrado_por_nome?: string
+}
+
+export interface SimplesHistoryModel extends RecordModel {
+  mes_competencia: string // ex: "2026-10"
+  data_calculo: string
+  rbt12: number
+  faixa_produtos: string
+  aliquota_produtos: number
+  faixa_servicos: string
+  aliquota_servicos: number
+  faturamento_12m_detalhe?: Array<{ mes: string; total: number; qtdNotas: number }>
+  origem_calculo: 'cron_mensal' | 'manual_painel' | 'on_demand_view' | string
+  itens_recalculados: number
+  executado_por?: string
 }
 
 export interface CostCenterModel extends RecordModel {

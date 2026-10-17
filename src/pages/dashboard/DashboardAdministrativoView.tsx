@@ -33,7 +33,13 @@ import {
   SancaoAdministrativa,
   TimeClockEntryModel,
   SupplierModel,
+  HrProvisionModel,
 } from '@/types/erp'
+import {
+  calculateCompanyProvisions,
+  saveHrProvisionSnapshot,
+  CompanyProvisionsSummary,
+} from '@/services/pricingService'
 import {
   listDepartments,
   saveDepartment,
@@ -141,6 +147,10 @@ export function DashboardAdministrativoView() {
   const [medicalCerts, setMedicalCerts] = useState<MedicalCertificateModel[]>([])
   const [acknowledgingCertId, setAcknowledgingCertId] = useState<string | null>(null)
 
+  // Bloco 2: Provisões de Férias e 13º
+  const [hrProvisionHistory, setHrProvisionHistory] = useState<HrProvisionModel[]>([])
+  const [savingSnapshot, setSavingSnapshot] = useState(false)
+
   // Estados dos modais de drill-down administrativo
   const [adminDrilldownModal, setAdminDrilldownModal] = useState<
     | 'sancoes_pendentes'
@@ -155,6 +165,7 @@ export function DashboardAdministrativoView() {
     | 'nf_entrada'
     | 'faturas_recentes'
     | 'atestados_pendentes'
+    | 'provisao_ferias_13'
     | null
   >(null)
 
@@ -211,6 +222,16 @@ export function DashboardAdministrativoView() {
       setSuppliers(supps)
       setTodayPunches(punches)
       setMedicalCerts(certs)
+
+      // Carregar histórico de snapshots de provisões de RH
+      try {
+        const provs = await pb.collection('hr_provisions').getFullList<HrProvisionModel>({
+          sort: '-mes_ano',
+        })
+        setHrProvisionHistory(provs)
+      } catch (pErr) {
+        console.warn('Coleção hr_provisions vazia ou ainda sem histórico:', pErr)
+      }
     } catch (err) {
       console.error('Erro ao carregar Dashboard Administrativo:', err)
     } finally {
@@ -253,6 +274,41 @@ export function DashboardAdministrativoView() {
       })
     } finally {
       setAcknowledgingCertId(null)
+    }
+  }
+
+  // Bloco 2: Cálculo on-the-fly da Provisão de Férias e 13º dos colaboradores ativos
+  const provisaoCalculada: CompanyProvisionsSummary = useMemo(() => {
+    return calculateCompanyProvisions(employees)
+  }, [employees])
+
+  const handleSalvarSnapshotProvisao = async () => {
+    try {
+      setSavingSnapshot(true)
+      const gestor = {
+        id: user?.id || '',
+        nome: user?.name || user?.email || 'Gestor RH',
+      }
+      const saved = await saveHrProvisionSnapshot(provisaoCalculada, gestor)
+      setHrProvisionHistory((prev) => {
+        const exists = prev.some((p) => p.mes_ano === saved.mes_ano)
+        return exists
+          ? prev.map((p) => (p.mes_ano === saved.mes_ano ? saved : p))
+          : [saved, ...prev]
+      })
+      toast({
+        title: 'Snapshot de provisão gravado!',
+        description: `Provisão de ${provisaoCalculada.mesAno} (Férias + 13º: ${formatCurrency(provisaoCalculada.totalGeral)}) registrada no histórico.`,
+      })
+    } catch (err: any) {
+      console.error('Erro ao salvar snapshot de provisão:', err)
+      toast({
+        title: 'Erro ao registrar snapshot',
+        description: err?.message || 'Falha ao salvar provisão mensal.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingSnapshot(false)
     }
   }
 
@@ -673,8 +729,8 @@ export function DashboardAdministrativoView() {
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Indicadores de Status - Todos Clicáveis com Drill-down */}
-          {/* Card de Destaque: Atestados Médicos Aguardando Ciência (Pendência 5) */}
-          <div className="mb-2">
+          {/* CARDS DE DESTAQUE: 1) Atestados Médicos | 2) Provisão de Férias e 13º (Bloco 2) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-2">
             <DashboardKpiCard
               title="Atestados aguardando ciência"
               value={
@@ -695,6 +751,26 @@ export function DashboardAdministrativoView() {
               icon={<FileText className="h-5 w-5 text-rose-600" />}
               onClick={() => setAdminDrilldownModal('atestados_pendentes')}
               colorVariant={atestadosPendentesCiencia.length > 0 ? 'rose' : 'emerald'}
+            />
+
+            {/* BLOCO 2: CARD CLICÁVEL COM DRILL-DOWN PROVISÃO DE FÉRIAS E 13º */}
+            <DashboardKpiCard
+              title="Provisão de Férias e 13º (Ano Vigente)"
+              value={
+                <div className="flex items-center gap-2">
+                  <span>{formatCurrency(provisaoCalculada.totalGeral)}</span>
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] bg-purple-50 text-purple-900 border-purple-300"
+                  >
+                    {provisaoCalculada.mesesDecorridos}/12 meses
+                  </Badge>
+                </div>
+              }
+              subtitle={`Férias: ${formatCurrency(provisaoCalculada.totalProvisaoFerias)} | 13º: ${formatCurrency(provisaoCalculada.totalProvisao13)} (${provisaoCalculada.totalAtivos} ativos)`}
+              icon={<CalendarDays className="h-5 w-5 text-purple-700" />}
+              onClick={() => setAdminDrilldownModal('provisao_ferias_13')}
+              colorVariant="purple"
             />
           </div>
 
@@ -2401,6 +2477,146 @@ export function DashboardAdministrativoView() {
         ]}
         viewAllLink={{
           label: 'Ir para Módulo de Funcionários & RH',
+          href: '/colaboradores',
+        }}
+      />
+
+      {/* BLOCO 2: DRILLDOWN DE PROVISÃO DE FÉRIAS E 13º */}
+      <DashboardDrilldownModal
+        open={adminDrilldownModal === 'provisao_ferias_13'}
+        onOpenChange={(open) => !open && setAdminDrilldownModal(null)}
+        title="Provisão de Férias e 13º Salário"
+        subtitle={`Competência ${provisaoCalculada.mesAno} • Pro-rata decorrido: ${provisaoCalculada.mesesDecorridos} mês(es) no ano • Calculado para ${provisaoCalculada.totalAtivos} colaboradores ativos`}
+        data={provisaoCalculada.funcionarios}
+        badgeText={`Total: ${formatCurrency(provisaoCalculada.totalGeral)}`}
+        badgeVariant="default"
+        searchFilter={(item, query) => {
+          const nome = item.funcionario.nome || ''
+          const cargo = item.funcionario.cargo || ''
+          const tipo = item.funcionario.tipo_contrato || ''
+          const q = query.toLowerCase()
+          return (
+            nome.toLowerCase().includes(q) ||
+            cargo.toLowerCase().includes(q) ||
+            tipo.toLowerCase().includes(q)
+          )
+        }}
+        columns={[
+          {
+            header: 'Colaborador',
+            render: (item) => (
+              <div>
+                <div className="font-bold text-slate-900 text-xs">{item.funcionario.nome}</div>
+                <div className="text-[10px] text-slate-500">
+                  {item.funcionario.cargo || 'Geral'} • {item.funcionario.tipo_contrato || 'CLT'}
+                </div>
+              </div>
+            ),
+          },
+          {
+            header: 'Salário Base (R$)',
+            render: (item) => (
+              <span className="font-mono text-xs font-semibold text-slate-800">
+                {formatCurrency(item.salario)}
+              </span>
+            ),
+          },
+          {
+            header: 'Meses no Ano',
+            render: (item) => (
+              <Badge variant="outline" className="text-[10px] font-mono bg-slate-50">
+                {item.mesesDecorridos}/12 avos
+              </Badge>
+            ),
+          },
+          {
+            header: 'Provisão Férias + 1/3 (R$)',
+            render: (item) => (
+              <div>
+                <span className="font-mono text-xs font-bold text-purple-900">
+                  {formatCurrency(item.provisaoFerias)}
+                </span>
+                <div className="text-[9px] text-slate-400">
+                  1/12 + 1/3 ({item.mesesDecorridos} avos)
+                </div>
+              </div>
+            ),
+          },
+          {
+            header: 'Provisão 13º (R$)',
+            render: (item) => (
+              <div>
+                <span className="font-mono text-xs font-bold text-indigo-900">
+                  {formatCurrency(item.provisao13)}
+                </span>
+                <div className="text-[9px] text-slate-400">1/12 ({item.mesesDecorridos} avos)</div>
+              </div>
+            ),
+          },
+          {
+            header: 'Total Acumulado (R$)',
+            align: 'right',
+            render: (item) => (
+              <span className="font-mono text-xs font-black text-emerald-800">
+                {formatCurrency(item.totalProvisao)}
+              </span>
+            ),
+          },
+        ]}
+        footerSummary={
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded">
+                <span className="text-[10px] text-slate-500 block">Folha Mensal Base</span>
+                <strong className="text-slate-900 font-mono text-xs">
+                  {formatCurrency(provisaoCalculada.totalFolhaMensal)}
+                </strong>
+              </div>
+              <div className="p-2.5 bg-purple-50 border border-purple-200 rounded">
+                <span className="text-[10px] text-purple-700 block">
+                  Total Férias + 1/3 Acumulado
+                </span>
+                <strong className="text-purple-950 font-mono text-xs">
+                  {formatCurrency(provisaoCalculada.totalProvisaoFerias)}
+                </strong>
+              </div>
+              <div className="p-2.5 bg-indigo-50 border border-indigo-200 rounded">
+                <span className="text-[10px] text-indigo-700 block">Total 13º Acumulado</span>
+                <strong className="text-indigo-950 font-mono text-xs">
+                  {formatCurrency(provisaoCalculada.totalProvisao13)}
+                </strong>
+              </div>
+              <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded">
+                <span className="text-[10px] text-emerald-700 block">Total Geral Provisionado</span>
+                <strong className="text-emerald-950 font-mono text-xs">
+                  {formatCurrency(provisaoCalculada.totalGeral)}
+                </strong>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-200">
+              <div className="text-[11px] text-slate-500">
+                {hrProvisionHistory.length > 0
+                  ? `Último snapshot gravado: ${hrProvisionHistory[0].mes_ano} (${formatDate(hrProvisionHistory[0].data_referencia || hrProvisionHistory[0].created)})`
+                  : 'Nenhum snapshot mensal gravado ainda nesta base.'}
+              </div>
+
+              {isGerencia && (
+                <Button
+                  size="sm"
+                  onClick={handleSalvarSnapshotProvisao}
+                  disabled={savingSnapshot}
+                  className="w-full sm:w-auto h-8 text-xs bg-purple-700 hover:bg-purple-800 text-white font-semibold"
+                >
+                  <Save className="h-3.5 w-3.5 mr-1.5" />
+                  {savingSnapshot ? 'Gravando snapshot...' : 'Registrar Snapshot do Mês'}
+                </Button>
+              )}
+            </div>
+          </div>
+        }
+        viewAllLink={{
+          label: 'Ir para Módulo de Folha & Colaboradores',
           href: '/colaboradores',
         }}
       />
