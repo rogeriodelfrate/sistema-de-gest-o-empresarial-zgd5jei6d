@@ -87,6 +87,8 @@ import {
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
+import { ProposalConditionsOverrideDialog } from '@/components/proposals/ProposalConditionsOverrideDialog'
+import { listPriceTables, resolveTableForCustomerClassification } from '@/services/pricingService'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
@@ -186,6 +188,10 @@ export default function ProposalForm() {
 
   const [usersList, setUsersList] = useState<any[]>([])
 
+  // Tabelas de preço para precificação por classificação de cliente e alçada
+  const [priceTablesList, setPriceTablesList] = useState<PriceTableModel[]>([])
+  const [conditionsOverrideOpen, setConditionsOverrideOpen] = useState(false)
+
   // Form Header State
   const [formData, setFormData] = useState({
     numero: '',
@@ -214,6 +220,22 @@ export default function ProposalForm() {
     desconto_materiais_tipo: 'percentual' as 'percentual' | 'valor',
     frete: 0,
     parcelas_json: [] as Array<{ numero: number; vencimento: string; valor: number }>,
+    // Precificação, Condições e Alçada Comercial
+    tabela_preco_id: '',
+    tabela_preco_nome: '',
+    ajuste_servicos_percentual: 0,
+    ajuste_produtos_percentual: 0,
+    condicoes_override: false,
+    status_aprovacao_condicoes: 'nenhuma' as string,
+    solicitante_aprovacao_id: '',
+    solicitante_aprovacao_nome: '',
+    data_solicitacao_aprovacao: '',
+    detalhes_solicitacao_condicoes: null as any,
+    aprovador_id: '',
+    aprovador_nome: '',
+    data_decisao_aprovacao: '',
+    parecer_aprovacao: '',
+    contraproposta_json: null as any,
     // Se veio de um orçamento legado
     orcamento_origem: '',
   })
@@ -274,23 +296,34 @@ export default function ProposalForm() {
   useEffect(() => {
     const init = async () => {
       try {
-        const [custRes, prodRes, grpRes, sysRes, envRes, subRes, compRes, usersRes, rolesRes] =
-          await Promise.all([
-            pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
-            pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
-            pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
-            pb.collection('systems').getFullList<SystemModel>({ sort: 'ordem,nome' }),
-            pb.collection('environments').getFullList<EnvironmentModel>({ sort: 'ordem,nome' }),
-            pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({
-              sort: 'nome',
-              expand: 'system_id',
-            }),
-            pb.collection('company_settings').getFullList<CompanySettingsModel>({
-              filter: 'singleton_key = "only"',
-            }),
-            pb.collection('users').getFullList(),
-            pb.collection('user_roles').getFullList(),
-          ])
+        const [
+          custRes,
+          prodRes,
+          grpRes,
+          sysRes,
+          envRes,
+          subRes,
+          compRes,
+          usersRes,
+          rolesRes,
+          tablesRes,
+        ] = await Promise.all([
+          pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
+          pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
+          pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
+          pb.collection('systems').getFullList<SystemModel>({ sort: 'ordem,nome' }),
+          pb.collection('environments').getFullList<EnvironmentModel>({ sort: 'ordem,nome' }),
+          pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({
+            sort: 'nome',
+            expand: 'system_id',
+          }),
+          pb.collection('company_settings').getFullList<CompanySettingsModel>({
+            filter: 'singleton_key = "only"',
+          }),
+          pb.collection('users').getFullList(),
+          pb.collection('user_roles').getFullList(),
+          listPriceTables(true),
+        ])
 
         setCustomers(sortByNome(custRes, (c) => c.nome_razao))
         setProducts(prodRes)
@@ -298,6 +331,7 @@ export default function ProposalForm() {
         setSystemsList(sysRes)
         setEnvironmentsList(envRes)
         setSubgroupsList(subRes)
+        setPriceTablesList(tablesRes)
 
         // Usuários que são consultores ou administradores
         const consultores = usersRes.filter((u: any) => {
@@ -379,6 +413,21 @@ export default function ProposalForm() {
                 | 'valor',
               frete: Number(rec.frete) || 0,
               parcelas_json: Array.isArray(rec.parcelas_json) ? rec.parcelas_json : [],
+              tabela_preco_id: rec.tabela_preco_id || '',
+              tabela_preco_nome: rec.tabela_preco_nome || '',
+              ajuste_servicos_percentual: Number(rec.ajuste_servicos_percentual) || 0,
+              ajuste_produtos_percentual: Number(rec.ajuste_produtos_percentual) || 0,
+              condicoes_override: Boolean(rec.condicoes_override),
+              status_aprovacao_condicoes: rec.status_aprovacao_condicoes || 'nenhuma',
+              solicitante_aprovacao_id: rec.solicitante_aprovacao_id || '',
+              solicitante_aprovacao_nome: rec.solicitante_aprovacao_nome || '',
+              data_solicitacao_aprovacao: rec.data_solicitacao_aprovacao || '',
+              detalhes_solicitacao_condicoes: rec.detalhes_solicitacao_condicoes || null,
+              aprovador_id: rec.aprovador_id || '',
+              aprovador_nome: rec.aprovador_nome || '',
+              data_decisao_aprovacao: rec.data_decisao_aprovacao || '',
+              parecer_aprovacao: rec.parecer_aprovacao || '',
+              contraproposta_json: rec.contraproposta_json || null,
               orcamento_origem: rec.orcamento_origem || '',
             }
             setFormData(initialForm)
@@ -806,15 +855,38 @@ export default function ProposalForm() {
     })
   }
 
-  // Preencher contato "Aos cuidados de" automaticamente ao selecionar cliente
+  // Preencher contato "Aos cuidados de" e tabela de preço por classificação automaticamente ao selecionar cliente
   const handleClientChange = (clientId: string) => {
     const c = customers.find((cust) => cust.id === clientId)
     setSelectedEnderecoExecucaoObj(null)
+
+    // Resolver tabela de preço pela classificação do cliente
+    let resolvedTableId = ''
+    let resolvedTableNome = ''
+    let ajusteServ = 0
+    let ajusteProd = 0
+
+    if (c) {
+      const resolved = resolveTableForCustomerClassification(c.classificacao, priceTablesList)
+      if (resolved) {
+        resolvedTableId = resolved.id
+        resolvedTableNome = resolved.nome
+        ajusteServ = Number(resolved.percentual_servicos) || 0
+        ajusteProd = Number(resolved.percentual_produtos) || 0
+      }
+    }
+
     setFormData((prev) => ({
       ...prev,
       cliente: clientId,
       endereco_execucao: '',
       contato_aos_cuidados: prev.contato_aos_cuidados || c?.contato_nome || '',
+      tabela_preco_id: resolvedTableId || prev.tabela_preco_id,
+      tabela_preco_nome: resolvedTableNome || prev.tabela_preco_nome,
+      ajuste_servicos_percentual: resolvedTableId ? ajusteServ : prev.ajuste_servicos_percentual,
+      ajuste_produtos_percentual: resolvedTableId ? ajusteProd : prev.ajuste_produtos_percentual,
+      condicoes_override: false,
+      status_aprovacao_condicoes: 'nenhuma',
     }))
   }
 
@@ -1212,6 +1284,58 @@ export default function ProposalForm() {
             ? crypto.randomUUID().replace(/-/g, '')
             : Math.random().toString(36).substring(2) + Date.now().toString(36))
 
+        // Verificar se houve divergência da tabela resolvida para solicitar aprovação
+        const isGestorOuAdmin = isAdmin || isGestor
+        let finalOverride = formData.condicoes_override
+        let finalStatusAprovacao = formData.status_aprovacao_condicoes || 'nenhuma'
+        let solicitanteId = formData.solicitante_aprovacao_id
+        let solicitanteNome = formData.solicitante_aprovacao_nome
+        let dataSolicitacao = formData.data_solicitacao_aprovacao
+        let detalhesSolicitacao = formData.detalhes_solicitacao_condicoes
+
+        // Se o cliente selecionado tiver tabela resolvida, checar se divergiu
+        const currentCust = customers.find((c) => c.id === formData.cliente)
+        const resolvedForCust = currentCust
+          ? resolveTableForCustomerClassification(currentCust.classificacao, priceTablesList)
+          : null
+
+        const servDivergiu =
+          resolvedForCust &&
+          Number(formData.ajuste_servicos_percentual) !==
+            Number(resolvedForCust.percentual_servicos)
+        const prodDivergiu =
+          resolvedForCust &&
+          Number(formData.ajuste_produtos_percentual) !==
+            Number(resolvedForCust.percentual_produtos)
+        const tabelaDivergiu = resolvedForCust && formData.tabela_preco_id !== resolvedForCust.id
+
+        if (servDivergiu || prodDivergiu || tabelaDivergiu || formData.condicoes_override) {
+          finalOverride = true
+          if (isGestorOuAdmin) {
+            // Admin ou Gestor aplicam direto sem pendência
+            finalStatusAprovacao = 'aprovado'
+            solicitanteId = user?.id || solicitanteId
+            solicitanteNome = user?.name || user?.email || solicitanteNome
+          } else {
+            // Consultor sem poder de aprovação: registrar pendência caso ainda não esteja aprovado
+            if (finalStatusAprovacao !== 'aprovado') {
+              finalStatusAprovacao = 'pendente'
+              solicitanteId = user?.id || solicitanteId
+              solicitanteNome = user?.name || user?.email || 'Consultor Comercial'
+              dataSolicitacao = dataSolicitacao || new Date().toISOString()
+              detalhesSolicitacao = {
+                tabela_anterior_id: resolvedForCust?.id,
+                tabela_anterior_nome: resolvedForCust?.nome,
+                ajuste_servicos_anterior: resolvedForCust?.percentual_servicos ?? 0,
+                ajuste_produtos_anterior: resolvedForCust?.percentual_produtos ?? 0,
+                motivo_solicitacao:
+                  detalhesSolicitacao?.motivo_solicitacao ||
+                  'Condições comerciais personalizadas solicitadas pelo consultor para tratativa comercial.',
+              }
+            }
+          }
+        }
+
         const proposalPayload: any = {
           numero: formData.numero,
           versao: targetVersion,
@@ -1240,6 +1364,22 @@ export default function ProposalForm() {
           frete: Number(formData.frete) || 0,
           parcelas_json: formData.parcelas_json || [],
           public_token: currentOrNewToken,
+          // Condições comerciais e precificação
+          tabela_preco_id: formData.tabela_preco_id || null,
+          tabela_preco_nome: formData.tabela_preco_nome || null,
+          ajuste_servicos_percentual: Number(formData.ajuste_servicos_percentual) || 0,
+          ajuste_produtos_percentual: Number(formData.ajuste_produtos_percentual) || 0,
+          condicoes_override: finalOverride,
+          status_aprovacao_condicoes: finalStatusAprovacao,
+          solicitante_aprovacao_id: solicitanteId || null,
+          solicitante_aprovacao_nome: solicitanteNome || null,
+          data_solicitacao_aprovacao: dataSolicitacao || null,
+          detalhes_solicitacao_condicoes: detalhesSolicitacao || null,
+          aprovador_id: formData.aprovador_id || null,
+          aprovador_nome: formData.aprovador_nome || null,
+          data_decisao_aprovacao: formData.data_decisao_aprovacao || null,
+          parecer_aprovacao: formData.parecer_aprovacao || null,
+          contraproposta_json: formData.contraproposta_json || null,
         }
 
         if (isEditing && id) {
@@ -1389,68 +1529,93 @@ export default function ProposalForm() {
             </Button>
           )}
 
-          {isEditing && loadedProposal && (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={async () => {
-                  if (!loadedProposal.public_token) {
-                    const generatedToken =
-                      typeof crypto !== 'undefined' && crypto.randomUUID
-                        ? crypto.randomUUID().replace(/-/g, '')
-                        : Math.random().toString(36).substring(2) + Date.now().toString(36)
-                    try {
-                      const updated = await pb
-                        .collection('proposals')
-                        .update<ProposalModel>(loadedProposal.id, {
-                          public_token: generatedToken,
-                        })
-                      setLoadedProposal(updated)
-                    } catch (err) {
-                      console.warn('Erro ao atualizar public_token da proposta:', err)
+          {isEditing &&
+            loadedProposal &&
+            (() => {
+              const isPendenteAprovacao =
+                formData.status_aprovacao_condicoes === 'pendente' ||
+                formData.status_aprovacao_condicoes === 'contraproposta' ||
+                formData.status_aprovacao_condicoes === 'negociacao'
+
+              return (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isPendenteAprovacao}
+                    onClick={async () => {
+                      if (isPendenteAprovacao) return
+                      if (!loadedProposal.public_token) {
+                        const generatedToken =
+                          typeof crypto !== 'undefined' && crypto.randomUUID
+                            ? crypto.randomUUID().replace(/-/g, '')
+                            : Math.random().toString(36).substring(2) + Date.now().toString(36)
+                        try {
+                          const updated = await pb
+                            .collection('proposals')
+                            .update<ProposalModel>(loadedProposal.id, {
+                              public_token: generatedToken,
+                            })
+                          setLoadedProposal(updated)
+                        } catch (err) {
+                          console.warn('Erro ao atualizar public_token da proposta:', err)
+                        }
+                      }
+                      setEmailDialogOpen(true)
+                    }}
+                    className={`text-xs border-teal-300 bg-teal-50/70 hover:bg-teal-100 text-teal-900 font-semibold shadow-2xs flex items-center gap-1.5 ${
+                      isPendenteAprovacao ? 'opacity-50 cursor-not-allowed' : ''
+                    }`}
+                    title={
+                      isPendenteAprovacao
+                        ? 'Pendência de aprovação de condições pelo gestor'
+                        : 'Enviar Proposta por E-mail com anexo e link interativo'
                     }
-                  }
-                  setEmailDialogOpen(true)
-                }}
-                className="text-xs border-teal-300 bg-teal-50/70 hover:bg-teal-100 text-teal-900 font-semibold shadow-2xs flex items-center gap-1.5"
-                title="Enviar Proposta por E-mail com anexo e link interativo"
-              >
-                <Mail className="h-3.5 w-3.5 text-teal-700" />
-                <span>Enviar por E-mail</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={async () => {
-                  if (!loadedProposal.public_token) {
-                    const generatedToken =
-                      typeof crypto !== 'undefined' && crypto.randomUUID
-                        ? crypto.randomUUID().replace(/-/g, '')
-                        : Math.random().toString(36).substring(2) + Date.now().toString(36)
-                    try {
-                      const updated = await pb
-                        .collection('proposals')
-                        .update<ProposalModel>(loadedProposal.id, {
-                          public_token: generatedToken,
-                        })
-                      setLoadedProposal(updated)
-                    } catch (err) {
-                      console.warn('Erro ao atualizar public_token da proposta:', err)
+                  >
+                    <Mail className="h-3.5 w-3.5 text-teal-700" />
+                    <span>Enviar</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isPendenteAprovacao}
+                    onClick={async () => {
+                      if (isPendenteAprovacao) return
+                      if (!loadedProposal.public_token) {
+                        const generatedToken =
+                          typeof crypto !== 'undefined' && crypto.randomUUID
+                            ? crypto.randomUUID().replace(/-/g, '')
+                            : Math.random().toString(36).substring(2) + Date.now().toString(36)
+                        try {
+                          const updated = await pb
+                            .collection('proposals')
+                            .update<ProposalModel>(loadedProposal.id, {
+                              public_token: generatedToken,
+                            })
+                          setLoadedProposal(updated)
+                        } catch (err) {
+                          console.warn('Erro ao atualizar public_token da proposta:', err)
+                        }
+                      }
+                      setWhatsappShareOpen(true)
+                    }}
+                    className={`text-xs border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold shadow-2xs flex items-center gap-1.5 ${
+                      isPendenteAprovacao ? 'opacity-50 cursor-not-allowed' : ''
+                    }`}
+                    title={
+                      isPendenteAprovacao
+                        ? 'Pendência de aprovação de condições pelo gestor'
+                        : 'Compartilhar proposta por WhatsApp com PDF e Link de Aceite/Recusa'
                     }
-                  }
-                  setWhatsappShareOpen(true)
-                }}
-                className="text-xs border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold shadow-2xs flex items-center gap-1.5"
-                title="Compartilhar proposta por WhatsApp com PDF e Link de Aceite/Recusa"
-              >
-                <Share2 className="h-3.5 w-3.5 text-emerald-700" />
-                <span>WhatsApp</span>
-              </Button>
-            </>
-          )}
+                  >
+                    <Share2 className="h-3.5 w-3.5 text-emerald-700" />
+                    <span>Compartilhar</span>
+                  </Button>
+                </>
+              )
+            })()}
 
           {/* BOTÃO DE DESCONTOS (SERVIÇOS E MATERIAIS) */}
           <Button
@@ -2798,6 +2963,95 @@ export default function ProposalForm() {
                 </span>
               </div>
 
+              {/* Bloco 1.2: Badge da Tabela Resolvida e Percentuais com Ação de Override */}
+              <div className="pt-2 border-t border-slate-200 space-y-2">
+                <div className="flex items-center justify-between gap-1 flex-wrap">
+                  <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                    Condições Comerciais
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setConditionsOverrideOpen(true)}
+                    className="h-6 text-[11px] text-teal-800 hover:text-teal-900 hover:bg-teal-50 px-2 py-0 font-semibold"
+                  >
+                    Ajustar Condições
+                  </Button>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200/90 rounded-lg p-2.5 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800 truncate">
+                      {formData.tabela_preco_nome
+                        ? `Tabela: ${formData.tabela_preco_nome}`
+                        : 'Tabela Padrão'}
+                    </span>
+                    {formData.condicoes_override && (
+                      <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] px-1.5 py-0 font-semibold">
+                        Override
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-600 flex items-center gap-3 font-mono">
+                    <span>
+                      Serviços:{' '}
+                      <strong
+                        className={
+                          (formData.ajuste_servicos_percentual || 0) < 0
+                            ? 'text-rose-600'
+                            : (formData.ajuste_servicos_percentual || 0) > 0
+                              ? 'text-emerald-700'
+                              : 'text-slate-700'
+                        }
+                      >
+                        {(formData.ajuste_servicos_percentual || 0) > 0
+                          ? `+${formData.ajuste_servicos_percentual}%`
+                          : `${formData.ajuste_servicos_percentual || 0}%`}
+                      </strong>
+                    </span>
+                    <span>·</span>
+                    <span>
+                      Produtos:{' '}
+                      <strong
+                        className={
+                          (formData.ajuste_produtos_percentual || 0) < 0
+                            ? 'text-rose-600'
+                            : (formData.ajuste_produtos_percentual || 0) > 0
+                              ? 'text-emerald-700'
+                              : 'text-slate-700'
+                        }
+                      >
+                        {(formData.ajuste_produtos_percentual || 0) > 0
+                          ? `+${formData.ajuste_produtos_percentual}%`
+                          : `${formData.ajuste_produtos_percentual || 0}%`}
+                      </strong>
+                    </span>
+                  </div>
+
+                  {formData.status_aprovacao_condicoes === 'pendente' && (
+                    <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 p-1.5 rounded flex items-center gap-1.5 font-medium">
+                      <AlertCircle className="h-3 w-3 shrink-0 text-amber-600" />
+                      <span>Aguardando deliberação da gerência comercial</span>
+                    </div>
+                  )}
+                  {formData.status_aprovacao_condicoes === 'contraproposta' && (
+                    <div className="text-[10px] text-purple-900 bg-purple-50 border border-purple-200 p-1.5 rounded flex items-center justify-between font-medium">
+                      <span>Contraproposta recebida do gestor</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="link"
+                        onClick={() => setConditionsOverrideOpen(true)}
+                        className="h-5 p-0 text-[10px] text-purple-800 font-bold underline"
+                      >
+                        Ver resposta
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {/* Campo Frete (BRL, default 0, linha oculta se zero no documento) */}
               <div className="space-y-1.5 pt-1">
                 <div className="flex items-center justify-between text-slate-700">
@@ -3015,6 +3269,70 @@ export default function ProposalForm() {
           onPrintPdf={() => setPreviewOpen(true)}
         />
       )}
+
+      {/* Modal de Override de Condições Comerciais Pontuais */}
+      <ProposalConditionsOverrideDialog
+        open={conditionsOverrideOpen}
+        onOpenChange={setConditionsOverrideOpen}
+        tables={priceTablesList}
+        currentTableId={formData.tabela_preco_id}
+        currentServicosPercent={formData.ajuste_servicos_percentual}
+        currentProdutosPercent={formData.ajuste_produtos_percentual}
+        statusAprovacao={formData.status_aprovacao_condicoes}
+        detalhesSolicitacao={formData.detalhes_solicitacao_condicoes}
+        contrapropostaJson={formData.contraproposta_json}
+        isGestor={isAdmin || isGestor}
+        onApplyOverride={(data) => {
+          setFormData((prev) => ({
+            ...prev,
+            tabela_preco_id: data.tabela_preco_id || prev.tabela_preco_id,
+            tabela_preco_nome: data.tabela_preco_nome || prev.tabela_preco_nome,
+            ajuste_servicos_percentual: data.ajuste_servicos_percentual,
+            ajuste_produtos_percentual: data.ajuste_produtos_percentual,
+            condicoes_override: true,
+            status_aprovacao_condicoes: data.status_aprovacao_condicoes,
+            solicitante_aprovacao_id:
+              data.solicitante_aprovacao_id || prev.solicitante_aprovacao_id,
+            solicitante_aprovacao_nome:
+              data.solicitante_aprovacao_nome || prev.solicitante_aprovacao_nome,
+            data_solicitacao_aprovacao:
+              data.data_solicitacao_aprovacao || prev.data_solicitacao_aprovacao,
+            detalhes_solicitacao_condicoes:
+              data.detalhes_solicitacao_condicoes || prev.detalhes_solicitacao_condicoes,
+          }))
+          toast({
+            title: 'Condições comerciais ajustadas!',
+            description:
+              isAdmin || isGestor
+                ? 'Novos percentuais aplicados à proposta com autorização de gestor.'
+                : 'Solicitação de aprovação de condições comerciais registrada.',
+          })
+        }}
+        onResponderContraproposta={async (acao, novaJustificativa) => {
+          if (!id) return
+          const contra = formData.contraproposta_json || {}
+          await responderContraproposta(id, acao, contra, novaJustificativa)
+          // Recarregar proposta para atualizar status
+          const updated = await pb.collection('proposals').getOne<ProposalModel>(id)
+          setLoadedProposal(updated)
+          setFormData((prev) => ({
+            ...prev,
+            status_aprovacao_condicoes: updated.status_aprovacao_condicoes || 'nenhuma',
+            ajuste_servicos_percentual:
+              updated.ajuste_servicos_percentual ?? prev.ajuste_servicos_percentual,
+            ajuste_produtos_percentual:
+              updated.ajuste_produtos_percentual ?? prev.ajuste_produtos_percentual,
+            condicoes_override: updated.condicoes_override ?? prev.condicoes_override,
+          }))
+          toast({
+            title: acao === 'aceitar' ? 'Contraproposta aceita!' : 'Contraproposta respondida!',
+            description:
+              acao === 'aceitar'
+                ? 'Condições comerciais aprovadas e proposta liberada.'
+                : 'Nova justificativa enviada para reavaliação do gestor.',
+          })
+        }}
+      />
 
       {/* Modal de Descontos por Bloco (Serviços e Materiais) */}
       <ProposalDiscountsDialog

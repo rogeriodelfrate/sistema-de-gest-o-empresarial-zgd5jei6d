@@ -56,10 +56,17 @@ import {
   DashboardDrilldownModal,
   DashboardKpiCard,
 } from '@/components/dashboard/DashboardDrilldownModal'
+import { PendingConditionsApprovalsCard } from '@/components/dashboard/PendingConditionsApprovalsCard'
+import { useAuth } from '@/contexts/AuthContext'
+import { listPriceTables } from '@/services/pricingService'
+import { PriceTableModel } from '@/types/erp'
 
 export function DashboardComercialView() {
   const { toast } = useToast()
+  const { user, isAdmin, isGestor } = useAuth()
+  const canApprove = isAdmin || isGestor
   const [proposals, setProposals] = useState<ProposalModel[]>([])
+  const [priceTables, setPriceTables] = useState<PriceTableModel[]>([])
   const [contracts, setContracts] = useState<ContractModel[]>([])
   const [users, setUsers] = useState<UserModel[]>([])
   const [goals, setGoals] = useState<SalesGoalModel[]>([])
@@ -112,11 +119,11 @@ export function DashboardComercialView() {
   const loadAll = async () => {
     try {
       setLoading(true)
-      const [propsRes, contractsRes, usersRes, goalsRes, commsRes, projRes, costRes] =
+      const [propsRes, contractsRes, usersRes, goalsRes, commsRes, projRes, costRes, tablesRes] =
         await Promise.all([
           pb.collection('proposals').getFullList<ProposalModel>({
             sort: '-created',
-            expand: 'cliente,responsavel',
+            expand: 'cliente,responsavel,vendedor',
           }),
           pb
             .collection('contracts')
@@ -141,6 +148,7 @@ export function DashboardComercialView() {
             .collection('project_cost_entries')
             .getFullList<ProjectCostEntryModel>()
             .catch(() => [] as ProjectCostEntryModel[]),
+          listPriceTables(true),
         ])
 
       setProposals(propsRes)
@@ -150,6 +158,7 @@ export function DashboardComercialView() {
       setCommissions(commsRes)
       setProjects(projRes)
       setCostEntries(costRes)
+      setPriceTables(tablesRes)
     } catch (err) {
       console.error('Erro ao carregar Dashboard Comercial:', err)
     } finally {
@@ -581,6 +590,15 @@ export function DashboardComercialView() {
           </Button>
         </div>
       </div>
+
+      {/* Bloco 3: Card "Aprovações de Condições Pendentes" */}
+      <PendingConditionsApprovalsCard
+        proposals={proposals}
+        tables={priceTables}
+        currentUser={user}
+        canApprove={canApprove}
+        onRefresh={loadAll}
+      />
 
       {/* 1. Quadros de Propostas por Status (Qtd e Valor Total) - Todos Clicáveis */}
       <div>

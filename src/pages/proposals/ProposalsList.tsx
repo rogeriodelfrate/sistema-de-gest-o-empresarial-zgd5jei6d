@@ -869,66 +869,90 @@ export default function ProposalsList() {
                               <CheckCircle2 className="mr-1 h-3 w-3" /> Gerar Contrato
                             </Button>
                           )}
-                        {!isDiscarded && (
-                          <>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={async () => {
-                                let targetProposal = p
-                                if (!p.public_token) {
-                                  const generatedToken =
-                                    typeof crypto !== 'undefined' && crypto.randomUUID
-                                      ? crypto.randomUUID().replace(/-/g, '')
-                                      : Math.random().toString(36).substring(2) +
-                                        Date.now().toString(36)
-                                  try {
-                                    targetProposal = await pb
-                                      .collection('proposals')
-                                      .update<ProposalModel>(p.id, {
-                                        public_token: generatedToken,
-                                      })
-                                  } catch (err) {
-                                    console.warn('Erro ao atualizar public_token:', err)
+                        {!isDiscarded &&
+                          (() => {
+                            const isPendenteAprovacao =
+                              p.status_aprovacao_condicoes === 'pendente' ||
+                              p.status_aprovacao_condicoes === 'contraproposta' ||
+                              p.status_aprovacao_condicoes === 'negociacao'
+
+                            return (
+                              <>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  disabled={isPendenteAprovacao}
+                                  onClick={async () => {
+                                    if (isPendenteAprovacao) return
+                                    let targetProposal = p
+                                    if (!p.public_token) {
+                                      const generatedToken =
+                                        typeof crypto !== 'undefined' && crypto.randomUUID
+                                          ? crypto.randomUUID().replace(/-/g, '')
+                                          : Math.random().toString(36).substring(2) +
+                                            Date.now().toString(36)
+                                      try {
+                                        targetProposal = await pb
+                                          .collection('proposals')
+                                          .update<ProposalModel>(p.id, {
+                                            public_token: generatedToken,
+                                          })
+                                      } catch (err) {
+                                        console.warn('Erro ao atualizar public_token:', err)
+                                      }
+                                    }
+                                    setEmailShareTarget(targetProposal)
+                                  }}
+                                  title={
+                                    isPendenteAprovacao
+                                      ? 'Pendência de aprovação de condições pelo gestor'
+                                      : 'Enviar por E-mail (com histórico e link seguro de aprovação)'
                                   }
-                                }
-                                setEmailShareTarget(targetProposal)
-                              }}
-                              title="Enviar por E-mail (com histórico e link seguro de aprovação)"
-                              className="h-8 w-8 text-teal-600 hover:text-teal-700 hover:bg-teal-50"
-                            >
-                              <Mail className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={async () => {
-                                let targetProposal = p
-                                if (!p.public_token) {
-                                  const generatedToken =
-                                    typeof crypto !== 'undefined' && crypto.randomUUID
-                                      ? crypto.randomUUID().replace(/-/g, '')
-                                      : Math.random().toString(36).substring(2) +
-                                        Date.now().toString(36)
-                                  try {
-                                    targetProposal = await pb
-                                      .collection('proposals')
-                                      .update<ProposalModel>(p.id, {
-                                        public_token: generatedToken,
-                                      })
-                                  } catch (err) {
-                                    console.warn('Erro ao atualizar public_token:', err)
+                                  className={`h-8 w-8 text-teal-600 hover:text-teal-700 hover:bg-teal-50 ${
+                                    isPendenteAprovacao ? 'opacity-40 cursor-not-allowed' : ''
+                                  }`}
+                                >
+                                  <Mail className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  disabled={isPendenteAprovacao}
+                                  onClick={async () => {
+                                    if (isPendenteAprovacao) return
+                                    let targetProposal = p
+                                    if (!p.public_token) {
+                                      const generatedToken =
+                                        typeof crypto !== 'undefined' && crypto.randomUUID
+                                          ? crypto.randomUUID().replace(/-/g, '')
+                                          : Math.random().toString(36).substring(2) +
+                                            Date.now().toString(36)
+                                      try {
+                                        targetProposal = await pb
+                                          .collection('proposals')
+                                          .update<ProposalModel>(p.id, {
+                                            public_token: generatedToken,
+                                          })
+                                      } catch (err) {
+                                        console.warn('Erro ao atualizar public_token:', err)
+                                      }
+                                    }
+                                    setWhatsappShareTarget(targetProposal)
+                                  }}
+                                  title={
+                                    isPendenteAprovacao
+                                      ? 'Pendência de aprovação de condições pelo gestor'
+                                      : 'Compartilhar por WhatsApp (PDF e link com aprovação online)'
                                   }
-                                }
-                                setWhatsappShareTarget(targetProposal)
-                              }}
-                              title="Compartilhar por WhatsApp (PDF e link com aprovação online)"
-                              className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
-                            >
-                              <Share2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </>
-                        )}
+                                  className={`h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 ${
+                                    isPendenteAprovacao ? 'opacity-40 cursor-not-allowed' : ''
+                                  }`}
+                                >
+                                  <Share2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </>
+                            )
+                          })()}
                         {hasPermission('propostas_contratos', 'editar') && (
                           <Link
                             to={`/propostas-contratos/${p.id}/editar`}
