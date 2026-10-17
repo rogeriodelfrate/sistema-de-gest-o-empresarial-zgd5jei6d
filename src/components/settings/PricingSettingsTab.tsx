@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Dialog,
   DialogContent,
@@ -35,6 +35,8 @@ import {
   Info,
   Loader2,
   ListOrdered,
+  Receipt,
+  Users,
 } from 'lucide-react'
 import {
   PricingSettingsModel,
@@ -72,7 +74,9 @@ export function PricingSettingsTab() {
   const [settings, setSettings] = useState<PricingSettingsModel | null>(null)
 
   // Duas cadeias percentuais oficiais: PRODUTOS e SERVIÇOS
-  const [activeChainTab, setActiveChainTab] = useState<'produtos' | 'servicos' | 'simples' | 'mao_de_obra'>('produtos')
+  const [activeChainTab, setActiveChainTab] = useState<
+    'produtos' | 'servicos' | 'simples' | 'mao_de_obra'
+  >('produtos')
   const [componentesProdutos, setComponentesProdutos] = useState<PricingComponent[]>([])
   const [componentesServicos, setComponentesServicos] = useState<PricingComponent[]>([])
 
@@ -83,10 +87,16 @@ export function PricingSettingsTab() {
   const [laborReferences, setLaborReferences] = useState<LaborRateReference | null>(null)
 
   // Bloco 3: Simples Nacional faixas e cálculo
-  const [faixasProdutos, setFaixasProdutos] = useState<SimplesFaixa[]>(DEFAULT_SIMPLES_FAIXAS_PRODUTOS)
-  const [faixasServicos, setFaixasServicos] = useState<SimplesFaixa[]>(DEFAULT_SIMPLES_FAIXAS_SERVICOS)
+  const [faixasProdutos, setFaixasProdutos] = useState<SimplesFaixa[]>(
+    DEFAULT_SIMPLES_FAIXAS_PRODUTOS,
+  )
+  const [faixasServicos, setFaixasServicos] = useState<SimplesFaixa[]>(
+    DEFAULT_SIMPLES_FAIXAS_SERVICOS,
+  )
   const [rbt12Calculado, setRbt12Calculado] = useState<number>(0)
-  const [rbt12MesesDetalhe, setRbt12MesesDetalhe] = useState<Array<{ mes: string; total: number; qtdNotas: number }>>([])
+  const [rbt12MesesDetalhe, setRbt12MesesDetalhe] = useState<
+    Array<{ mes: string; total: number; qtdNotas: number }>
+  >([])
   const [isCalculatingSimples, setIsCalculatingSimples] = useState<boolean>(false)
 
   // Taxa administrativa oficial geral
@@ -194,14 +204,17 @@ export function PricingSettingsTab() {
           pricingData.simples_faixas_servicos || DEFAULT_SIMPLES_FAIXAS_SERVICOS,
         )
         // Executa atualização automática do mês vigente silenciosamente
-        updateSimplesTaxInPricingSettings({
-          aliquotaProdutos: prodEff.aliquotaEfetiva,
-          aliquotaServicos: servEff.aliquotaEfetiva,
-          rbt12: rbtRes.rbt12,
-          faixaProdutosNome: prodEff.faixaNome,
-          faixaServicosNome: servEff.faixaNome,
-          origem: 'on_demand_view',
-        }, pricingData).catch((err) => console.warn('Aviso ao sincronizar alíquota do mês:', err))
+        updateSimplesTaxInPricingSettings(
+          {
+            aliquotaProdutos: prodEff.aliquotaEfetiva,
+            aliquotaServicos: servEff.aliquotaEfetiva,
+            rbt12: rbtRes.rbt12,
+            faixaProdutosNome: prodEff.faixaNome,
+            faixaServicosNome: servEff.faixaNome,
+            origem: 'on_demand_view',
+          },
+          pricingData,
+        ).catch((err) => console.warn('Aviso ao sincronizar alíquota do mês:', err))
       }
     } catch (err: any) {
       console.error('Erro ao carregar dados de precificação:', err)
@@ -643,10 +656,14 @@ export function PricingSettingsTab() {
           </TabsList>
 
           <div className="text-xs text-slate-500 hidden md:block">
-            {activeChainTab === 'produtos' && 'Custos de técnicos não incidem na cadeia de produtos (apenas administrativo)'}
-            {activeChainTab === 'servicos' && 'Salários dos técnicos e operacionais interferem no cálculo dos serviços'}
-            {activeChainTab === 'simples' && 'Alíquota calculada automaticamente via RBT12 com cron mensal e tabelas editáveis'}
-            {activeChainTab === 'mao_de_obra' && 'Salários de referência e encargos sobre folha (fixo em 220h mensais CLT)'}
+            {activeChainTab === 'produtos' &&
+              'Custos de técnicos não incidem na cadeia de produtos (apenas administrativo)'}
+            {activeChainTab === 'servicos' &&
+              'Salários dos técnicos e operacionais interferem no cálculo dos serviços'}
+            {activeChainTab === 'simples' &&
+              'Alíquota calculada automaticamente via RBT12 com cron mensal e tabelas editáveis'}
+            {activeChainTab === 'mao_de_obra' &&
+              'Salários de referência e encargos sobre folha (fixo em 220h mensais CLT)'}
           </div>
         </div>
 
@@ -662,7 +679,8 @@ export function PricingSettingsTab() {
                     Alíquota Efetiva Vigente (Simples Nacional)
                   </CardTitle>
                   <CardDescription className="text-xs text-blue-800/80 mt-0.5">
-                    Calculada automaticamente no início de cada mês ou on-demand pela fórmula oficial:
+                    Calculada automaticamente no início de cada mês ou on-demand pela fórmula
+                    oficial:
                     <code className="font-mono ml-1 px-1 py-0.5 bg-blue-100/60 rounded text-[11px]">
                       ((RBT12 × Alíquota Nominal) − Parcela a Deduzir) ÷ RBT12
                     </code>
@@ -676,7 +694,9 @@ export function PricingSettingsTab() {
                   disabled={isCalculatingSimples}
                   className="h-8 text-xs bg-blue-800 hover:bg-blue-900 text-white font-semibold gap-1.5 shrink-0"
                 >
-                  <RotateCcw className={`h-3.5 w-3.5 ${isCalculatingSimples ? 'animate-spin' : ''}`} />
+                  <RotateCcw
+                    className={`h-3.5 w-3.5 ${isCalculatingSimples ? 'animate-spin' : ''}`}
+                  />
                   {isCalculatingSimples ? 'Calculando...' : 'Recalcular Agora'}
                 </Button>
               </CardHeader>
@@ -691,7 +711,8 @@ export function PricingSettingsTab() {
                       {formatCurrency(rbt12Calculado)}
                     </strong>
                     <div className="text-[10px] text-slate-400 mt-0.5">
-                      {rbt12MesesDetalhe.reduce((acc, m) => acc + m.qtdNotas, 0)} notas faturadas no período
+                      {rbt12MesesDetalhe.reduce((acc, m) => acc + m.qtdNotas, 0)} notas faturadas no
+                      período
                     </div>
                   </div>
 
@@ -738,10 +759,12 @@ export function PricingSettingsTab() {
 
                 <div className="mt-3 p-2.5 bg-slate-50 rounded border border-slate-200 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    <strong>Competência Vigente:</strong> {settings?.simples_mes_vigente || new Date().toISOString().slice(0, 7)}
+                    <strong>Competência Vigente:</strong>{' '}
+                    {settings?.simples_mes_vigente || new Date().toISOString().slice(0, 7)}
                     {settings?.simples_ultimo_calculo && (
                       <span className="text-slate-400 ml-2">
-                        (Último recálculo: {new Date(settings.simples_ultimo_calculo).toLocaleString('pt-BR')})
+                        (Último recálculo:{' '}
+                        {new Date(settings.simples_ultimo_calculo).toLocaleString('pt-BR')})
                       </span>
                     )}
                   </span>
@@ -795,7 +818,9 @@ export function PricingSettingsTab() {
                                 onChange={(e) => {
                                   const val = parseFloat(e.target.value) || 0
                                   setFaixasProdutos((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, limite_superior: val } : item)),
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, limite_superior: val } : item,
+                                    ),
                                   )
                                 }}
                                 className="h-7 text-xs font-mono w-28 bg-white"
@@ -809,7 +834,9 @@ export function PricingSettingsTab() {
                                 onChange={(e) => {
                                   const val = parseFloat(e.target.value) || 0
                                   setFaixasProdutos((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, aliquota: val } : item)),
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, aliquota: val } : item,
+                                    ),
                                   )
                                 }}
                                 className="h-7 text-xs font-mono w-20 bg-white text-right ml-auto"
@@ -823,7 +850,9 @@ export function PricingSettingsTab() {
                                 onChange={(e) => {
                                   const val = parseFloat(e.target.value) || 0
                                   setFaixasProdutos((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, deducao: val } : item)),
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, deducao: val } : item,
+                                    ),
                                   )
                                 }}
                                 className="h-7 text-xs font-mono w-24 bg-white text-right ml-auto"
@@ -878,7 +907,9 @@ export function PricingSettingsTab() {
                                 onChange={(e) => {
                                   const val = parseFloat(e.target.value) || 0
                                   setFaixasServicos((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, limite_superior: val } : item)),
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, limite_superior: val } : item,
+                                    ),
                                   )
                                 }}
                                 className="h-7 text-xs font-mono w-28 bg-white"
@@ -892,7 +923,9 @@ export function PricingSettingsTab() {
                                 onChange={(e) => {
                                   const val = parseFloat(e.target.value) || 0
                                   setFaixasServicos((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, aliquota: val } : item)),
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, aliquota: val } : item,
+                                    ),
                                   )
                                 }}
                                 className="h-7 text-xs font-mono w-20 bg-white text-right ml-auto"
@@ -906,7 +939,9 @@ export function PricingSettingsTab() {
                                 onChange={(e) => {
                                   const val = parseFloat(e.target.value) || 0
                                   setFaixasServicos((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, deducao: val } : item)),
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, deducao: val } : item,
+                                    ),
                                   )
                                 }}
                                 className="h-7 text-xs font-mono w-24 bg-white text-right ml-auto"
@@ -933,7 +968,9 @@ export function PricingSettingsTab() {
                   Salários de Referência e Encargos da Mão de Obra
                 </CardTitle>
                 <CardDescription className="text-xs text-amber-800/80 mt-0.5">
-                  Estes valores são utilizados pelo cadastro de <strong>SERVIÇOS</strong> para derivar o custo/hora da equipe quando não for possível obtê-los diretamente dos funcionários ativos.
+                  Estes valores são utilizados pelo cadastro de <strong>SERVIÇOS</strong> para
+                  derivar o custo/hora da equipe quando não for possível obtê-los diretamente dos
+                  funcionários ativos.
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-4 space-y-4">
@@ -1004,7 +1041,8 @@ export function PricingSettingsTab() {
                           R$ {laborReferences.custoHoraTecnico.toFixed(2)}/h
                         </div>
                         <div className="text-[9px] text-slate-400">
-                          (R$ {laborReferences.salarioTecnico.toFixed(2)} × (1 + {laborReferences.encargosPercentual}%)) ÷ 220h
+                          (R$ {laborReferences.salarioTecnico.toFixed(2)} × (1 +{' '}
+                          {laborReferences.encargosPercentual}%)) ÷ 220h
                         </div>
                       </div>
 
@@ -1014,7 +1052,8 @@ export function PricingSettingsTab() {
                           R$ {laborReferences.custoHoraAuxiliar.toFixed(2)}/h
                         </div>
                         <div className="text-[9px] text-slate-400">
-                          (R$ {laborReferences.salarioAuxiliar.toFixed(2)} × (1 + {laborReferences.encargosPercentual}%)) ÷ 220h
+                          (R$ {laborReferences.salarioAuxiliar.toFixed(2)} × (1 +{' '}
+                          {laborReferences.encargosPercentual}%)) ÷ 220h
                         </div>
                       </div>
                     </div>
@@ -1027,428 +1066,431 @@ export function PricingSettingsTab() {
 
         {/* CORPO PRINCIPAL EM DUAS COLUNAS */}
         {(activeChainTab === 'produtos' || activeChainTab === 'servicos') && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-4">
-          {/* BLOCO 1A: CADEIA PERCENTUAL DA ABA ATIVA (7 COLUNAS) */}
-          <div className="lg:col-span-7 space-y-6">
-            <Card className="border-slate-200 shadow-sm bg-white">
-              <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
-                <div>
-                  <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <Sliders
-                      className={`h-4 w-4 ${activeChainTab === 'produtos' ? 'text-teal-700' : 'text-purple-700'}`}
-                    />
-                    Cadeia Percentual —{' '}
-                    {activeChainTab === 'produtos'
-                      ? 'Produtos (Equipamentos e Materiais)'
-                      : 'Serviços Prestados'}
-                  </CardTitle>
-                  <CardDescription className="text-xs text-slate-500 mt-0.5">
-                    Componentes independentes com alíquotas próprias e controle de incidência de
-                    departamentos.
-                  </CardDescription>
-                </div>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleAddComponent}
-                  className="h-8 text-xs gap-1 border-slate-300 hover:bg-slate-50"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Adicionar Componente
-                </Button>
-              </CardHeader>
-
-              <CardContent className="pt-4 space-y-3">
-                <div className="space-y-2.5">
-                  {currentChainComponents.map((comp, idx) => (
-                    <div
-                      key={comp.id}
-                      className={`p-3 rounded-lg border transition-all ${
-                        comp.habilitado
-                          ? 'border-slate-200 bg-slate-50/70'
-                          : 'border-slate-200 bg-slate-100/50 opacity-60'
-                      }`}
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                        <div className="flex items-center gap-2 flex-1 min-w-0">
-                          <div className="w-5 text-center text-xs font-mono font-bold text-slate-400 shrink-0">
-                            #{idx + 1}
-                          </div>
-
-                          <div className="flex-1 min-w-0 space-y-1">
-                            <Input
-                              value={comp.nome}
-                              onChange={(e) =>
-                                handleUpdateComponent(comp.id, { nome: e.target.value })
-                              }
-                              placeholder="Nome do componente (ex: Impostos)"
-                              className="h-8 text-xs font-semibold bg-white"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          {/* TOGGLE INCIDÊNCIA DE DEPARTAMENTOS (PEDIDO 5) */}
-                          <div
-                            className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] ${
-                              comp.incide_departamentos
-                                ? 'bg-indigo-50 border-indigo-200 text-indigo-900 font-semibold'
-                                : 'bg-slate-50 border-slate-200 text-slate-500'
-                            }`}
-                            title="Indica se os custos dos departamentos operacionais/administrativos devem incidir neste componente"
-                          >
-                            <Building2 className="h-3.5 w-3.5 shrink-0" />
-                            <span className="hidden sm:inline">Custo Departamentos:</span>
-                            <Switch
-                              checked={!!comp.incide_departamentos}
-                              onCheckedChange={(checked) =>
-                                handleUpdateComponent(comp.id, { incide_departamentos: checked })
-                              }
-                            />
-                          </div>
-
-                          {/* CAMPO PERCENTUAL */}
-                          <div className="w-24 relative">
-                            <Input
-                              type="number"
-                              step="0.01"
-                              value={comp.percentual}
-                              onChange={(e) =>
-                                handleUpdateComponent(comp.id, {
-                                  percentual: parseFloat(e.target.value) || 0,
-                                })
-                              }
-                              className="h-8 text-xs font-bold font-mono pr-6 bg-white text-right"
-                            />
-                            <span className="absolute right-2 top-2 text-xs font-bold text-slate-400 pointer-events-none">
-                              %
-                            </span>
-                          </div>
-
-                          <Switch
-                            checked={comp.habilitado}
-                            onCheckedChange={(checked) =>
-                              handleUpdateComponent(comp.id, { habilitado: checked })
-                            }
-                            title={comp.habilitado ? 'Desativar componente' : 'Ativar componente'}
-                          />
-
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleRemoveComponent(comp.id)}
-                            className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                            title="Remover este componente"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* ALERTA DE SOMA >= 100% (PROTEÇÃO FÓRMULA) */}
-                {totalPercentualAtivo >= 100 && (
-                  <div className="p-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-xs flex items-center gap-2">
-                    <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
-                    <div>
-                      <strong>Atenção:</strong> A soma dos percentuais ativos (
-                      {totalPercentualAtivo.toFixed(2)}%) é maior ou igual a 100%. A fórmula exige
-                      que a soma seja menor que 100% para não gerar divisão por zero ou negativo.
-                    </div>
-                  </div>
-                )}
-
-                {/* BARRA DE TOTALIZADOR DA CADEIA */}
-                <div
-                  className={`p-4 rounded-xl border mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                    activeChainTab === 'produtos'
-                      ? 'border-teal-200 bg-teal-50/60'
-                      : 'border-purple-200 bg-purple-50/60'
-                  }`}
-                >
-                  <div className="space-y-0.5">
-                    <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                      <TrendingUp
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-4">
+            {/* BLOCO 1A: CADEIA PERCENTUAL DA ABA ATIVA (7 COLUNAS) */}
+            <div className="lg:col-span-7 space-y-6">
+              <Card className="border-slate-200 shadow-sm bg-white">
+                <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+                  <div>
+                    <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <Sliders
                         className={`h-4 w-4 ${activeChainTab === 'produtos' ? 'text-teal-700' : 'text-purple-700'}`}
                       />
-                      Soma dos Percentuais (
-                      {activeChainTab === 'produtos' ? 'Produtos' : 'Serviços'}
-                      ):
-                    </div>
-                    <p className="text-[11px] text-slate-600">
-                      Fórmula Oficial:{' '}
-                      <code className="font-mono bg-white px-1.5 py-0.5 rounded border">
-                        PV = PC / [({(100 - totalPercentualAtivo).toFixed(2)}) / 100] = PC /{' '}
-                        {simResultado.fatorDivisor.toFixed(4)}
-                      </code>
-                    </p>
-                  </div>
-
-                  <div className="text-right">
-                    <span
-                      className={`text-2xl font-black font-mono ${
-                        activeChainTab === 'produtos' ? 'text-teal-900' : 'text-purple-900'
-                      }`}
-                    >
-                      {totalPercentualAtivo.toFixed(2)}%
-                    </span>
-                    <div className="text-[10px] text-slate-600 font-semibold">
-                      Markup Resultante: {simResultado.markupResultante.toFixed(4)}x
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* SIMULADOR RÁPIDO DO CÁLCULO OFICIAL + CONTA RÁPIDA DE MARKUP (PEDIDOS 1 E 2) */}
-            <Card className="border-slate-200 shadow-sm bg-gradient-to-br from-slate-50 to-white">
-              <CardHeader className="pb-2 border-b border-slate-100">
-                <CardTitle className="text-xs font-bold text-slate-800 flex items-center gap-2">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                  Simulador de Custo vs Preço (Fórmula Oficial & Conta Rápida)
-                </CardTitle>
-                <CardDescription className="text-[11px] text-slate-500">
-                  Exemplo fiel do usuário: PC R$ 100 e % 54,5% → 100 - 54,5 = 45,5 → 45,5/100 =
-                  0,455 → PV = 100 / 0,455 = R$ 219,78 → Markup = 2,1978.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="pt-3 space-y-4">
-                {/* 1. Cálculo Oficial */}
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-semibold text-slate-600">
-                      Preço de Custo (PC)
-                    </Label>
-                    <div className="relative">
-                      <span className="absolute left-2.5 top-2 text-xs font-semibold text-slate-400">
-                        R$
-                      </span>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={simCusto}
-                        onChange={(e) => setSimCusto(parseFloat(e.target.value) || 0)}
-                        className="h-8 text-xs font-mono pl-8 bg-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-0.5">
-                    <div className="text-[10px] uppercase font-semibold text-slate-400">
-                      Soma (%) & Divisor
-                    </div>
-                    <div className="text-xs font-bold text-slate-700 font-mono">
-                      {totalPercentualAtivo.toFixed(2)}% (÷{simResultado.fatorDivisor.toFixed(3)})
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 space-y-0.5">
-                    <div className="text-[10px] uppercase font-bold text-emerald-700">
-                      Preço de Venda (PV)
-                    </div>
-                    <div className="text-sm font-black text-emerald-900 font-mono">
-                      {formatCurrency(simResultado.precoSugerido)}
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 space-y-0.5">
-                    <div className="text-[10px] uppercase font-bold text-blue-700">
-                      Markup Resultante
-                    </div>
-                    <div className="text-sm font-black text-blue-900 font-mono">
-                      {simResultado.markupResultante.toFixed(4)}x
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. Conta Rápida de Estimativa por Markup (Pedido 2 do Usuário) */}
-                <div className="p-3 bg-slate-100/70 border border-slate-200 rounded-lg space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                      <Info className="h-3.5 w-3.5 text-blue-600" />
-                      Conta Rápida de Consulta (Estimativa Inversa por Markup):
-                    </div>
-                    <span className="text-[10px] text-slate-500 font-mono">PV = PC × Markup</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                    <div className="space-y-1">
-                      <Label className="text-[10px] font-semibold text-slate-600">
-                        Informar Markup Conhecido:
-                      </Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={simMarkupEstimativa}
-                        onChange={(e) => setSimMarkupEstimativa(parseFloat(e.target.value) || 0)}
-                        placeholder="Ex: 2.1978"
-                        className="h-7 text-xs font-mono bg-white"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2 p-2 bg-white rounded border border-slate-200 text-xs flex items-center justify-between">
-                      <span className="text-slate-600">
-                        Preço Estimado para Custo R$ {simCusto.toFixed(2)}:
-                      </span>
-                      <strong className="text-blue-900 font-mono font-bold text-sm">
-                        {formatCurrency(estimativaResultado.precoEstimado)}
-                      </strong>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* BLOCO 1B: TAXA ADMINISTRATIVA SUGERIDA POR CADEIA (5 COLUNAS) */}
-          <div className="lg:col-span-5 space-y-6">
-            <Card className="border-amber-200 shadow-sm bg-white">
-              <CardHeader className="pb-3 border-b border-amber-100 bg-amber-50/50">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <CardTitle className="text-sm font-bold text-amber-950 flex items-center gap-2">
-                      <DollarSign className="h-4 w-4 text-amber-600" />
-                      Taxa Administrativa Sugerida (
-                      {activeChainTab === 'produtos' ? 'Produtos' : 'Serviços'})
-                    </CardTitle>
-                    <CardDescription className="text-xs text-amber-800/80 mt-0.5">
+                      Cadeia Percentual —{' '}
                       {activeChainTab === 'produtos'
-                        ? 'Produtos: considera apenas a folha de pessoal administrativo (técnicos não entram).'
-                        : 'Serviços: considera salários técnicos e administrativos na taxa.'}
+                        ? 'Produtos (Equipamentos e Materiais)'
+                        : 'Serviços Prestados'}
+                    </CardTitle>
+                    <CardDescription className="text-xs text-slate-500 mt-0.5">
+                      Componentes independentes com alíquotas próprias e controle de incidência de
+                      departamentos.
                     </CardDescription>
                   </div>
-                  <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px]">
-                    Quadro Analítico
-                  </Badge>
-                </div>
-              </CardHeader>
 
-              <CardContent className="pt-4 space-y-4">
-                <div className="space-y-3">
-                  {activeChainTab === 'produtos' ? (
-                    <div className="space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700">
-                        Folha Administrativa Anual (R$) — Sem Técnicos
-                      </Label>
-                      <Input
-                        type="number"
-                        step="1000"
-                        value={custoPessoalProdutos}
-                        onChange={(e) => setCustoPessoalProdutos(parseFloat(e.target.value) || 0)}
-                        className="h-8 text-xs font-mono"
-                      />
-                      <span className="text-[10px] text-slate-400 block">
-                        Salários dos técnicos não entram na cadeia de produtos.
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="space-y-1">
-                      <Label className="text-xs font-semibold text-slate-700">
-                        Folha Total Anual (R$) — Técnicos + Administrativo
-                      </Label>
-                      <Input
-                        type="number"
-                        step="1000"
-                        value={custoPessoalServicos}
-                        onChange={(e) => setCustoPessoalServicos(parseFloat(e.target.value) || 0)}
-                        className="h-8 text-xs font-mono"
-                      />
-                      <span className="text-[10px] text-slate-400 block">
-                        Técnicos e operacionais interferem no custo dos serviços prestados.
-                      </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAddComponent}
+                    className="h-8 text-xs gap-1 border-slate-300 hover:bg-slate-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Adicionar Componente
+                  </Button>
+                </CardHeader>
+
+                <CardContent className="pt-4 space-y-3">
+                  <div className="space-y-2.5">
+                    {currentChainComponents.map((comp, idx) => (
+                      <div
+                        key={comp.id}
+                        className={`p-3 rounded-lg border transition-all ${
+                          comp.habilitado
+                            ? 'border-slate-200 bg-slate-50/70'
+                            : 'border-slate-200 bg-slate-100/50 opacity-60'
+                        }`}
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                          <div className="flex items-center gap-2 flex-1 min-w-0">
+                            <div className="w-5 text-center text-xs font-mono font-bold text-slate-400 shrink-0">
+                              #{idx + 1}
+                            </div>
+
+                            <div className="flex-1 min-w-0 space-y-1">
+                              <Input
+                                value={comp.nome}
+                                onChange={(e) =>
+                                  handleUpdateComponent(comp.id, { nome: e.target.value })
+                                }
+                                placeholder="Nome do componente (ex: Impostos)"
+                                className="h-8 text-xs font-semibold bg-white"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {/* TOGGLE INCIDÊNCIA DE DEPARTAMENTOS (PEDIDO 5) */}
+                            <div
+                              className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] ${
+                                comp.incide_departamentos
+                                  ? 'bg-indigo-50 border-indigo-200 text-indigo-900 font-semibold'
+                                  : 'bg-slate-50 border-slate-200 text-slate-500'
+                              }`}
+                              title="Indica se os custos dos departamentos operacionais/administrativos devem incidir neste componente"
+                            >
+                              <Building2 className="h-3.5 w-3.5 shrink-0" />
+                              <span className="hidden sm:inline">Custo Departamentos:</span>
+                              <Switch
+                                checked={!!comp.incide_departamentos}
+                                onCheckedChange={(checked) =>
+                                  handleUpdateComponent(comp.id, { incide_departamentos: checked })
+                                }
+                              />
+                            </div>
+
+                            {/* CAMPO PERCENTUAL */}
+                            <div className="w-24 relative">
+                              <Input
+                                type="number"
+                                step="0.01"
+                                value={comp.percentual}
+                                onChange={(e) =>
+                                  handleUpdateComponent(comp.id, {
+                                    percentual: parseFloat(e.target.value) || 0,
+                                  })
+                                }
+                                className="h-8 text-xs font-bold font-mono pr-6 bg-white text-right"
+                              />
+                              <span className="absolute right-2 top-2 text-xs font-bold text-slate-400 pointer-events-none">
+                                %
+                              </span>
+                            </div>
+
+                            <Switch
+                              checked={comp.habilitado}
+                              onCheckedChange={(checked) =>
+                                handleUpdateComponent(comp.id, { habilitado: checked })
+                              }
+                              title={comp.habilitado ? 'Desativar componente' : 'Ativar componente'}
+                            />
+
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleRemoveComponent(comp.id)}
+                              className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                              title="Remover este componente"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* ALERTA DE SOMA >= 100% (PROTEÇÃO FÓRMULA) */}
+                  {totalPercentualAtivo >= 100 && (
+                    <div className="p-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-xs flex items-center gap-2">
+                      <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                      <div>
+                        <strong>Atenção:</strong> A soma dos percentuais ativos (
+                        {totalPercentualAtivo.toFixed(2)}%) é maior ou igual a 100%. A fórmula exige
+                        que a soma seja menor que 100% para não gerar divisão por zero ou negativo.
+                      </div>
                     </div>
                   )}
 
-                  <div className="space-y-1">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      Custos Operacionais Anuais (R$)
-                    </Label>
-                    <Input
-                      type="number"
-                      step="1000"
-                      value={custoOperacional}
-                      onChange={(e) => setCustoOperacional(parseFloat(e.target.value) || 0)}
-                      className="h-8 text-xs font-mono"
-                    />
-                  </div>
+                  {/* BARRA DE TOTALIZADOR DA CADEIA */}
+                  <div
+                    className={`p-4 rounded-xl border mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      activeChainTab === 'produtos'
+                        ? 'border-teal-200 bg-teal-50/60'
+                        : 'border-purple-200 bg-purple-50/60'
+                    }`}
+                  >
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <TrendingUp
+                          className={`h-4 w-4 ${activeChainTab === 'produtos' ? 'text-teal-700' : 'text-purple-700'}`}
+                        />
+                        Soma dos Percentuais (
+                        {activeChainTab === 'produtos' ? 'Produtos' : 'Serviços'}
+                        ):
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Fórmula Oficial:{' '}
+                        <code className="font-mono bg-white px-1.5 py-0.5 rounded border">
+                          PV = PC / [({(100 - totalPercentualAtivo).toFixed(2)}) / 100] = PC /{' '}
+                          {simResultado.fatorDivisor.toFixed(4)}
+                        </code>
+                      </p>
+                    </div>
 
-                  <div className="space-y-1">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      Gastos com Materiais / Insumos Anuais (R$)
-                    </Label>
-                    <Input
-                      type="number"
-                      step="1000"
-                      value={custoMateriais}
-                      onChange={(e) => setCustoMateriais(parseFloat(e.target.value) || 0)}
-                      className="h-8 text-xs font-mono"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      Meta Anual de Faturamento (R$)
-                    </Label>
-                    <Input
-                      type="number"
-                      step="10000"
-                      value={metaFaturamento}
-                      onChange={(e) => setMetaFaturamento(parseFloat(e.target.value) || 0)}
-                      className="h-8 text-xs font-mono font-bold text-blue-900"
-                    />
-                  </div>
-                </div>
-
-                {/* RESULTADO DA ESTIMATIVA */}
-                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-slate-600">
-                    <span>Soma dos Custos Considerados:</span>
-                    <strong className="font-mono">
-                      {formatCurrency(adminCalculo.totalCustosAnuais)}
-                    </strong>
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-slate-600">
-                    <span>Meta de Faturamento:</span>
-                    <strong className="font-mono">
-                      {formatCurrency(adminCalculo.metaFaturamento)}
-                    </strong>
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-slate-900 block">
-                        Taxa Sugerida Calculada:
+                    <div className="text-right">
+                      <span
+                        className={`text-2xl font-black font-mono ${
+                          activeChainTab === 'produtos' ? 'text-teal-900' : 'text-purple-900'
+                        }`}
+                      >
+                        {totalPercentualAtivo.toFixed(2)}%
                       </span>
-                      <span className="text-[10px] text-slate-500">
-                        (Custos Totais ÷ Meta Anual) × 100
+                      <div className="text-[10px] text-slate-600 font-semibold">
+                        Markup Resultante: {simResultado.markupResultante.toFixed(4)}x
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* SIMULADOR RÁPIDO DO CÁLCULO OFICIAL + CONTA RÁPIDA DE MARKUP (PEDIDOS 1 E 2) */}
+              <Card className="border-slate-200 shadow-sm bg-gradient-to-br from-slate-50 to-white">
+                <CardHeader className="pb-2 border-b border-slate-100">
+                  <CardTitle className="text-xs font-bold text-slate-800 flex items-center gap-2">
+                    <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                    Simulador de Custo vs Preço (Fórmula Oficial & Conta Rápida)
+                  </CardTitle>
+                  <CardDescription className="text-[11px] text-slate-500">
+                    Exemplo fiel do usuário: PC R$ 100 e % 54,5% → 100 - 54,5 = 45,5 → 45,5/100 =
+                    0,455 → PV = 100 / 0,455 = R$ 219,78 → Markup = 2,1978.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="pt-3 space-y-4">
+                  {/* 1. Cálculo Oficial */}
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-semibold text-slate-600">
+                        Preço de Custo (PC)
+                      </Label>
+                      <div className="relative">
+                        <span className="absolute left-2.5 top-2 text-xs font-semibold text-slate-400">
+                          R$
+                        </span>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          value={simCusto}
+                          onChange={(e) => setSimCusto(parseFloat(e.target.value) || 0)}
+                          className="h-8 text-xs font-mono pl-8 bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-0.5">
+                      <div className="text-[10px] uppercase font-semibold text-slate-400">
+                        Soma (%) & Divisor
+                      </div>
+                      <div className="text-xs font-bold text-slate-700 font-mono">
+                        {totalPercentualAtivo.toFixed(2)}% (÷{simResultado.fatorDivisor.toFixed(3)})
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 space-y-0.5">
+                      <div className="text-[10px] uppercase font-bold text-emerald-700">
+                        Preço de Venda (PV)
+                      </div>
+                      <div className="text-sm font-black text-emerald-900 font-mono">
+                        {formatCurrency(simResultado.precoSugerido)}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 space-y-0.5">
+                      <div className="text-[10px] uppercase font-bold text-blue-700">
+                        Markup Resultante
+                      </div>
+                      <div className="text-sm font-black text-blue-900 font-mono">
+                        {simResultado.markupResultante.toFixed(4)}x
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2. Conta Rápida de Estimativa por Markup (Pedido 2 do Usuário) */}
+                  <div className="p-3 bg-slate-100/70 border border-slate-200 rounded-lg space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <Info className="h-3.5 w-3.5 text-blue-600" />
+                        Conta Rápida de Consulta (Estimativa Inversa por Markup):
+                      </div>
+                      <span className="text-[10px] text-slate-500 font-mono">PV = PC × Markup</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                      <div className="space-y-1">
+                        <Label className="text-[10px] font-semibold text-slate-600">
+                          Informar Markup Conhecido:
+                        </Label>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          value={simMarkupEstimativa}
+                          onChange={(e) => setSimMarkupEstimativa(parseFloat(e.target.value) || 0)}
+                          placeholder="Ex: 2.1978"
+                          className="h-7 text-xs font-mono bg-white"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2 p-2 bg-white rounded border border-slate-200 text-xs flex items-center justify-between">
+                        <span className="text-slate-600">
+                          Preço Estimado para Custo R$ {simCusto.toFixed(2)}:
+                        </span>
+                        <strong className="text-blue-900 font-mono font-bold text-sm">
+                          {formatCurrency(estimativaResultado.precoEstimado)}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* BLOCO 1B: TAXA ADMINISTRATIVA SUGERIDA POR CADEIA (5 COLUNAS) */}
+            <div className="lg:col-span-5 space-y-6">
+              <Card className="border-amber-200 shadow-sm bg-white">
+                <CardHeader className="pb-3 border-b border-amber-100 bg-amber-50/50">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <CardTitle className="text-sm font-bold text-amber-950 flex items-center gap-2">
+                        <DollarSign className="h-4 w-4 text-amber-600" />
+                        Taxa Administrativa Sugerida (
+                        {activeChainTab === 'produtos' ? 'Produtos' : 'Serviços'})
+                      </CardTitle>
+                      <CardDescription className="text-xs text-amber-800/80 mt-0.5">
+                        {activeChainTab === 'produtos'
+                          ? 'Produtos: considera apenas a folha de pessoal administrativo (técnicos não entram).'
+                          : 'Serviços: considera salários técnicos e administrativos na taxa.'}
+                      </CardDescription>
+                    </div>
+                    <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px]">
+                      Quadro Analítico
+                    </Badge>
+                  </div>
+                </CardHeader>
+
+                <CardContent className="pt-4 space-y-4">
+                  <div className="space-y-3">
+                    {activeChainTab === 'produtos' ? (
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold text-slate-700">
+                          Folha Administrativa Anual (R$) — Sem Técnicos
+                        </Label>
+                        <Input
+                          type="number"
+                          step="1000"
+                          value={custoPessoalProdutos}
+                          onChange={(e) => setCustoPessoalProdutos(parseFloat(e.target.value) || 0)}
+                          className="h-8 text-xs font-mono"
+                        />
+                        <span className="text-[10px] text-slate-400 block">
+                          Salários dos técnicos não entram na cadeia de produtos.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold text-slate-700">
+                          Folha Total Anual (R$) — Técnicos + Administrativo
+                        </Label>
+                        <Input
+                          type="number"
+                          step="1000"
+                          value={custoPessoalServicos}
+                          onChange={(e) => setCustoPessoalServicos(parseFloat(e.target.value) || 0)}
+                          className="h-8 text-xs font-mono"
+                        />
+                        <span className="text-[10px] text-slate-400 block">
+                          Técnicos e operacionais interferem no custo dos serviços prestados.
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Custos Operacionais Anuais (R$)
+                      </Label>
+                      <Input
+                        type="number"
+                        step="1000"
+                        value={custoOperacional}
+                        onChange={(e) => setCustoOperacional(parseFloat(e.target.value) || 0)}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Gastos com Materiais / Insumos Anuais (R$)
+                      </Label>
+                      <Input
+                        type="number"
+                        step="1000"
+                        value={custoMateriais}
+                        onChange={(e) => setCustoMateriais(parseFloat(e.target.value) || 0)}
+                        className="h-8 text-xs font-mono"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Meta Anual de Faturamento (R$)
+                      </Label>
+                      <Input
+                        type="number"
+                        step="10000"
+                        value={metaFaturamento}
+                        onChange={(e) => setMetaFaturamento(parseFloat(e.target.value) || 0)}
+                        className="h-8 text-xs font-mono font-bold text-blue-900"
+                      />
+                    </div>
+                  </div>
+
+                  {/* RESULTADO DA ESTIMATIVA */}
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                    <div className="flex items-center justify-between text-xs text-slate-600">
+                      <span>Soma dos Custos Considerados:</span>
+                      <strong className="font-mono">
+                        {formatCurrency(adminCalculo.totalCustosAnuais)}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-slate-600">
+                      <span>Meta de Faturamento:</span>
+                      <strong className="font-mono">
+                        {formatCurrency(adminCalculo.metaFaturamento)}
+                      </strong>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
+                      <div>
+                        <span className="text-xs font-bold text-slate-900 block">
+                          Taxa Sugerida Calculada:
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          (Custos Totais ÷ Meta Anual) × 100
+                        </span>
+                      </div>
+                      <span className="text-xl font-black text-amber-700 font-mono">
+                        {adminCalculo.taxaSugerida.toFixed(2)}%
                       </span>
                     </div>
-                    <span className="text-xl font-black text-amber-700 font-mono">
-                      {adminCalculo.taxaSugerida.toFixed(2)}%
-                    </span>
                   </div>
-                </div>
 
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleApplySuggestedAdmin}
-                  className="w-full text-xs font-semibold border-amber-300 text-amber-900 hover:bg-amber-100 gap-1.5"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5 text-amber-600" />
-                  Aplicar à Cadeia de {activeChainTab === 'produtos' ? 'Produtos' : 'Serviços'} (
-                  {adminCalculo.taxaSugerida.toFixed(2)}%)
-                </Button>
-              </CardContent>
-            </Card>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleApplySuggestedAdmin}
+                    className="w-full text-xs font-semibold border-amber-300 text-amber-900 hover:bg-amber-100 gap-1.5"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5 text-amber-600" />
+                    Aplicar à Cadeia de {activeChainTab === 'produtos'
+                      ? 'Produtos'
+                      : 'Serviços'} (
+                    {adminCalculo.taxaSugerida.toFixed(2)}%)
+                  </Button>
+                </CardContent>
+              </Card>
+            </div>
           </div>
-        </div>
+        )}
       </Tabs>
 
       {/* BLOCO 2: TABELAS ESPECIAIS & CLASSIFICAÇÃO DE CLIENTES */}

@@ -446,7 +446,11 @@ export async function calculateRBT12FromFinancial(): Promise<{
     })
 
     for (const inv of invoices) {
-      const valor = Number(inv.valor_total) || 0
+      // Ignorar faturas filhas desdobradas vinculadas a fatura-mãe para evitar duplicidade
+      if (inv.fatura_pai) {
+        continue
+      }
+      const valor = Number(inv.valor) || Number(inv.valor_total) || 0
       const dStr = inv.data_emissao || inv.created || ''
       const mes = dStr.slice(0, 7) // "YYYY-MM"
       if (mapaMeses[mes]) {

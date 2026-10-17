@@ -76,6 +76,7 @@ import {
   FileText,
   ExternalLink,
   Check,
+  Save,
 } from 'lucide-react'
 import {
   DashboardDrilldownModal,
@@ -2563,8 +2564,8 @@ export function DashboardAdministrativoView() {
             ),
           },
         ]}
-        footerSummary={
-          <div className="space-y-3">
+        footerNote={
+          <div className="space-y-3 w-full">
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
               <div className="p-2.5 bg-slate-50 border border-slate-200 rounded">
                 <span className="text-[10px] text-slate-500 block">Folha Mensal Base</span>
