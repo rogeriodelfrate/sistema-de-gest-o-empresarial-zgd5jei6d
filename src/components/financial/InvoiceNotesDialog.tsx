@@ -20,6 +20,7 @@ import {
   Ban,
   Mail,
   CheckCircle,
+  CheckCircle2,
   AlertTriangle,
   XCircle,
   Loader2,
