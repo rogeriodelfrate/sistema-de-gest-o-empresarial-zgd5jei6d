@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { formatCPFCNPJ, formatCEP, formatPhone } from '@/lib/formatters'
+import { CustomerClassification, CUSTOMER_CLASSIFICATION_OPTIONS } from '@/types/erp'
 import { lookupCnpj } from '@/services/cnpjService'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -87,6 +88,7 @@ export default function CustomerForm() {
     nome_razao: '',
     nome_fantasia: '',
     tipo: 'PJ' as 'PF' | 'PJ',
+    classificacao: 'Pessoa Jurídica' as CustomerClassification,
     documento: '',
     inscricao_estadual: '',
     inscricao_municipal: '',
@@ -159,6 +161,8 @@ export default function CustomerForm() {
             nome_razao: rec.nome_razao || '',
             nome_fantasia: rec.nome_fantasia || '',
             tipo: rec.tipo || 'PJ',
+            classificacao: (rec.classificacao ||
+              (rec.tipo === 'PF' ? 'Pessoa Física' : 'Pessoa Jurídica')) as CustomerClassification,
             documento: rec.documento || '',
             inscricao_estadual: rec.inscricao_estadual || '',
             inscricao_municipal: rec.inscricao_municipal || '',
@@ -515,7 +519,8 @@ export default function CustomerForm() {
       const payload: Record<string, any> = {
         nome_razao: cleanNomeRazao,
         nome_fantasia: (formData.nome_fantasia || '').trim(),
-        tipo: formData.tipo,
+        tipo: formData.classificacao === 'Pessoa Física' ? 'PF' : 'PJ',
+        classificacao: formData.classificacao,
         documento: cleanDocumento,
         inscricao_estadual: (formData.inscricao_estadual || '').trim(),
         inscricao_municipal: (formData.inscricao_municipal || '').trim(),
@@ -662,26 +667,44 @@ export default function CustomerForm() {
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
-            <div className="flex items-center gap-6">
-              <Label className="text-xs font-semibold text-slate-700">Tipo de Pessoa:</Label>
-              <RadioGroup
-                value={formData.tipo}
-                onValueChange={(val: 'PF' | 'PJ') => setFormData({ ...formData, tipo: val })}
-                className="flex items-center gap-6"
-              >
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="PJ" id="pj" />
-                  <Label htmlFor="pj" className="text-xs font-normal cursor-pointer">
-                    Pessoa Jurídica (PJ)
+            {/* SUBSTITUIÇÃO DOS BOTÕES PF/PJ PELA CAIXA DE SELEÇÃO EXATA DE CLASSIFICAÇÃO */}
+            <div className="p-3 bg-blue-50/50 border border-blue-200 rounded-lg space-y-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <Label
+                    htmlFor="classificacao-select"
+                    className="text-xs font-bold text-blue-950 flex items-center gap-2"
+                  >
+                    Classificação do Cliente &amp; Tabela de Preço *
                   </Label>
+                  <p className="text-[11px] text-blue-800">
+                    Define a tabela comercial de preços padrão para propostas geradas para este
+                    cliente.
+                  </p>
                 </div>
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="PF" id="pf" />
-                  <Label htmlFor="pf" className="text-xs font-normal cursor-pointer">
-                    Pessoa Física (PF)
-                  </Label>
+                <div className="w-full sm:w-72">
+                  <select
+                    id="classificacao-select"
+                    value={formData.classificacao}
+                    onChange={(e) => {
+                      const val = e.target.value as CustomerClassification
+                      const derivedTipo = val === 'Pessoa Física' ? 'PF' : 'PJ'
+                      setFormData({
+                        ...formData,
+                        classificacao: val,
+                        tipo: derivedTipo,
+                      })
+                    }}
+                    className="w-full h-9 rounded-md border border-blue-300 bg-white px-3 py-1 text-xs font-semibold text-slate-900 shadow-xs focus:outline-hidden focus:ring-2 focus:ring-blue-600"
+                  >
+                    {CUSTOMER_CLASSIFICATION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-              </RadioGroup>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

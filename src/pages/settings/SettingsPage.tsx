@@ -34,6 +34,7 @@ import { useToast } from '@/hooks/use-toast'
 import FiscalModule from '@/pages/fiscal/FiscalModule'
 import { PwaSettingsCard } from '@/components/pwa/PwaSettingsCard'
 import { EmailSmtpSettingsCard } from '@/components/settings/EmailSmtpSettingsCard'
+import { PricingSettingsTab } from '@/components/settings/PricingSettingsTab'
 import {
   Settings,
   Building,
@@ -802,6 +803,12 @@ export default function SettingsPage() {
           <TabsTrigger value="geral" className="text-xs flex items-center gap-1.5">
             <Building className="h-3.5 w-3.5" /> Dados da Empresa
           </TabsTrigger>
+          <TabsTrigger
+            value="precificacao"
+            className="text-xs flex items-center gap-1.5 font-semibold text-blue-900 bg-amber-50/50"
+          >
+            <Calculator className="h-3.5 w-3.5 text-amber-600" /> Precificação
+          </TabsTrigger>
           <TabsTrigger value="usuarios" className="text-xs flex items-center gap-1.5">
             <Users className="h-3.5 w-3.5" /> Usuários & Permissões
           </TabsTrigger>
@@ -818,6 +825,11 @@ export default function SettingsPage() {
             <ShieldCheck className="h-3.5 w-3.5 text-blue-600" /> LGPD &amp; Privacidade
           </TabsTrigger>
         </TabsList>
+
+        {/* TAB: PRECIFICAÇÃO (CADEIA OFICIAL, TAXA ADM E TABELAS) */}
+        <TabsContent value="precificacao" className="space-y-6">
+          <PricingSettingsTab />
+        </TabsContent>
 
         {/* TAB: APP CELULAR & PWA */}
         <TabsContent value="app-pwa" className="space-y-6">

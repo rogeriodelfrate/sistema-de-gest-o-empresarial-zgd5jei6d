@@ -7,8 +7,15 @@ import {
   UnitModel,
   SupplierModel,
   PriceTableModel,
+  PricingSettingsModel,
   getNextSequence,
 } from '@/types/erp'
+import {
+  getPricingSettings,
+  calculateOfficialPrice,
+  calculateResultingMarkup,
+  calculateTotalMarkupRate,
+} from '@/services/pricingService'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -71,9 +78,8 @@ export default function ProductForm() {
   const [formError, setFormError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
-  // Modo de formação de preço: 'manual', 'markup', 'margem'
-  const [pricingMode, setPricingMode] = useState<'markup' | 'margem' | 'manual'>('markup')
-  const [targetMargin, setTargetMargin] = useState<number>(40) // 40%
+  // Configuração global de precificação oficial (Bloco 1)
+  const [pricingSettings, setPricingSettings] = useState<PricingSettingsModel | null>(null)
 
   const [formData, setFormData] = useState({
     codigo: '',
@@ -111,8 +117,33 @@ export default function ProductForm() {
   useEffect(() => {
     const init = async () => {
       try {
-        const [groupsRes, subRes, unitsRes, suppRes, ptRes, prodsRes, fiscalRes, compRes] =
+        const [groupsRes, subRes, unitsRes, suppRes, ptRes, prodsRes, fiscalRes, compRes, prSett] =
           await Promise.all([
+            pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
+            pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({ sort: 'nome' }),
+            pb
+              .collection('units')
+              .getFullList<UnitModel>({ sort: 'ordem,nome' })
+              .catch(() => []),
+            pb.collection('suppliers').getFullList<SupplierModel>({ sort: 'nome_razao' }),
+            pb.collection('price_tables').getFullList<PriceTableModel>({ sort: 'nome' }),
+            pb.collection('products').getFullList({ fields: 'fabricante' }),
+            pb
+              .collection('fiscal_settings')
+              .getFullList({ filter: 'singleton_key = "only"' })
+              .catch(() => []),
+            pb
+              .collection('company_settings')
+              .getFullList({ filter: 'singleton_key = "only"' })
+              .catch(() => []),
+            getPricingSettings().catch(() => null),
+          ])
+        setGroups(sortByNome(groupsRes, (g) => g.nome))
+        setSubgroups(sortByNome(subRes, (sg) => sg.nome))
+        setUnits(unitsRes)
+        setSuppliers(sortByNome(suppRes, (s) => s.nome_fantasia || s.nome_razao))
+        setPriceTables(ptRes)
+        if (prSett) setPricingSettings(prSett)
             pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
             pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({ sort: 'nome' }),
             pb
@@ -238,25 +269,25 @@ export default function ProductForm() {
     init()
   }, [id, initialTipo])
 
-  // Recalcular preço via Markup: Preço = Custo * Markup
-  const handleApplyMarkup = (mk: number, cost: number) => {
-    if (cost > 0 && mk > 0) {
-      const calc = Number((cost * mk).toFixed(2))
-      setFormData((prev) => ({ ...prev, markup: mk, preco_venda: calc }))
-    } else {
-      setFormData((prev) => ({ ...prev, markup: mk }))
-    }
+  // Percentual total da cadeia oficial configurada globalmente
+  const totalPercentualOficial = pricingSettings
+    ? calculateTotalMarkupRate(pricingSettings.componentes)
+    : 54.5
+
+  // Aplica o cálculo oficial de precificação a partir do custo
+  const handleRecalculateOfficialPrice = (custo: number) => {
+    const comps = pricingSettings?.componentes || []
+    const calc = calculateOfficialPrice(custo, comps)
+    setFormData((prev) => ({
+      ...prev,
+      custo_unitario: custo,
+      preco_venda: calc.precoSugerido,
+      markup: calc.markupResultante,
+    }))
   }
 
-  // Recalcular preço via Margem: Preço = Custo / (1 - Margem)
-  const handleApplyMargin = (marginPct: number, cost: number) => {
-    setTargetMargin(marginPct)
-    if (cost > 0 && marginPct < 100) {
-      const calc = Number((cost / (1 - marginPct / 100)).toFixed(2))
-      const mk = Number((calc / cost).toFixed(2))
-      setFormData((prev) => ({ ...prev, markup: mk, preco_venda: calc }))
-    }
-  }
+  // Markup resultante como dado de saída / operação comercial
+  const markupResultante = calculateResultingMarkup(formData.preco_venda, formData.custo_unitario)
 
   // Margem de lucro computada: (Venda - Custo) / Venda
   const margemPercent =
@@ -685,43 +716,36 @@ export default function ProductForm() {
         </Card>
 
         {/* ============================================================ */}
-        {/* SEÇÃO 2: FORMAÇÃO DE PREÇO (Custo / Markup / Venda)         */}
+        {/* SEÇÃO 2: FORMAÇÃO DE PREÇO (Cálculo Oficial Global)         */}
         {/* ============================================================ */}
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
             <div className="flex items-center gap-2">
               <Calculator className="h-4 w-4 text-blue-900" />
               <CardTitle className="text-sm font-semibold text-slate-900">
-                2. Formação e Composição de Preço
+                2. Formação de Preço (Cálculo Oficial do Sistema)
               </CardTitle>
             </div>
 
-            <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded text-[11px]">
-              <button
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-500">
+                Composição global:{' '}
+                <strong className="text-blue-950 font-mono">+{totalPercentualOficial.toFixed(2)}%</strong>
+              </span>
+              <Button
                 type="button"
-                onClick={() => setPricingMode('markup')}
-                className={`px-2 py-0.5 rounded font-medium ${pricingMode === 'markup' ? 'bg-white text-blue-900 shadow-xs' : 'text-slate-500'}`}
+                variant="outline"
+                size="sm"
+                onClick={() => handleRecalculateOfficialPrice(formData.custo_unitario)}
+                className="h-7 text-[11px] text-blue-900 border-blue-200 hover:bg-blue-50"
               >
-                Por Markup
-              </button>
-              <button
-                type="button"
-                onClick={() => setPricingMode('margem')}
-                className={`px-2 py-0.5 rounded font-medium ${pricingMode === 'margem' ? 'bg-white text-blue-900 shadow-xs' : 'text-slate-500'}`}
-              >
-                Por Margem (%)
-              </button>
-              <button
-                type="button"
-                onClick={() => setPricingMode('manual')}
-                className={`px-2 py-0.5 rounded font-medium ${pricingMode === 'manual' ? 'bg-white text-blue-900 shadow-xs' : 'text-slate-500'}`}
-              >
-                Preço Livre
-              </button>
+                Recalcular Preço Oficial
+              </Button>
             </div>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 items-end">
+              {/* CUSTO DO ITEM */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">
                   {isServico
@@ -735,71 +759,36 @@ export default function ProductForm() {
                   value={formData.custo_unitario || ''}
                   onChange={(e) => {
                     const c = parseFloat(e.target.value) || 0
-                    setFormData((prev) => ({ ...prev, custo_unitario: c }))
-                    if (pricingMode === 'markup') handleApplyMarkup(formData.markup, c)
-                    if (pricingMode === 'margem') handleApplyMargin(targetMargin, c)
+                    if (!isEditing || formData.preco_venda === 0) {
+                      // Novo item: deriva preço sugerido automaticamente
+                      handleRecalculateOfficialPrice(c)
+                    } else {
+                      // Item existente sendo editado: preserva preço até usuário clicar ou alterar
+                      const mk = c > 0 ? Number((formData.preco_venda / c).toFixed(4)) : 1
+                      setFormData((prev) => ({ ...prev, custo_unitario: c, markup: mk }))
+                    }
                   }}
                   placeholder="0,00"
                   className="h-9 text-xs"
                 />
               </div>
 
-              {pricingMode === 'markup' ? (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold text-blue-900">Markup (Ex: 1,50)</Label>
-                    <span className="text-[10px] text-blue-700 font-mono">Multiplicador</span>
-                  </div>
-                  <Input
-                    type="number"
-                    step="any"
-                    min="0.01"
-                    value={formData.markup ?? ''}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value)
-                      handleApplyMarkup(isNaN(val) ? 0 : val, formData.custo_unitario)
-                    }}
-                    placeholder="1.50"
-                    className="h-9 text-xs font-mono font-bold text-blue-900 border-blue-300"
-                  />
+              {/* COMPOSIÇÃO OFICIAL APLICADA (SOMENTE LEITURA) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">Composição Oficial</Label>
+                  <span className="text-[10px] text-slate-400">Configuração Global</span>
                 </div>
-              ) : pricingMode === 'margem' ? (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold text-emerald-900">
-                      Margem Desejada (%)
-                    </Label>
-                    <span className="text-[10px] text-emerald-700 font-mono">Percentual</span>
-                  </div>
-                  <Input
-                    type="number"
-                    step="any"
-                    min="0.01"
-                    max="99.99"
-                    value={targetMargin ?? ''}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value)
-                      handleApplyMargin(isNaN(val) ? 0 : val, formData.custo_unitario)
-                    }}
-                    placeholder="40.00"
-                    className="h-9 text-xs font-mono font-bold text-emerald-900 border-emerald-300"
-                  />
+                <div className="h-9 flex items-center justify-between px-3 bg-slate-100 rounded-md border border-slate-200 text-xs font-mono text-slate-700">
+                  <span>Cadeia global:</span>
+                  <span className="font-bold text-blue-900">+{totalPercentualOficial.toFixed(2)}%</span>
                 </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-500">Markup Calculado</Label>
-                  <div className="h-9 flex items-center px-3 bg-slate-50 rounded-md border text-xs font-mono">
-                    {formData.custo_unitario > 0
-                      ? (formData.preco_venda / formData.custo_unitario).toFixed(2)
-                      : '1.00'}
-                    x
-                  </div>
-                </div>
-              )}
+              </div>
 
+              {/* PREÇO DE VENDA FINAL */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-900">
-                  Preço de Venda Final (R$) *
+                  Preço de Venda (R$) *
                 </Label>
                 <Input
                   type="number"
@@ -820,26 +809,20 @@ export default function ProductForm() {
                 />
               </div>
 
+              {/* MARKUP RESULTANTE DA OPERAÇÃO COMERCIAL (RESULTADO, NÃO ENTRADA) */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Desconto Máximo Permitido (%)
-                </Label>
-                <Input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  max="100"
-                  value={formData.desconto_maximo || ''}
-                  onChange={(e) =>
-                    setFormData({ ...formData, desconto_maximo: parseFloat(e.target.value) || 0 })
-                  }
-                  placeholder="10"
-                  className="h-9 text-xs"
-                />
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">Markup Resultante</Label>
+                  <span className="text-[10px] text-slate-400">Dado de saída</span>
+                </div>
+                <div className="h-9 flex items-center justify-between px-3 bg-blue-50/60 rounded-md border border-blue-200 text-xs font-mono font-bold text-blue-950">
+                  <span>Preço / Custo:</span>
+                  <span>{markupResultante > 0 ? `${markupResultante.toFixed(2)}x` : '—'}</span>
+                </div>
               </div>
             </div>
 
-            {/* Quadro resumo da composição */}
+            {/* Quadro resumo da composição oficial aplicada */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-slate-500">Margem Bruta Efetiva:</span>{' '}
@@ -859,8 +842,8 @@ export default function ProductForm() {
                 </span>
               </div>
               <div className="text-[11px] text-slate-500">
-                Fórmula: Custo (R$ {formData.custo_unitario.toFixed(2)}) × Markup (
-                {formData.markup || 1.5}x) = Venda (R$ {formData.preco_venda.toFixed(2)})
+                Preço Oficial = Custo (R$ {formData.custo_unitario.toFixed(2)}) + Composição Oficial (+
+                {totalPercentualOficial.toFixed(2)}%) → Markup Resultante: {markupResultante.toFixed(2)}x
               </div>
             </div>
           </CardContent>

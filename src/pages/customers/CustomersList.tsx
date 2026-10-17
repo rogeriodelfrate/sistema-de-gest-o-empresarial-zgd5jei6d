@@ -564,13 +564,10 @@ export default function CustomersList() {
                     <td className="px-4 py-3.5 text-center">
                       <Badge
                         variant="outline"
-                        className={
-                          c.tipo === 'PJ'
-                            ? 'border-teal-200 text-teal-700'
-                            : 'border-blue-200 text-blue-700'
-                        }
+                        className="border-blue-200 text-blue-800 bg-blue-50/50 font-medium text-[11px]"
                       >
-                        {c.tipo === 'PJ' ? 'Pessoa Jurídica' : 'Pessoa Física'}
+                        {(c as any).classificacao ||
+                          (c.tipo === 'PJ' ? 'Pessoa Jurídica' : 'Pessoa Física')}
                       </Badge>
                     </td>
                     <td className="px-4 py-3.5 text-center">

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-16T23:16:16.047Z",
+  "generatedAt": "2026-10-17T01:11:25.500Z",
   "collections": [
     {
       "name": "users",
@@ -354,6 +354,12 @@
         {
           "name": "longitude",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "classificacao",
+          "type": "text",
           "required": false,
           "system": false
         }
@@ -1229,6 +1235,96 @@
         },
         {
           "name": "parcelas_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tabela_preco_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tabela_preco_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ajuste_servicos_percentual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ajuste_produtos_percentual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "condicoes_override",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_aprovacao_condicoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "solicitante_aprovacao_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "solicitante_aprovacao_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_solicitacao_aprovacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "detalhes_solicitacao_condicoes",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovador_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovador_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_decisao_aprovacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parecer_aprovacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "contraproposta_json",
           "type": "json",
           "required": false,
           "system": false
@@ -3122,6 +3218,30 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "percentual_servicos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "percentual_produtos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "classificacao_cliente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ordem",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE INDEX idx_price_tables_nome ON price_tables (nome)"]
@@ -9203,6 +9323,84 @@
         }
       ],
       "indexes": []
+    },
+    {
+      "name": "pricing_settings",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "singleton_key",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "componentes",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "taxa_administrativa_oficial",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "custo_pessoal_anual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "custo_operacional_anual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "custo_materiais_anual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "meta_faturamento_anual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "taxa_adm_sugerida_calculada",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_pricing_settings_singleton ON pricing_settings (singleton_key)"
+      ]
     }
   ]
 }

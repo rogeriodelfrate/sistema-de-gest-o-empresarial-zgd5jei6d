@@ -29,10 +29,34 @@ export interface ClientAddressModel extends RecordModel {
   }
 }
 
+export type CustomerClassification =
+  | 'Pessoa Física'
+  | 'Pessoa Jurídica'
+  | 'Indústria'
+  | 'Parceria Comercial'
+  | 'Comissão Especial'
+  | 'Comissão Básica'
+  | 'Comissão Executivo'
+
+export const CUSTOMER_CLASSIFICATION_OPTIONS: Array<{
+  value: CustomerClassification
+  label: string
+  description?: string
+}> = [
+  { value: 'Pessoa Física', label: 'Pessoa Física' },
+  { value: 'Pessoa Jurídica', label: 'Pessoa Jurídica' },
+  { value: 'Indústria', label: 'Indústria' },
+  { value: 'Parceria Comercial', label: 'Parceria Comercial' },
+  { value: 'Comissão Especial', label: 'Comissão Especial' },
+  { value: 'Comissão Básica', label: 'Comissão Básica' },
+  { value: 'Comissão Executivo', label: 'Comissão Executivo' },
+]
+
 export interface CustomerModel extends RecordModel {
   nome_razao: string
   nome_fantasia?: string
   tipo: 'PF' | 'PJ'
+  classificacao?: CustomerClassification
   documento: string
   inscricao_estadual?: string
   inscricao_municipal?: string
@@ -162,9 +186,33 @@ export interface PriceTableModel extends RecordModel {
   descricao?: string
   tipo_ajuste?: 'Acrescimo' | 'Desconto' | 'Fixo'
   percentual_ajuste?: number
+  percentual_servicos?: number
+  percentual_produtos?: number
+  classificacao_cliente?: string
+  ordem?: number
   padrao?: boolean
   itens_custom?: Record<string, number>
   status?: 'Ativa' | 'Inativa'
+}
+
+export interface PricingComponent {
+  id: string
+  nome: string
+  percentual: number
+  habilitado: boolean
+  ordem: number
+  tipo?: 'imposto' | 'taxa_adm' | 'comissao' | 'margem' | 'outro'
+}
+
+export interface PricingSettingsModel extends RecordModel {
+  singleton_key: string
+  componentes: PricingComponent[]
+  taxa_administrativa_oficial?: number
+  custo_pessoal_anual?: number
+  custo_operacional_anual?: number
+  custo_materiais_anual?: number
+  meta_faturamento_anual?: number
+  taxa_adm_sugerida_calculada?: number
 }
 
 export interface CostCenterModel extends RecordModel {
@@ -1405,6 +1453,36 @@ export interface ProposalModel extends RecordModel {
   desconto_materiais_tipo?: 'percentual' | 'valor'
   frete?: number
   parcelas_json?: Array<{ numero: number; vencimento: string; valor: number }>
+  // Blocos 2 e 3: Tabela aplicada, override e pendência de aprovação
+  tabela_preco_id?: string
+  tabela_preco_nome?: string
+  ajuste_servicos_percentual?: number
+  ajuste_produtos_percentual?: number
+  condicoes_override?: boolean
+  status_aprovacao_condicoes?: 'nenhuma' | 'pendente' | 'aprovada' | 'reprovada' | 'negociacao'
+  solicitante_aprovacao_id?: string
+  solicitante_aprovacao_nome?: string
+  data_solicitacao_aprovacao?: string
+  detalhes_solicitacao_condicoes?: {
+    tabela_anterior_nome?: string
+    tabela_solicitada_nome?: string
+    tabela_solicitada_id?: string
+    ajuste_servicos_solicitado?: number
+    ajuste_produtos_solicitado?: number
+    motivo_solicitacao?: string
+  }
+  aprovador_id?: string
+  aprovador_nome?: string
+  data_decisao_aprovacao?: string
+  parecer_aprovacao?: string
+  contraproposta_json?: {
+    tabela_contraproposta_id?: string
+    tabela_contraproposta_nome?: string
+    ajuste_servicos_contraproposta?: number
+    ajuste_produtos_contraproposta?: number
+    observacao_gestor?: string
+    data_contraproposta?: string
+  }
   expand?: {
     cliente?: CustomerModel
     endereco_execucao?: ClientAddressModel
