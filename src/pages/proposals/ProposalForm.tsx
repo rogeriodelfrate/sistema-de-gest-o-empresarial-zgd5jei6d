@@ -94,7 +94,8 @@ import { ProductCombobox } from '@/components/products/ProductCombobox'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 import { ClientAddressSelector } from '@/components/customers/ClientAddressSelector'
 import { sortByNome } from '@/lib/sortUtils'
-import { CompanyTipoOperacao } from '@/types/erp'
+import { CompanyTipoOperacao, PriceTableModel, StatusAprovacaoCondicoes } from '@/types/erp'
+import { responderContraproposta } from '@/services/pricingService'
 
 interface FormItem {
   id?: string
@@ -226,7 +227,7 @@ export default function ProposalForm() {
     ajuste_servicos_percentual: 0,
     ajuste_produtos_percentual: 0,
     condicoes_override: false,
-    status_aprovacao_condicoes: 'nenhuma' as string,
+    status_aprovacao_condicoes: 'nenhuma' as StatusAprovacaoCondicoes,
     solicitante_aprovacao_id: '',
     solicitante_aprovacao_nome: '',
     data_solicitacao_aprovacao: '',
@@ -322,7 +323,7 @@ export default function ProposalForm() {
           }),
           pb.collection('users').getFullList(),
           pb.collection('user_roles').getFullList(),
-          listPriceTables(true),
+          listPriceTables(),
         ])
 
         setCustomers(sortByNome(custRes, (c) => c.nome_razao))
@@ -481,6 +482,21 @@ export default function ProposalForm() {
               parcelas_json: Array.isArray((q as any).parcelas_json)
                 ? (q as any).parcelas_json
                 : [],
+              tabela_preco_id: '',
+              tabela_preco_nome: '',
+              ajuste_servicos_percentual: 0,
+              ajuste_produtos_percentual: 0,
+              condicoes_override: false,
+              status_aprovacao_condicoes: 'nenhuma' as StatusAprovacaoCondicoes,
+              solicitante_aprovacao_id: '',
+              solicitante_aprovacao_nome: '',
+              data_solicitacao_aprovacao: '',
+              detalhes_solicitacao_condicoes: null as any,
+              aprovador_id: '',
+              aprovador_nome: '',
+              data_decisao_aprovacao: '',
+              parecer_aprovacao: '',
+              contraproposta_json: null as any,
             }
             setFormData(fallbackForm)
             const loadedEnvs = await loadQuoteItems(q.id)
@@ -869,10 +885,10 @@ export default function ProposalForm() {
     if (c) {
       const resolved = resolveTableForCustomerClassification(c.classificacao, priceTablesList)
       if (resolved) {
-        resolvedTableId = resolved.id
+        resolvedTableId = resolved.table?.id || ''
         resolvedTableNome = resolved.nome
-        ajusteServ = Number(resolved.percentual_servicos) || 0
-        ajusteProd = Number(resolved.percentual_produtos) || 0
+        ajusteServ = Number(resolved.percentualServicos) || 0
+        ajusteProd = Number(resolved.percentualProdutos) || 0
       }
     }
 
@@ -1287,7 +1303,8 @@ export default function ProposalForm() {
         // Verificar se houve divergência da tabela resolvida para solicitar aprovação
         const isGestorOuAdmin = isAdmin || isGestor
         let finalOverride = formData.condicoes_override
-        let finalStatusAprovacao = formData.status_aprovacao_condicoes || 'nenhuma'
+        let finalStatusAprovacao: StatusAprovacaoCondicoes =
+          formData.status_aprovacao_condicoes || 'nenhuma'
         let solicitanteId = formData.solicitante_aprovacao_id
         let solicitanteNome = formData.solicitante_aprovacao_nome
         let dataSolicitacao = formData.data_solicitacao_aprovacao
@@ -1301,13 +1318,14 @@ export default function ProposalForm() {
 
         const servDivergiu =
           resolvedForCust &&
-          Number(formData.ajuste_servicos_percentual) !==
-            Number(resolvedForCust.percentual_servicos)
+          Number(formData.ajuste_servicos_percentual) !== Number(resolvedForCust.percentualServicos)
         const prodDivergiu =
           resolvedForCust &&
-          Number(formData.ajuste_produtos_percentual) !==
-            Number(resolvedForCust.percentual_produtos)
-        const tabelaDivergiu = resolvedForCust && formData.tabela_preco_id !== resolvedForCust.id
+          Number(formData.ajuste_produtos_percentual) !== Number(resolvedForCust.percentualProdutos)
+        const tabelaDivergiu =
+          resolvedForCust &&
+          resolvedForCust.table &&
+          formData.tabela_preco_id !== resolvedForCust.table.id
 
         if (servDivergiu || prodDivergiu || tabelaDivergiu || formData.condicoes_override) {
           finalOverride = true
@@ -1324,10 +1342,10 @@ export default function ProposalForm() {
               solicitanteNome = user?.name || user?.email || 'Consultor Comercial'
               dataSolicitacao = dataSolicitacao || new Date().toISOString()
               detalhesSolicitacao = {
-                tabela_anterior_id: resolvedForCust?.id,
+                tabela_anterior_id: resolvedForCust?.table?.id,
                 tabela_anterior_nome: resolvedForCust?.nome,
-                ajuste_servicos_anterior: resolvedForCust?.percentual_servicos ?? 0,
-                ajuste_produtos_anterior: resolvedForCust?.percentual_produtos ?? 0,
+                ajuste_servicos_anterior: resolvedForCust?.percentualServicos ?? 0,
+                ajuste_produtos_anterior: resolvedForCust?.percentualProdutos ?? 0,
                 motivo_solicitacao:
                   detalhesSolicitacao?.motivo_solicitacao ||
                   'Condições comerciais personalizadas solicitadas pelo consultor para tratativa comercial.',
@@ -3238,6 +3256,8 @@ export default function ProposalForm() {
           proposal={{
             ...loadedProposal,
             ...formData,
+            status_aprovacao_condicoes:
+              formData.status_aprovacao_condicoes as StatusAprovacaoCondicoes,
             valor: summary.totalGeral,
           }}
           onSuccess={async () => {
@@ -3263,6 +3283,8 @@ export default function ProposalForm() {
           proposal={{
             ...loadedProposal,
             ...formData,
+            status_aprovacao_condicoes:
+              formData.status_aprovacao_condicoes as StatusAprovacaoCondicoes,
             valor: summary.totalGeral,
           }}
           client={selectedCustomer}

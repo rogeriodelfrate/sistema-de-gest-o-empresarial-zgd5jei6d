@@ -1380,6 +1380,16 @@ export type ProposalStatus =
   | 'Contrato Gerado'
   | 'Descartada'
 
+export type StatusAprovacaoCondicoes =
+  | 'nenhuma'
+  | 'pendente'
+  | 'aprovada'
+  | 'reprovada'
+  | 'aprovado'
+  | 'reprovado'
+  | 'negociacao'
+  | 'contraproposta'
+
 export interface ProposalVersionSnapshot {
   versao: string
   data_alteracao: string
@@ -1459,7 +1469,7 @@ export interface ProposalModel extends RecordModel {
   ajuste_servicos_percentual?: number
   ajuste_produtos_percentual?: number
   condicoes_override?: boolean
-  status_aprovacao_condicoes?: 'nenhuma' | 'pendente' | 'aprovada' | 'reprovada' | 'negociacao'
+  status_aprovacao_condicoes?: StatusAprovacaoCondicoes
   solicitante_aprovacao_id?: string
   solicitante_aprovacao_nome?: string
   data_solicitacao_aprovacao?: string
@@ -1476,6 +1486,17 @@ export interface ProposalModel extends RecordModel {
   data_decisao_aprovacao?: string
   parecer_aprovacao?: string
   contraproposta_json?: {
+    gestor_id?: string
+    gestor_nome?: string
+    data?: string
+    tabela_id?: string
+    tabela_nome?: string
+    ajuste_servicos_percentual?: number
+    ajuste_produtos_percentual?: number
+    observacao?: string
+    status?: string
+    data_resposta?: string
+    nova_justificativa?: string
     tabela_contraproposta_id?: string
     tabela_contraproposta_nome?: string
     ajuste_servicos_contraproposta?: number

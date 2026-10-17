@@ -13,23 +13,43 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { AlertCircle, Sliders, CheckCircle2, ArrowRight } from 'lucide-react'
-import { PriceTableModel } from '@/types/erp'
+import { PriceTableModel, StatusAprovacaoCondicoes } from '@/types/erp'
 
-interface ProposalConditionsOverrideDialogProps {
+export interface ProposalConditionsOverrideDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   tables: PriceTableModel[]
-  currentTable: PriceTableModel | null
-  currentServicosAdj: number
-  currentProdutosAdj: number
-  isConsultorUser: boolean
+  currentTable?: PriceTableModel | null
+  currentTableId?: string
+  currentServicosPercent?: number
+  currentProdutosPercent?: number
+  currentServicosAdj?: number
+  currentProdutosAdj?: number
+  isConsultorUser?: boolean
+  isGestor?: boolean
+  statusAprovacao?: StatusAprovacaoCondicoes
+  detalhesSolicitacao?: any
+  contrapropostaJson?: any
+  onResponderContraproposta?: (
+    acao: 'aceitar' | 'recusar',
+    novaJustificativa?: string,
+  ) => Promise<void> | void
   onApplyOverride: (data: {
-    tabelaId: string
-    tabelaNome: string
-    ajusteServicos: number
-    ajusteProdutos: number
-    motivo: string
-    solicitarAprovacao: boolean
+    tabela_preco_id?: string
+    tabela_preco_nome?: string
+    ajuste_servicos_percentual: number
+    ajuste_produtos_percentual: number
+    status_aprovacao_condicoes?: StatusAprovacaoCondicoes
+    solicitante_aprovacao_id?: string
+    solicitante_aprovacao_nome?: string
+    data_solicitacao_aprovacao?: string
+    detalhes_solicitacao_condicoes?: any
+    tabelaId?: string
+    tabelaNome?: string
+    ajusteServicos?: number
+    ajusteProdutos?: number
+    motivo?: string
+    solicitarAprovacao?: boolean
   }) => void
 }
 
@@ -38,9 +58,17 @@ export function ProposalConditionsOverrideDialog({
   onOpenChange,
   tables,
   currentTable,
+  currentTableId,
+  currentServicosPercent,
+  currentProdutosPercent,
   currentServicosAdj,
   currentProdutosAdj,
   isConsultorUser,
+  isGestor,
+  statusAprovacao,
+  detalhesSolicitacao,
+  contrapropostaJson,
+  onResponderContraproposta,
   onApplyOverride,
 }: ProposalConditionsOverrideDialogProps) {
   const [selectedTableId, setSelectedTableId] = useState<string>('')
@@ -48,14 +76,19 @@ export function ProposalConditionsOverrideDialog({
   const [produtosAdj, setProdutosAdj] = useState<number>(0)
   const [motivo, setMotivo] = useState<string>('')
 
+  const effectiveServicos = currentServicosPercent ?? currentServicosAdj ?? 0
+  const effectiveProdutos = currentProdutosPercent ?? currentProdutosAdj ?? 0
+  const effectiveTableId = currentTableId || currentTable?.id || ''
+  const isConsultor = isConsultorUser ?? !isGestor
+
   useEffect(() => {
     if (open) {
-      setSelectedTableId(currentTable?.id || '')
-      setServicosAdj(currentServicosAdj || 0)
-      setProdutosAdj(currentProdutosAdj || 0)
+      setSelectedTableId(effectiveTableId)
+      setServicosAdj(effectiveServicos)
+      setProdutosAdj(effectiveProdutos)
       setMotivo('')
     }
-  }, [open, currentTable, currentServicosAdj, currentProdutosAdj])
+  }, [open, effectiveTableId, effectiveServicos, effectiveProdutos])
 
   const handleSelectTable = (tblId: string) => {
     setSelectedTableId(tblId)
@@ -68,13 +101,32 @@ export function ProposalConditionsOverrideDialog({
 
   const handleConfirm = () => {
     const tbl = tables.find((t) => t.id === selectedTableId) || currentTable
+    const tId = tbl?.id || ''
+    const tNome = tbl?.nome || 'Personalizada'
+    const sAdj = Number(servicosAdj) || 0
+    const pAdj = Number(produtosAdj) || 0
+    const m = motivo.trim()
+
     onApplyOverride({
-      tabelaId: tbl?.id || '',
-      tabelaNome: tbl?.nome || 'Personalizada',
-      ajusteServicos: Number(servicosAdj) || 0,
-      ajusteProdutos: Number(produtosAdj) || 0,
-      motivo: motivo.trim(),
-      solicitarAprovacao: isConsultorUser,
+      tabela_preco_id: tId,
+      tabela_preco_nome: tNome,
+      ajuste_servicos_percentual: sAdj,
+      ajuste_produtos_percentual: pAdj,
+      status_aprovacao_condicoes: isGestor ? 'aprovado' : 'pendente',
+      data_solicitacao_aprovacao: new Date().toISOString(),
+      detalhes_solicitacao_condicoes: {
+        tabela_solicitada_id: tId,
+        tabela_solicitada_nome: tNome,
+        ajuste_servicos_solicitado: sAdj,
+        ajuste_produtos_solicitado: pAdj,
+        motivo_solicitacao: m,
+      },
+      tabelaId: tId,
+      tabelaNome: tNome,
+      ajusteServicos: sAdj,
+      ajusteProdutos: pAdj,
+      motivo: m,
+      solicitarAprovacao: isConsultor,
     })
     onOpenChange(false)
   }
@@ -95,7 +147,7 @@ export function ProposalConditionsOverrideDialog({
 
         <div className="space-y-4 pt-2">
           {/* AVISO DE POLÍTICA DE COMISSÃO & APROVAÇÃO */}
-          {isConsultorUser && (
+          {isConsultor && (
             <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-start gap-2.5">
               <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
@@ -167,14 +219,14 @@ export function ProposalConditionsOverrideDialog({
           {/* MOTIVO / JUSTIFICATIVA DA TRATATIVA */}
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold text-slate-700">
-              Justificativa Comercial / Política de Comissão {isConsultorUser && '*'}
+              Justificativa Comercial / Política de Comissão {isConsultor && '*'}
             </Label>
             <Textarea
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
               placeholder="Descreva o contexto comercial da negociação (ex: cliente estratégico com volume anual garantido)..."
               className="text-xs min-h-[70px]"
-              required={isConsultorUser}
+              required={isConsultor}
             />
           </div>
         </div>
@@ -193,10 +245,10 @@ export function ProposalConditionsOverrideDialog({
             type="button"
             size="sm"
             onClick={handleConfirm}
-            disabled={isConsultorUser && !motivo.trim()}
+            disabled={Boolean(isConsultor && !motivo.trim())}
             className="text-xs bg-blue-900 hover:bg-blue-800 text-white font-semibold"
           >
-            {isConsultorUser ? 'Solicitar Aprovação de Condições' : 'Aplicar Condições'}
+            {isConsultor ? 'Solicitar Aprovação de Condições' : 'Aplicar Condições'}
           </Button>
         </DialogFooter>
       </DialogContent>

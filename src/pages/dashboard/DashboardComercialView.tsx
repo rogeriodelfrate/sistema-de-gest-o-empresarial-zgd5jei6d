@@ -148,7 +148,7 @@ export function DashboardComercialView() {
             .collection('project_cost_entries')
             .getFullList<ProjectCostEntryModel>()
             .catch(() => [] as ProjectCostEntryModel[]),
-          listPriceTables(true),
+          listPriceTables(),
         ])
 
       setProposals(propsRes)
