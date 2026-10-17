@@ -17,8 +17,10 @@ import pb from '@/lib/pocketbase/client'
 import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone, formatCEP } from '@/lib/formatters'
 import { calculateProposalTotals } from '@/lib/proposalDiscounts'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
+import { formatHorasMinutos } from '@/lib/proposalExecutionEstimator'
 import { Button } from '@/components/ui/button'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
+import { Clock } from 'lucide-react'
 import {
   Printer,
   ArrowLeft,
@@ -275,6 +277,10 @@ export default function RDDocumentLayout({
   // Prazo de Execução (Item 2): campo editável pela proposta + texto fixo "Início: A combinar"
   const prazoExecucaoResolvido =
     prazoExecucao || proposal?.prazo_execucao || quote?.prazo_execucao || ''
+  const tempoEstimadoHoras = Number(proposal?.tempo_estimado_horas) || 0
+  const tempoEstimadoEditado = Boolean(proposal?.tempo_estimado_editado)
+  const estruturaEquipeResolvida =
+    proposal?.estrutura_equipe_manual || proposal?.estrutura_equipe_sugerida || ''
 
   // Meios de Pagamento Selecionados
   const meiosResolvidos = selectedMeiosPagamento ||
@@ -1053,13 +1059,14 @@ export default function RDDocumentLayout({
         </div>
 
         {/* ======================================================== */}
-        {/* 6.1. PRAZO DE EXECUÇÃO (POSICIONADO IMEDIATAMENTE ACIMA   */}
-        {/* DAS CONDIÇÕES COMERCIAIS - ITEM 2)                        */}
+        {/* 6.1. PRAZO & TEMPO DE EXECUÇÃO (POSICIONADO ACIMA DAS     */}
+        {/* CONDIÇÕES COMERCIAIS)                                     */}
         {/* Padrão visual executivo RD (azul corporativo + âmbar)     */}
         {/* com: a) Prazo de Execução (editável)                      */}
-        {/*      b) Início: A combinar (texto fixo)                   */}
+        {/*      b) Tempo estimado somado (Xh Ymin) + equipe sugerida */}
+        {/*      c) Início: A combinar (texto fixo)                   */}
         {/* ======================================================== */}
-        {prazoExecucaoResolvido && (
+        {(prazoExecucaoResolvido || tempoEstimadoHoras > 0 || estruturaEquipeResolvida) && (
           <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid">
             <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-2.5 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1074,25 +1081,29 @@ export default function RDDocumentLayout({
               </span>
             </div>
 
-            <div className="p-4 border-l-4 border-amber-500 bg-gradient-to-r from-amber-50/20 via-white to-white">
+            <div className="p-4 border-l-4 border-amber-500 bg-gradient-to-r from-amber-50/20 via-white to-white space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
                 {/* Elemento A: Prazo de Execução preenchido */}
-                <div className="flex items-start sm:items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-md bg-blue-100/80 border border-blue-200 flex items-center justify-center text-blue-950 shrink-0">
-                    <CheckCircle2 className="h-4 w-4 text-blue-900" />
+                {prazoExecucaoResolvido && (
+                  <div className="flex items-start sm:items-center gap-2.5">
+                    <div className="h-8 w-8 rounded-md bg-blue-100/80 border border-blue-200 flex items-center justify-center text-blue-950 shrink-0">
+                      <CheckCircle2 className="h-4 w-4 text-blue-900" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-blue-950 block">
+                        Prazo de Execução:
+                      </span>
+                      <span className="text-xs sm:text-sm font-bold text-slate-900 tracking-tight">
+                        {prazoExecucaoResolvido}
+                      </span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-blue-950 block">
-                      Prazo de Execução:
-                    </span>
-                    <span className="text-xs sm:text-sm font-bold text-slate-900 tracking-tight">
-                      {prazoExecucaoResolvido}
-                    </span>
-                  </div>
-                </div>
+                )}
 
                 {/* Elemento B: Início: A combinar (texto fixo institucional) */}
-                <div className="flex items-start sm:items-center gap-2.5 sm:border-l sm:border-slate-200 sm:pl-4">
+                <div
+                  className={`flex items-start sm:items-center gap-2.5 ${prazoExecucaoResolvido ? 'sm:border-l sm:border-slate-200 sm:pl-4' : ''}`}
+                >
                   <div className="h-8 w-8 rounded-md bg-amber-100/80 border border-amber-300 flex items-center justify-center text-amber-900 shrink-0">
                     <Calendar className="h-4 w-4 text-amber-700" />
                   </div>
@@ -1107,6 +1118,41 @@ export default function RDDocumentLayout({
                   </div>
                 </div>
               </div>
+
+              {/* Bloco de Tempo Estimado de Execução e Equipe */}
+              {(tempoEstimadoHoras > 0 || estruturaEquipeResolvida) && (
+                <div className="pt-2.5 mt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <div className="h-7 w-7 rounded bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-800">
+                      <Clock className="h-3.5 w-3.5" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold text-slate-500 uppercase block">
+                        Tempo Estimado de Execução:
+                      </span>
+                      <span className="font-extrabold text-slate-900 font-mono text-xs sm:text-sm">
+                        {formatHorasMinutos(tempoEstimadoHoras)} ({tempoEstimadoHoras}h)
+                      </span>
+                      {tempoEstimadoEditado && (
+                        <span className="ml-2 text-[9px] bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded font-semibold">
+                          editado manualmente
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {estruturaEquipeResolvida && (
+                    <div className="text-right sm:text-left">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase block">
+                        Estrutura de Equipe Sugerida:
+                      </span>
+                      <span className="font-bold text-teal-950 text-xs">
+                        {estruturaEquipeResolvida}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

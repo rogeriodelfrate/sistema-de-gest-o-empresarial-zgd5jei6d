@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-17T11:27:51.640Z",
+  "generatedAt": "2026-10-17T11:55:33.624Z",
   "collections": [
     {
       "name": "users",
@@ -885,6 +885,24 @@
           "required": false,
           "system": false,
           "collectionRef": "client_addresses"
+        },
+        {
+          "name": "tempo_estimado_horas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tempo_estimado_editado",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estrutura_equipe_sugerida",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -1360,6 +1378,36 @@
         {
           "name": "contraproposta_json",
           "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tempo_estimado_horas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tempo_estimado_editado",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tempo_estimado_manual_horas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estrutura_equipe_sugerida",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estrutura_equipe_manual",
+          "type": "text",
           "required": false,
           "system": false
         }
@@ -2233,6 +2281,18 @@
         },
         {
           "name": "carteira_servico",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lancamento_financeiro_auto",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "financeiro_status_detalhe",
           "type": "text",
           "required": false,
           "system": false
@@ -4379,6 +4439,18 @@
         {
           "name": "data_conferencia",
           "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "financeiro_auto_gerado",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dispensa_estoque_servico",
+          "type": "bool",
           "required": false,
           "system": false
         }

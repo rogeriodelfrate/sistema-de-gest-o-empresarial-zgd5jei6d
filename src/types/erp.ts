@@ -1441,6 +1441,11 @@ export interface QuoteModel extends RecordModel {
   forma_pagamento_detalhe?: string
   contato_aos_cuidados?: string
   prazo_execucao?: string
+  tempo_estimado_horas?: number
+  tempo_estimado_editado?: boolean
+  tempo_estimado_manual_horas?: number
+  estrutura_equipe_sugerida?: string
+  estrutura_equipe_manual?: string
   ocultar_valores_servicos?: boolean
   expand?: {
     cliente?: CustomerModel
@@ -1810,6 +1815,8 @@ export interface InvoiceModel extends RecordModel {
   historico_status?: StatusChangeLog[]
   fatura_pai?: string
   nota_divisao?: 'unica' | 'desdobrada_produto' | 'desdobrada_servico' | 'mae'
+  lancamento_financeiro_auto?: boolean
+  financeiro_status_detalhe?: string
   valor_produtos?: number
   valor_servicos?: number
   status_produto?: SplitBlockStatus

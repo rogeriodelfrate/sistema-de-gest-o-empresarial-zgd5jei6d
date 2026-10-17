@@ -89,6 +89,8 @@ import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
 import { ProposalConditionsOverrideDialog } from '@/components/proposals/ProposalConditionsOverrideDialog'
 import { listPriceTables, resolveTableForCustomerClassification } from '@/services/pricingService'
+import { calculateExecutionEstimate, formatHorasMinutos } from '@/lib/proposalExecutionEstimator'
+import { Clock } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
@@ -214,6 +216,11 @@ export default function ProposalForm() {
     condicoes_garantia_texto: '',
     observacoes_padrao_texto: '',
     prazo_execucao: '',
+    tempo_estimado_horas: 0,
+    tempo_estimado_editado: false,
+    tempo_estimado_manual_horas: 0,
+    estrutura_equipe_sugerida: '',
+    estrutura_equipe_manual: '',
     ocultar_valores_servicos: false,
     desconto_servicos_valor: 0,
     desconto_servicos_tipo: 'percentual' as 'percentual' | 'valor',
@@ -403,6 +410,11 @@ export default function ProposalForm() {
               condicoes_garantia_texto: rec.condicoes_garantia_texto || '',
               observacoes_padrao_texto: rec.observacoes_padrao_texto || '',
               prazo_execucao: rec.prazo_execucao || '',
+              tempo_estimado_horas: Number(rec.tempo_estimado_horas) || 0,
+              tempo_estimado_editado: Boolean(rec.tempo_estimado_editado),
+              tempo_estimado_manual_horas: Number(rec.tempo_estimado_manual_horas) || 0,
+              estrutura_equipe_sugerida: rec.estrutura_equipe_sugerida || '',
+              estrutura_equipe_manual: rec.estrutura_equipe_manual || '',
               ocultar_valores_servicos: rec.ocultar_valores_servicos ?? false,
               desconto_servicos_valor: Number(rec.desconto_servicos_valor) || 0,
               desconto_servicos_tipo: (rec.desconto_servicos_tipo || 'percentual') as
@@ -459,6 +471,11 @@ export default function ProposalForm() {
               status: 'Rascunho' as ProposalStatus,
               observacoes_padrao_texto: q.observacoes || '',
               prazo_execucao: (q as any).prazo_execucao || '',
+              tempo_estimado_horas: Number((q as any).tempo_estimado_horas) || 0,
+              tempo_estimado_editado: Boolean((q as any).tempo_estimado_editado),
+              tempo_estimado_manual_horas: Number((q as any).tempo_estimado_manual_horas) || 0,
+              estrutura_equipe_sugerida: (q as any).estrutura_equipe_sugerida || '',
+              estrutura_equipe_manual: '',
               orcamento_origem: q.id,
               meios_pagamento:
                 Array.isArray(q.meios_pagamento) && q.meios_pagamento.length > 0
@@ -767,6 +784,21 @@ export default function ProposalForm() {
       }),
     )
   }
+
+  // Estimativa de tempo de execução somada de serviços e estrutura de equipe sugerida
+  const executionEstimate = useMemo(() => {
+    const serviceItems: any[] = []
+    environments.forEach((env) => {
+      env.systems.forEach((sys) => {
+        sys.items.forEach((it) => {
+          if (it.tipo === 'servico') {
+            serviceItems.push(it)
+          }
+        })
+      })
+    })
+    return calculateExecutionEstimate(serviceItems, products)
+  }, [environments, products])
 
   // Live Summary recalculado com suporte a descontos separados por Serviços e Materiais
   const summary = useMemo(() => {
@@ -1216,6 +1248,11 @@ export default function ProposalForm() {
           forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
           contato_aos_cuidados: formData.contato_aos_cuidados,
           prazo_execucao: formData.prazo_execucao,
+          tempo_estimado_horas: formData.tempo_estimado_editado
+            ? Number(formData.tempo_estimado_manual_horas) || 0
+            : executionEstimate.totalHoras,
+          tempo_estimado_editado: formData.tempo_estimado_editado || false,
+          estrutura_equipe_sugerida: executionEstimate.estruturaDescritiva,
           desconto_servicos_valor: formData.desconto_servicos_valor || 0,
           desconto_servicos_tipo: formData.desconto_servicos_tipo || 'percentual',
           desconto_materiais_valor: formData.desconto_materiais_valor || 0,
@@ -1374,6 +1411,13 @@ export default function ProposalForm() {
           condicoes_garantia_texto: formData.condicoes_garantia_texto,
           observacoes_padrao_texto: formData.observacoes_padrao_texto,
           prazo_execucao: formData.prazo_execucao,
+          tempo_estimado_horas: formData.tempo_estimado_editado
+            ? Number(formData.tempo_estimado_manual_horas) || 0
+            : executionEstimate.totalHoras,
+          tempo_estimado_editado: formData.tempo_estimado_editado || false,
+          tempo_estimado_manual_horas: Number(formData.tempo_estimado_manual_horas) || 0,
+          estrutura_equipe_sugerida: executionEstimate.estruturaDescritiva,
+          estrutura_equipe_manual: formData.estrutura_equipe_manual || '',
           ocultar_valores_servicos: formData.ocultar_valores_servicos,
           desconto_servicos_valor: formData.desconto_servicos_valor || 0,
           desconto_servicos_tipo: formData.desconto_servicos_tipo || 'percentual',
@@ -2373,23 +2417,196 @@ export default function ProposalForm() {
             ))}
           </div>
 
-          {/* BLOCO 3.5: PRAZO DE EXECUÇÃO (POSICIONADO IMEDIATAMENTE ACIMA DAS CONDIÇÕES COMERCIAIS) */}
+          {/* BLOCO 4: TEMPO ESTIMADO DE EXECUÇÃO & CRONOGRAMA */}
           <Card className="border-slate-200 shadow-sm">
             <CardHeader className="pb-3 border-b border-slate-100">
-              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                <Calendar className="h-4 w-4 text-slate-700" />
-                4. Prazo de Execução & Cronograma
-              </CardTitle>
-              <CardDescription className="text-xs text-slate-500">
-                Aparece no documento oficial posicionado imediatamente acima das Condições
-                Comerciais, acompanhado do texto fixo &quot;Início: A combinar&quot;.
-              </CardDescription>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                    <Clock className="h-4 w-4 text-teal-600" />
+                    4. Tempo de Execução & Equipe
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500">
+                    Soma automática das unidades de serviço com estimativa editável e estrutura de
+                    equipe sugerida.
+                  </CardDescription>
+                </div>
+                {formData.tempo_estimado_editado ? (
+                  <Badge
+                    variant="outline"
+                    className="border-amber-400 bg-amber-50 text-amber-900 text-xs w-fit"
+                  >
+                    Editado manualmente
+                  </Badge>
+                ) : (
+                  <Badge
+                    variant="outline"
+                    className="border-teal-300 bg-teal-50 text-teal-900 text-xs w-fit"
+                  >
+                    Soma automática das unidades
+                  </Badge>
+                )}
+              </div>
             </CardHeader>
-            <CardContent className="pt-4 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+            <CardContent className="pt-4 space-y-4">
+              {/* Resumo da estimativa somada dos serviços */}
+              <div className="p-3.5 bg-slate-50/80 rounded-lg border border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-500 block uppercase">
+                    Tempo Calculado do Catálogo
+                  </span>
+                  <div className="text-base font-black text-slate-900 flex items-center gap-2">
+                    <span>{executionEstimate.formatado}</span>
+                    <span className="text-xs font-normal text-slate-500 font-mono">
+                      ({executionEstimate.totalHoras}h decimais)
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    {executionEstimate.itensComTempoContabilizados > 0
+                      ? `${executionEstimate.itensComTempoContabilizados} serviço(s) com tempo unitário`
+                      : 'Serviços sem tempo cadastrado = 0h'}
+                  </p>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-500 block uppercase">
+                    Estrutura de Equipe Sugerida
+                  </span>
+                  <div className="text-sm font-bold text-teal-950">
+                    {executionEstimate.estruturaDescritiva}
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    Ponderada pela quantidade de serviços inseridos
+                  </p>
+                </div>
+
+                <div className="space-y-1 md:border-l md:border-slate-200 md:pl-3">
+                  <span className="text-[11px] font-semibold text-slate-500 block uppercase">
+                    Tempo Final Confirmado
+                  </span>
+                  <div className="text-base font-black text-teal-700 flex items-center gap-1.5">
+                    <span>
+                      {formData.tempo_estimado_editado
+                        ? formatHorasMinutos(Number(formData.tempo_estimado_manual_horas) || 0)
+                        : executionEstimate.formatado}
+                    </span>
+                    {formData.tempo_estimado_editado && (
+                      <span className="text-[10px] bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded">
+                        Manual
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    Este valor acompanhará a proposta oficial
+                  </p>
+                </div>
+              </div>
+
+              {/* Controles de confirmação e edição da estimativa */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start pt-1">
+                <div className="space-y-2 p-3 bg-white border border-slate-200 rounded-md">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-slate-800">
+                      Ajustar Tempo Estimado (Horas)
+                    </Label>
+                    <div className="flex items-center gap-1.5">
+                      <Checkbox
+                        id="check-tempo-manual"
+                        checked={formData.tempo_estimado_editado}
+                        onCheckedChange={(checked) => {
+                          const isManual = Boolean(checked)
+                          setFormData((prev) => ({
+                            ...prev,
+                            tempo_estimado_editado: isManual,
+                            tempo_estimado_manual_horas: isManual
+                              ? prev.tempo_estimado_manual_horas || executionEstimate.totalHoras
+                              : 0,
+                          }))
+                        }}
+                      />
+                      <label
+                        htmlFor="check-tempo-manual"
+                        className="text-xs text-slate-700 font-medium cursor-pointer"
+                      >
+                        Editar manualmente
+                      </label>
+                    </div>
+                  </div>
+
+                  {formData.tempo_estimado_editado ? (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <Input
+                          type="number"
+                          step="0.25"
+                          min="0"
+                          value={formData.tempo_estimado_manual_horas ?? ''}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value) || 0
+                            setFormData((prev) => ({
+                              ...prev,
+                              tempo_estimado_manual_horas: val,
+                            }))
+                          }}
+                          placeholder="Ex: 3.5"
+                          className="h-9 text-xs font-mono font-bold w-32"
+                        />
+                        <span className="text-xs font-semibold text-slate-700">
+                          horas (
+                          {formatHorasMinutos(Number(formData.tempo_estimado_manual_horas) || 0)})
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500">
+                        Use ponto para frações: 1.5 = 1h 30min; 0.75 = 45min; 8 = 8h.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between py-1 text-xs text-slate-600">
+                      <span>
+                        Usando soma automática dos serviços ({executionEstimate.formatado})
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setFormData((prev) => ({
+                            ...prev,
+                            tempo_estimado_editado: true,
+                            tempo_estimado_manual_horas: executionEstimate.totalHoras,
+                          }))
+                        }}
+                        className="h-6 text-[11px] text-teal-700 hover:text-teal-900"
+                      >
+                        Personalizar
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2 p-3 bg-white border border-slate-200 rounded-md">
+                  <Label className="text-xs font-bold text-slate-800">
+                    Estrutura de Equipe (Opcional)
+                  </Label>
+                  <Input
+                    value={formData.estrutura_equipe_manual}
+                    onChange={(e) =>
+                      setFormData((prev) => ({ ...prev, estrutura_equipe_manual: e.target.value }))
+                    }
+                    placeholder={`Sugerida: ${executionEstimate.estruturaDescritiva}`}
+                    className="h-9 text-xs"
+                  />
+                  <p className="text-[10px] text-slate-500">
+                    Deixe em branco para usar a estrutura calculada automaticamente.
+                  </p>
+                </div>
+              </div>
+
+              {/* Prazo de Execução & Cronograma */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center pt-2 border-t border-slate-100">
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-slate-700">
-                    Prazo de Execução (Editável)
+                    Prazo de Execução (Dias / Texto)
                   </Label>
                   <Input
                     value={formData.prazo_execucao}
@@ -2398,7 +2615,7 @@ export default function ProposalForm() {
                     className="h-9 text-xs font-medium"
                   />
                   <p className="text-[10px] text-slate-500">
-                    Se preenchido, renderiza o bloco executivo RD no documento e PDF.
+                    Se preenchido, renderiza no documento oficial e PDF junto com a estimativa.
                   </p>
                 </div>
 
