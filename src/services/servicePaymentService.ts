@@ -116,11 +116,61 @@ export async function scheduleInboundServicePayment(
     detalhe: `Programado em ${params.parcelas.length} parcela(s). Primeira parcela: ${params.parcelas[0]?.vencimento || '-'}.`,
   })
 
-  return await pb.collection('inbound_invoices').update<InboundInvoiceModel>(inboundId, {
+  const updated = await pb.collection('inbound_invoices').update<InboundInvoiceModel>(inboundId, {
     pagamento_status: 'programado',
     pagamento_parcelas_json: params.parcelas,
     audit_log_json: auditLog,
   })
+
+  // Sincroniza lançamentos no Contas a Pagar (expenses) vinculados a esta nota
+  try {
+    const existingExpenses = await pb.collection('expenses').getFullList({
+      filter: `link_nota_entrada = "${inboundId}"`,
+      requestKey: null,
+    })
+
+    // Remove despesas pendentes anteriores desta nota para evitar duplicidade
+    for (const exp of existingExpenses) {
+      if (exp.status !== 'Paga') {
+        try {
+          await pb.collection('expenses').delete(exp.id)
+        } catch (delErr) {
+          console.warn('Aviso ao remover despesa pendente antiga da nota:', delErr)
+        }
+      }
+    }
+
+    // Cria/atualiza uma despesa para cada parcela programada
+    const inbNum = current.numero_nota || 'S/N'
+    const emitNome = current.emitente_nome || 'Prestador de Serviço'
+    const totalParcs = params.parcelas.length
+
+    for (const p of params.parcelas) {
+      const parcDesc =
+        totalParcs > 1
+          ? `NFS-e ${inbNum} - ${emitNome} (${p.numero}/${totalParcs})`
+          : `NFS-e ${inbNum} - ${emitNome}`
+
+      await pb.collection('expenses').create({
+        descricao: parcDesc,
+        categoria: 'Serviços de Terceiros',
+        valor: Number(p.valor) || 0,
+        data: p.vencimento ? p.vencimento.split('T')[0] : new Date().toISOString().split('T')[0],
+        status: p.pago ? 'Paga' : 'Pendente',
+        forma_pagamento: 'Boleto',
+        link_nota_entrada: inboundId,
+        numero_nota: inbNum,
+        fornecedor: emitNome,
+        observacoes:
+          p.observacao ||
+          `Programação de pagamento parcela ${p.numero}/${totalParcs} vinculada à NFS-e ${inbNum}.`,
+      })
+    }
+  } catch (expErr) {
+    console.warn('Aviso: Falha ao sincronizar contas a pagar programadas da nota:', expErr)
+  }
+
+  return updated
 }
 
 /**

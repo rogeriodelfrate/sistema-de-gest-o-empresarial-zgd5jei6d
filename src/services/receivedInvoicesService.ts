@@ -726,3 +726,81 @@ async function upsertInboundInvoiceRecord(data: {
     return await pb.collection('inbound_invoices').create<InboundInvoiceModel>(payload)
   }
 }
+
+/**
+ * Busca o XML na Focus / SEFAZ sob demanda para uma nota que está sem itens_json,
+ * parseia os itens e salva na inbound_invoices.
+ */
+export async function fetchAndPopulateInboundInvoiceItems(
+  invoice: InboundInvoiceModel,
+): Promise<{ ok: boolean; itens: InboundInvoiceItem[]; error?: string }> {
+  if (!invoice.chave_acesso) {
+    return {
+      ok: false,
+      itens: [],
+      error: 'Nota não possui chave de acesso para consulta de XML na SEFAZ.',
+    }
+  }
+
+  // 1. Tentar baixar o XML via Focus
+  let xmlContent = invoice.xml_raw || ''
+  if (!xmlContent || xmlContent.trim().length === 0) {
+    const xmlRes = await downloadNfeXml(invoice.chave_acesso)
+    if (xmlRes.ok && xmlRes.xml) {
+      xmlContent = xmlRes.xml
+    }
+  }
+
+  if (!xmlContent || xmlContent.trim().length === 0) {
+    return {
+      ok: false,
+      itens: [],
+      error: 'Itens da nota ainda não disponíveis na SEFAZ — tente novamente em alguns minutos',
+    }
+  }
+
+  try {
+    const parsed = parseNfeXmlContent(xmlContent)
+    if (!parsed.items || parsed.items.length === 0) {
+      return {
+        ok: false,
+        itens: [],
+        error: 'Itens da nota ainda não disponíveis na SEFAZ — tente novamente em alguns minutos',
+      }
+    }
+
+    const items: InboundInvoiceItem[] = parsed.items.map((it) => ({
+      codigo: it.codigo,
+      descricao: it.descricao,
+      ncm: it.ncm,
+      unidade: it.unidade,
+      quantidade: it.quantidade,
+      preco_unitario: it.preco_unitario,
+      subtotal: it.subtotal,
+      movimentar_estoque: true,
+    }))
+
+    // Atualiza a nota no PocketBase com os itens e o xml_raw
+    try {
+      await pb.collection('inbound_invoices').update(invoice.id, {
+        itens_json: items,
+        xml_raw: xmlContent.slice(0, 500000),
+      })
+    } catch (saveErr) {
+      console.warn('Aviso: itens obtidos mas falha ao persistir na nota:', saveErr)
+    }
+
+    return {
+      ok: true,
+      itens: items,
+    }
+  } catch (parseErr: any) {
+    return {
+      ok: false,
+      itens: [],
+      error:
+        parseErr?.message ||
+        'Itens da nota ainda não disponíveis na SEFAZ — tente novamente em alguns minutos',
+    }
+  }
+}
