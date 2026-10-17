@@ -329,3 +329,127 @@ export function applyTableAdjustmentToPrice(precoBase: number, ajustePercentual:
   const result = safePreco * (1 + safeAjuste / 100)
   return Math.round(result * 100) / 100
 }
+
+/**
+ * Aprova uma solicitação de condições comerciais pontuais
+ */
+export async function aprovarCondicoesProposta(
+  proposalId: string,
+  aprovador: { id: string; nome: string },
+  parecer?: string,
+): Promise<void> {
+  await pb.collection('proposals').update(proposalId, {
+    status_aprovacao_condicoes: 'aprovado',
+    aprovador_id: aprovador.id,
+    aprovador_nome: aprovador.nome,
+    data_decisao_aprovacao: new Date().toISOString(),
+    parecer_aprovacao: parecer || 'Condições comerciais aprovadas pelo gestor.',
+  })
+}
+
+/**
+ * Reprova uma solicitação de condições comerciais pontuais
+ * Restaura as condições da tabela da classificação original do cliente
+ */
+export async function reprovarCondicoesProposta(
+  proposalId: string,
+  aprovador: { id: string; nome: string },
+  parecer: string,
+  tabelaOriginal?: {
+    id: string
+    nome: string
+    percentualServicos: number
+    percentualProdutos: number
+  },
+): Promise<void> {
+  const payload: any = {
+    status_aprovacao_condicoes: 'reprovado',
+    aprovador_id: aprovador.id,
+    aprovador_nome: aprovador.nome,
+    data_decisao_aprovacao: new Date().toISOString(),
+    parecer_aprovacao: parecer || 'Condições comerciais reprovadas pelo gestor.',
+    condicoes_override: false,
+  }
+
+  if (tabelaOriginal) {
+    payload.tabela_preco_id = tabelaOriginal.id
+    payload.tabela_preco_nome = tabelaOriginal.nome
+    payload.ajuste_servicos_percentual = tabelaOriginal.percentualServicos
+    payload.ajuste_produtos_percentual = tabelaOriginal.percentualProdutos
+  }
+
+  await pb.collection('proposals').update(proposalId, payload)
+}
+
+/**
+ * Registra contraproposta comercial do gestor
+ */
+export async function negociarCondicoesProposta(
+  proposalId: string,
+  gestor: { id: string; nome: string },
+  contraproposta: {
+    tabelaId?: string
+    tabelaNome?: string
+    ajusteServicos: number
+    ajusteProdutos: number
+    observacao: string
+  },
+): Promise<void> {
+  const contrapropostaObj = {
+    gestor_id: gestor.id,
+    gestor_nome: gestor.nome,
+    data: new Date().toISOString(),
+    tabela_id: contraproposta.tabelaId || '',
+    tabela_nome: contraproposta.tabelaNome || '',
+    ajuste_servicos_percentual: Number(contraproposta.ajusteServicos) || 0,
+    ajuste_produtos_percentual: Number(contraproposta.ajusteProdutos) || 0,
+    observacao: contraproposta.observacao || '',
+    status: 'pendente_consultor',
+  }
+
+  await pb.collection('proposals').update(proposalId, {
+    status_aprovacao_condicoes: 'contraproposta',
+    contraproposta_json: contrapropostaObj,
+    parecer_aprovacao: contraproposta.observacao,
+  })
+}
+
+/**
+ * Resposta do consultor à contraproposta do gestor: aceitar ou recusar/renegociar
+ */
+export async function responderContraproposta(
+  proposalId: string,
+  acao: 'aceitar' | 'recusar',
+  contraproposta: any,
+  novaJustificativa?: string,
+): Promise<void> {
+  if (acao === 'aceitar') {
+    await pb.collection('proposals').update(proposalId, {
+      status_aprovacao_condicoes: 'aprovado',
+      tabela_preco_id: contraproposta.tabela_id || null,
+      tabela_preco_nome: contraproposta.tabela_nome || null,
+      ajuste_servicos_percentual: contraproposta.ajuste_servicos_percentual || 0,
+      ajuste_produtos_percentual: contraproposta.ajuste_produtos_percentual || 0,
+      condicoes_override: true,
+      contraproposta_json: {
+        ...contraproposta,
+        status: 'aceita_pelo_consultor',
+        data_resposta: new Date().toISOString(),
+      },
+    })
+  } else {
+    // Recusou ou renegociou => volta a pendente com nova justificativa
+    await pb.collection('proposals').update(proposalId, {
+      status_aprovacao_condicoes: 'pendente',
+      contraproposta_json: {
+        ...contraproposta,
+        status: 'recusada_pelo_consultor',
+        data_resposta: new Date().toISOString(),
+        nova_justificativa: novaJustificativa || '',
+      },
+      parecer_aprovacao: novaJustificativa
+        ? `Contraproposta recusada pelo consultor: ${novaJustificativa}`
+        : 'Contraproposta recusada pelo consultor.',
+    })
+  }
+}

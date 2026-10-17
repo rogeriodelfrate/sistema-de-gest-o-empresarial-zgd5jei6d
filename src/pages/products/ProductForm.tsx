@@ -144,29 +144,6 @@ export default function ProductForm() {
         setSuppliers(sortByNome(suppRes, (s) => s.nome_fantasia || s.nome_razao))
         setPriceTables(ptRes)
         if (prSett) setPricingSettings(prSett)
-            pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
-            pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({ sort: 'nome' }),
-            pb
-              .collection('units')
-              .getFullList<UnitModel>({ sort: 'ordem,nome' })
-              .catch(() => []),
-            pb.collection('suppliers').getFullList<SupplierModel>({ sort: 'nome_razao' }),
-            pb.collection('price_tables').getFullList<PriceTableModel>({ sort: 'nome' }),
-            pb.collection('products').getFullList({ fields: 'fabricante' }),
-            pb
-              .collection('fiscal_settings')
-              .getFullList({ filter: 'singleton_key = "only"' })
-              .catch(() => []),
-            pb
-              .collection('company_settings')
-              .getFullList({ filter: 'singleton_key = "only"' })
-              .catch(() => []),
-          ])
-        setGroups(sortByNome(groupsRes, (g) => g.nome))
-        setSubgroups(sortByNome(subRes, (sg) => sg.nome))
-        setUnits(unitsRes)
-        setSuppliers(sortByNome(suppRes, (s) => s.nome_fantasia || s.nome_razao))
-        setPriceTables(ptRes)
 
         // Carregar CNAEs configurados na empresa
         const foundCnaes: string[] = []
@@ -730,7 +707,9 @@ export default function ProductForm() {
             <div className="flex items-center gap-2">
               <span className="text-[11px] text-slate-500">
                 Composição global:{' '}
-                <strong className="text-blue-950 font-mono">+{totalPercentualOficial.toFixed(2)}%</strong>
+                <strong className="text-blue-950 font-mono">
+                  +{totalPercentualOficial.toFixed(2)}%
+                </strong>
               </span>
               <Button
                 type="button"
@@ -781,7 +760,9 @@ export default function ProductForm() {
                 </div>
                 <div className="h-9 flex items-center justify-between px-3 bg-slate-100 rounded-md border border-slate-200 text-xs font-mono text-slate-700">
                   <span>Cadeia global:</span>
-                  <span className="font-bold text-blue-900">+{totalPercentualOficial.toFixed(2)}%</span>
+                  <span className="font-bold text-blue-900">
+                    +{totalPercentualOficial.toFixed(2)}%
+                  </span>
                 </div>
               </div>
 
@@ -842,8 +823,10 @@ export default function ProductForm() {
                 </span>
               </div>
               <div className="text-[11px] text-slate-500">
-                Preço Oficial = Custo (R$ {formData.custo_unitario.toFixed(2)}) + Composição Oficial (+
-                {totalPercentualOficial.toFixed(2)}%) → Markup Resultante: {markupResultante.toFixed(2)}x
+                Preço Oficial = Custo (R$ {formData.custo_unitario.toFixed(2)}) + Composição Oficial
+                (+
+                {totalPercentualOficial.toFixed(2)}%) → Markup Resultante:{' '}
+                {markupResultante.toFixed(2)}x
               </div>
             </div>
           </CardContent>

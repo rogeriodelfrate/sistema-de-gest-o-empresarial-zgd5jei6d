@@ -64,6 +64,7 @@ import {
   AlertCircle,
   Briefcase,
   UserCheck,
+  Calculator,
 } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
