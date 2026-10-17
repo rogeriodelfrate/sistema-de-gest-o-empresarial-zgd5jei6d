@@ -202,13 +202,18 @@ export interface PricingComponent {
   habilitado: boolean
   ordem: number
   tipo?: 'imposto' | 'taxa_adm' | 'comissao' | 'margem' | 'outro'
+  incide_departamentos?: boolean // Toggle: aplicar custos de departamentos (pessoal/operacional) neste componente
 }
 
 export interface PricingSettingsModel extends RecordModel {
   singleton_key: string
-  componentes: PricingComponent[]
+  componentes: PricingComponent[] // compatibilidade geral
+  componentes_produtos?: PricingComponent[] // Cadeia percentual específica de PRODUTOS
+  componentes_servicos?: PricingComponent[] // Cadeia percentual específica de SERVIÇOS
   taxa_administrativa_oficial?: number
   custo_pessoal_anual?: number
+  custo_pessoal_produtos_anual?: number // Folha de pessoal que afeta produtos (apenas administrativo)
+  custo_pessoal_servicos_anual?: number // Folha de pessoal que afeta serviços (técnico + administrativo)
   custo_operacional_anual?: number
   custo_materiais_anual?: number
   meta_faturamento_anual?: number

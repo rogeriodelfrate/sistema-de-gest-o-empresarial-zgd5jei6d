@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-17T01:46:06.773Z",
+  "generatedAt": "2026-10-17T09:39:49.149Z",
   "collections": [
     {
       "name": "users",
@@ -9396,6 +9396,30 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "componentes_produtos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "componentes_servicos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "custo_pessoal_produtos_anual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "custo_pessoal_servicos_anual",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

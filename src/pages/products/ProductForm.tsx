@@ -15,6 +15,7 @@ import {
   calculateOfficialPrice,
   calculateResultingMarkup,
   calculateTotalMarkupRate,
+  getComponentsForType,
 } from '@/services/pricingService'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -246,15 +247,22 @@ export default function ProductForm() {
     init()
   }, [id, initialTipo])
 
-  // Percentual total da cadeia oficial configurada globalmente
-  const totalPercentualOficial = pricingSettings
-    ? calculateTotalMarkupRate(pricingSettings.componentes)
-    : 54.5
+  // Componentes e percentual total da cadeia oficial conforme o tipo (Produto vs Serviço)
+  const isServico = itemType === 'Serviço'
+  const compsAtivos = getComponentsForType(pricingSettings, itemType)
+  const totalPercentualOficial = calculateTotalMarkupRate(compsAtivos)
 
-  // Aplica o cálculo oficial de precificação a partir do custo
+  // Aplica o cálculo oficial de precificação a partir do custo com a fórmula PV = PC / [(100 - %)/100]
   const handleRecalculateOfficialPrice = (custo: number) => {
-    const comps = pricingSettings?.componentes || []
-    const calc = calculateOfficialPrice(custo, comps)
+    const calc = calculateOfficialPrice(custo, compsAtivos)
+    if (calc.isBlocked) {
+      toast({
+        title: 'Cadeia de precificação inválida',
+        description: calc.warningMessage || 'A soma dos percentuais é maior ou igual a 100%.',
+        variant: 'destructive',
+      })
+      return
+    }
     setFormData((prev) => ({
       ...prev,
       custo_unitario: custo,
@@ -271,8 +279,6 @@ export default function ProductForm() {
     formData.preco_venda > 0
       ? ((formData.preco_venda - formData.custo_unitario) / formData.preco_venda) * 100
       : 0
-
-  const isServico = itemType === 'Serviço'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -706,7 +712,7 @@ export default function ProductForm() {
 
             <div className="flex items-center gap-2">
               <span className="text-[11px] text-slate-500">
-                Composição global:{' '}
+                Cadeia de {isServico ? 'Serviços' : 'Produtos'}:{' '}
                 <strong className="text-blue-950 font-mono">
                   +{totalPercentualOficial.toFixed(2)}%
                 </strong>
@@ -717,12 +723,24 @@ export default function ProductForm() {
                 size="sm"
                 onClick={() => handleRecalculateOfficialPrice(formData.custo_unitario)}
                 className="h-7 text-[11px] text-blue-900 border-blue-200 hover:bg-blue-50"
+                title="Recalcular este item individualmente pela fórmula oficial"
               >
                 Recalcular Preço Oficial
               </Button>
             </div>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
+            {totalPercentualOficial >= 100 && (
+              <div className="p-3 bg-rose-50 border border-rose-300 rounded text-xs text-rose-900 flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                <span>
+                  A soma dos percentuais da cadeia de {isServico ? 'Serviços' : 'Produtos'} é ≥ 100%
+                  ({totalPercentualOficial.toFixed(2)}%). Acesse Configurações → Precificação para
+                  ajustar os componentes.
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 items-end">
               {/* CUSTO DO ITEM */}
               <div className="space-y-1.5">
@@ -755,11 +773,13 @@ export default function ProductForm() {
               {/* COMPOSIÇÃO OFICIAL APLICADA (SOMENTE LEITURA) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold text-slate-700">Composição Oficial</Label>
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Cadeia {isServico ? 'Serviços' : 'Produtos'}
+                  </Label>
                   <span className="text-[10px] text-slate-400">Configuração Global</span>
                 </div>
                 <div className="h-9 flex items-center justify-between px-3 bg-slate-100 rounded-md border border-slate-200 text-xs font-mono text-slate-700">
-                  <span>Cadeia global:</span>
+                  <span>Total %:</span>
                   <span className="font-bold text-blue-900">
                     +{totalPercentualOficial.toFixed(2)}%
                   </span>
@@ -798,7 +818,7 @@ export default function ProductForm() {
                 </div>
                 <div className="h-9 flex items-center justify-between px-3 bg-blue-50/60 rounded-md border border-blue-200 text-xs font-mono font-bold text-blue-950">
                   <span>Preço / Custo:</span>
-                  <span>{markupResultante > 0 ? `${markupResultante.toFixed(2)}x` : '—'}</span>
+                  <span>{markupResultante > 0 ? `${markupResultante.toFixed(4)}x` : '—'}</span>
                 </div>
               </div>
             </div>
@@ -822,11 +842,9 @@ export default function ProductForm() {
                   (Lucro Bruto: R$ {(formData.preco_venda - formData.custo_unitario).toFixed(2)})
                 </span>
               </div>
-              <div className="text-[11px] text-slate-500">
-                Preço Oficial = Custo (R$ {formData.custo_unitario.toFixed(2)}) + Composição Oficial
-                (+
-                {totalPercentualOficial.toFixed(2)}%) → Markup Resultante:{' '}
-                {markupResultante.toFixed(2)}x
+              <div className="text-[11px] text-slate-500 font-mono">
+                Fórmula: PV = PC / [(100 - {totalPercentualOficial.toFixed(2)}) / 100] | Markup
+                Resultante: {markupResultante.toFixed(4)}x
               </div>
             </div>
           </CardContent>

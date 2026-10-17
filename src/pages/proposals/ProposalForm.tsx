@@ -2999,17 +2999,81 @@ export default function ProposalForm() {
                 </div>
 
                 <div className="bg-slate-50 border border-slate-200/90 rounded-lg p-2.5 text-xs space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-800 truncate">
-                      {formData.tabela_preco_nome
-                        ? `Tabela: ${formData.tabela_preco_nome}`
-                        : 'Tabela Padrão'}
-                    </span>
-                    {formData.condicoes_override && (
-                      <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] px-1.5 py-0 font-semibold">
-                        Override
-                      </Badge>
-                    )}
+                  {/* Seletor rápido / explícito de tabela diretamente no resumo da proposta */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <Label className="text-[10px] uppercase font-bold text-slate-500">
+                        Tabela Aplicada:
+                      </Label>
+                      {formData.condicoes_override && (
+                        <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] px-1.5 py-0 font-semibold">
+                          Override
+                        </Badge>
+                      )}
+                    </div>
+                    <select
+                      value={formData.tabela_preco_id || ''}
+                      onChange={(e) => {
+                        const targetId = e.target.value
+                        const tbl = priceTablesList.find((t) => t.id === targetId)
+                        if (tbl) {
+                          const sPerc = Number(tbl.percentual_servicos) || 0
+                          const pPerc = Number(tbl.percentual_produtos) || 0
+
+                          // Se for consultor, gera pendência de aprovação da troca da tabela
+                          if (!isAdmin && !isGestor) {
+                            setFormData((prev) => ({
+                              ...prev,
+                              tabela_preco_id: tbl.id,
+                              tabela_preco_nome: tbl.nome,
+                              ajuste_servicos_percentual: sPerc,
+                              ajuste_produtos_percentual: pPerc,
+                              condicoes_override: true,
+                              status_aprovacao_condicoes: 'pendente',
+                              data_solicitacao_aprovacao: new Date().toISOString(),
+                              solicitante_aprovacao_id: user?.id,
+                              solicitante_aprovacao_nome: user?.name || user?.email || 'Consultor',
+                              detalhes_solicitacao_condicoes: {
+                                tabela_anterior_id: prev.tabela_preco_id,
+                                tabela_anterior_nome: prev.tabela_preco_nome,
+                                ajuste_servicos_anterior: prev.ajuste_servicos_percentual,
+                                ajuste_produtos_anterior: prev.ajuste_produtos_percentual,
+                                motivo_solicitacao: `Troca direta da tabela para "${tbl.nome}" pelo consultor.`,
+                              },
+                            }))
+                            toast({
+                              title: 'Tabela alterada (Aprovação pendente)',
+                              description:
+                                'A troca da tabela foi registrada e aguarda autorização de um gestor.',
+                            })
+                          } else {
+                            // Gestor/Admin aplica direto sem pendência
+                            setFormData((prev) => ({
+                              ...prev,
+                              tabela_preco_id: tbl.id,
+                              tabela_preco_nome: tbl.nome,
+                              ajuste_servicos_percentual: sPerc,
+                              ajuste_produtos_percentual: pPerc,
+                              condicoes_override: true,
+                              status_aprovacao_condicoes: 'aprovado',
+                            }))
+                            toast({
+                              title: `Tabela "${tbl.nome}" aplicada!`,
+                              description: 'Percentuais atualizados diretamente na proposta.',
+                            })
+                          }
+                        }
+                      }}
+                      className="w-full h-7 rounded border border-slate-300 bg-white px-2 py-0 text-xs font-semibold text-slate-800 shadow-2xs focus:ring-1 focus:ring-teal-600"
+                    >
+                      <option value="">(Tabela Oficial Padrão)</option>
+                      {priceTablesList.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.nome} (Serv {t.percentual_servicos || 0}% / Prod{' '}
+                          {t.percentual_produtos || 0}%)
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="text-[11px] text-slate-600 flex items-center gap-3 font-mono">
                     <span>

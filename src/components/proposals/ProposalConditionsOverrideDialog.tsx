@@ -161,22 +161,40 @@ export function ProposalConditionsOverrideDialog({
             </div>
           )}
 
-          {/* SELEÇÃO DA TABELA */}
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-slate-700">Escolher Tabela de Preço</Label>
+          {/* SELEÇÃO DA TABELA (OVERRIDE PONTUAL DE TABELA) */}
+          <div className="space-y-1.5 bg-slate-50 p-3 rounded-lg border border-slate-200">
+            <div className="flex items-center justify-between">
+              <Label className="text-xs font-bold text-slate-900">
+                Alterar Tabela de Preço Pontualmente
+              </Label>
+              <span className="text-[10px] text-slate-500">
+                Base estipulada pelo tipo de cliente
+              </span>
+            </div>
             <select
               value={selectedTableId}
               onChange={(e) => handleSelectTable(e.target.value)}
-              className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-xs shadow-xs focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-semibold shadow-xs focus:ring-2 focus:ring-blue-700"
             >
-              <option value="">Selecione uma tabela...</option>
-              {tables.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.nome} (Serviços: {t.percentual_servicos || 0}%, Produtos:{' '}
-                  {t.percentual_produtos || 0}%)
-                </option>
-              ))}
+              <option value="">(Tabela Oficial Padrão)</option>
+              {tables.map((t) => {
+                const sPerc = Number(t.percentual_servicos) || 0
+                const pPerc = Number(t.percentual_produtos) || 0
+                return (
+                  <option key={t.id} value={t.id}>
+                    {t.nome} — [Serviços: {sPerc > 0 ? `+${sPerc}%` : `${sPerc}%`} | Produtos:{' '}
+                    {pPerc > 0 ? `+${pPerc}%` : `${pPerc}%`}]
+                  </option>
+                )
+              })}
             </select>
+            {selectedTableId &&
+              (() => {
+                const tbl = tables.find((t) => t.id === selectedTableId)
+                return tbl?.descricao ? (
+                  <p className="text-[11px] text-slate-600 italic mt-1">{tbl.descricao}</p>
+                ) : null
+              })()}
           </div>
 
           {/* PERCENTUAIS DE AJUSTE */}

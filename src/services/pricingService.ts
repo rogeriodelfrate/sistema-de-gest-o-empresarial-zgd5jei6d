@@ -4,6 +4,7 @@ import {
   PricingComponent,
   PriceTableModel,
   CustomerClassification,
+  ProductModel,
 } from '@/types/erp'
 
 export const DEFAULT_PRICING_COMPONENTS: PricingComponent[] = [
@@ -14,6 +15,7 @@ export const DEFAULT_PRICING_COMPONENTS: PricingComponent[] = [
     habilitado: true,
     ordem: 1,
     tipo: 'imposto',
+    incide_departamentos: false,
   },
   {
     id: 'comp-2',
@@ -22,6 +24,7 @@ export const DEFAULT_PRICING_COMPONENTS: PricingComponent[] = [
     habilitado: true,
     ordem: 2,
     tipo: 'taxa_adm',
+    incide_departamentos: true,
   },
   {
     id: 'comp-3',
@@ -30,6 +33,7 @@ export const DEFAULT_PRICING_COMPONENTS: PricingComponent[] = [
     habilitado: true,
     ordem: 3,
     tipo: 'comissao',
+    incide_departamentos: false,
   },
   {
     id: 'comp-4',
@@ -38,11 +42,92 @@ export const DEFAULT_PRICING_COMPONENTS: PricingComponent[] = [
     habilitado: true,
     ordem: 4,
     tipo: 'margem',
+    incide_departamentos: false,
+  },
+]
+
+export const DEFAULT_PRODUTOS_COMPONENTS: PricingComponent[] = [
+  {
+    id: 'prod-imposto',
+    nome: 'Impostos sobre Venda de Produtos (ICMS / CBS / IBS)',
+    percentual: 12.0,
+    habilitado: true,
+    ordem: 1,
+    tipo: 'imposto',
+    incide_departamentos: false,
+  },
+  {
+    id: 'prod-taxa-adm',
+    nome: 'Taxa Administrativa (Estrutura / Operação - Pessoal Adm)',
+    percentual: 12.0,
+    habilitado: true,
+    ordem: 2,
+    tipo: 'taxa_adm',
+    incide_departamentos: true,
+  },
+  {
+    id: 'prod-comissao',
+    nome: 'Comissão Comercial / Vendas de Produtos',
+    percentual: 4.0,
+    habilitado: true,
+    ordem: 3,
+    tipo: 'comissao',
+    incide_departamentos: false,
+  },
+  {
+    id: 'prod-margem',
+    nome: 'Margem de Lucro Líquida Alvo (Produtos)',
+    percentual: 20.0,
+    habilitado: true,
+    ordem: 4,
+    tipo: 'margem',
+    incide_departamentos: false,
+  },
+]
+
+export const DEFAULT_SERVICOS_COMPONENTS: PricingComponent[] = [
+  {
+    id: 'serv-imposto',
+    nome: 'Impostos sobre Serviços Prestados (ISS / CBS / IBS)',
+    percentual: 8.5,
+    habilitado: true,
+    ordem: 1,
+    tipo: 'imposto',
+    incide_departamentos: false,
+  },
+  {
+    id: 'serv-taxa-adm',
+    nome: 'Taxa Administrativa e Operacional (Técnicos + Adm)',
+    percentual: 18.0,
+    habilitado: true,
+    ordem: 2,
+    tipo: 'taxa_adm',
+    incide_departamentos: true,
+  },
+  {
+    id: 'serv-comissao',
+    nome: 'Comissão Comercial / Vendas de Serviços',
+    percentual: 5.0,
+    habilitado: true,
+    ordem: 3,
+    tipo: 'comissao',
+    incide_departamentos: false,
+  },
+  {
+    id: 'serv-margem',
+    nome: 'Margem de Lucro Líquida Alvo (Serviços)',
+    percentual: 23.0,
+    habilitado: true,
+    ordem: 4,
+    tipo: 'margem',
+    incide_departamentos: false,
   },
 ]
 
 export const DEFAULT_ADMIN_SUGGESTION = {
   custo_pessoal_anual: 360000,
+  custo_pessoal_produtos_anual: 120000,
+  custo_pessoal_servicos_anual: 360000,
   custo_operacional_anual: 180000,
   custo_materiais_anual: 120000,
   meta_faturamento_anual: 4400000,
@@ -59,40 +144,66 @@ export function calculateTotalMarkupRate(componentes: PricingComponent[]): numbe
     .reduce((sum, c) => sum + (Number(c.percentual) || 0), 0)
 }
 
-/**
- * CÁLCULO OFICIAL DA PRECIFICAÇÃO:
- * Base de cálculo por Markup Multiplicador derivado da cadeia percentual:
- * Soma dos percentuais = S% (ex: 54.5%).
- * Preço de venda oficial = Custo * (1 + S / 100).
- * Exemplo: Custo R$ 100,00 e componentes somando 54.5% => Preço = R$ 154,50.
- *
- * Markup resultante comercial (dado de saída): Preço / Custo
- * Ex: 154.50 / 100 = 1.545x
- */
-export function calculateOfficialPrice(
-  custo: number,
-  componentes: PricingComponent[],
-): {
+export interface OfficialPriceResult {
   precoSugerido: number
   totalPercentual: number
   markupResultante: number
   lucroBruto: number
-} {
+  fatorDivisor: number
+  isBlocked: boolean
+  warningMessage?: string
+}
+
+/**
+ * CÁLCULO OFICIAL DA PRECIFICAÇÃO (Pedido 1 do Usuário):
+ * "A fórmula por percentual não é a mesma do markup. O preço de venda é:
+ * PV = {PC / [(100 - %) / 100]}, onde PV é o preço de venda, PC é o preço de custo
+ * e % é a soma dos percentuais indicados.
+ * Ex. PC 100 e % 54,5. Então: 100 - 54,5 = 45,5; depois 45,5 / 100 = 0,455.
+ * Depois, PC / 0,455 = 219,78, que é o PV."
+ *
+ * Markup resultante (Pedido 2 do Usuário):
+ * "O cálculo do markup será PV / PC = 2,1978, e será uma informação, um resultado a ser consultado.
+ * E não o cálculo em si."
+ *
+ * Proteção: caso a soma dos percentuais seja >= 100%, bloqueia e avisa para evitar divisão por zero/negativo.
+ */
+export function calculateOfficialPrice(
+  custo: number,
+  componentes: PricingComponent[],
+): OfficialPriceResult {
   const safeCost = Math.max(0, Number(custo) || 0)
-  const totalPercentual = calculateTotalMarkupRate(componentes)
+  const totalPercentual = Number(calculateTotalMarkupRate(componentes).toFixed(4))
+
+  // Bloqueio de soma >= 100%
+  if (totalPercentual >= 100) {
+    return {
+      precoSugerido: 0,
+      totalPercentual,
+      markupResultante: 0,
+      lucroBruto: 0,
+      fatorDivisor: 0,
+      isBlocked: true,
+      warningMessage: `A soma dos percentuais da cadeia (${totalPercentual.toFixed(2)}%) é maior ou igual a 100%. Impossível calcular preço de venda sem margem viável.`,
+    }
+  }
+
+  // Divisor: (100 - %) / 100
+  const fatorDivisor = (100 - totalPercentual) / 100
 
   if (safeCost <= 0) {
     return {
       precoSugerido: 0,
       totalPercentual,
-      markupResultante: 1 + totalPercentual / 100,
+      markupResultante: fatorDivisor > 0 ? Number((1 / fatorDivisor).toFixed(4)) : 0,
       lucroBruto: 0,
+      fatorDivisor,
+      isBlocked: false,
     }
   }
 
-  const fator = 1 + totalPercentual / 100
-  const precoSugerido = Math.round(safeCost * fator * 100) / 100
-  const markupResultante = safeCost > 0 ? Number((precoSugerido / safeCost).toFixed(4)) : fator
+  const precoSugerido = Math.round((safeCost / fatorDivisor) * 100) / 100
+  const markupResultante = safeCost > 0 ? Number((precoSugerido / safeCost).toFixed(4)) : 0
   const lucroBruto = Math.max(0, precoSugerido - safeCost)
 
   return {
@@ -100,38 +211,73 @@ export function calculateOfficialPrice(
     totalPercentual,
     markupResultante,
     lucroBruto,
+    fatorDivisor,
+    isBlocked: false,
+  }
+}
+
+/**
+ * Conta rápida / estimativa inversa por markup:
+ * "E servirá para uma conta rápida, em caso de um novo produto que se precise estimar o preço de venda."
+ * PV = PC × markup
+ */
+export function estimatePriceFromMarkup(
+  custo: number,
+  markup: number,
+): {
+  precoEstimado: number
+  markupInformado: number
+  custo: number
+  lucroEstimado: number
+} {
+  const safeCost = Math.max(0, Number(custo) || 0)
+  const safeMarkup = Math.max(0, Number(markup) || 0)
+  const precoEstimado = Math.round(safeCost * safeMarkup * 100) / 100
+  const lucroEstimado = Math.max(0, precoEstimado - safeCost)
+
+  return {
+    precoEstimado,
+    markupInformado: safeMarkup,
+    custo: safeCost,
+    lucroEstimado,
   }
 }
 
 /**
  * Calcula o markup resultante a partir do preço final e custo.
- * Regra: Markup é um RESULTADO da operação comercial e NÃO um dado de entrada.
+ * Regra: Markup é um RESULTADO da operação comercial e NÃO um dado de entrada (PV / PC).
  */
 export function calculateResultingMarkup(preco: number, custo: number): number {
   const safePreco = Number(preco) || 0
   const safeCusto = Number(custo) || 0
   if (safeCusto <= 0) return 0
-  return Number((safePreco / safeCusto).toFixed(2))
+  return Number((safePreco / safeCusto).toFixed(4))
 }
 
 /**
  * Calcula a sugestão de taxa administrativa pelo tamanho da organização:
  * Sugestão (%) = ((Custo Pessoal + Custo Operacional + Custo Materiais) / Meta Faturamento Anual) * 100
+ * Permite filtrar se custos operacionais ou de materiais incidem.
  */
 export function calculateSuggestedAdminRate(params: {
   custoPessoalAnual: number
   custoOperacionalAnual: number
   custoMateriaisAnual: number
   metaFaturamentoAnual: number
+  incluirOperacional?: boolean
+  incluirMateriais?: boolean
 }): {
   taxaSugerida: number
   totalCustosAnuais: number
   metaFaturamento: number
 } {
+  const incOper = params.incluirOperacional !== false
+  const incMat = params.incluirMateriais !== false
+
   const totalCustosAnuais =
     (Number(params.custoPessoalAnual) || 0) +
-    (Number(params.custoOperacionalAnual) || 0) +
-    (Number(params.custoMateriaisAnual) || 0)
+    (incOper ? Number(params.custoOperacionalAnual) || 0 : 0) +
+    (incMat ? Number(params.custoMateriaisAnual) || 0 : 0)
 
   const metaFaturamento = Number(params.metaFaturamentoAnual) || 0
   if (metaFaturamento <= 0) {
@@ -146,6 +292,19 @@ export function calculateSuggestedAdminRate(params: {
   }
 }
 
+function parseComponents(raw: any, fallback: PricingComponent[]): PricingComponent[] {
+  if (Array.isArray(raw) && raw.length > 0) return raw
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed
+    } catch {
+      // fallback
+    }
+  }
+  return fallback
+}
+
 /**
  * Obtém ou inicializa as configurações globais de precificação (Singleton)
  */
@@ -157,20 +316,21 @@ export async function getPricingSettings(): Promise<PricingSettingsModel> {
 
     if (list.items.length > 0) {
       const item = list.items[0]
-      let comps = item.componentes
-      if (typeof comps === 'string') {
-        try {
-          comps = JSON.parse(comps)
-        } catch {
-          comps = DEFAULT_PRICING_COMPONENTS
-        }
-      }
-      if (!Array.isArray(comps) || comps.length === 0) {
-        comps = DEFAULT_PRICING_COMPONENTS
-      }
+      const compsGeral = parseComponents(item.componentes, DEFAULT_PRICING_COMPONENTS)
+      const compsProdutos = parseComponents(item.componentes_produtos, DEFAULT_PRODUTOS_COMPONENTS)
+      const compsServicos = parseComponents(item.componentes_servicos, DEFAULT_SERVICOS_COMPONENTS)
+
       return {
         ...item,
-        componentes: comps,
+        componentes: compsGeral,
+        componentes_produtos: compsProdutos,
+        componentes_servicos: compsServicos,
+        custo_pessoal_produtos_anual:
+          Number(item.custo_pessoal_produtos_anual) ||
+          DEFAULT_ADMIN_SUGGESTION.custo_pessoal_produtos_anual,
+        custo_pessoal_servicos_anual:
+          Number(item.custo_pessoal_servicos_anual) ||
+          DEFAULT_ADMIN_SUGGESTION.custo_pessoal_servicos_anual,
       }
     }
 
@@ -179,11 +339,15 @@ export async function getPricingSettings(): Promise<PricingSettingsModel> {
       singleton_key: 'default',
       taxa_administrativa_oficial: 15,
       custo_pessoal_anual: DEFAULT_ADMIN_SUGGESTION.custo_pessoal_anual,
+      custo_pessoal_produtos_anual: DEFAULT_ADMIN_SUGGESTION.custo_pessoal_produtos_anual,
+      custo_pessoal_servicos_anual: DEFAULT_ADMIN_SUGGESTION.custo_pessoal_servicos_anual,
       custo_operacional_anual: DEFAULT_ADMIN_SUGGESTION.custo_operacional_anual,
       custo_materiais_anual: DEFAULT_ADMIN_SUGGESTION.custo_materiais_anual,
       meta_faturamento_anual: DEFAULT_ADMIN_SUGGESTION.meta_faturamento_anual,
       taxa_adm_sugerida_calculada: 15,
       componentes: DEFAULT_PRICING_COMPONENTS,
+      componentes_produtos: DEFAULT_PRODUTOS_COMPONENTS,
+      componentes_servicos: DEFAULT_SERVICOS_COMPONENTS,
     })
     return created
   } catch (err) {
@@ -193,11 +357,15 @@ export async function getPricingSettings(): Promise<PricingSettingsModel> {
       singleton_key: 'default',
       taxa_administrativa_oficial: 15,
       custo_pessoal_anual: DEFAULT_ADMIN_SUGGESTION.custo_pessoal_anual,
+      custo_pessoal_produtos_anual: DEFAULT_ADMIN_SUGGESTION.custo_pessoal_produtos_anual,
+      custo_pessoal_servicos_anual: DEFAULT_ADMIN_SUGGESTION.custo_pessoal_servicos_anual,
       custo_operacional_anual: DEFAULT_ADMIN_SUGGESTION.custo_operacional_anual,
       custo_materiais_anual: DEFAULT_ADMIN_SUGGESTION.custo_materiais_anual,
       meta_faturamento_anual: DEFAULT_ADMIN_SUGGESTION.meta_faturamento_anual,
       taxa_adm_sugerida_calculada: 15,
       componentes: DEFAULT_PRICING_COMPONENTS,
+      componentes_produtos: DEFAULT_PRODUTOS_COMPONENTS,
+      componentes_servicos: DEFAULT_SERVICOS_COMPONENTS,
       created: '',
       updated: '',
       collectionId: '',
@@ -216,8 +384,12 @@ export async function savePricingSettings(
   const payload = {
     singleton_key: 'default',
     componentes: settings.componentes || DEFAULT_PRICING_COMPONENTS,
+    componentes_produtos: settings.componentes_produtos || DEFAULT_PRODUTOS_COMPONENTS,
+    componentes_servicos: settings.componentes_servicos || DEFAULT_SERVICOS_COMPONENTS,
     taxa_administrativa_oficial: Number(settings.taxa_administrativa_oficial) || 0,
     custo_pessoal_anual: Number(settings.custo_pessoal_anual) || 0,
+    custo_pessoal_produtos_anual: Number(settings.custo_pessoal_produtos_anual) || 0,
+    custo_pessoal_servicos_anual: Number(settings.custo_pessoal_servicos_anual) || 0,
     custo_operacional_anual: Number(settings.custo_operacional_anual) || 0,
     custo_materiais_anual: Number(settings.custo_materiais_anual) || 0,
     meta_faturamento_anual: Number(settings.meta_faturamento_anual) || 0,
@@ -228,7 +400,6 @@ export async function savePricingSettings(
     return await pb.collection('pricing_settings').update<PricingSettingsModel>(existingId, payload)
   }
 
-  // Tenta achar
   const existing = await pb
     .collection('pricing_settings')
     .getList<PricingSettingsModel>(1, 1, { filter: 'singleton_key = "default"' })
@@ -241,6 +412,144 @@ export async function savePricingSettings(
   }
 
   return await pb.collection('pricing_settings').create<PricingSettingsModel>(payload)
+}
+
+/**
+ * Retorna os componentes da cadeia apropriada para o tipo de item (Produto vs Serviço)
+ */
+export function getComponentsForType(
+  settings: PricingSettingsModel | null | undefined,
+  tipo: 'Produto' | 'Serviço' | string,
+): PricingComponent[] {
+  if (!settings) {
+    return tipo === 'Serviço' ? DEFAULT_SERVICOS_COMPONENTS : DEFAULT_PRODUTOS_COMPONENTS
+  }
+
+  if (tipo === 'Serviço') {
+    if (Array.isArray(settings.componentes_servicos) && settings.componentes_servicos.length > 0) {
+      return settings.componentes_servicos
+    }
+  } else {
+    if (Array.isArray(settings.componentes_produtos) && settings.componentes_produtos.length > 0) {
+      return settings.componentes_produtos
+    }
+  }
+
+  // Fallback para componentes gerais ou padrão do tipo
+  if (Array.isArray(settings.componentes) && settings.componentes.length > 0) {
+    return settings.componentes
+  }
+
+  return tipo === 'Serviço' ? DEFAULT_SERVICOS_COMPONENTS : DEFAULT_PRODUTOS_COMPONENTS
+}
+
+export interface RecalculateItemSummary {
+  id: string
+  codigo: string
+  nome: string
+  tipo: 'Produto' | 'Serviço'
+  custo: number
+  precoAnterior: number
+  precoNovo: number
+  markupAnterior: number
+  markupNovo: number
+  mudou: boolean
+}
+
+export interface RecalculateBaseResult {
+  totalItens: number
+  recalculados: number
+  inalterados: number
+  erros: number
+  itensAlterados: RecalculateItemSummary[]
+  detalhesErros?: string[]
+}
+
+/**
+ * RECALCULA TODA A BASE DE ITENS (PRODUTOS E SERVIÇOS)
+ * Aplica a fórmula oficial com a cadeia apropriada (produtos vs serviços).
+ * Retorna resumo completo para exibição na interface.
+ */
+export async function recalculateAllProductsAndServices(
+  settingsOverride?: PricingSettingsModel,
+): Promise<RecalculateBaseResult> {
+  const currentSettings = settingsOverride || (await getPricingSettings())
+  const compsProdutos = getComponentsForType(currentSettings, 'Produto')
+  const compsServicos = getComponentsForType(currentSettings, 'Serviço')
+
+  // Buscar todos os produtos e serviços ativos
+  const allItems = await pb.collection('products').getFullList<ProductModel>({
+    sort: 'codigo',
+  })
+
+  let recalculados = 0
+  let inalterados = 0
+  let erros = 0
+  const itensAlterados: RecalculateItemSummary[] = []
+  const detalhesErros: string[] = []
+
+  for (const item of allItems) {
+    try {
+      const custo = Number(item.custo_unitario) || 0
+      const precoAnterior = Number(item.preco_venda) || 0
+      const isServico = item.tipo === 'Serviço'
+      const comps = isServico ? compsServicos : compsProdutos
+
+      // Se o item não tem custo (R$ 0), mantemos como está ou recalcula se custo > 0
+      if (custo <= 0) {
+        inalterados++
+        continue
+      }
+
+      const calc = calculateOfficialPrice(custo, comps)
+      if (calc.isBlocked) {
+        erros++
+        detalhesErros.push(`Item ${item.codigo} ignorado: soma percentual >= 100%`)
+        continue
+      }
+
+      const precoNovo = calc.precoSugerido
+      const markupNovo = calc.markupResultante
+      const markupAnterior =
+        custo > 0 ? Number((precoAnterior / custo).toFixed(4)) : Number(item.markup) || 1
+
+      const mudou = Math.abs(precoNovo - precoAnterior) > 0.009
+
+      if (mudou) {
+        await pb.collection('products').update(item.id, {
+          preco_venda: precoNovo,
+          markup: markupNovo,
+        })
+        recalculados++
+        itensAlterados.push({
+          id: item.id,
+          codigo: item.codigo || '—',
+          nome: item.nome,
+          tipo: isServico ? 'Serviço' : 'Produto',
+          custo,
+          precoAnterior,
+          precoNovo,
+          markupAnterior,
+          markupNovo,
+          mudou: true,
+        })
+      } else {
+        inalterados++
+      }
+    } catch (err: any) {
+      erros++
+      detalhesErros.push(`Erro no item ${item.codigo || item.id}: ${err?.message || 'Falha'}`)
+    }
+  }
+
+  return {
+    totalItens: allItems.length,
+    recalculados,
+    inalterados,
+    erros,
+    itensAlterados,
+    detalhesErros,
+  }
 }
 
 /**
