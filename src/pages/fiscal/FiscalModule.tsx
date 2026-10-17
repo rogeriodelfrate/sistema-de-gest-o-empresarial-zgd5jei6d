@@ -809,6 +809,7 @@ export default function FiscalModule() {
                   <th className="px-4 py-3">Número</th>
                   <th className="px-4 py-3">Cliente</th>
                   <th className="px-4 py-3">Tipo</th>
+                  <th className="px-4 py-3">Status / Fin.</th>
                   <th className="px-4 py-3">Data</th>
                   <th className="px-4 py-3 text-right">Valor</th>
                   <th className="px-4 py-3 text-right">Ação</th>
@@ -825,6 +826,25 @@ export default function FiscalModule() {
                     </td>
                     <td className="px-4 py-3.5 uppercase text-slate-500">
                       {inv.tipo === 'servico' ? 'NFS-e (Serviço)' : 'NF-e (Produto)'}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <div className="flex flex-col gap-1 items-start">
+                        <span className="text-[11px] font-medium text-slate-600">
+                          {inv.status || 'Rascunho'}
+                        </span>
+                        {inv.lancamento_financeiro_auto && (
+                          <Badge
+                            className="bg-emerald-50 text-emerald-800 border border-emerald-300 text-[10px] gap-1 font-semibold"
+                            title={
+                              inv.financeiro_status_detalhe ||
+                              'Receita lançada automaticamente no Financeiro'
+                            }
+                          >
+                            <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+                            Financeiro: lançado automaticamente
+                          </Badge>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3.5 text-slate-500">{formatDate(inv.data_emissao)}</td>
                     <td className="px-4 py-3.5 text-right font-bold text-slate-900 font-mono">

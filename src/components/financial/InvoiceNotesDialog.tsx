@@ -376,6 +376,25 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             </DialogDescription>
           </DialogHeader>
 
+          {/* Indicador de Integração Automática com o Financeiro */}
+          {invoice?.lancamento_financeiro_auto && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-950 text-xs space-y-1 flex items-start gap-2.5">
+              <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold flex items-center gap-1.5 text-emerald-900">
+                  <span>Financeiro: lançado automaticamente</span>
+                  <Badge className="bg-emerald-200 text-emerald-900 border-emerald-300 text-[10px] py-0 px-1 font-semibold">
+                    Ativo
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-emerald-800 leading-relaxed mt-0.5">
+                  {invoice.financeiro_status_detalhe ||
+                    'Lançamento financeiro gerado automaticamente pelo provedor na autorização da nota fiscal.'}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Aviso sobre regras de cancelamento */}
           <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs space-y-1">
             <div className="flex items-center gap-1.5 font-bold text-amber-950">

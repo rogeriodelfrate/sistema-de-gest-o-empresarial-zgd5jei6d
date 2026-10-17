@@ -1834,6 +1834,18 @@ export interface InvoiceModel extends RecordModel {
   nota_divisao?: 'unica' | 'desdobrada_produto' | 'desdobrada_servico' | 'mae'
   lancamento_financeiro_auto?: boolean
   financeiro_status_detalhe?: string
+  financeiro_lancamento_id?: string
+  pagamento_status?: 'pendente' | 'programado' | 'pago'
+  pagamento_data?: string
+  pagamento_carteira?: string
+  pagamento_observacoes?: string
+  pagamento_parcelas_json?: Array<{
+    numero?: number
+    vencimento: string
+    valor: number
+    pago?: boolean
+    observacao?: string
+  }>
   valor_produtos?: number
   valor_servicos?: number
   status_produto?: SplitBlockStatus

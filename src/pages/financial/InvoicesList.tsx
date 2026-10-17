@@ -1247,6 +1247,20 @@ export default function InvoicesList() {
                               </button>
                             )}
                         </div>
+                        {inv.lancamento_financeiro_auto && (
+                          <div className="mt-0.5">
+                            <Badge
+                              className="bg-emerald-50 text-emerald-800 border border-emerald-300 text-[10px] gap-1 font-semibold hover:bg-emerald-100"
+                              title={
+                                inv.financeiro_status_detalhe ||
+                                'Receita lançada automaticamente no Financeiro pela autorização da NFS-e'
+                              }
+                            >
+                              <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+                              Financeiro: lançado automaticamente
+                            </Badge>
+                          </div>
+                        )}
                         {isBipartidaMae(inv) && (
                           <div className="flex flex-col gap-0.5 items-center mt-1">
                             {(() => {
