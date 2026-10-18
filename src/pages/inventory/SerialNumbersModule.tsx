@@ -34,7 +34,8 @@ import {
   Sparkles,
   Check,
 } from 'lucide-react'
-import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
+import { CustomerPickerInline } from '@/components/customers/CustomerPickerInline'
+import { ProductPickerInline } from '@/components/products/ProductPickerInline'
 import {
   generateInternalSerialNumber,
   printEquipmentLabel,
@@ -98,9 +99,6 @@ export default function SerialNumbersModule() {
       setProducts(pRes)
       setCustomers(cRes)
       setOrders(oRes)
-      if (pRes.length > 0 && !formData.produto && !formData.descricao_equipamento) {
-        setFormData((prev) => ({ ...prev, produto: pRes[0].id }))
-      }
     } catch (err) {
       console.error(err)
       toast({
@@ -145,7 +143,7 @@ export default function SerialNumbersModule() {
       endG.setMonth(now.getMonth() + 12)
       setFormData({
         numero_serie: '',
-        produto: products[0]?.id || '',
+        produto: '',
         descricao_equipamento: '',
         cliente: '',
         ordem_servico: '',
@@ -478,18 +476,7 @@ export default function SerialNumbersModule() {
       </Card>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent
-          className="max-w-md"
-          onInteractOutside={(e) => {
-            const target = e.target as HTMLElement | null
-            if (
-              target?.closest?.('[data-customer-combobox-portal="true"]') ||
-              target?.closest?.('[data-portal-combobox="true"]')
-            ) {
-              e.preventDefault()
-            }
-          }}
-        >
+        <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900">
               {editingSerial ? 'Editar Número de Série' : 'Registrar Número de Série'}
@@ -540,9 +527,6 @@ export default function SerialNumbersModule() {
                     type="button"
                     onClick={() => {
                       setEquipmentMode('catalog')
-                      if (!formData.produto && products.length > 0) {
-                        setFormData((prev) => ({ ...prev, produto: products[0].id }))
-                      }
                     }}
                     className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors ${
                       equipmentMode === 'catalog'
@@ -567,29 +551,29 @@ export default function SerialNumbersModule() {
               </div>
 
               {equipmentMode === 'catalog' ? (
-                <div className="space-y-1">
-                  <Select
-                    value={formData.produto}
-                    onValueChange={(val) => {
-                      const p = products.find((prod) => prod.id === val)
-                      setFormData({
-                        ...formData,
-                        produto: val,
-                        descricao_equipamento: p ? p.nome : formData.descricao_equipamento,
-                      })
+                <div className="space-y-1.5">
+                  <ProductPickerInline
+                    products={products}
+                    selectedId={formData.produto}
+                    onSelectProduct={(productId) => {
+                      const p = products.find((prod) => prod.id === productId)
+                      setFormData((prev) => ({
+                        ...prev,
+                        produto: productId,
+                        descricao_equipamento: p ? p.nome : prev.descricao_equipamento,
+                      }))
                     }}
-                  >
-                    <SelectTrigger className="h-9 text-xs bg-white">
-                      <SelectValue placeholder="Selecione o produto do catálogo..." />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-56">
-                      {products.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.codigo} - {p.nome}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    placeholder="Pesquise no catálogo por nome, código, fabricante ou NCM..."
+                    maxHeight="max-h-48"
+                  />
+                  {formData.produto && (
+                    <div className="p-2 bg-blue-50 border border-blue-200 rounded-md text-[11px] text-blue-950 flex items-center justify-between">
+                      <span className="font-semibold truncate">
+                        Selecionado:{' '}
+                        {products.find((p) => p.id === formData.produto)?.nome || formData.produto}
+                      </span>
+                    </div>
+                  )}
                   <p className="text-[10px] text-slate-500">
                     Selecione um item pré-cadastrado no catálogo de produtos.
                   </p>
@@ -615,7 +599,7 @@ export default function SerialNumbersModule() {
 
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-slate-700">Cliente Instalado</Label>
-              <CustomerCombobox
+              <CustomerPickerInline
                 customers={customers}
                 value={formData.cliente}
                 onChange={(val) => setFormData({ ...formData, cliente: val })}

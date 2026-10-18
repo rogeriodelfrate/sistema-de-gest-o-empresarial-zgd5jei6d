@@ -167,7 +167,7 @@ export function CustomerCombobox({
 
   // Fechar ao clicar fora
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
+    function handleClickOutside(event: MouseEvent | TouchEvent) {
       const target = event.target as Node | null
       const inContainer = containerRef.current && target && containerRef.current.contains(target)
       const inDropdown = dropdownRef.current && target && dropdownRef.current.contains(target)
@@ -181,8 +181,10 @@ export function CustomerCombobox({
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('touchstart', handleClickOutside)
     return () => {
       document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('touchstart', handleClickOutside)
     }
   }, [])
 
@@ -354,6 +356,7 @@ export function CustomerCombobox({
             role="listbox"
             data-customer-combobox-portal="true"
             onPointerDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             style={{
               position: 'absolute',
