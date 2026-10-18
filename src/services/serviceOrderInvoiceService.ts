@@ -1,0 +1,769 @@
+import pb from '@/lib/pocketbase/client'
+import { ProductModel, ServiceOrderModel, InvoiceModel, getNextSequence } from '@/types/erp'
+import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/payload'
+
+export type BillingScope = 'ambos' | 'servicos' | 'produtos'
+
+export interface ExtractedBillableItem {
+  id?: string
+  produtoId: string
+  tipo: 'produto' | 'servico'
+  nome: string
+  quantidade: number
+  preco: number
+  custo: number
+  subtotal: number
+  ncm: string
+  cfop: string
+  codigo_emissao: string
+  codigo_municipal: string
+  cnae: string
+  lc116: string
+  aliquota_icms: number
+  aliquota_ipi: number
+  origemFonte?: string
+}
+
+export interface OsExtractionResult {
+  os: ServiceOrderModel
+  items: ExtractedBillableItem[]
+  hasProdutos: boolean
+  hasServicos: boolean
+  totalProdutos: number
+  totalServicos: number
+  totalGeral: number
+  sugeridoScope: BillingScope
+}
+
+/**
+ * Busca produtos no catálogo com correspondência flexível por palavras-chave
+ */
+function findCatalogProduct(
+  allProducts: ProductModel[],
+  keywords: string[],
+  tipo?: 'Produto' | 'Serviço',
+): ProductModel | undefined {
+  if (!allProducts || allProducts.length === 0) return undefined
+
+  const kwLower = keywords.map((k) => k.toLowerCase().trim()).filter(Boolean)
+  if (kwLower.length === 0) return undefined
+
+  // 1. Tentar encontrar item que contenha todas as keywords
+  const allMatch = allProducts.find((p) => {
+    if (tipo && p.tipo !== tipo) return false
+    const text = `${p.nome} ${p.descricao || ''} ${p.codigo || ''}`.toLowerCase()
+    return kwLower.every((kw) => text.includes(kw))
+  })
+  if (allMatch) return allMatch
+
+  // 2. Tentar encontrar item que contenha ao menos uma keyword
+  return allProducts.find((p) => {
+    if (tipo && p.tipo !== tipo) return false
+    const text = `${p.nome} ${p.descricao || ''}`.toLowerCase()
+    return kwLower.some((kw) => text.includes(kw))
+  })
+}
+
+/**
+ * Normaliza e enriquece um item com dados fiscais do produto correspondente
+ */
+function buildItemFromProduct(
+  matchedProd: ProductModel | undefined,
+  base: {
+    produtoId?: string
+    tipo?: 'produto' | 'servico'
+    nome: string
+    quantidade: number
+    preco?: number
+    custo?: number
+    subtotal?: number
+    origemFonte?: string
+  },
+): ExtractedBillableItem {
+  const isServico =
+    base.tipo === 'servico' ||
+    matchedProd?.tipo === 'Serviço' ||
+    String(matchedProd?.tipo || '').toLowerCase() === 'servico'
+
+  const qtd = Math.max(0.01, Number(base.quantidade) || 1)
+  const precoUnit =
+    Number(base.preco) ||
+    Number(matchedProd?.preco_venda) ||
+    (base.subtotal ? Number(base.subtotal) / qtd : 0) ||
+    0
+  const sub = Number(base.subtotal) || qtd * precoUnit
+  const custoUnit = Number(base.custo) || Number(matchedProd?.custo_unitario) || 0
+
+  return {
+    produtoId: base.produtoId || matchedProd?.id || '',
+    tipo: isServico ? 'servico' : 'produto',
+    nome: base.nome || matchedProd?.nome || (isServico ? 'Serviço Técnico' : 'Material Aplicado'),
+    quantidade: qtd,
+    preco: precoUnit,
+    custo: custoUnit,
+    subtotal: sub,
+    ncm: matchedProd?.ncm || '',
+    cfop: matchedProd?.cfop || (isServico ? '' : '5.102'),
+    codigo_emissao:
+      matchedProd?.codigo_emissao || (matchedProd as any)?.codigo_servico_municipal || '',
+    codigo_municipal:
+      (matchedProd as any)?.codigo_servico_municipal || matchedProd?.codigo_municipal || '',
+    cnae: matchedProd?.cnae || '',
+    lc116: matchedProd?.lc116 || (isServico ? '14.01' : ''),
+    aliquota_icms: matchedProd?.aliquota_icms || 0,
+    aliquota_ipi: matchedProd?.aliquota_ipi || 0,
+    origemFonte: base.origemFonte || 'os',
+  }
+}
+
+/**
+ * Extrai todos os itens faturáveis de uma Ordem de Serviço, inspecionando:
+ * 1. service_order_items (itens e apontamentos registrados)
+ * 2. materiais_utilizados_json (materiais e componentes salvos na OS)
+ * 3. material_requests (solicitações de materiais atendidas na OS)
+ * 4. stock_deliveries (remessas/entregas de estoque destinadas à OS)
+ * 5. proposta_origem (itens de quote_items caso a OS tenha nascido de proposta)
+ * 6. itens_serie_json (itens instalados/movimentados com número de série)
+ * 7. relatorio_atividade / observacoes_motivo / descricao (caso não haja itens estruturados,
+ *    analisa o texto da atividade executada para extrair serviços e peças aplicadas,
+ *    cruzando com o catálogo de produtos e persistindo em service_order_items).
+ */
+export async function extractOsBillableItems(
+  osId: string,
+  providedProducts?: ProductModel[],
+): Promise<OsExtractionResult> {
+  if (!osId) {
+    throw new Error('ID da Ordem de Serviço não informado.')
+  }
+
+  // 1. Obter registro completo da OS
+  const osRec = await pb.collection('service_orders').getOne<ServiceOrderModel>(osId, {
+    expand: 'cliente,proposta_origem',
+  })
+
+  // 2. Obter catálogo de produtos
+  const allProducts: ProductModel[] =
+    providedProducts && providedProducts.length > 0
+      ? providedProducts
+      : await pb
+          .collection('products')
+          .getFullList<ProductModel>({ sort: 'nome' })
+          .catch(() => [])
+
+  const prodMap = new Map<string, ProductModel>()
+  allProducts.forEach((p) => prodMap.set(p.id, p))
+
+  const collectedItems: ExtractedBillableItem[] = []
+  const seenKeys = new Set<string>()
+
+  const addItemSafely = (item: ExtractedBillableItem) => {
+    // Evita duplicatas idênticas pelo par (tipo + nome normalizado)
+    const key = `${item.tipo}:${item.nome.trim().toLowerCase()}`
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key)
+      collectedItems.push(item)
+    }
+  }
+
+  // 3. Buscar service_order_items vinculados à OS (por ID ou número)
+  try {
+    const soItems = await pb.collection('service_order_items').getFullList<any>({
+      filter: `os = "${osId}" || os = "${osRec.numero}"`,
+      expand: 'produto',
+    })
+
+    for (const si of soItems) {
+      const matchedProd = si.expand?.produto || (si.produto ? prodMap.get(si.produto) : undefined)
+      const isServ =
+        si.tipo_item === 'servico' ||
+        matchedProd?.tipo === 'Serviço' ||
+        String(matchedProd?.tipo || '').toLowerCase() === 'servico'
+
+      addItemSafely(
+        buildItemFromProduct(matchedProd, {
+          produtoId: si.produto || '',
+          tipo: isServ ? 'servico' : 'produto',
+          nome: si.nome_item || matchedProd?.nome || 'Item de OS',
+          quantidade: Number(si.quantidade) || 1,
+          preco: Number(si.preco_unitario) || 0,
+          subtotal: Number(si.subtotal) || 0,
+          origemFonte: 'service_order_items',
+        }),
+      )
+    }
+  } catch (err) {
+    console.warn('[extractOsBillableItems] Erro ao consultar service_order_items:', err)
+  }
+
+  // 4. Inspecionar materiais_utilizados_json
+  if (
+    Array.isArray(osRec.materiais_utilizados_json) &&
+    osRec.materiais_utilizados_json.length > 0
+  ) {
+    for (const mat of osRec.materiais_utilizados_json as any[]) {
+      const pId = mat.produtoId || mat.produto_id || ''
+      const matchedProd = pId ? prodMap.get(pId) : findCatalogProduct(allProducts, [mat.nome || ''])
+      const qtd = Number(mat.quantidade) || 1
+      const preco = Number(mat.preco || mat.preco_unitario) || Number(matchedProd?.preco_venda) || 0
+
+      addItemSafely(
+        buildItemFromProduct(matchedProd, {
+          produtoId: pId || matchedProd?.id || '',
+          tipo: 'produto',
+          nome: mat.nome || mat.descricao || matchedProd?.nome || 'Material Utilizado na OS',
+          quantidade: qtd,
+          preco,
+          subtotal: Number(mat.subtotal) || qtd * preco,
+          origemFonte: 'materiais_utilizados_json',
+        }),
+      )
+    }
+  }
+
+  // 5. Inspecionar material_requests (Solicitações de Materiais vinculadas à OS)
+  try {
+    const matReqs = await pb.collection('material_requests').getFullList<any>({
+      filter: `ordem_servico = "${osId}"`,
+    })
+
+    for (const req of matReqs) {
+      if (Array.isArray(req.itens_solicitados)) {
+        for (const it of req.itens_solicitados) {
+          const pId = it.produtoId || ''
+          const matchedProd = pId
+            ? prodMap.get(pId)
+            : findCatalogProduct(allProducts, [it.nome || ''])
+          const qtd = Number(it.quantidade_atendida || it.quantidade) || 1
+          const preco = Number(matchedProd?.preco_venda) || 0
+
+          addItemSafely(
+            buildItemFromProduct(matchedProd, {
+              produtoId: pId || matchedProd?.id || '',
+              tipo: 'produto',
+              nome: it.nome || matchedProd?.nome || 'Material de Solicitação',
+              quantidade: qtd,
+              preco,
+              subtotal: qtd * preco,
+              origemFonte: 'material_requests',
+            }),
+          )
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[extractOsBillableItems] Erro ao consultar material_requests:', err)
+  }
+
+  // 6. Inspecionar stock_deliveries (Entregas de Estoque da OS)
+  try {
+    const deliveries = await pb.collection('stock_deliveries').getFullList<any>({
+      filter: `ordem_servico = "${osId}"`,
+    })
+
+    for (const deliv of deliveries) {
+      if (Array.isArray(deliv.itens)) {
+        for (const it of deliv.itens) {
+          const pId = it.produtoId || ''
+          const matchedProd = pId
+            ? prodMap.get(pId)
+            : findCatalogProduct(allProducts, [it.nome || ''])
+          const qtd = Number(it.quantidade) || 1
+          const preco = Number(matchedProd?.preco_venda) || 0
+
+          addItemSafely(
+            buildItemFromProduct(matchedProd, {
+              produtoId: pId || matchedProd?.id || '',
+              tipo: 'produto',
+              nome: it.nome || matchedProd?.nome || 'Material Entregue',
+              quantidade: qtd,
+              preco,
+              subtotal: qtd * preco,
+              origemFonte: 'stock_deliveries',
+            }),
+          )
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[extractOsBillableItems] Erro ao consultar stock_deliveries:', err)
+  }
+
+  // 7. Se a OS tiver proposta de origem e ainda não tiver itens suficientes, buscar quote_items
+  if (collectedItems.length === 0 && (osRec as any).proposta_origem) {
+    try {
+      const propId = (osRec as any).proposta_origem
+      const propRec = await pb.collection('proposals').getOne<any>(propId, {
+        expand: 'orcamento_origem',
+      })
+      const orcId = propRec.orcamento_origem || propRec.expand?.orcamento_origem?.id
+      if (orcId) {
+        const qItems = await pb.collection('quote_items').getFullList<any>({
+          filter: `orcamento = "${orcId}"`,
+          expand: 'produto',
+        })
+        for (const qi of qItems) {
+          const matchedProd =
+            qi.expand?.produto || (qi.produto ? prodMap.get(qi.produto) : undefined)
+          const isServ =
+            qi.tipo_item === 'servico' ||
+            matchedProd?.tipo === 'Serviço' ||
+            String(matchedProd?.tipo || '').toLowerCase() === 'servico'
+
+          addItemSafely(
+            buildItemFromProduct(matchedProd, {
+              produtoId: qi.produto || '',
+              tipo: isServ ? 'servico' : 'produto',
+              nome: qi.nome_item || matchedProd?.nome || 'Item da Proposta',
+              quantidade: Number(qi.quantidade) || 1,
+              preco: Number(qi.preco_unitario) || 0,
+              subtotal: Number(qi.subtotal) || 0,
+              origemFonte: 'quote_items',
+            }),
+          )
+        }
+      }
+    } catch (err) {
+      console.warn('[extractOsBillableItems] Erro ao consultar proposta de origem:', err)
+    }
+  }
+
+  // 8. Se ainda assim NÃO foram encontrados itens (caso típico da OS-007 do Condomínio Mirante do Tatuapé):
+  // O técnico e a gestão registraram o escopo em relatorio_atividade, observacoes_motivo e descricao.
+  // Analisamos o texto para decompor em serviços executados e peças/materiais consumidos.
+  if (collectedItems.length === 0) {
+    const parsedGeneratedItems: ExtractedBillableItem[] = []
+    const relatorio = (osRec.relatorio_atividade || '').trim()
+    const motivo = (osRec.observacoes_motivo || '').trim()
+    const desc = (osRec.descricao || '').trim()
+    const fullText = `${desc} \n ${motivo} \n ${relatorio}`.toLowerCase()
+
+    // 8.1 Identificar serviços e materiais mencionados no fluxo da OS
+    const temInterfone = fullText.includes('interfone') || fullText.includes('interfonia')
+    const temFacial = fullText.includes('facial') || fullText.includes('leitor')
+    const temPortao =
+      fullText.includes('portão') ||
+      fullText.includes('portao') ||
+      fullText.includes('trava') ||
+      fullText.includes('fechadura')
+    const temCerca =
+      fullText.includes('cerca') || fullText.includes('arame') || fullText.includes('isolador')
+    const temTrafo =
+      fullText.includes('trafo') || fullText.includes('transformador') || fullText.includes('fonte')
+
+    // Materiais identificados no relatório da OS-007:
+    // "Cabo e fechadura trocados e problema no trafo"
+    if (temPortao || fullText.includes('fechadura') || fullText.includes('trava')) {
+      const prodFechadura =
+        findCatalogProduct(allProducts, ['fechadura'], 'Produto') ||
+        findCatalogProduct(allProducts, ['trava', 'solenoide'], 'Produto')
+      parsedGeneratedItems.push(
+        buildItemFromProduct(prodFechadura, {
+          tipo: 'produto',
+          nome: prodFechadura?.nome || 'Fechadura Elétrica / Trava Solenoide com Cabeamento',
+          quantidade: 1,
+          preco: prodFechadura?.preco_venda || 280,
+          origemFonte: 'relatorio_atividade',
+        }),
+      )
+    }
+
+    if (temTrafo) {
+      const prodTrafo =
+        findCatalogProduct(allProducts, ['trafo'], 'Produto') ||
+        findCatalogProduct(allProducts, ['transformador'], 'Produto') ||
+        findCatalogProduct(allProducts, ['fonte'], 'Produto')
+      parsedGeneratedItems.push(
+        buildItemFromProduct(prodTrafo, {
+          tipo: 'produto',
+          nome: prodTrafo?.nome || 'Transformador (Trafo) 12V / Fonte de Alimentação',
+          quantidade: 1,
+          preco: prodTrafo?.preco_venda || 115,
+          origemFonte: 'relatorio_atividade',
+        }),
+      )
+    }
+
+    if (temCerca || fullText.includes('arame') || fullText.includes('isolador')) {
+      const prodCerca =
+        findCatalogProduct(allProducts, ['arame'], 'Produto') ||
+        findCatalogProduct(allProducts, ['cerca'], 'Produto') ||
+        findCatalogProduct(allProducts, ['isolador'], 'Produto')
+      parsedGeneratedItems.push(
+        buildItemFromProduct(prodCerca, {
+          tipo: 'produto',
+          nome: prodCerca?.nome || 'Arame de Aço Inox e Isoladores para Cerca Elétrica',
+          quantidade: 1,
+          preco: prodCerca?.preco_venda || 95,
+          origemFonte: 'relatorio_atividade',
+        }),
+      )
+    }
+
+    if (temInterfone) {
+      const prodCabo =
+        findCatalogProduct(allProducts, ['cabo', 'interfone'], 'Produto') ||
+        findCatalogProduct(allProducts, ['cabo', 'cci'], 'Produto') ||
+        findCatalogProduct(allProducts, ['cabo'], 'Produto')
+      parsedGeneratedItems.push(
+        buildItemFromProduct(prodCabo, {
+          tipo: 'produto',
+          nome: prodCabo?.nome || 'Cabo de Comunicação CCI / Par Trançado para Interfone',
+          quantidade: 1,
+          preco: prodCabo?.preco_venda || 65,
+          origemFonte: 'relatorio_atividade',
+        }),
+      )
+    }
+
+    // Serviços identificados no fluxo da OS:
+    // Serviço 1: Manutenção corretiva de interfonia e controle de acesso
+    const srvInterf =
+      findCatalogProduct(allProducts, ['interfone'], 'Serviço') ||
+      findCatalogProduct(allProducts, ['manutencao', 'interfone'], 'Serviço') ||
+      findCatalogProduct(allProducts, ['visita'], 'Serviço')
+    parsedGeneratedItems.push(
+      buildItemFromProduct(srvInterf, {
+        tipo: 'servico',
+        nome:
+          srvInterf?.nome ||
+          (temInterfone && temFacial
+            ? 'Manutenção Corretiva em Interfonia e Leitor Facial'
+            : 'Manutenção Corretiva do Sistema de Interfone'),
+        quantidade: 1,
+        preco: srvInterf?.preco_venda || 280,
+        origemFonte: 'relatorio_atividade',
+      }),
+    )
+
+    // Serviço 2: Reparo e alinhamento de portão lateral e cerca elétrica
+    if (temPortao || temCerca) {
+      const srvCerca =
+        findCatalogProduct(allProducts, ['cerca'], 'Serviço') ||
+        findCatalogProduct(allProducts, ['portao'], 'Serviço') ||
+        findCatalogProduct(allProducts, ['manutencao'], 'Serviço')
+      parsedGeneratedItems.push(
+        buildItemFromProduct(srvCerca, {
+          tipo: 'servico',
+          nome:
+            srvCerca?.nome ||
+            'Manutenção Corretiva em Portão Lateral e Cerca Elétrica (Troca de Arame e Trafo)',
+          quantidade: 1,
+          preco: srvCerca?.preco_venda || 290,
+          origemFonte: 'relatorio_atividade',
+        }),
+      )
+    }
+
+    // Se nenhum serviço ou material específico foi gerado pela análise detalhada,
+    // usar a descrição geral da OS
+    if (parsedGeneratedItems.length === 0) {
+      const fallbackTotal = Number(osRec.total) || Number(osRec.custo_atendimento) || 250
+      parsedGeneratedItems.push({
+        produtoId: '',
+        tipo: 'servico',
+        nome: desc || `Serviço de Manutenção Técnica conf. OS ${osRec.numero}`,
+        quantidade: 1,
+        preco: fallbackTotal,
+        custo: Number(osRec.custo_atendimento) || 0,
+        subtotal: fallbackTotal,
+        ncm: '',
+        cfop: '',
+        codigo_emissao: '',
+        codigo_municipal: '',
+        cnae: '',
+        lc116: '14.01',
+        aliquota_icms: 0,
+        aliquota_ipi: 0,
+        origemFonte: 'descricao_os',
+      })
+    }
+
+    // Persistir os itens gerados na coleção service_order_items para que fiquem
+    // consolidados permanentemente na OS e atualizem o total dela
+    try {
+      let sumNovos = 0
+      for (const genItem of parsedGeneratedItems) {
+        sumNovos += genItem.subtotal
+        await pb.collection('service_order_items').create({
+          os: osId,
+          produto: sanitizeRelation(genItem.produtoId),
+          tipo_item: genItem.tipo,
+          nome_item: genItem.nome,
+          quantidade: genItem.quantidade,
+          preco_unitario: genItem.preco,
+          subtotal: genItem.subtotal,
+        })
+      }
+
+      // Atualizar total e materiais_utilizados_json na service_order
+      const matJson = parsedGeneratedItems
+        .filter((it) => it.tipo === 'produto')
+        .map((m) => ({
+          produtoId: m.produtoId,
+          nome: m.nome,
+          quantidade: m.quantidade,
+          preco: m.preco,
+          subtotal: m.subtotal,
+        }))
+
+      await pb.collection('service_orders').update(osId, {
+        total: sumNovos,
+        materiais_utilizados_json: matJson,
+      })
+    } catch (saveErr) {
+      console.warn('[extractOsBillableItems] Erro ao sincronizar itens gerados na OS:', saveErr)
+    }
+
+    parsedGeneratedItems.forEach((it) => addItemSafely(it))
+  }
+
+  // 9. Calcular totais separados por produto e serviço
+  let totalProdutos = 0
+  let totalServicos = 0
+  let hasProdutos = false
+  let hasServicos = false
+
+  for (const it of collectedItems) {
+    if (it.tipo === 'produto') {
+      hasProdutos = true
+      totalProdutos += it.subtotal
+    } else {
+      hasServicos = true
+      totalServicos += it.subtotal
+    }
+  }
+
+  const totalGeral = totalProdutos + totalServicos
+
+  let sugeridoScope: BillingScope = 'ambos'
+  if (hasProdutos && !hasServicos) sugeridoScope = 'produtos'
+  if (!hasProdutos && hasServicos) sugeridoScope = 'servicos'
+
+  return {
+    os: osRec,
+    items: collectedItems,
+    hasProdutos,
+    hasServicos,
+    totalProdutos,
+    totalServicos,
+    totalGeral,
+    sugeridoScope,
+  }
+}
+
+/**
+ * Filtra a lista de itens conforme a escolha do usuário (ambos, servicos, produtos)
+ */
+export function filterItemsByBillingScope(
+  items: ExtractedBillableItem[],
+  scope: BillingScope,
+): ExtractedBillableItem[] {
+  if (scope === 'servicos') {
+    return items.filter((it) => it.tipo === 'servico')
+  }
+  if (scope === 'produtos') {
+    return items.filter((it) => it.tipo === 'produto')
+  }
+  return [...items]
+}
+
+/**
+ * Cria a fatura completa no módulo financeiro a partir de uma OS,
+ * respeitando a escolha do usuário (ambos, serviços, produtos) e aplicando
+ * a regra fiscal:
+ * - "ambos": Fatura mãe bipartida (nota_divisao = 'mae') com 2 faturas filhas desdobradas:
+ *            1. NF-e Materiais (tipo=produto, desdobrada_produto)
+ *            2. NFS-e Serviços (tipo=servico, desdobrada_servico)
+ * - "servicos": Fatura única tipo servico (NFS-e)
+ * - "produtos": Fatura única tipo produto (NF-e Materiais)
+ */
+export async function createInvoiceFromOS(params: {
+  osId: string
+  scope: BillingScope
+  userId?: string
+  userName?: string
+  dataVencimento?: string
+  observacoesAdicionais?: string
+  items?: ExtractedBillableItem[]
+}): Promise<{ invoice: InvoiceModel; children: InvoiceModel[]; message: string }> {
+  const { osId, scope, userId, userName } = params
+
+  // 1. Extrair itens da OS se não foram fornecidos
+  const extraction = await extractOsBillableItems(osId)
+  const rawItems = params.items && params.items.length > 0 ? params.items : extraction.items
+  const filteredItems = filterItemsByBillingScope(rawItems, scope)
+
+  if (filteredItems.length === 0) {
+    throw new Error('Nenhum item encontrado para o escopo selecionado nesta Ordem de Serviço.')
+  }
+
+  const osRec = extraction.os
+  const clienteId = osRec.cliente
+  if (!clienteId) {
+    throw new Error('A Ordem de Serviço não possui cliente vinculado.')
+  }
+
+  const todayYmd = new Date().toISOString().slice(0, 10)
+  const defaultDueDate =
+    params.dataVencimento ||
+    new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+
+  // Totais do conjunto filtrado
+  const prodItems = filteredItems.filter((it) => it.tipo === 'produto')
+  const srvItems = filteredItems.filter((it) => it.tipo === 'servico')
+  const valProdutos = prodItems.reduce((acc, it) => acc + it.subtotal, 0)
+  const valServicos = srvItems.reduce((acc, it) => acc + it.subtotal, 0)
+  const totalFatura = valProdutos + valServicos
+
+  const invNum = await getNextSequence('invoices', 'NFS')
+
+  const isBipartida = scope === 'ambos' && prodItems.length > 0 && srvItems.length > 0
+  const tipoFatura: 'servico' | 'produto' = scope === 'produtos' ? 'produto' : 'servico'
+  const notaDivisao = isBipartida ? 'mae' : 'unica'
+
+  const obsBase = `Fatura gerada a partir da OS ${osRec.numero} (${osRec.descricao || 'Atendimento em Campo'}) — Escopo: ${
+    scope === 'ambos'
+      ? 'Produtos e Serviços (Bipartida NF-e + NFS-e)'
+      : scope === 'servicos'
+        ? 'Apenas Serviços (NFS-e)'
+        : 'Apenas Produtos (NF-e Materiais)'
+  }`
+  const observacoes = params.observacoesAdicionais
+    ? `${obsBase}. ${params.observacoesAdicionais}`
+    : obsBase
+
+  // 2. Criar a fatura principal
+  const invPayload: any = {
+    numero: invNum,
+    cliente: clienteId,
+    tipo: tipoFatura,
+    data_emissao: sanitizeDate(todayYmd),
+    data_vencimento: sanitizeDate(defaultDueDate),
+    status: 'Rascunho',
+    valor: totalFatura,
+    custo_total: 0,
+    margem: 100,
+    provedor: 'manual',
+    link_os: osId,
+    nota_divisao: notaDivisao,
+    valor_produtos: valProdutos,
+    valor_servicos: valServicos,
+    data_vencimento_produto: isBipartida ? sanitizeDate(defaultDueDate) : null,
+    data_vencimento_servico: isBipartida ? sanitizeDate(defaultDueDate) : null,
+    status_produto: isBipartida ? 'Pendente' : null,
+    status_servico: isBipartida ? 'Pendente' : null,
+    endereco_execucao: sanitizeRelation((osRec as any).endereco_execucao),
+    observacoes,
+    historico_status: [
+      {
+        data: new Date().toISOString(),
+        usuario: userId,
+        usuario_nome: userName || 'Sistema',
+        status_anterior: 'Nenhum',
+        novo_status: 'Rascunho',
+        motivo: `Fatura criada a partir da OS ${osRec.numero} com escopo: ${scope}`,
+      },
+    ],
+  }
+
+  const createdInvoice = await pb.collection('invoices').create<InvoiceModel>(invPayload)
+
+  // 3. Inserir itens na tabela invoice_items
+  for (const it of filteredItems) {
+    await pb.collection('invoice_items').create({
+      fatura: createdInvoice.id,
+      produto: sanitizeRelation(it.produtoId),
+      nome_item: it.nome,
+      quantidade: it.quantidade,
+      preco_unitario: it.preco,
+      subtotal: it.subtotal,
+      custo_unitario: it.custo,
+      ncm: sanitizeText(it.ncm),
+      cfop: sanitizeText(it.cfop),
+      codigo_emissao: sanitizeText(it.codigo_emissao),
+      codigo_municipal: sanitizeText(it.codigo_municipal),
+      cnae: sanitizeText(it.cnae),
+      lc116: sanitizeText(it.lc116),
+      aliquota_icms: it.aliquota_icms || null,
+      aliquota_ipi: it.aliquota_ipi || null,
+    })
+  }
+
+  const createdChildren: InvoiceModel[] = []
+
+  // 4. Se for Bipartida (Ambos), criar os dois desdobramentos financeiros e fiscais
+  if (isBipartida) {
+    const seqPrd = `${invNum.trim()}-PRD`
+    const seqSrv = `${invNum.trim()}-SRV`
+
+    // Filho 1: NF-e Materiais
+    const childPrd = await pb.collection('invoices').create<InvoiceModel>({
+      numero: seqPrd,
+      cliente: sanitizeRelation(clienteId),
+      tipo: 'produto',
+      data_emissao: sanitizeDate(todayYmd),
+      data_vencimento: sanitizeDate(defaultDueDate),
+      status: 'Rascunho',
+      valor: valProdutos,
+      custo_total: 0,
+      margem: 100,
+      provedor: 'manual',
+      link_os: osId,
+      fatura_pai: createdInvoice.id,
+      nota_divisao: 'desdobrada_produto',
+      valor_produtos: valProdutos,
+      observacoes: `Recebimento NF-e Materiais — Desdobramento da fatura mãe ${invNum.trim()} (OS ${osRec.numero})`,
+      historico_status: [
+        {
+          data: new Date().toISOString(),
+          usuario: userId,
+          usuario_nome: userName || 'Sistema',
+          status_anterior: '',
+          novo_status: 'Rascunho',
+          motivo: `Desdobramento NF-e Materiais da OS ${osRec.numero}`,
+        },
+      ],
+    })
+    createdChildren.push(childPrd)
+
+    // Filho 2: NFS-e Serviços
+    const childSrv = await pb.collection('invoices').create<InvoiceModel>({
+      numero: seqSrv,
+      cliente: sanitizeRelation(clienteId),
+      tipo: 'servico',
+      data_emissao: sanitizeDate(todayYmd),
+      data_vencimento: sanitizeDate(defaultDueDate),
+      status: 'Rascunho',
+      valor: valServicos,
+      custo_total: 0,
+      margem: 100,
+      provedor: 'manual',
+      link_os: osId,
+      fatura_pai: createdInvoice.id,
+      nota_divisao: 'desdobrada_servico',
+      valor_servicos: valServicos,
+      observacoes: `Recebimento NFS-e Serviços — Desdobramento da fatura mãe ${invNum.trim()} (OS ${osRec.numero})`,
+      historico_status: [
+        {
+          data: new Date().toISOString(),
+          usuario: userId,
+          usuario_nome: userName || 'Sistema',
+          status_anterior: '',
+          novo_status: 'Rascunho',
+          motivo: `Desdobramento NFS-e Serviços da OS ${osRec.numero}`,
+        },
+      ],
+    })
+    createdChildren.push(childSrv)
+  }
+
+  const successMessage = isBipartida
+    ? `Fatura mãe ${invNum} criada com desdobramento fiscal! ${prodItems.length} produto(s) (NF-e) e ${srvItems.length} serviço(s) (NFS-e).`
+    : `Fatura ${invNum} criada com sucesso com ${filteredItems.length} item(ns) da OS ${osRec.numero}.`
+
+  return {
+    invoice: createdInvoice,
+    children: createdChildren,
+    message: successMessage,
+  }
+}

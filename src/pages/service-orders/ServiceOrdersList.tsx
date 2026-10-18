@@ -40,6 +40,7 @@ import {
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
 import { SolicitarOrcamentoModal } from '@/components/service-orders/SolicitarOrcamentoModal'
 import { NegociarOrcamentoQuadroDialog } from '@/components/service-orders/NegociarOrcamentoQuadroDialog'
+import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import { ServiceQuoteRequestModel, listServiceQuoteRequests } from '@/services/serviceQuoteService'
 import { formatCurrency } from '@/lib/formatters'
 
@@ -1148,56 +1149,21 @@ export default function ServiceOrdersList() {
         </DialogContent>
       </Dialog>
 
-      {/* Modal de Confirmação: Gerar Fatura da OS Concluída */}
-      <Dialog open={invoiceModalOpen} onOpenChange={setInvoiceModalOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-slate-900">
-              <Receipt className="h-5 w-5 text-emerald-600" />
-              Gerar Fatura da OS {selectedOrderForInvoice?.numero}
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              Esta ação criará uma fatura em status Rascunho no módulo Financeiro com os itens e o
-              valor da ordem de serviço concluída.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="py-2 text-xs space-y-2 text-slate-600">
-            <div className="p-3 bg-slate-50 rounded border border-slate-200 space-y-1">
-              <div>
-                <strong>Cliente:</strong>{' '}
-                {selectedOrderForInvoice?.expand?.cliente?.nome_razao || '-'}
-              </div>
-              <div>
-                <strong>Descrição:</strong> {selectedOrderForInvoice?.descricao || '-'}
-              </div>
-              {selectedOrderForInvoice?.total ? (
-                <div>
-                  <strong>Valor Total:</strong> R$ {selectedOrderForInvoice.total.toFixed(2)}
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setInvoiceModalOpen(false)}>
-              Cancelar
-            </Button>
-            <Button
-              className="bg-teal-700 hover:bg-teal-800 text-white font-semibold"
-              disabled={Boolean(generatingInvoiceId)}
-              onClick={() => {
-                if (selectedOrderForInvoice) {
-                  handleGenerateInvoiceForOrder(selectedOrderForInvoice)
-                }
-              }}
-            >
-              {generatingInvoiceId ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
-              Gerar Fatura Agora
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Modal Interativo com Seleção de Escopo Fiscal (Produtos, Serviços ou Ambos) e Itens Puxados */}
+      <GenerateInvoiceFromOsModal
+        open={invoiceModalOpen}
+        onOpenChange={setInvoiceModalOpen}
+        order={selectedOrderForInvoice}
+        onSuccess={(invNumber) => {
+          if (selectedOrderForInvoice) {
+            setInvoicesLinkedMap((prev) => ({
+              ...prev,
+              [selectedOrderForInvoice.id]: invNumber,
+            }))
+          }
+          loadData()
+        }}
+      />
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>

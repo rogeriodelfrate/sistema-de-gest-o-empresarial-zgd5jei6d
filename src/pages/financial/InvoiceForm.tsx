@@ -101,6 +101,8 @@ export default function InvoiceForm() {
   const [selectedOsId, setSelectedOsId] = useState<string>('')
   const [linkOrcamento, setLinkOrcamento] = useState<string>('')
   const [loadingOrigemData, setLoadingOrigemData] = useState(false)
+  const [billingScope, setBillingScope] = useState<'ambos' | 'servicos' | 'produtos'>('ambos')
+  const [rawExtractedOsItems, setRawExtractedOsItems] = useState<any[]>([])
 
   const [numero, setNumero] = useState('')
   const [cliente, setCliente] = useState('')
@@ -277,6 +279,13 @@ export default function InvoiceForm() {
           const paramOrigem = searchParams.get('origem')
           const paramPropostaId = searchParams.get('propostaId')
           const paramOsId = searchParams.get('osId')
+          const paramScope = (searchParams.get('scope') || 'ambos') as
+            | 'ambos'
+            | 'servicos'
+            | 'produtos'
+          if (paramScope === 'servicos' || paramScope === 'produtos' || paramScope === 'ambos') {
+            setBillingScope(paramScope)
+          }
 
           if (paramOrigem === 'proposta' && paramPropostaId) {
             setOrigemTipo('proposta')
@@ -285,7 +294,7 @@ export default function InvoiceForm() {
           } else if (paramOrigem === 'os' && paramOsId) {
             setOrigemTipo('os')
             setSelectedOsId(paramOsId)
-            await importOsItems(paramOsId, prodRes)
+            await importOsItems(paramOsId, prodRes, paramScope)
           }
         }
       } catch (err) {
@@ -431,132 +440,85 @@ export default function InvoiceForm() {
     }
   }
 
-  // Importar itens da OS
-  const importOsItems = async (osId: string, currentProducts?: ProductModel[]) => {
+  // Importar itens da OS com extração profunda e suporte a escopo (ambos / servicos / produtos)
+  const importOsItems = async (
+    osId: string,
+    currentProducts?: ProductModel[],
+    scopeOverride?: 'ambos' | 'servicos' | 'produtos',
+  ) => {
     if (!osId) return
     setLoadingOrigemData(true)
+    const effectiveScope = scopeOverride || billingScope
     try {
-      const osRec = await pb.collection('service_orders').getOne<ServiceOrderModel>(osId, {
-        expand: 'cliente',
-      })
+      const { extractOsBillableItems, filterItemsByBillingScope } =
+        await import('@/services/serviceOrderInvoiceService')
+
+      const extraction = await extractOsBillableItems(osId, currentProducts || products)
+      const osRec = extraction.os
+
       if (osRec.cliente) {
         setCliente(osRec.cliente)
         setEnderecoExecucao((osRec as any).endereco_execucao || '')
       }
 
-      const prods = currentProducts || products
-      const prodMap = new Map<string, ProductModel>()
-      prods.forEach((p) => prodMap.set(p.id, p))
+      setRawExtractedOsItems(extraction.items)
 
-      const soItems = await pb.collection('service_order_items').getFullList<any>({
-        filter: `os = "${osId}"`,
-        expand: 'produto',
-      })
+      const filtered = filterItemsByBillingScope(extraction.items, effectiveScope)
 
-      const importedItems: InvItemForm[] = []
-      let hasProd = false
-      let hasSrv = false
+      const importedItems: InvItemForm[] = filtered.map((it) => ({
+        produtoId: it.produtoId,
+        nome: it.nome,
+        quantidade: it.quantidade,
+        preco: it.preco,
+        custo: it.custo,
+        subtotal: it.subtotal,
+        ncm: it.ncm || '',
+        cfop: it.cfop || (it.tipo === 'servico' ? '' : '5.102'),
+        codigo_emissao: it.codigo_emissao || '',
+        codigo_municipal: it.codigo_municipal || '',
+        cnae: it.cnae || '',
+        lc116: it.lc116 || (it.tipo === 'servico' ? '14.01' : ''),
+        aliquota_icms: it.aliquota_icms || 0,
+        aliquota_ipi: it.aliquota_ipi || 0,
+      }))
 
-      soItems.forEach((si) => {
-        const matchedProd = si.expand?.produto || (si.produto ? prodMap.get(si.produto) : undefined)
-        const matchedTipo = String(matchedProd?.tipo ?? '')
-          .toLowerCase()
-          .trim()
-        const isServico =
-          si.tipo_item === 'servico' || matchedTipo === 'serviço' || matchedTipo === 'servico'
-        if (isServico) hasSrv = true
-        else hasProd = true
+      setItems(importedItems)
 
-        const qtd = Number(si.quantidade) || 1
-        const unit = Number(si.preco_unitario) || 0
-        const sub = Number(si.subtotal) || qtd * unit
-        const custo = matchedProd?.custo_unitario || 0
-
-        importedItems.push({
-          produtoId: si.produto || '',
-          nome: si.nome_item || matchedProd?.nome || 'Item da OS',
-          quantidade: qtd,
-          preco: unit,
-          custo: custo,
-          subtotal: sub,
-          ncm: matchedProd?.ncm || '',
-          cfop: matchedProd?.cfop || (isServico ? '' : '5.102'),
-          codigo_emissao:
-            matchedProd?.codigo_emissao || matchedProd?.codigo_servico_municipal || '',
-          codigo_municipal:
-            matchedProd?.codigo_servico_municipal || matchedProd?.codigo_municipal || '',
-          cnae: matchedProd?.cnae || '',
-          lc116: matchedProd?.lc116 || '',
-          aliquota_icms: matchedProd?.aliquota_icms || 0,
-          aliquota_ipi: matchedProd?.aliquota_ipi || 0,
+      if (effectiveScope === 'produtos') {
+        setTipo('produto')
+      } else if (effectiveScope === 'servicos') {
+        setTipo('servico')
+      } else {
+        const hasProd = importedItems.some((it) => {
+          const p = (currentProducts || products).find((prd) => prd.id === it.produtoId)
+          return p?.tipo !== 'Serviço'
         })
-      })
-
-      // Também importar materiais_utilizados_json se existirem e não estiverem em service_order_items
-      if (
-        Array.isArray(osRec.materiais_utilizados_json) &&
-        osRec.materiais_utilizados_json.length > 0
-      ) {
-        osRec.materiais_utilizados_json.forEach((mat: any) => {
-          const matchedProd = mat.produto_id ? prodMap.get(mat.produto_id) : undefined
-          hasProd = true
-          const qtd = Number(mat.quantidade) || 1
-          const unit = Number(mat.preco_unitario || mat.preco || matchedProd?.preco_venda) || 0
-          importedItems.push({
-            produtoId: mat.produto_id || '',
-            nome: mat.nome || mat.descricao || matchedProd?.nome || 'Material Utilizado na OS',
-            quantidade: qtd,
-            preco: unit,
-            custo: matchedProd?.custo_unitario || 0,
-            subtotal: qtd * unit,
-            ncm: matchedProd?.ncm || '',
-            cfop: matchedProd?.cfop || '5.102',
-            codigo_emissao: matchedProd?.codigo_emissao || '',
-            codigo_municipal: '',
-            cnae: matchedProd?.cnae || '',
-            lc116: '',
-            aliquota_icms: matchedProd?.aliquota_icms || 0,
-            aliquota_ipi: matchedProd?.aliquota_ipi || 0,
-          })
+        const hasSrv = importedItems.some((it) => {
+          const p = (currentProducts || products).find((prd) => prd.id === it.produtoId)
+          return p?.tipo === 'Serviço' || !it.produtoId
         })
-      }
-
-      // Se nada foi encontrado mas a OS tem total cadastrado
-      if (importedItems.length === 0 && (osRec.total || 0) > 0) {
-        importedItems.push({
-          produtoId: '',
-          nome: osRec.descricao || `Serviço prestado conf. OS ${osRec.numero}`,
-          quantidade: 1,
-          preco: osRec.total || 0,
-          custo: osRec.custo_atendimento || 0,
-          subtotal: osRec.total || 0,
-          ncm: '',
-          cfop: '',
-          codigo_emissao: '',
-          codigo_municipal: '',
-          cnae: '',
-          lc116: '',
-          aliquota_icms: 0,
-          aliquota_ipi: 0,
-        })
-        hasSrv = true
-      }
-
-      if (importedItems.length > 0) {
-        setItems(importedItems)
         if (hasProd && !hasSrv) setTipo('produto')
         else setTipo('servico')
       }
 
+      const scopeLabel =
+        effectiveScope === 'ambos'
+          ? 'Produtos e Serviços'
+          : effectiveScope === 'servicos'
+            ? 'Apenas Serviços'
+            : 'Apenas Produtos'
+
       setObservacoes(
         (prev) =>
           prev ||
-          `Referente à Ordem de Serviço ${osRec.numero}${osRec.descricao ? ` — ${osRec.descricao}` : ''}`,
+          `Referente à Ordem de Serviço ${osRec.numero}${
+            osRec.descricao ? ` — ${osRec.descricao}` : ''
+          } (Escopo: ${scopeLabel})`,
       )
 
       toast({
-        title: 'OS Vinculada',
-        description: `Cliente e ${importedItems.length} itens importados da OS ${osRec.numero}.`,
+        title: 'OS Vinculada com Sucesso',
+        description: `${importedItems.length} item(ns) importados da OS ${osRec.numero} (${scopeLabel}).`,
       })
     } catch (e: any) {
       toast({
@@ -566,6 +528,37 @@ export default function InvoiceForm() {
       })
     } finally {
       setLoadingOrigemData(false)
+    }
+  }
+
+  // Alternar escopo quando a OS já estiver selecionada
+  const handleScopeChange = (newScope: 'ambos' | 'servicos' | 'produtos') => {
+    setBillingScope(newScope)
+    if (selectedOsId && rawExtractedOsItems.length > 0) {
+      import('@/services/serviceOrderInvoiceService').then(({ filterItemsByBillingScope }) => {
+        const filtered = filterItemsByBillingScope(rawExtractedOsItems, newScope)
+        const updated: InvItemForm[] = filtered.map((it) => ({
+          produtoId: it.produtoId,
+          nome: it.nome,
+          quantidade: it.quantidade,
+          preco: it.preco,
+          custo: it.custo,
+          subtotal: it.subtotal,
+          ncm: it.ncm || '',
+          cfop: it.cfop || (it.tipo === 'servico' ? '' : '5.102'),
+          codigo_emissao: it.codigo_emissao || '',
+          codigo_municipal: it.codigo_municipal || '',
+          cnae: it.cnae || '',
+          lc116: it.lc116 || (it.tipo === 'servico' ? '14.01' : ''),
+          aliquota_icms: it.aliquota_icms || 0,
+          aliquota_ipi: it.aliquota_ipi || 0,
+        }))
+        setItems(updated)
+        if (newScope === 'produtos') setTipo('produto')
+        else setTipo('servico')
+      })
+    } else if (selectedOsId) {
+      importOsItems(selectedOsId, products, newScope)
     }
   }
 
@@ -1124,40 +1117,140 @@ export default function InvoiceForm() {
               </div>
             )}
 
-            {/* Combobox de Ordem de Serviço */}
+            {/* Combobox de Ordem de Serviço com Seletor de Escopo Fiscal */}
             {origemTipo === 'os' && (
-              <div className="p-3 bg-white border border-teal-200 rounded-lg space-y-2">
-                <Label className="text-xs font-semibold text-teal-950 flex items-center justify-between">
-                  <span>Selecione a Ordem de Serviço (OS):</span>
+              <div className="p-3.5 bg-white border border-teal-200 rounded-lg space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold text-teal-950">
+                    Selecione a Ordem de Serviço (OS):
+                  </Label>
                   {loadingOrigemData && (
                     <span className="text-[11px] text-teal-600 flex items-center gap-1 font-normal">
-                      <Loader2 className="h-3 w-3 animate-spin" /> Carregando itens da OS...
+                      <Loader2 className="h-3 w-3 animate-spin" /> Puxando e analisando itens da
+                      OS...
                     </span>
                   )}
-                </Label>
-                <Select
-                  value={selectedOsId}
-                  onValueChange={(val) => {
-                    setSelectedOsId(val)
-                    importOsItems(val)
-                  }}
-                >
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Selecione uma Ordem de Serviço da lista..." />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-72">
-                    {osList.map((os) => (
-                      <SelectItem key={os.id} value={os.id}>
-                        {os.numero} — {os.expand?.cliente?.nome_razao || 'Cliente sem nome'}
-                        {os.total ? ` (${formatCurrency(os.total)})` : ''} — Status: {os.status}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-[11px] text-slate-500">
-                  Ao selecionar a OS, o cliente é fixado e os itens executados / materiais
-                  utilizados são importados automaticamente para o corpo da fatura.
-                </p>
+                </div>
+
+                <div className="flex gap-2">
+                  <Select
+                    value={selectedOsId}
+                    onValueChange={(val) => {
+                      setSelectedOsId(val)
+                      importOsItems(val, products, billingScope)
+                    }}
+                  >
+                    <SelectTrigger className="h-9 text-xs flex-1">
+                      <SelectValue placeholder="Selecione uma Ordem de Serviço da lista..." />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-72">
+                      {osList.map((os) => (
+                        <SelectItem key={os.id} value={os.id}>
+                          {os.numero} — {os.expand?.cliente?.nome_razao || 'Cliente sem nome'}
+                          {os.total ? ` (${formatCurrency(os.total)})` : ''} — Status: {os.status}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+
+                  {selectedOsId && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => importOsItems(selectedOsId, products, billingScope)}
+                      disabled={loadingOrigemData}
+                      className="h-9 text-xs text-teal-700 border-teal-300 hover:bg-teal-50 shrink-0"
+                      title="Reprocessar e recarregar itens da OS"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 mr-1 ${loadingOrigemData ? 'animate-spin' : ''}`}
+                      />
+                      Recarregar Itens
+                    </Button>
+                  )}
+                </div>
+
+                {/* Seletor de Escopo: Serviços, Produtos ou Ambos */}
+                <div className="pt-2 border-t border-slate-100">
+                  <Label className="text-xs font-semibold text-slate-700 block mb-1.5">
+                    O que faturar desta Ordem de Serviço?
+                  </Label>
+                  <RadioGroup
+                    value={billingScope}
+                    onValueChange={(val: 'ambos' | 'servicos' | 'produtos') =>
+                      handleScopeChange(val)
+                    }
+                    className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                  >
+                    <div
+                      className={`flex items-center space-x-2 p-2.5 rounded border cursor-pointer transition-all ${
+                        billingScope === 'ambos'
+                          ? 'bg-purple-50/70 border-purple-500 text-purple-950 font-medium'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
+                      }`}
+                      onClick={() => handleScopeChange('ambos')}
+                    >
+                      <RadioGroupItem value="ambos" id="scope-ambos" />
+                      <Label htmlFor="scope-ambos" className="text-xs cursor-pointer">
+                        Ambos (Produtos + Serviços)
+                      </Label>
+                    </div>
+
+                    <div
+                      className={`flex items-center space-x-2 p-2.5 rounded border cursor-pointer transition-all ${
+                        billingScope === 'servicos'
+                          ? 'bg-blue-50/70 border-blue-500 text-blue-950 font-medium'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
+                      }`}
+                      onClick={() => handleScopeChange('servicos')}
+                    >
+                      <RadioGroupItem value="servicos" id="scope-servicos" />
+                      <Label htmlFor="scope-servicos" className="text-xs cursor-pointer">
+                        Apenas Serviços (NFS-e)
+                      </Label>
+                    </div>
+
+                    <div
+                      className={`flex items-center space-x-2 p-2.5 rounded border cursor-pointer transition-all ${
+                        billingScope === 'produtos'
+                          ? 'bg-amber-50/70 border-amber-500 text-amber-950 font-medium'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
+                      }`}
+                      onClick={() => handleScopeChange('produtos')}
+                    >
+                      <RadioGroupItem value="produtos" id="scope-produtos" />
+                      <Label htmlFor="scope-produtos" className="text-xs cursor-pointer">
+                        Apenas Produtos (NF-e)
+                      </Label>
+                    </div>
+                  </RadioGroup>
+                </div>
+
+                <div className="p-2.5 bg-slate-50 border border-slate-200 rounded text-[11px] text-slate-600 leading-relaxed">
+                  {billingScope === 'ambos' && (
+                    <span>
+                      <strong className="text-purple-800">Regra Fiscal Bipartida:</strong> O sistema
+                      puxa todos os produtos e serviços da OS e prepara a fatura mãe para emitir{' '}
+                      <strong>duas notas separadas</strong> (NF-e de materiais REC-004 e NFS-e de
+                      serviços REC-003 via Focus NFe).
+                    </span>
+                  )}
+                  {billingScope === 'servicos' && (
+                    <span>
+                      <strong className="text-blue-800">Apenas Serviços:</strong> Serão faturados
+                      somente a mão de obra e serviços executados na OS, emitindo unicamente a{' '}
+                      <strong>NFS-e de Serviços</strong>.
+                    </span>
+                  )}
+                  {billingScope === 'produtos' && (
+                    <span>
+                      <strong className="text-amber-800">Apenas Produtos:</strong> Serão faturados
+                      exclusivamente as peças, cabos e materiais consumidos na OS, emitindo
+                      unicamente a <strong>NF-e de Materiais</strong>.
+                    </span>
+                  )}
+                </div>
               </div>
             )}
           </CardContent>

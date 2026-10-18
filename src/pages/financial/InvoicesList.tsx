@@ -41,9 +41,12 @@ import {
   FileCode2,
   Split,
   AlertCircle,
+  FileSpreadsheet,
 } from 'lucide-react'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
+import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
+import { ServiceOrderModel } from '@/types/erp'
 
 export default function InvoicesList() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
@@ -56,6 +59,12 @@ export default function InvoicesList() {
   const [consultingId, setConsultingId] = useState<string | null>(null)
   const [warningModalOpen, setWarningModalOpen] = useState(false)
   const [wallets, setWallets] = useState<FinancialWalletModel[]>([])
+
+  // Modal de Faturamento a partir de OS
+  const [generateFromOsModalOpen, setGenerateFromOsModalOpen] = useState(false)
+  const [selectedOsForInvoiceModal, setSelectedOsForInvoiceModal] =
+    useState<ServiceOrderModel | null>(null)
+  const [osSearchList, setOsSearchList] = useState<ServiceOrderModel[]>([])
 
   // Modal de Baixa com Carteira (para fatura única ou desdobrada individual)
   const [payWalletModalOpen, setPayWalletModalOpen] = useState(false)
@@ -1065,16 +1074,43 @@ export default function InvoicesList() {
             </p>
           </div>
         </div>
-        {hasPermission('financeiro', 'create') && (
-          <Link to="/financeiro/faturas/novo">
+        <div className="flex flex-wrap items-center gap-2">
+          {hasPermission('financeiro', 'create') && (
             <Button
               size="sm"
-              className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  const list = await pb
+                    .collection('service_orders')
+                    .getFullList<ServiceOrderModel>({
+                      sort: '-created',
+                      expand: 'cliente',
+                    })
+                  setOsSearchList(list)
+                  setGenerateFromOsModalOpen(true)
+                } catch (e) {
+                  console.error(e)
+                }
+              }}
+              className="border-teal-600 text-teal-800 hover:bg-teal-50 font-medium text-xs"
             >
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> Nova Fatura
+              <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5 text-teal-700" /> Faturar a partir de
+              OS
             </Button>
-          </Link>
-        )}
+          )}
+
+          {hasPermission('financeiro', 'create') && (
+            <Link to="/financeiro/faturas/novo">
+              <Button
+                size="sm"
+                className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> Nova Fatura
+              </Button>
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* KPI Cards */}
@@ -2668,8 +2704,75 @@ export default function InvoicesList() {
         </DialogContent>
       </Dialog>
 
+      {/* Modal de Seleção de OS para Faturamento */}
+      <Dialog open={generateFromOsModalOpen} onOpenChange={setGenerateFromOsModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <Receipt className="h-5 w-5 text-teal-700" />
+              Faturar Ordem de Serviço
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Selecione a Ordem de Serviço concluída ou em andamento para importar seus produtos e
+              serviços.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">Selecione a Ordem de Serviço *</label>
+              <select
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
+                value={selectedOsForInvoiceModal?.id || ''}
+                onChange={(e) => {
+                  const found = osSearchList.find((os) => os.id === e.target.value) || null
+                  setSelectedOsForInvoiceModal(found)
+                }}
+              >
+                <option value="">Selecione uma OS da lista...</option>
+                {osSearchList.map((os) => (
+                  <option key={os.id} value={os.id}>
+                    {os.numero} — {os.expand?.cliente?.nome_razao || 'Cliente sem nome'} (Status:{' '}
+                    {os.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setGenerateFromOsModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              className="bg-teal-700 hover:bg-teal-800 text-white font-semibold"
+              disabled={!selectedOsForInvoiceModal}
+              onClick={() => {
+                setGenerateFromOsModalOpen(false)
+              }}
+            >
+              Avançar para Escolha de Itens
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Interativo com Seleção de Escopo e Importação de Itens da OS */}
+      <GenerateInvoiceFromOsModal
+        open={Boolean(selectedOsForInvoiceModal && !generateFromOsModalOpen)}
+        onOpenChange={(op) => {
+          if (!op) setSelectedOsForInvoiceModal(null)
+        }}
+        order={selectedOsForInvoiceModal}
+        onSuccess={() => {
+          setSelectedOsForInvoiceModal(null)
+          loadData()
+        }}
+      />
+
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>
+        {' '}
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Confirmar Exclusão</DialogTitle>
