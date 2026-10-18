@@ -53,9 +53,11 @@ export default function SerialNumbersModule() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const { toast } = useToast()
 
+  const [equipmentMode, setEquipmentMode] = useState<'catalog' | 'custom'>('catalog')
   const [formData, setFormData] = useState({
     numero_serie: '',
     produto: '',
+    descricao_equipamento: '',
     cliente: '',
     ordem_servico: '',
     local_instalacao: '',
@@ -96,7 +98,7 @@ export default function SerialNumbersModule() {
       setProducts(pRes)
       setCustomers(cRes)
       setOrders(oRes)
-      if (pRes.length > 0 && !formData.produto) {
+      if (pRes.length > 0 && !formData.produto && !formData.descricao_equipamento) {
         setFormData((prev) => ({ ...prev, produto: pRes[0].id }))
       }
     } catch (err) {
@@ -118,9 +120,13 @@ export default function SerialNumbersModule() {
   const handleOpenDialog = (s?: SerialNumberModel) => {
     if (s) {
       setEditingSerial(s)
+      // Se não tem produto vinculado mas tem descricao_equipamento, abre em modo avulso/custom
+      const isCustom = !s.produto && Boolean(s.descricao_equipamento)
+      setEquipmentMode(isCustom ? 'custom' : 'catalog')
       setFormData({
         numero_serie: s.numero_serie,
-        produto: s.produto,
+        produto: s.produto || '',
+        descricao_equipamento: s.descricao_equipamento || '',
         cliente: s.cliente || '',
         ordem_servico: s.ordem_servico || '',
         local_instalacao: s.local_instalacao || '',
@@ -133,12 +139,14 @@ export default function SerialNumbersModule() {
       })
     } else {
       setEditingSerial(null)
+      setEquipmentMode('catalog')
       const now = new Date()
       const endG = new Date()
       endG.setMonth(now.getMonth() + 12)
       setFormData({
         numero_serie: '',
         produto: products[0]?.id || '',
+        descricao_equipamento: '',
         cliente: '',
         ordem_servico: '',
         local_instalacao: '',
@@ -174,7 +182,7 @@ export default function SerialNumbersModule() {
   }
 
   const handleOpenLabelModal = async (s: SerialNumberModel) => {
-    const prodNome = s.expand?.produto?.nome || 'Equipamento'
+    const prodNome = s.expand?.produto?.nome || s.descricao_equipamento?.trim() || 'Equipamento'
     const cliNome = s.expand?.cliente?.nome_fantasia || s.expand?.cliente?.nome_razao || ''
     const qrUrl = await generateQrCodeDataUrl(s.numero_serie)
 
@@ -194,10 +202,32 @@ export default function SerialNumbersModule() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!formData.numero_serie.trim() || !formData.produto) {
+    const numSerie = formData.numero_serie.trim()
+    const selectedProd = equipmentMode === 'catalog' ? formData.produto : ''
+    const customDesc = formData.descricao_equipamento.trim()
+
+    if (!numSerie) {
       toast({
         title: 'Atenção',
-        description: 'Número de série e produto são obrigatórios.',
+        description: 'Número de série é obrigatório.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    if (equipmentMode === 'catalog' && !selectedProd) {
+      toast({
+        title: 'Atenção',
+        description: 'Selecione um produto da lista ou alterne para digitação livre.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    if (equipmentMode === 'custom' && !customDesc) {
+      toast({
+        title: 'Atenção',
+        description: 'Informe a descrição do equipamento digitado.',
         variant: 'destructive',
       })
       return
@@ -205,39 +235,48 @@ export default function SerialNumbersModule() {
 
     try {
       const { aplicar_inventario_cliente, ...serialFields } = formData
-      const payload = {
+      const payload: Record<string, any> = {
         ...serialFields,
+        numero_serie: numSerie,
+        produto: equipmentMode === 'catalog' && selectedProd ? selectedProd : null,
+        descricao_equipamento:
+          equipmentMode === 'custom'
+            ? customDesc
+            : products.find((p) => p.id === selectedProd)?.nome || customDesc || null,
         cliente: formData.cliente || null,
         ordem_servico: formData.ordem_servico || null,
       }
-      let savedSerial: SerialNumberModel
+
       if (editingSerial) {
-        savedSerial = await pb
-          .collection('serial_numbers')
-          .update<SerialNumberModel>(editingSerial.id, payload)
+        await pb.collection('serial_numbers').update<SerialNumberModel>(editingSerial.id, payload)
         toast({ title: 'Número de série atualizado!' })
       } else {
-        savedSerial = await pb.collection('serial_numbers').create<SerialNumberModel>(payload)
+        await pb.collection('serial_numbers').create<SerialNumberModel>(payload)
         toast({ title: 'Número de série registrado!' })
       }
 
       // Se a opção "Aplicar ao inventário do cliente" estiver marcada e houver cliente selecionado
       if (formData.aplicar_inventario_cliente && formData.cliente) {
-        const prodObj = products.find((p) => p.id === formData.produto)
-        const descProd = prodObj?.nome || formData.observacoes || 'Equipamento'
-        const isGeradoInternamente = formData.numero_serie.startsWith('RDE-')
+        const prodObj = products.find((p) => p.id === selectedProd)
+        const descResolved =
+          (equipmentMode === 'catalog' ? prodObj?.nome : customDesc) ||
+          customDesc ||
+          prodObj?.nome ||
+          formData.observacoes ||
+          'Equipamento'
+        const isGeradoInternamente = numSerie.startsWith('RDE-')
 
         try {
           // Verificar se já existe item de inventário com esse número para o cliente
           const existingInv = await pb.collection('client_inventory_items').getFullList({
-            filter: `cliente = '${formData.cliente}' && numero_serie = '${formData.numero_serie}'`,
+            filter: `cliente = '${formData.cliente}' && numero_serie = '${numSerie}'`,
           })
 
           if (existingInv.length === 0) {
             await pb.collection('client_inventory_items').create({
               cliente: formData.cliente,
-              descricao: descProd,
-              numero_serie: formData.numero_serie,
+              descricao: descResolved,
+              numero_serie: numSerie,
               data_instalacao: formData.data_instalacao || undefined,
               pre_existente: false,
               local_instalacao: formData.local_instalacao || '',
@@ -277,8 +316,10 @@ export default function SerialNumbersModule() {
     (s) =>
       s.numero_serie?.toLowerCase().includes(search.toLowerCase()) ||
       s.local_instalacao?.toLowerCase().includes(search.toLowerCase()) ||
+      s.descricao_equipamento?.toLowerCase().includes(search.toLowerCase()) ||
       s.expand?.produto?.nome?.toLowerCase().includes(search.toLowerCase()) ||
-      s.expand?.cliente?.nome_razao?.toLowerCase().includes(search.toLowerCase()),
+      s.expand?.cliente?.nome_razao?.toLowerCase().includes(search.toLowerCase()) ||
+      s.expand?.cliente?.nome_fantasia?.toLowerCase().includes(search.toLowerCase()),
   )
 
   return (
@@ -343,10 +384,21 @@ export default function SerialNumbersModule() {
                         {s.numero_serie}
                       </td>
                       <td className="px-4 py-3 font-medium text-slate-900">
-                        {s.expand?.produto?.nome || 'Produto'}
+                        <div>
+                          <span>
+                            {s.expand?.produto?.nome ||
+                              s.descricao_equipamento ||
+                              'Equipamento não especificado'}
+                          </span>
+                          {s.descricao_equipamento && !s.expand?.produto && (
+                            <span className="ml-1.5 inline-block text-[9px] px-1 py-0 rounded font-semibold text-amber-800 bg-amber-100">
+                              Avulso
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-slate-800">
-                        {s.expand?.cliente?.nome_razao || (
+                        {s.expand?.cliente?.nome_fantasia || s.expand?.cliente?.nome_razao || (
                           <span className="text-slate-400">Em estoque da empresa</span>
                         )}
                       </td>
@@ -426,7 +478,18 @@ export default function SerialNumbersModule() {
       </Card>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent
+          className="max-w-md"
+          onInteractOutside={(e) => {
+            const target = e.target as HTMLElement | null
+            if (
+              target?.closest?.('[data-customer-combobox-portal="true"]') ||
+              target?.closest?.('[data-portal-combobox="true"]')
+            ) {
+              e.preventDefault()
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900">
               {editingSerial ? 'Editar Número de Série' : 'Registrar Número de Série'}
@@ -466,25 +529,88 @@ export default function SerialNumbersModule() {
               </p>
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">
-                Equipamento / Produto *
-              </Label>
-              <Select
-                value={formData.produto}
-                onValueChange={(val) => setFormData({ ...formData, produto: val })}
-              >
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Selecione o produto..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {products.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.codigo} - {p.nome}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            {/* Equipamento / Produto Híbrido: Catálogo vs Digitação Livre */}
+            <div className="space-y-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold text-slate-800">
+                  Equipamento / Produto *
+                </Label>
+                <div className="inline-flex rounded-md shadow-2xs border border-slate-200 bg-white p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEquipmentMode('catalog')
+                      if (!formData.produto && products.length > 0) {
+                        setFormData((prev) => ({ ...prev, produto: products[0].id }))
+                      }
+                    }}
+                    className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors ${
+                      equipmentMode === 'catalog'
+                        ? 'bg-blue-900 text-white font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Escolher da Lista
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEquipmentMode('custom')}
+                    className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors ${
+                      equipmentMode === 'custom'
+                        ? 'bg-blue-900 text-white font-semibold'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Digitar Livremente
+                  </button>
+                </div>
+              </div>
+
+              {equipmentMode === 'catalog' ? (
+                <div className="space-y-1">
+                  <Select
+                    value={formData.produto}
+                    onValueChange={(val) => {
+                      const p = products.find((prod) => prod.id === val)
+                      setFormData({
+                        ...formData,
+                        produto: val,
+                        descricao_equipamento: p ? p.nome : formData.descricao_equipamento,
+                      })
+                    }}
+                  >
+                    <SelectTrigger className="h-9 text-xs bg-white">
+                      <SelectValue placeholder="Selecione o produto do catálogo..." />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-56">
+                      {products.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.codigo} - {p.nome}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[10px] text-slate-500">
+                    Selecione um item pré-cadastrado no catálogo de produtos.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <Input
+                    value={formData.descricao_equipamento}
+                    onChange={(e) =>
+                      setFormData({ ...formData, descricao_equipamento: e.target.value })
+                    }
+                    placeholder="Ex.: Câmera IP Dome 4MP Hikvision DS-2CD2143G2 ou Central Choque JFL"
+                    className="h-9 text-xs bg-white font-medium"
+                    autoFocus
+                  />
+                  <p className="text-[10px] text-slate-500">
+                    Permite registrar equipamentos avulsos, modelos especiais ou patrimônio sem
+                    vínculo direto ao catálogo.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1">
