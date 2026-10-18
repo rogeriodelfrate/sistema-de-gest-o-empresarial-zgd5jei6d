@@ -52,6 +52,8 @@ export const CUSTOMER_CLASSIFICATION_OPTIONS: Array<{
   { value: 'Comissão Executivo', label: 'Comissão Executivo' },
 ]
 
+export type CustomerStatus = 'Ativo' | 'Inativo' | 'Lead' | 'Negociação'
+
 export interface CustomerModel extends RecordModel {
   nome_razao: string
   nome_fantasia?: string
@@ -75,12 +77,53 @@ export interface CustomerModel extends RecordModel {
   pais?: string
   nota_email?: string
   sem_ie?: boolean
-  status?: 'Ativo' | 'Inativo'
+  status?: CustomerStatus
+  vendedor_responsavel?: string
   contato_nome?: string // Item 3
   codigo_municipio_ibge?: string // Item 5
   latitude?: number
   longitude?: number
   enderecos?: ClientAddressModel[]
+  expand?: {
+    vendedor_responsavel?: UserModel
+    [key: string]: any
+  }
+}
+
+export type CommissionStatusType = 'APROVADA' | 'REPROVADA' | 'PROGRAMADA' | 'PAGA'
+
+export interface CommissionStatusControlModel extends RecordModel {
+  chave_registro: string
+  mes_ano: string
+  vendedor_id: string
+  vendedor_nome?: string
+  proposta_id?: string
+  proposta_numero?: string
+  cliente_nome?: string
+  tipo_comissao?: string
+  valor_base?: number
+  percentual?: number
+  valor_comissao: number
+  status: CommissionStatusType
+  data_programada?: string
+  data_pagamento?: string
+  observacoes?: string
+  atualizado_por_nome?: string
+  expense_id?: string
+}
+
+export interface ClientInventoryItemModel extends RecordModel {
+  cliente: string
+  descricao: string
+  numero_serie?: string
+  data_instalacao?: string
+  pre_existente?: boolean
+  local_instalacao?: string
+  observacoes?: string
+  gerado_internamente?: boolean
+  expand?: {
+    cliente?: CustomerModel
+  }
 }
 
 export interface ProductGroupModel extends RecordModel {

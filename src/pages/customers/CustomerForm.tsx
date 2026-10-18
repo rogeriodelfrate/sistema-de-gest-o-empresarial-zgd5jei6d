@@ -84,6 +84,8 @@ export default function CustomerForm() {
   const [temMultiplasUnidades, setTemMultiplasUnidades] = useState(false)
   const [unidadesExtras, setUnidadesExtras] = useState<ClientAddressInput[]>([])
 
+  const [vendedores, setVendedores] = useState<UserModel[]>([])
+
   const [formData, setFormData] = useState({
     nome_razao: '',
     nome_fantasia: '',
@@ -107,7 +109,8 @@ export default function CustomerForm() {
     pais: 'Brasil',
     nota_email: '',
     sem_ie: false,
-    status: 'Ativo' as 'Ativo' | 'Inativo',
+    status: 'Ativo' as CustomerStatus,
+    vendedor_responsavel: '',
     contato_nome: '',
     codigo_municipio_ibge: '',
     latitude: undefined as number | undefined,
@@ -115,6 +118,12 @@ export default function CustomerForm() {
   })
 
   useEffect(() => {
+    // Carregar lista de usuários comerciais
+    pb.collection('users')
+      .getFullList<UserModel>({ sort: 'name' })
+      .then((uList) => setVendedores(uList))
+      .catch((err) => console.warn('Erro ao carregar vendedores:', err))
+
     if (id) {
       const load = async () => {
         try {
@@ -181,7 +190,8 @@ export default function CustomerForm() {
             pais: rec.pais || 'Brasil',
             nota_email: rec.nota_email || '',
             sem_ie: Boolean(rec.sem_ie),
-            status: rec.status || 'Ativo',
+            status: (rec.status || 'Ativo') as CustomerStatus,
+            vendedor_responsavel: (rec as any).vendedor_responsavel || '',
             contato_nome: rec.contato_nome || '',
             codigo_municipio_ibge: rec.codigo_municipio_ibge || '',
             latitude: typeof rec.latitude === 'number' ? rec.latitude : undefined,
@@ -540,6 +550,7 @@ export default function CustomerForm() {
         nota_email: (formData.nota_email || '').trim(),
         sem_ie: Boolean(formData.sem_ie),
         status: formData.status || 'Ativo',
+        vendedor_responsavel: formData.vendedor_responsavel || undefined,
         contato_nome: (formData.contato_nome || '').trim(),
         codigo_municipio_ibge: (formData.codigo_municipio_ibge || '').trim(),
       }
@@ -848,21 +859,67 @@ export default function CustomerForm() {
               )}
 
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Status Cadastral</Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">Status Cadastral</Label>
+                  <span className="text-[10px] text-slate-500 font-medium">
+                    {formData.status === 'Lead' || formData.status === 'Negociação'
+                      ? '⚡ Novo Negócio'
+                      : formData.status === 'Ativo'
+                        ? '★ Cliente da Base'
+                        : 'Inativo'}
+                  </span>
+                </div>
                 <Select
                   value={formData.status}
-                  onValueChange={(val: 'Ativo' | 'Inativo') =>
-                    setFormData({ ...formData, status: val })
-                  }
+                  onValueChange={(val: CustomerStatus) => setFormData({ ...formData, status: val })}
                 >
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Ativo">Ativo</SelectItem>
+                    <SelectItem value="Lead">Lead (Contato Inicial)</SelectItem>
+                    <SelectItem value="Negociação">Negociação (Em Andamento)</SelectItem>
+                    <SelectItem value="Ativo">Ativo (Cliente da Base)</SelectItem>
                     <SelectItem value="Inativo">Inativo</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+
+              {/* Item 3: Campo VENDEDOR RESPONSÁVEL visível e editável a qualquer momento */}
+              <div className="space-y-1.5 bg-emerald-50/50 p-3 rounded-md border border-emerald-200">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+                    Vendedor Responsável (Comissão e Carteira)
+                  </Label>
+                  <span className="text-[10px] text-emerald-800 font-medium">
+                    Titular da Carteira
+                  </span>
+                </div>
+                <Select
+                  value={formData.vendedor_responsavel || 'none'}
+                  onValueChange={(val) =>
+                    setFormData({
+                      ...formData,
+                      vendedor_responsavel: val === 'none' ? '' : val,
+                    })
+                  }
+                >
+                  <SelectTrigger className="h-9 text-xs bg-white border-emerald-300">
+                    <SelectValue placeholder="Selecione o vendedor responsável..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Nenhum vendedor atribuído</SelectItem>
+                    {vendedores.map((v) => (
+                      <SelectItem key={v.id} value={v.id}>
+                        {v.name || v.email}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[10px] text-emerald-800">
+                  Ao definir o vendedor do cliente, o cálculo de comissões passará a creditar a este
+                  vendedor diretamente.
+                </p>
               </div>
             </div>
           </CardContent>

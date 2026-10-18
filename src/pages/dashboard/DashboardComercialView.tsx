@@ -385,11 +385,28 @@ export function DashboardComercialView() {
     }
   }, [projects, costEntries])
 
-  // 6. Funil de Vendas (Etapas)
+  // 6. Funil de Vendas (Etapas) — Atualizado conforme Item 3:
+  // Usa status do cliente (Lead, Negociação, Ativo/Fechado) e propostas
   const funilVendas = useMemo(() => {
     const totalPropostas = filteredProposals.length
-    const etapaRascunho = filteredProposals.filter((p) => p.status === 'Rascunho')
-    const etapaNegociacao = filteredProposals.filter((p) => p.status === 'Enviada')
+    const cMap = new Map<string, CustomerModel>()
+    customers.forEach((c) => cMap.set(c.id, c))
+
+    // Etapa 1: Leads / Rascunhos de novos negócios
+    const etapaLead = filteredProposals.filter((p) => {
+      const cli = p.cliente ? cMap.get(p.cliente) : null
+      return cli?.status === 'Lead' || p.status === 'Rascunho'
+    })
+
+    // Etapa 2: Negociação (Clientes em status Negociação ou propostas Enviadas)
+    const etapaNegociacao = filteredProposals.filter((p) => {
+      const cli = p.cliente ? cMap.get(p.cliente) : null
+      const isLead = cli?.status === 'Lead' || p.status === 'Rascunho'
+      if (isLead) return false
+      return cli?.status === 'Negociação' || p.status === 'Enviada' || p.status === 'Visualizada'
+    })
+
+    // Etapa 3: Clientes Ativos / Fechados (Propostas Aceitas / Em Andamento / Concluídas / Contrato Gerado)
     const etapaFechado = filteredProposals.filter(
       (p) =>
         p.status === 'Aceita' ||
@@ -397,23 +414,22 @@ export function DashboardComercialView() {
         p.status === 'Concluída' ||
         p.status === 'Contrato Gerado',
     )
+
+    // Etapa 4: Perdidas / Rejeitadas
     const etapaPerdido = filteredProposals.filter(
       (p) => p.status === 'Rejeitada' || p.status === 'Descartada',
     )
 
     const etapas = [
       {
-        etapa: '1. Em Elaboração (Rascunho)',
-        count: etapaRascunho.length,
-        valor: etapaRascunho.reduce(
-          (acc, p) => acc + (Number((p as any).total || p.valor) || 0),
-          0,
-        ),
-        taxa: totalPropostas > 0 ? Math.round((etapaRascunho.length / totalPropostas) * 100) : 0,
-        cor: 'bg-slate-400',
+        etapa: '1. Leads (Novos Contatos / Rascunhos)',
+        count: etapaLead.length,
+        valor: etapaLead.reduce((acc, p) => acc + (Number((p as any).total || p.valor) || 0), 0),
+        taxa: totalPropostas > 0 ? Math.round((etapaLead.length / totalPropostas) * 100) : 0,
+        cor: 'bg-blue-500',
       },
       {
-        etapa: '2. Propostas Apresentadas (Enviadas)',
+        etapa: '2. Em Negociação (Apresentadas)',
         count: etapaNegociacao.length,
         valor: etapaNegociacao.reduce(
           (acc, p) => acc + (Number((p as any).total || p.valor) || 0),
@@ -423,7 +439,7 @@ export function DashboardComercialView() {
         cor: 'bg-amber-500',
       },
       {
-        etapa: '3. Propostas Fechadas / Ganhas',
+        etapa: '3. Fechados / Clientes da Base (Ativos)',
         count: etapaFechado.length,
         valor: etapaFechado.reduce((acc, p) => acc + (Number((p as any).total || p.valor) || 0), 0),
         taxa: totalPropostas > 0 ? Math.round((etapaFechado.length / totalPropostas) * 100) : 0,

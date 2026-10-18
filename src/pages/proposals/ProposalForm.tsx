@@ -1978,11 +1978,23 @@ export default function ProposalForm() {
                 </Select>
               </div>
 
-              {/* Consultor / Vendedor Responsável */}
+              {/* Consultor / Vendedor Responsável (Ajustado Item 3: informativo / titular do cliente) */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Consultor / Vendedor Responsável
-                </Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Consultor / Vendedor que Atendeu
+                  </Label>
+                  {selectedCustomer?.vendedor_responsavel && (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] bg-emerald-50 text-emerald-800 border-emerald-200"
+                    >
+                      Titular da Carteira:{' '}
+                      {usersList.find((u) => u.id === selectedCustomer.vendedor_responsavel)
+                        ?.name || 'Definido no Cliente'}
+                    </Badge>
+                  )}
+                </div>
                 <Select
                   value={formData.vendedor || 'none'}
                   onValueChange={(val) =>
@@ -1990,10 +2002,10 @@ export default function ProposalForm() {
                   }
                 >
                   <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Selecione o vendedor responsável..." />
+                    <SelectValue placeholder="Vendedor que elaborou a venda..." />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">Nenhum responsável direto</SelectItem>
+                    <SelectItem value="none">Nenhum vendedor direto</SelectItem>
                     {usersList.map((u) => (
                       <SelectItem key={u.id} value={u.id}>
                         {u.name || u.email}{' '}
@@ -2002,6 +2014,10 @@ export default function ProposalForm() {
                     ))}
                   </SelectContent>
                 </Select>
+                <p className="text-[10px] text-slate-500">
+                  Nota: A apuração de comissões considera prioritariamente o{' '}
+                  <strong>Vendedor Responsável</strong> cadastrado na ficha do Cliente.
+                </p>
               </div>
             </CardContent>
           </Card>

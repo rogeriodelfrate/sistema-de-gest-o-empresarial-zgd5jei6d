@@ -41,7 +41,9 @@ import { matchTolerantSearch } from '@/lib/productSearch'
 export default function CustomersList() {
   const [allCustomers, setAllCustomers] = useState<CustomerModel[]>([])
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'todos' | 'Ativo' | 'Inativo'>('todos')
+  const [statusFilter, setStatusFilter] = useState<
+    'todos' | 'Ativo' | 'Inativo' | 'Lead' | 'Negociação'
+  >('todos')
   const [tipoFilter, setTipoFilter] = useState<'todos' | 'PJ' | 'PF'>('todos')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
@@ -280,7 +282,9 @@ export default function CustomersList() {
                   title="Filtrar por status"
                 >
                   <option value="todos">Status: Todos</option>
-                  <option value="Ativo">Apenas Ativos</option>
+                  <option value="Lead">Lead (Novo Negócio)</option>
+                  <option value="Negociação">Negociação</option>
+                  <option value="Ativo">Apenas Ativos (Base)</option>
                   <option value="Inativo">Apenas Inativos</option>
                 </select>
               </div>
@@ -406,9 +410,13 @@ export default function CustomersList() {
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <Badge
                       className={`text-[10px] px-1.5 py-0 ${
-                        c.status === 'Inativo'
-                          ? 'bg-slate-100 text-slate-600'
-                          : 'bg-emerald-100 text-emerald-800'
+                        c.status === 'Lead'
+                          ? 'bg-blue-100 text-blue-800'
+                          : c.status === 'Negociação'
+                            ? 'bg-amber-100 text-amber-800'
+                            : c.status === 'Inativo'
+                              ? 'bg-slate-100 text-slate-600'
+                              : 'bg-emerald-100 text-emerald-800'
                       }`}
                     >
                       {c.status || 'Ativo'}
@@ -573,9 +581,13 @@ export default function CustomersList() {
                     <td className="px-4 py-3.5 text-center">
                       <Badge
                         className={
-                          c.status === 'Ativo'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-100 text-slate-600'
+                          c.status === 'Lead'
+                            ? 'bg-blue-100 text-blue-800'
+                            : c.status === 'Negociação'
+                              ? 'bg-amber-100 text-amber-800'
+                              : c.status === 'Inativo'
+                                ? 'bg-slate-100 text-slate-600'
+                                : 'bg-emerald-100 text-emerald-800'
                         }
                       >
                         {c.status || 'Ativo'}

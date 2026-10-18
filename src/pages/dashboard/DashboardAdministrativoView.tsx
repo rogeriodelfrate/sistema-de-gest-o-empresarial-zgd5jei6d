@@ -731,12 +731,13 @@ export function DashboardAdministrativoView() {
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Indicadores de Status - Todos Clicáveis com Drill-down */}
-          {/* CARD DE PROVISIONAMENTO DE COMISSÕES DO MÊS CORRENTE */}
+          {/* CARD DE PROVISIONAMENTO DE COMISSÕES DO MÊS CORRENTE COM CONTROLE DE STATUS FINANCEIRO (Item 1 e 2) */}
           <ProvisionamentoComissoesCard
             currentUser={user}
             isAdminOrGestor={isGerencia}
             employees={employees}
             users={employees.map((e) => e.expand?.user as any).filter(Boolean)}
+            allowStatusActions={isGerencia}
             onRefresh={loadAll}
           />
 
