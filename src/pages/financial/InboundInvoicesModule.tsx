@@ -60,9 +60,12 @@ import {
   Save,
   PackagePlus,
   Loader2,
+  FileText,
+  AlertCircle,
 } from 'lucide-react'
 import { ExpenseModel, getNextSequence } from '@/types/erp'
 import {
+  downloadNfeXml,
   fetchAndPopulateInboundInvoiceItems,
   parseNfeXmlContent,
 } from '@/services/receivedInvoicesService'
@@ -403,6 +406,7 @@ export default function InboundInvoicesModule() {
   const [firstDueDate, setFirstDueDate] = useState<string>('')
   const [customPayableAmount, setCustomPayableAmount] = useState<number>(0)
   const [isManualAmountEdited, setIsManualAmountEdited] = useState(false)
+  const [isManualCommercialEdited, setIsManualCommercialEdited] = useState(false)
   const [paymentMethodName, setPaymentMethodName] = useState<
     'Boleto' | 'Pix' | 'Transferencia' | 'Cartao' | 'Dinheiro'
   >('Boleto')
@@ -886,6 +890,7 @@ export default function InboundInvoicesModule() {
     setXmlInstallments(extractedInstallments)
     setCustomPayableAmount(totalNota)
     setIsManualAmountEdited(false)
+    setIsManualCommercialEdited(false)
     setDontTrackStock(false)
 
     setParsedData({
@@ -913,23 +918,55 @@ export default function InboundInvoicesModule() {
 
   const handleDarEntradaEstoque = async (inv: InboundInvoiceModel) => {
     let items = inv.itens_json || []
-    const xmlContentFound = inv.xml_raw || ''
+    let xmlContentFound = inv.xml_raw || ''
 
-    if (items.length === 0) {
+    // Se a nota não tem itens ou ainda não tem XML gravado, buscar sob demanda
+    if (items.length === 0 || !xmlContentFound) {
       setFetchingItemsId(inv.id)
       try {
-        const res = await fetchAndPopulateInboundInvoiceItems(inv)
-        if (!res.ok || !res.itens || res.itens.length === 0) {
-          toast({
-            title: 'Itens da nota indisponíveis',
-            description:
-              'Itens da nota ainda não disponíveis na SEFAZ — tente novamente em alguns minutos',
-            variant: 'destructive',
-          })
-          return
+        if (items.length === 0) {
+          const res = await fetchAndPopulateInboundInvoiceItems(inv)
+          if (!res.ok || !res.itens || res.itens.length === 0) {
+            toast({
+              title: 'Itens da nota indisponíveis',
+              description:
+                'Itens da nota ainda não disponíveis na SEFAZ — tente novamente em alguns minutos',
+              variant: 'destructive',
+            })
+            return
+          }
+          items = res.itens
+          // Se o fetch populou também o xml_raw na nota, atualizar a referência
+          if (!xmlContentFound && (res as any).xml) {
+            xmlContentFound = (res as any).xml
+          }
         }
-        items = res.itens
-        setInvoices((prev) => prev.map((i) => (i.id === inv.id ? { ...i, itens_json: items } : i)))
+
+        // Se ainda não temos xmlContentFound e a nota possui chave de acesso, buscar diretamente da Focus
+        if (!xmlContentFound && inv.chave_acesso) {
+          try {
+            const xmlRes = await downloadNfeXml(inv.chave_acesso)
+            if (xmlRes.ok && xmlRes.xml) {
+              xmlContentFound = xmlRes.xml
+              // Persistir no banco para evitar nova busca
+              pb.collection('inbound_invoices')
+                .update(inv.id, {
+                  xml_raw: xmlContentFound.slice(0, 500000),
+                })
+                .catch(() => {})
+            }
+          } catch (xmlFetchErr) {
+            console.warn('Aviso ao buscar XML sob demanda para conferência:', xmlFetchErr)
+          }
+        }
+
+        setInvoices((prev) =>
+          prev.map((i) =>
+            i.id === inv.id
+              ? { ...i, itens_json: items, xml_raw: xmlContentFound || i.xml_raw }
+              : i,
+          ),
+        )
       } catch (err: any) {
         toast({
           title: 'Itens da nota indisponíveis',
@@ -1209,26 +1246,48 @@ export default function InboundInvoicesModule() {
           }
         }
 
-        let extractedDueDate = ''
-        let extractedCount = 1
-        const dupList = xmlDoc.getElementsByTagName('dup')
-        if (dupList.length > 0) {
-          extractedCount = dupList.length
-          const firstDupVenc = dupList[0].getElementsByTagName('dVenc')[0]?.textContent
-          if (firstDupVenc) extractedDueDate = firstDupVenc
+        // Extração completa de condições financeiras usando parseNfeXmlContent
+        let fullParsed: ReturnType<typeof parseNfeXmlContent> | null = null
+        try {
+          fullParsed = parseNfeXmlContent(xmlStr)
+        } catch {
+          fullParsed = null
+        }
+
+        const extractedInstallments = fullParsed?.installments || []
+        const suggestedForma = fullParsed?.forma_pagamento_sugerida || 'Boleto'
+        const extractedPaymentMode: 'a_vista' | 'parcelado' =
+          fullParsed?.condicao_pagamento_tipo ||
+          (extractedInstallments.length > 1 ? 'parcelado' : 'a_vista')
+
+        let extractedPaymentMethod: 'Boleto' | 'Pix' | 'Transferencia' | 'Cartao' | 'Dinheiro' =
+          'Boleto'
+        if (suggestedForma === 'PIX' || suggestedForma === 'Pix') {
+          extractedPaymentMethod = 'Pix'
+        } else if (suggestedForma === 'Dinheiro') {
+          extractedPaymentMethod = 'Dinheiro'
+        } else if (suggestedForma.includes('Cartão') || suggestedForma.includes('Cartao')) {
+          extractedPaymentMethod = 'Cartao'
+        } else {
+          extractedPaymentMethod = 'Boleto'
         }
 
         const emissaoDateStr = dhEmi.split('T')[0]
-        const fallbackDueDate =
-          extractedDueDate ||
+        const firstVenc =
+          extractedInstallments[0]?.vencimento ||
+          emissaoDateStr ||
           new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-        setFirstDueDate(fallbackDueDate)
-        setNumInstallments(extractedCount > 1 ? extractedCount : 1)
-        setPaymentMode(extractedCount > 1 ? 'parcelado' : 'a_vista')
+
+        setFirstDueDate(firstVenc)
+        setNumInstallments(Math.max(1, extractedInstallments.length))
+        setPaymentMode(extractedPaymentMode)
+        setPaymentMethodName(extractedPaymentMethod)
+        setXmlInstallments(extractedInstallments)
 
         const totalNota = vNF || vProd
         setCustomPayableAmount(totalNota)
         setIsManualAmountEdited(false)
+        setIsManualCommercialEdited(false)
         setDontTrackStock(false)
 
         setParsedData({
@@ -1254,6 +1313,9 @@ export default function InboundInvoicesModule() {
           valor_produtos: vProd,
           origem: 'Upload XML Manual',
           itens: parsedItems,
+          installments: extractedInstallments,
+          forma_pagamento_sugerida: suggestedForma,
+          condicao_pagamento_tipo: extractedPaymentMode,
         })
 
         toast({
@@ -1643,6 +1705,21 @@ export default function InboundInvoicesModule() {
       const valorAPagar = customPayableAmount > 0 ? customPayableAmount : parsedData.valor_total
 
       if (valorAPagar > 0) {
+        // Determinar se usamos a lista explícita de duplicatas do XML ou geração por intervalo
+        // Regra: se o usuário NÃO fez alteração manual (isManualCommercialEdited = false) e NÃO editou o valor (isManualAmountEdited = false)
+        // e temos duplicatas do XML disponíveis, enviar a lista explícita com vencimentos e valores reais
+        const hasXmlInstallments = Array.isArray(xmlInstallments) && xmlInstallments.length > 0
+        const shouldUseXmlInstallmentsList =
+          !isManualCommercialEdited && !isManualAmountEdited && hasXmlInstallments
+
+        const parsedParcelasForService = shouldUseXmlInstallmentsList
+          ? xmlInstallments.map((x, idx) => ({
+              numero: Number(x.numero) || idx + 1,
+              vencimento: x.vencimento,
+              valor: Number(x.valor) || 0,
+            }))
+          : undefined
+
         const syncResult = await syncInboundPurchaseExpense({
           inboundId: createdInvoice.id,
           numeroNota: parsedData.numero_nota,
@@ -1653,6 +1730,7 @@ export default function InboundInvoicesModule() {
           dataVencimento: firstDueDate || undefined,
           formaPagamento: paymentMethodName,
           numParcelas: paymentMode === 'parcelado' ? Math.max(1, numInstallments) : 1,
+          parcelas: parsedParcelasForService,
           userName: (user as any)?.nome || (user as any)?.name || user?.email || 'Sistema',
           observacoes: `Contas a Pagar gerado pela entrada da NF-e ${parsedData.numero_nota}. Fornecedor: ${parsedData.emitente_nome}.`,
         })
@@ -2436,9 +2514,143 @@ export default function InboundInvoicesModule() {
 
                 {/* Condições de Pagamento / Contas a Pagar */}
                 <div className="p-3.5 bg-blue-50/50 border border-blue-200 rounded-lg space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-bold text-blue-950">
+                  {/* Card de resumo: Condições extraídas do XML da NF-e */}
+                  {parsedData && (
+                    <div className="p-3 bg-white rounded-lg border border-blue-200/90 shadow-xs space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-blue-950">
+                          <FileText className="h-4 w-4 text-blue-700 shrink-0" />
+                          <span>Condições extraídas do XML da NF-e</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {isManualCommercialEdited || isManualAmountEdited ? (
+                            <Badge
+                              variant="outline"
+                              className="bg-amber-50 text-amber-900 border-amber-300 text-[10px] font-semibold gap-1 py-0.5"
+                            >
+                              <AlertCircle className="h-3 w-3 text-amber-600 shrink-0" />
+                              Ajuste manual aplicado
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="bg-emerald-50 text-emerald-800 border-emerald-300 text-[10px] font-semibold gap-1 py-0.5"
+                            >
+                              <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+                              Preenchido via XML
+                            </Badge>
+                          )}
+                          {(isManualCommercialEdited || isManualAmountEdited) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const origInstallments = parsedData.installments || []
+                                const origSuggested =
+                                  parsedData.forma_pagamento_sugerida || 'Boleto'
+                                const origMode =
+                                  parsedData.condicao_pagamento_tipo ||
+                                  (origInstallments.length > 1 ? 'parcelado' : 'a_vista')
+
+                                let origMethod:
+                                  | 'Boleto'
+                                  | 'Pix'
+                                  | 'Transferencia'
+                                  | 'Cartao'
+                                  | 'Dinheiro' = 'Boleto'
+                                if (origSuggested === 'PIX' || origSuggested === 'Pix') {
+                                  origMethod = 'Pix'
+                                } else if (origSuggested === 'Dinheiro') {
+                                  origMethod = 'Dinheiro'
+                                } else if (
+                                  origSuggested.includes('Cartão') ||
+                                  origSuggested.includes('Cartao')
+                                ) {
+                                  origMethod = 'Cartao'
+                                } else {
+                                  origMethod = 'Boleto'
+                                }
+
+                                const origVenc =
+                                  origInstallments[0]?.vencimento ||
+                                  parsedData.data_emissao ||
+                                  new Date().toISOString().split('T')[0]
+
+                                setPaymentMode(origMode)
+                                setNumInstallments(Math.max(1, origInstallments.length))
+                                setFirstDueDate(origVenc)
+                                setPaymentMethodName(origMethod)
+                                setXmlInstallments(origInstallments)
+                                setCustomPayableAmount(parsedData.valor_total)
+                                setIsManualAmountEdited(false)
+                                setIsManualCommercialEdited(false)
+                              }}
+                              className="text-[10px] text-blue-700 hover:text-blue-900 underline font-medium cursor-pointer"
+                            >
+                              Restaurar originais do XML
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] pt-1 border-t border-slate-100">
+                        <div>
+                          <span className="text-slate-500 block">Meio (tPag):</span>
+                          <span className="font-semibold text-slate-800">
+                            {parsedData.forma_pagamento_sugerida || 'Não informado'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Condição (indPag):</span>
+                          <span className="font-semibold text-slate-800">
+                            {parsedData.condicao_pagamento_tipo === 'a_vista'
+                              ? 'À Vista'
+                              : 'A Prazo'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Total da Fatura:</span>
+                          <span className="font-mono font-bold text-slate-900">
+                            {formatCurrency(parsedData.valor_total)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Duplicatas XML:</span>
+                          <span className="font-semibold text-slate-800">
+                            {parsedData.installments && parsedData.installments.length > 0
+                              ? `${parsedData.installments.length} parcela(s)`
+                              : 'Parcela única'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Lista resumida das duplicatas reais do XML */}
+                      {parsedData.installments && parsedData.installments.length > 0 && (
+                        <div className="pt-1.5 border-t border-slate-100">
+                          <div className="text-[10px] font-semibold text-slate-500 mb-1">
+                            Vencimentos e valores extraídos:
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                            {parsedData.installments.map((dup, dIdx) => (
+                              <span
+                                key={dIdx}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-[10px] font-mono text-slate-700"
+                              >
+                                <span className="font-semibold text-slate-900">#{dup.numero}:</span>
+                                <span>{formatDate(dup.vencimento)}</span>
+                                <span className="text-blue-900 font-bold">
+                                  {formatCurrency(dup.valor)}
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2 text-xs font-bold text-blue-950 pt-1">
                     <CreditCard className="h-4 w-4 text-blue-800" />
-                    Condições Comerciais &amp; Financeiro (Contas a Pagar Automático)
+                    Edição das Condições Comerciais &amp; Financeiro
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2448,7 +2660,15 @@ export default function InboundInvoicesModule() {
                       </Label>
                       <Select
                         value={paymentMode}
-                        onValueChange={(val: 'a_vista' | 'parcelado') => setPaymentMode(val)}
+                        onValueChange={(val: 'a_vista' | 'parcelado') => {
+                          setPaymentMode(val)
+                          setIsManualCommercialEdited(true)
+                          if (val === 'a_vista') {
+                            setNumInstallments(1)
+                          } else if (numInstallments <= 1) {
+                            setNumInstallments(2)
+                          }
+                        }}
                       >
                         <SelectTrigger className="h-8 text-xs bg-white">
                           <SelectValue />
@@ -2470,9 +2690,10 @@ export default function InboundInvoicesModule() {
                           min="2"
                           max="24"
                           value={numInstallments}
-                          onChange={(e) =>
+                          onChange={(e) => {
                             setNumInstallments(Math.max(2, parseInt(e.target.value, 10) || 2))
-                          }
+                            setIsManualCommercialEdited(true)
+                          }}
                           className="h-8 text-xs bg-white"
                         />
                       </div>
@@ -2485,7 +2706,10 @@ export default function InboundInvoicesModule() {
                       <Input
                         type="date"
                         value={firstDueDate}
-                        onChange={(e) => setFirstDueDate(e.target.value)}
+                        onChange={(e) => {
+                          setFirstDueDate(e.target.value)
+                          setIsManualCommercialEdited(true)
+                        }}
                         className="h-8 text-xs bg-white"
                       />
                     </div>
@@ -2496,7 +2720,10 @@ export default function InboundInvoicesModule() {
                       </Label>
                       <Select
                         value={paymentMethodName}
-                        onValueChange={(val: any) => setPaymentMethodName(val)}
+                        onValueChange={(val: any) => {
+                          setPaymentMethodName(val)
+                          setIsManualCommercialEdited(true)
+                        }}
                       >
                         <SelectTrigger className="h-8 text-xs bg-white">
                           <SelectValue />
@@ -2523,7 +2750,7 @@ export default function InboundInvoicesModule() {
                               setIsManualAmountEdited(false)
                               setCustomPayableAmount(parsedData.valor_total)
                             }}
-                            className="text-[10px] text-blue-800 hover:underline"
+                            className="text-[10px] text-blue-800 hover:underline cursor-pointer"
                           >
                             Restaurar valor total da nota
                           </button>
@@ -2542,7 +2769,7 @@ export default function InboundInvoicesModule() {
                     </div>
                   </div>
 
-                  <div className="text-[11px] text-slate-600 bg-white/80 p-2.5 rounded border border-blue-100 flex items-center justify-between">
+                  <div className="text-[11px] text-slate-600 bg-white/80 p-2.5 rounded border border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                     <span>
                       Serão criados no Financeiro:{' '}
                       <strong>
