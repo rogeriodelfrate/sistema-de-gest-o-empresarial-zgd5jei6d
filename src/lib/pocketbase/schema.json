@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-18T14:19:30.373Z",
+  "generatedAt": "2026-10-18T14:41:34.069Z",
   "collections": [
     {
       "name": "users",
@@ -4176,7 +4176,7 @@
         {
           "name": "produto",
           "type": "relation",
-          "required": true,
+          "required": false,
           "system": false,
           "collectionRef": "products"
         },
@@ -4251,6 +4251,12 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "descricao_equipamento",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

@@ -1193,7 +1193,8 @@ export interface EmployeeCourseModel extends RecordModel {
 
 export interface SerialNumberModel extends RecordModel {
   numero_serie: string
-  produto: string
+  produto?: string
+  descricao_equipamento?: string
   cliente?: string
   ordem_servico?: string
   local_instalacao?: string
