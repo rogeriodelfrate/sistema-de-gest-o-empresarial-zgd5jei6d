@@ -2,7 +2,12 @@ import React, { useState, useEffect } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { formatCPFCNPJ, formatCEP, formatPhone } from '@/lib/formatters'
-import { CustomerClassification, CUSTOMER_CLASSIFICATION_OPTIONS } from '@/types/erp'
+import {
+  CustomerClassification,
+  CUSTOMER_CLASSIFICATION_OPTIONS,
+  CustomerStatus,
+  UserModel,
+} from '@/types/erp'
 import { lookupCnpj } from '@/services/cnpjService'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -29,10 +34,13 @@ import {
   syncClientAddresses,
   ClientAddressInput,
 } from '@/services/clientAddressService'
-import { Plus, Trash2, Building, Star, Check, AlertCircle } from 'lucide-react'
+import { Plus, Trash2, Building, Star, Check, AlertCircle, Boxes, UserCheck } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { getErrorMessage, extractFieldErrors, FieldErrors } from '@/lib/pocketbase/errors'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ClientInventoryTab } from '@/components/customers/ClientInventoryTab'
+import { useAuth } from '@/contexts/AuthContext'
 
 const UFS = [
   'AC',
@@ -70,6 +78,10 @@ export default function CustomerForm() {
   const isEditing = Boolean(id)
   const navigate = useNavigate()
   const { toast } = useToast()
+  const { hasPermission } = useAuth()
+  const canEditCustomer = hasPermission('customers_update') || hasPermission('admin')
+
+  const [activeFormTab, setActiveFormTab] = useState<'dados' | 'inventario'>('dados')
 
   const [loading, setLoading] = useState(false)
   const [fetchingCEP, setFetchingCEP] = useState(false)
@@ -669,650 +681,390 @@ export default function CustomerForm() {
         </Alert>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Seção 1: Identificação */}
-        <Card className="border-slate-200 shadow-sm">
-          <CardHeader className="pb-3 border-b border-slate-100">
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              1. Identificação do Cliente
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4 space-y-4">
-            {/* SUBSTITUIÇÃO DOS BOTÕES PF/PJ PELA CAIXA DE SELEÇÃO EXATA DE CLASSIFICAÇÃO */}
-            <div className="p-3 bg-blue-50/50 border border-blue-200 rounded-lg space-y-2">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <Label
-                    htmlFor="classificacao-select"
-                    className="text-xs font-bold text-blue-950 flex items-center gap-2"
-                  >
-                    Classificação do Cliente &amp; Tabela de Preço *
-                  </Label>
-                  <p className="text-[11px] text-blue-800">
-                    Define a tabela comercial de preços padrão para propostas geradas para este
-                    cliente.
-                  </p>
-                </div>
-                <div className="w-full sm:w-72">
-                  <select
-                    id="classificacao-select"
-                    value={formData.classificacao}
-                    onChange={(e) => {
-                      const val = e.target.value as CustomerClassification
-                      const derivedTipo = val === 'Pessoa Física' ? 'PF' : 'PJ'
-                      setFormData({
-                        ...formData,
-                        classificacao: val,
-                        tipo: derivedTipo,
-                      })
-                    }}
-                    className="w-full h-9 rounded-md border border-blue-300 bg-white px-3 py-1 text-xs font-semibold text-slate-900 shadow-xs focus:outline-hidden focus:ring-2 focus:ring-blue-600"
-                  >
-                    {CUSTOMER_CLASSIFICATION_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
+      {/* Navegação por Abas (Dados Cadastrais vs Inventário de Equipamentos) */}
+      {isEditing && (
+        <Tabs
+          value={activeFormTab}
+          onValueChange={(v) => setActiveFormTab(v as 'dados' | 'inventario')}
+          className="w-full"
+        >
+          <TabsList className="grid w-full sm:w-auto grid-cols-2 bg-slate-100 p-1 border border-slate-200">
+            <TabsTrigger value="dados" className="text-xs font-semibold gap-1.5">
+              <UserCheck className="h-3.5 w-3.5" /> Dados Cadastrais &amp; Fiscais
+            </TabsTrigger>
+            <TabsTrigger value="inventario" className="text-xs font-semibold gap-1.5">
+              <Boxes className="h-3.5 w-3.5" /> Inventário de Equipamentos
+            </TabsTrigger>
+          </TabsList>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  {formData.tipo === 'PJ' ? 'Razão Social *' : 'Nome Completo *'}
-                </Label>
-                <Input
-                  value={formData.nome_razao}
-                  onChange={(e) => {
-                    setFormData({ ...formData, nome_razao: e.target.value })
-                    if (fieldErrors.nome_razao) {
-                      setFieldErrors((prev) => {
-                        const copy = { ...prev }
-                        delete copy.nome_razao
-                        return copy
-                      })
-                    }
-                  }}
-                  placeholder={
-                    formData.tipo === 'PJ' ? 'Ex: Indústria e Comércio Ltda' : 'Ex: Carlos Alberto'
-                  }
-                  required
-                  className={`h-9 text-xs ${fieldErrors.nome_razao ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
-                />
-                {fieldErrors.nome_razao && (
-                  <p className="text-[11px] text-red-600 font-medium">{fieldErrors.nome_razao}</p>
-                )}
-              </div>
+          <TabsContent value="inventario" className="mt-4">
+            <ClientInventoryTab
+              clienteId={id!}
+              clienteNome={formData.nome_fantasia || formData.nome_razao || 'Cliente'}
+              readOnly={!canEditCustomer}
+            />
+          </TabsContent>
+        </Tabs>
+      )}
 
-              {formData.tipo === 'PJ' && (
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">Nome Fantasia</Label>
-                  <Input
-                    value={formData.nome_fantasia}
-                    onChange={(e) => setFormData({ ...formData, nome_fantasia: e.target.value })}
-                    placeholder="Ex: Comercial Silva"
-                    className="h-9 text-xs"
-                  />
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold text-slate-700">
-                    {formData.tipo === 'PJ' ? 'CNPJ *' : 'CPF *'}
-                  </Label>
-                  {formData.tipo === 'PJ' && (
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      onClick={handleSearchCNPJ}
-                      disabled={fetchingCNPJ}
-                      className="h-auto p-0 text-[11px] text-blue-700 hover:text-blue-900 font-semibold"
+      {(!isEditing || activeFormTab === 'dados') && (
+        <form onSubmit={handleSubmit} className="space-y-6">
+          {/* Seção 1: Identificação */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-semibold text-slate-900">
+                1. Identificação do Cliente
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-4">
+              {/* SUBSTITUIÇÃO DOS BOTÕES PF/PJ PELA CAIXA DE SELEÇÃO EXATA DE CLASSIFICAÇÃO */}
+              <div className="p-3 bg-blue-50/50 border border-blue-200 rounded-lg space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <Label
+                      htmlFor="classificacao-select"
+                      className="text-xs font-bold text-blue-950 flex items-center gap-2"
                     >
-                      {fetchingCNPJ ? (
-                        <span className="flex items-center gap-1">
-                          <Loader2 className="h-3 w-3 animate-spin" /> Consultando...
-                        </span>
-                      ) : (
-                        '🔍 Buscar dados por CNPJ'
-                      )}
-                    </Button>
+                      Classificação do Cliente &amp; Tabela de Preço *
+                    </Label>
+                    <p className="text-[11px] text-blue-800">
+                      Define a tabela comercial de preços padrão para propostas geradas para este
+                      cliente.
+                    </p>
+                  </div>
+                  <div className="w-full sm:w-72">
+                    <select
+                      id="classificacao-select"
+                      value={formData.classificacao}
+                      onChange={(e) => {
+                        const val = e.target.value as CustomerClassification
+                        const derivedTipo = val === 'Pessoa Física' ? 'PF' : 'PJ'
+                        setFormData({
+                          ...formData,
+                          classificacao: val,
+                          tipo: derivedTipo,
+                        })
+                      }}
+                      className="w-full h-9 rounded-md border border-blue-300 bg-white px-3 py-1 text-xs font-semibold text-slate-900 shadow-xs focus:outline-hidden focus:ring-2 focus:ring-blue-600"
+                    >
+                      {CUSTOMER_CLASSIFICATION_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    {formData.tipo === 'PJ' ? 'Razão Social *' : 'Nome Completo *'}
+                  </Label>
+                  <Input
+                    value={formData.nome_razao}
+                    onChange={(e) => {
+                      setFormData({ ...formData, nome_razao: e.target.value })
+                      if (fieldErrors.nome_razao) {
+                        setFieldErrors((prev) => {
+                          const copy = { ...prev }
+                          delete copy.nome_razao
+                          return copy
+                        })
+                      }
+                    }}
+                    placeholder={
+                      formData.tipo === 'PJ'
+                        ? 'Ex: Indústria e Comércio Ltda'
+                        : 'Ex: Carlos Alberto'
+                    }
+                    required
+                    className={`h-9 text-xs ${fieldErrors.nome_razao ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
+                  />
+                  {fieldErrors.nome_razao && (
+                    <p className="text-[11px] text-red-600 font-medium">{fieldErrors.nome_razao}</p>
                   )}
                 </div>
-                <Input
-                  value={formData.documento}
-                  onChange={(e) => {
-                    setFormData({ ...formData, documento: formatCPFCNPJ(e.target.value) })
-                    if (fieldErrors.documento) {
-                      setFieldErrors((prev) => {
-                        const copy = { ...prev }
-                        delete copy.documento
-                        return copy
-                      })
-                    }
-                  }}
-                  placeholder={formData.tipo === 'PJ' ? '00.000.000/0000-00' : '000.000.000-00'}
-                  required
-                  className={`h-9 text-xs font-mono ${fieldErrors.documento ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
-                />
-                {fieldErrors.documento && (
-                  <p className="text-[11px] text-red-600 font-medium">{fieldErrors.documento}</p>
+
+                {formData.tipo === 'PJ' && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">Nome Fantasia</Label>
+                    <Input
+                      value={formData.nome_fantasia}
+                      onChange={(e) => setFormData({ ...formData, nome_fantasia: e.target.value })}
+                      placeholder="Ex: Comercial Silva"
+                      className="h-9 text-xs"
+                    />
+                  </div>
                 )}
-              </div>
 
-              {/* Item 1: Nome do Contato / Aos cuidados de */}
-              <div className="space-y-1.5 md:col-span-2 bg-blue-50/50 p-3 rounded-md border border-blue-100">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
-                    Nome do Contato Principal (A/C — Propostas e Orçamentos)
-                  </Label>
-                  <span className="text-[10px] text-blue-700 font-medium">
-                    Aos cuidados de quem encaminhar
-                  </span>
-                </div>
-                <Input
-                  value={formData.contato_nome}
-                  onChange={(e) => setFormData({ ...formData, contato_nome: e.target.value })}
-                  placeholder="Ex: Carlos Oliveira (Síndico / Gerente de Compras / Eng. Responsável)"
-                  className="h-9 text-xs bg-white border-blue-200"
-                />
-                <p className="text-[10px] text-slate-500">
-                  Este nome aparecerá com destaque na seção "Aos cuidados de" no cabeçalho das
-                  propostas comerciais.
-                </p>
-              </div>
-
-              {formData.tipo === 'PJ' && (
-                <>
-                  <div className="space-y-1.5">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
                     <Label className="text-xs font-semibold text-slate-700">
-                      Inscrição Estadual (IE)
+                      {formData.tipo === 'PJ' ? 'CNPJ *' : 'CPF *'}
                     </Label>
-                    <Input
-                      value={formData.inscricao_estadual}
-                      onChange={(e) =>
-                        setFormData({ ...formData, inscricao_estadual: e.target.value })
-                      }
-                      placeholder="Ex: 123.456.789.000"
-                      className="h-9 text-xs"
-                      disabled={formData.sem_ie}
-                    />
+                    {formData.tipo === 'PJ' && (
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        onClick={handleSearchCNPJ}
+                        disabled={fetchingCNPJ}
+                        className="h-auto p-0 text-[11px] text-blue-700 hover:text-blue-900 font-semibold"
+                      >
+                        {fetchingCNPJ ? (
+                          <span className="flex items-center gap-1">
+                            <Loader2 className="h-3 w-3 animate-spin" /> Consultando...
+                          </span>
+                        ) : (
+                          '🔍 Buscar dados por CNPJ'
+                        )}
+                      </Button>
+                    )}
                   </div>
+                  <Input
+                    value={formData.documento}
+                    onChange={(e) => {
+                      setFormData({ ...formData, documento: formatCPFCNPJ(e.target.value) })
+                      if (fieldErrors.documento) {
+                        setFieldErrors((prev) => {
+                          const copy = { ...prev }
+                          delete copy.documento
+                          return copy
+                        })
+                      }
+                    }}
+                    placeholder={formData.tipo === 'PJ' ? '00.000.000/0000-00' : '000.000.000-00'}
+                    required
+                    className={`h-9 text-xs font-mono ${fieldErrors.documento ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
+                  />
+                  {fieldErrors.documento && (
+                    <p className="text-[11px] text-red-600 font-medium">{fieldErrors.documento}</p>
+                  )}
+                </div>
 
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      Inscrição Municipal
+                {/* Item 1: Nome do Contato / Aos cuidados de */}
+                <div className="space-y-1.5 md:col-span-2 bg-blue-50/50 p-3 rounded-md border border-blue-100">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
+                      Nome do Contato Principal (A/C — Propostas e Orçamentos)
                     </Label>
-                    <Input
-                      value={formData.inscricao_municipal}
-                      onChange={(e) =>
-                        setFormData({ ...formData, inscricao_municipal: e.target.value })
-                      }
-                      placeholder="Ex: 987654"
-                      className="h-9 text-xs"
-                    />
+                    <span className="text-[10px] text-blue-700 font-medium">
+                      Aos cuidados de quem encaminhar
+                    </span>
                   </div>
-                </>
-              )}
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold text-slate-700">Status Cadastral</Label>
-                  <span className="text-[10px] text-slate-500 font-medium">
-                    {formData.status === 'Lead' || formData.status === 'Negociação'
-                      ? '⚡ Novo Negócio'
-                      : formData.status === 'Ativo'
-                        ? '★ Cliente da Base'
-                        : 'Inativo'}
-                  </span>
-                </div>
-                <Select
-                  value={formData.status}
-                  onValueChange={(val: CustomerStatus) => setFormData({ ...formData, status: val })}
-                >
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Lead">Lead (Contato Inicial)</SelectItem>
-                    <SelectItem value="Negociação">Negociação (Em Andamento)</SelectItem>
-                    <SelectItem value="Ativo">Ativo (Cliente da Base)</SelectItem>
-                    <SelectItem value="Inativo">Inativo</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Item 3: Campo VENDEDOR RESPONSÁVEL visível e editável a qualquer momento */}
-              <div className="space-y-1.5 bg-emerald-50/50 p-3 rounded-md border border-emerald-200">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
-                    Vendedor Responsável (Comissão e Carteira)
-                  </Label>
-                  <span className="text-[10px] text-emerald-800 font-medium">
-                    Titular da Carteira
-                  </span>
-                </div>
-                <Select
-                  value={formData.vendedor_responsavel || 'none'}
-                  onValueChange={(val) =>
-                    setFormData({
-                      ...formData,
-                      vendedor_responsavel: val === 'none' ? '' : val,
-                    })
-                  }
-                >
-                  <SelectTrigger className="h-9 text-xs bg-white border-emerald-300">
-                    <SelectValue placeholder="Selecione o vendedor responsável..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Nenhum vendedor atribuído</SelectItem>
-                    {vendedores.map((v) => (
-                      <SelectItem key={v.id} value={v.id}>
-                        {v.name || v.email}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-[10px] text-emerald-800">
-                  Ao definir o vendedor do cliente, o cálculo de comissões passará a creditar a este
-                  vendedor diretamente.
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Seção 2: Contato */}
-        <Card className="border-slate-200 shadow-sm">
-          <CardHeader className="pb-3 border-b border-slate-100">
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              2. Canais de Contato
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">E-mail Comercial</Label>
-              <Input
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                placeholder="contato@cliente.com.br"
-                className="h-9 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Telefone Principal</Label>
-              <Input
-                value={formData.telefone}
-                onChange={(e) =>
-                  setFormData({ ...formData, telefone: formatPhone(e.target.value) })
-                }
-                placeholder="(00) 0000-0000"
-                className="h-9 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">
-                Telefone Secundário / WhatsApp
-              </Label>
-              <Input
-                value={formData.telefone_secundario}
-                onChange={(e) =>
-                  setFormData({ ...formData, telefone_secundario: formatPhone(e.target.value) })
-                }
-                placeholder="(00) 90000-0000"
-                className="h-9 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Website</Label>
-              <Input
-                value={formData.website}
-                onChange={(e) => setFormData({ ...formData, website: e.target.value })}
-                placeholder="https://empresa.com.br"
-                className="h-9 text-xs"
-              />
-            </div>
-
-            <div className="md:col-span-2 space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Observações Gerais</Label>
-              <Textarea
-                value={formData.observacoes}
-                onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
-                placeholder="Detalhes adicionais sobre o cliente, preferências de faturamento, prazos..."
-                className="text-xs min-h-[70px]"
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Seção 3: Endereços e Unidades */}
-        <Card className="border-slate-200 shadow-sm">
-          <CardHeader className="pb-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                <Building className="h-4 w-4 text-teal-700" />
-                3. Endereço Principal e Unidades (Obras / Filiais)
-              </CardTitle>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                O endereço principal é a sede/cobrança (usado nas faturas e propostas). Obras e
-                filiais adicionais podem ser cadastradas abaixo e selecionadas na OS.
-              </p>
-            </div>
-            <div className="flex items-center gap-3 bg-slate-50 px-3 py-2 rounded-lg border border-slate-200 self-start sm:self-auto">
-              <Label
-                htmlFor="toggle-multiplas-unidades"
-                className="text-xs font-medium text-slate-700 cursor-pointer"
-              >
-                Informar mais unidades / obras?
-              </Label>
-              <Switch
-                id="toggle-multiplas-unidades"
-                checked={temMultiplasUnidades}
-                onCheckedChange={(checked) => {
-                  setTemMultiplasUnidades(checked)
-                  if (checked && unidadesExtras.length === 0) {
-                    setUnidadesExtras([
-                      {
-                        cliente: id || '',
-                        nome_unidade: 'Obra 01',
-                        cep: '',
-                        logradouro: '',
-                        numero: '',
-                        complemento: '',
-                        bairro: '',
-                        cidade: '',
-                        uf: 'SP',
-                        codigo_municipio_ibge: '',
-                        e_principal: false,
-                      },
-                    ])
-                  }
-                }}
-              />
-            </div>
-          </CardHeader>
-          <CardContent className="pt-4 space-y-6">
-            {/* Bloco Unidade Principal */}
-            <div className="p-4 rounded-lg border-2 border-teal-200 bg-teal-50/20 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-teal-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-100 px-2.5 py-1 rounded-full">
-                    <Star className="h-3.5 w-3.5 fill-teal-600 text-teal-600" />
-                    Unidade Principal (Cobrança / Sede)
-                  </span>
-                </div>
-                <div className="w-full sm:w-72">
-                  <Label className="text-[11px] font-semibold text-slate-700">
-                    Nome da Unidade Principal
-                  </Label>
                   <Input
-                    value={nomeUnidadePrincipal}
-                    onChange={(e) => setNomeUnidadePrincipal(e.target.value)}
-                    placeholder="Ex: Matriz / Sede"
-                    className="h-8 text-xs bg-white mt-1"
+                    value={formData.contato_nome}
+                    onChange={(e) => setFormData({ ...formData, contato_nome: e.target.value })}
+                    placeholder="Ex: Carlos Oliveira (Síndico / Gerente de Compras / Eng. Responsável)"
+                    className="h-9 text-xs bg-white border-blue-200"
                   />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="space-y-1.5">
-                  <CepSmartInput
-                    value={formData.cep}
-                    onChange={(cep) => setFormData((prev) => ({ ...prev, cep }))}
-                    currentAddress={{
-                      logradouro: formData.logradouro,
-                      numero: formData.numero,
-                      bairro: formData.bairro,
-                      cidade: formData.cidade,
-                      uf: formData.uf,
-                    }}
-                    onAddressResolved={(resolved: CepAddressResult) => {
-                      setFormData((prev) => ({
-                        ...prev,
-                        cep: resolved.cep || prev.cep,
-                        logradouro: resolved.logradouro || prev.logradouro,
-                        bairro: resolved.bairro || prev.bairro,
-                        cidade: resolved.cidade || prev.cidade,
-                        uf: resolved.uf || prev.uf,
-                        codigo_municipio_ibge:
-                          resolved.codigo_municipio_ibge || prev.codigo_municipio_ibge,
-                        latitude: resolved.latitude ?? prev.latitude,
-                        longitude: resolved.longitude ?? prev.longitude,
-                      }))
-                    }}
-                    showStatusBanner={false}
-                  />
+                  <p className="text-[10px] text-slate-500">
+                    Este nome aparecerá com destaque na seção "Aos cuidados de" no cabeçalho das
+                    propostas comerciais.
+                  </p>
                 </div>
 
-                <div className="md:col-span-2 space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">Logradouro / Rua</Label>
-                  <Input
-                    value={formData.logradouro}
-                    onChange={(e) => setFormData({ ...formData, logradouro: e.target.value })}
-                    placeholder="Ex: Av. Paulista"
-                    className="h-9 text-xs bg-white"
-                  />
-                </div>
+                {formData.tipo === 'PJ' && (
+                  <>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Inscrição Estadual (IE)
+                      </Label>
+                      <Input
+                        value={formData.inscricao_estadual}
+                        onChange={(e) =>
+                          setFormData({ ...formData, inscricao_estadual: e.target.value })
+                        }
+                        placeholder="Ex: 123.456.789.000"
+                        className="h-9 text-xs"
+                        disabled={formData.sem_ie}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        Inscrição Municipal
+                      </Label>
+                      <Input
+                        value={formData.inscricao_municipal}
+                        onChange={(e) =>
+                          setFormData({ ...formData, inscricao_municipal: e.target.value })
+                        }
+                        placeholder="Ex: 987654"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                  </>
+                )}
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">Número</Label>
-                  <Input
-                    value={formData.numero}
-                    onChange={(e) => setFormData({ ...formData, numero: e.target.value })}
-                    placeholder="1000"
-                    className="h-9 text-xs bg-white"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">Complemento</Label>
-                  <Input
-                    value={formData.complemento}
-                    onChange={(e) => setFormData({ ...formData, complemento: e.target.value })}
-                    placeholder="Sala 12, Bloco B"
-                    className="h-9 text-xs bg-white"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">Bairro</Label>
-                  <Input
-                    value={formData.bairro}
-                    onChange={(e) => setFormData({ ...formData, bairro: e.target.value })}
-                    placeholder="Centro"
-                    className="h-9 text-xs bg-white"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">Cidade</Label>
-                  <Input
-                    value={formData.cidade}
-                    onChange={(e) => setFormData({ ...formData, cidade: e.target.value })}
-                    placeholder="São Paulo"
-                    className="h-9 text-xs bg-white"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">Estado (UF)</Label>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold text-slate-700">Status Cadastral</Label>
+                    <span className="text-[10px] text-slate-500 font-medium">
+                      {formData.status === 'Lead' || formData.status === 'Negociação'
+                        ? '⚡ Novo Negócio'
+                        : formData.status === 'Ativo'
+                          ? '★ Cliente da Base'
+                          : 'Inativo'}
+                    </span>
+                  </div>
                   <Select
-                    value={formData.uf}
-                    onValueChange={(val) => setFormData({ ...formData, uf: val })}
+                    value={formData.status}
+                    onValueChange={(val: CustomerStatus) =>
+                      setFormData({ ...formData, status: val })
+                    }
                   >
-                    <SelectTrigger className="h-9 text-xs bg-white">
+                    <SelectTrigger className="h-9 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {UFS.map((uf) => (
-                        <SelectItem key={uf} value={uf}>
-                          {uf}
-                        </SelectItem>
-                      ))}
+                      <SelectItem value="Lead">Lead (Contato Inicial)</SelectItem>
+                      <SelectItem value="Negociação">Negociação (Em Andamento)</SelectItem>
+                      <SelectItem value="Ativo">Ativo (Cliente da Base)</SelectItem>
+                      <SelectItem value="Inativo">Inativo</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">País</Label>
-                  <Input
-                    value={formData.pais}
-                    onChange={(e) => setFormData({ ...formData, pais: e.target.value })}
-                    className="h-9 text-xs bg-white"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">
-                    Código do Município (IBGE)
-                  </Label>
-                  <Input
-                    value={formData.codigo_municipio_ibge}
-                    onChange={(e) =>
-                      setFormData({ ...formData, codigo_municipio_ibge: e.target.value })
+                {/* Item 3: Campo VENDEDOR RESPONSÁVEL visível e editável a qualquer momento */}
+                <div className="space-y-1.5 bg-emerald-50/50 p-3 rounded-md border border-emerald-200">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+                      Vendedor Responsável (Comissão e Carteira)
+                    </Label>
+                    <span className="text-[10px] text-emerald-800 font-medium">
+                      Titular da Carteira
+                    </span>
+                  </div>
+                  <Select
+                    value={formData.vendedor_responsavel || 'none'}
+                    onValueChange={(val) =>
+                      setFormData({
+                        ...formData,
+                        vendedor_responsavel: val === 'none' ? '' : val,
+                      })
                     }
-                    placeholder="Preenchido auto pelo CEP (Ex: 3550308)"
-                    className="h-9 text-xs font-mono bg-white"
-                  />
-                </div>
-
-                {/* Coordenadas GPS da Unidade Principal */}
-                <div className="md:col-span-3 p-3.5 bg-white border border-teal-200 rounded-lg space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <MapPin className="h-4 w-4 text-teal-700" />
-                      <div>
-                        <h4 className="text-xs font-bold text-slate-900">
-                          Coordenadas GPS desta Unidade Principal
-                        </h4>
-                        <p className="text-[11px] text-slate-500">
-                          Georreferenciamento para cruzamento de ponto de técnicos na sede.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => triggerGeocoding()}
-                        disabled={fetchingGeo}
-                        className="h-8 text-xs text-slate-700 border-slate-300"
-                      >
-                        {fetchingGeo ? (
-                          <Loader2 className="h-3 w-3 animate-spin mr-1 text-teal-600" />
-                        ) : (
-                          <MapPin className="h-3 w-3 mr-1 text-teal-600" />
-                        )}
-                        Geocodificar Endereço
-                      </Button>
-
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleCaptureGps}
-                        disabled={capturingGps}
-                        className="h-8 text-xs text-teal-800 border-teal-300 hover:bg-teal-50 font-semibold"
-                      >
-                        {capturingGps ? (
-                          <Loader2 className="h-3 w-3 animate-spin mr-1 text-teal-700" />
-                        ) : (
-                          <Navigation className="h-3 w-3 mr-1 text-teal-700" />
-                        )}
-                        Capturar GPS do Aparelho
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    <div className="space-y-1">
-                      <Label className="text-[11px] font-semibold text-slate-600">Latitude</Label>
-                      <Input
-                        type="number"
-                        step="any"
-                        value={formData.latitude != null ? formData.latitude : ''}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            latitude:
-                              e.target.value !== '' ? parseFloat(e.target.value) : undefined,
-                          })
-                        }
-                        placeholder="Ex: -23.561684"
-                        className="h-8 text-xs font-mono bg-slate-50"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <Label className="text-[11px] font-semibold text-slate-600">Longitude</Label>
-                      <Input
-                        type="number"
-                        step="any"
-                        value={formData.longitude != null ? formData.longitude : ''}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            longitude:
-                              e.target.value !== '' ? parseFloat(e.target.value) : undefined,
-                          })
-                        }
-                        placeholder="Ex: -46.655981"
-                        className="h-8 text-xs font-mono bg-slate-50"
-                      />
-                    </div>
-                  </div>
-
-                  {formData.latitude != null && formData.longitude != null && (
-                    <div className="text-[11px] text-teal-800 bg-teal-50 p-2 rounded border border-teal-200 flex items-center justify-between">
-                      <span>
-                        ✓ Coordenadas vinculadas:{' '}
-                        <strong>
-                          {formData.latitude.toFixed(6)}, {formData.longitude.toFixed(6)}
-                        </strong>
-                      </span>
-                      <a
-                        href={`https://www.google.com/maps?q=${formData.latitude},${formData.longitude}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="underline font-semibold hover:text-teal-950 ml-2"
-                      >
-                        Ver no Google Maps ↗
-                      </a>
-                    </div>
-                  )}
+                  >
+                    <SelectTrigger className="h-9 text-xs bg-white border-emerald-300">
+                      <SelectValue placeholder="Selecione o vendedor responsável..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Nenhum vendedor atribuído</SelectItem>
+                      {vendedores.map((v) => (
+                        <SelectItem key={v.id} value={v.id}>
+                          {v.name || v.email}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[10px] text-emerald-800">
+                    Ao definir o vendedor do cliente, o cálculo de comissões passará a creditar a
+                    este vendedor diretamente.
+                  </p>
                 </div>
               </div>
-            </div>
+            </CardContent>
+          </Card>
 
-            {/* Lista de Unidades Extras (Obras / Filiais) */}
-            {temMultiplasUnidades && (
-              <div className="space-y-4 pt-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Building className="h-4 w-4 text-blue-600" />
-                    <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-                      Unidades Adicionais / Obras vinculadas ao CNPJ ({unidadesExtras.length})
-                    </h3>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setUnidadesExtras((prev) => [
-                        ...prev,
+          {/* Seção 2: Contato */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-semibold text-slate-900">
+                2. Canais de Contato
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">E-mail Comercial</Label>
+                <Input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  placeholder="contato@cliente.com.br"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Telefone Principal</Label>
+                <Input
+                  value={formData.telefone}
+                  onChange={(e) =>
+                    setFormData({ ...formData, telefone: formatPhone(e.target.value) })
+                  }
+                  placeholder="(00) 0000-0000"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Telefone Secundário / WhatsApp
+                </Label>
+                <Input
+                  value={formData.telefone_secundario}
+                  onChange={(e) =>
+                    setFormData({ ...formData, telefone_secundario: formatPhone(e.target.value) })
+                  }
+                  placeholder="(00) 90000-0000"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Website</Label>
+                <Input
+                  value={formData.website}
+                  onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+                  placeholder="https://empresa.com.br"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="md:col-span-2 space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Observações Gerais</Label>
+                <Textarea
+                  value={formData.observacoes}
+                  onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
+                  placeholder="Detalhes adicionais sobre o cliente, preferências de faturamento, prazos..."
+                  className="text-xs min-h-[70px]"
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Seção 3: Endereços e Unidades */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <Building className="h-4 w-4 text-teal-700" />
+                  3. Endereço Principal e Unidades (Obras / Filiais)
+                </CardTitle>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  O endereço principal é a sede/cobrança (usado nas faturas e propostas). Obras e
+                  filiais adicionais podem ser cadastradas abaixo e selecionadas na OS.
+                </p>
+              </div>
+              <div className="flex items-center gap-3 bg-slate-50 px-3 py-2 rounded-lg border border-slate-200 self-start sm:self-auto">
+                <Label
+                  htmlFor="toggle-multiplas-unidades"
+                  className="text-xs font-medium text-slate-700 cursor-pointer"
+                >
+                  Informar mais unidades / obras?
+                </Label>
+                <Switch
+                  id="toggle-multiplas-unidades"
+                  checked={temMultiplasUnidades}
+                  onCheckedChange={(checked) => {
+                    setTemMultiplasUnidades(checked)
+                    if (checked && unidadesExtras.length === 0) {
+                      setUnidadesExtras([
                         {
                           cliente: id || '',
-                          nome_unidade: `Obra ${String(prev.length + 1).padStart(2, '0')}`,
+                          nome_unidade: 'Obra 01',
                           cep: '',
                           logradouro: '',
                           numero: '',
@@ -1324,468 +1076,776 @@ export default function CustomerForm() {
                           e_principal: false,
                         },
                       ])
-                    }}
-                    className="h-8 text-xs text-blue-700 border-blue-200 hover:bg-blue-50"
-                  >
-                    <Plus className="h-3.5 w-3.5 mr-1" />
-                    Adicionar Outra Unidade / Obra
-                  </Button>
+                    }
+                  }}
+                />
+              </div>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-6">
+              {/* Bloco Unidade Principal */}
+              <div className="p-4 rounded-lg border-2 border-teal-200 bg-teal-50/20 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-teal-100 pb-3">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-100 px-2.5 py-1 rounded-full">
+                      <Star className="h-3.5 w-3.5 fill-teal-600 text-teal-600" />
+                      Unidade Principal (Cobrança / Sede)
+                    </span>
+                  </div>
+                  <div className="w-full sm:w-72">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Nome da Unidade Principal
+                    </Label>
+                    <Input
+                      value={nomeUnidadePrincipal}
+                      onChange={(e) => setNomeUnidadePrincipal(e.target.value)}
+                      placeholder="Ex: Matriz / Sede"
+                      className="h-8 text-xs bg-white mt-1"
+                    />
+                  </div>
                 </div>
 
-                {unidadesExtras.length === 0 ? (
-                  <div className="text-center py-6 px-4 border border-dashed border-slate-300 rounded-lg bg-slate-50 text-xs text-slate-500">
-                    Nenhuma unidade extra adicionada. Clique no botão acima para incluir uma obra ou
-                    filial.
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <CepSmartInput
+                      value={formData.cep}
+                      onChange={(cep) => setFormData((prev) => ({ ...prev, cep }))}
+                      currentAddress={{
+                        logradouro: formData.logradouro,
+                        numero: formData.numero,
+                        bairro: formData.bairro,
+                        cidade: formData.cidade,
+                        uf: formData.uf,
+                      }}
+                      onAddressResolved={(resolved: CepAddressResult) => {
+                        setFormData((prev) => ({
+                          ...prev,
+                          cep: resolved.cep || prev.cep,
+                          logradouro: resolved.logradouro || prev.logradouro,
+                          bairro: resolved.bairro || prev.bairro,
+                          cidade: resolved.cidade || prev.cidade,
+                          uf: resolved.uf || prev.uf,
+                          codigo_municipio_ibge:
+                            resolved.codigo_municipio_ibge || prev.codigo_municipio_ibge,
+                          latitude: resolved.latitude ?? prev.latitude,
+                          longitude: resolved.longitude ?? prev.longitude,
+                        }))
+                      }}
+                      showStatusBanner={false}
+                    />
                   </div>
-                ) : (
-                  unidadesExtras.map((unidade, idx) => (
-                    <div
-                      key={idx}
-                      className="p-4 rounded-lg border border-slate-200 bg-slate-50/70 space-y-4 shadow-sm"
+
+                  <div className="md:col-span-2 space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">Logradouro / Rua</Label>
+                    <Input
+                      value={formData.logradouro}
+                      onChange={(e) => setFormData({ ...formData, logradouro: e.target.value })}
+                      placeholder="Ex: Av. Paulista"
+                      className="h-9 text-xs bg-white"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">Número</Label>
+                    <Input
+                      value={formData.numero}
+                      onChange={(e) => setFormData({ ...formData, numero: e.target.value })}
+                      placeholder="1000"
+                      className="h-9 text-xs bg-white"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">Complemento</Label>
+                    <Input
+                      value={formData.complemento}
+                      onChange={(e) => setFormData({ ...formData, complemento: e.target.value })}
+                      placeholder="Sala 12, Bloco B"
+                      className="h-9 text-xs bg-white"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">Bairro</Label>
+                    <Input
+                      value={formData.bairro}
+                      onChange={(e) => setFormData({ ...formData, bairro: e.target.value })}
+                      placeholder="Centro"
+                      className="h-9 text-xs bg-white"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">Cidade</Label>
+                    <Input
+                      value={formData.cidade}
+                      onChange={(e) => setFormData({ ...formData, cidade: e.target.value })}
+                      placeholder="São Paulo"
+                      className="h-9 text-xs bg-white"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">Estado (UF)</Label>
+                    <Select
+                      value={formData.uf}
+                      onValueChange={(val) => setFormData({ ...formData, uf: val })}
                     >
-                      <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-                        <div className="flex items-center gap-2 flex-1 max-w-md">
-                          <span className="text-xs font-bold text-slate-500 w-6">#{idx + 1}</span>
-                          <div className="flex-1">
-                            <Label className="text-[11px] font-semibold text-slate-700">
-                              Nome da Unidade / Obra *
-                            </Label>
-                            <Input
-                              value={unidade.nome_unidade}
-                              onChange={(e) => {
-                                const val = e.target.value
-                                setUnidadesExtras((prev) =>
-                                  prev.map((u, i) => (i === idx ? { ...u, nome_unidade: val } : u)),
-                                )
-                              }}
-                              placeholder="Ex: Obra Jardim Paulista, Filial Santos..."
-                              className="h-8 text-xs bg-white mt-0.5"
-                            />
-                          </div>
-                        </div>
+                      <SelectTrigger className="h-9 text-xs bg-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {UFS.map((uf) => (
+                          <SelectItem key={uf} value={uf}>
+                            {uf}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-                        <div className="flex items-center gap-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              // Promove esta unidade extra a Unidade Principal
-                              const target = unidadesExtras[idx]
-                              // Os dados atuais da principal passam a ser uma unidade extra
-                              const antigaPrincipal = {
-                                cliente: id || '',
-                                nome_unidade: nomeUnidadePrincipal || 'Unidade Anterior',
-                                cep: formData.cep,
-                                logradouro: formData.logradouro,
-                                numero: formData.numero,
-                                complemento: formData.complemento,
-                                bairro: formData.bairro,
-                                cidade: formData.cidade,
-                                uf: formData.uf,
-                                codigo_municipio_ibge: formData.codigo_municipio_ibge,
-                                latitude: formData.latitude,
-                                longitude: formData.longitude,
-                                e_principal: false,
-                                contato_nome: formData.contato_nome,
-                                contato_telefone: formData.telefone,
-                              }
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">País</Label>
+                    <Input
+                      value={formData.pais}
+                      onChange={(e) => setFormData({ ...formData, pais: e.target.value })}
+                      className="h-9 text-xs bg-white"
+                    />
+                  </div>
 
-                              // Atualiza formData com o endereço da nova principal
-                              setFormData((prev) => ({
-                                ...prev,
-                                cep: target.cep || '',
-                                logradouro: target.logradouro || '',
-                                numero: target.numero || '',
-                                complemento: target.complemento || '',
-                                bairro: target.bairro || '',
-                                cidade: target.cidade || '',
-                                uf: target.uf || 'SP',
-                                codigo_municipio_ibge: target.codigo_municipio_ibge || '',
-                                latitude: target.latitude,
-                                longitude: target.longitude,
-                              }))
-                              setNomeUnidadePrincipal(target.nome_unidade || 'Matriz')
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Código do Município (IBGE)
+                    </Label>
+                    <Input
+                      value={formData.codigo_municipio_ibge}
+                      onChange={(e) =>
+                        setFormData({ ...formData, codigo_municipio_ibge: e.target.value })
+                      }
+                      placeholder="Preenchido auto pelo CEP (Ex: 3550308)"
+                      className="h-9 text-xs font-mono bg-white"
+                    />
+                  </div>
 
-                              // Substitui no array de extras a unidade promovida pela antiga principal
-                              setUnidadesExtras((prev) => {
-                                const newExtras = [...prev]
-                                newExtras[idx] = antigaPrincipal
-                                return newExtras
-                              })
-
-                              toast({
-                                title: 'Unidade Principal alterada',
-                                description: `"${target.nome_unidade}" agora é a unidade principal de cobrança/sede deste cliente.`,
-                              })
-                            }}
-                            className="h-8 text-xs text-amber-700 border-amber-300 hover:bg-amber-50"
-                            title="Tornar esta unidade a Principal (sede/cobrança)"
-                          >
-                            <Star className="h-3.5 w-3.5 mr-1 text-amber-600" />
-                            Tornar Principal
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setUnidadesExtras((prev) => prev.filter((_, i) => i !== idx))
-                            }}
-                            className="h-8 text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5 mr-1" />
-                            Remover Unidade
-                          </Button>
+                  {/* Coordenadas GPS da Unidade Principal */}
+                  <div className="md:col-span-3 p-3.5 bg-white border border-teal-200 rounded-lg space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <MapPin className="h-4 w-4 text-teal-700" />
+                        <div>
+                          <h4 className="text-xs font-bold text-slate-900">
+                            Coordenadas GPS desta Unidade Principal
+                          </h4>
+                          <p className="text-[11px] text-slate-500">
+                            Georreferenciamento para cruzamento de ponto de técnicos na sede.
+                          </p>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div className="space-y-1.5">
-                          <CepSmartInput
-                            value={unidade.cep || ''}
-                            onChange={(newCep) => {
-                              setUnidadesExtras((prev) =>
-                                prev.map((u, i) => (i === idx ? { ...u, cep: newCep } : u)),
-                              )
-                            }}
-                            currentAddress={{
-                              logradouro: unidade.logradouro,
-                              numero: unidade.numero,
-                              bairro: unidade.bairro,
-                              cidade: unidade.cidade,
-                              uf: unidade.uf,
-                            }}
-                            onAddressResolved={(resolved: CepAddressResult) => {
-                              setUnidadesExtras((prev) =>
-                                prev.map((u, i) =>
-                                  i === idx
-                                    ? {
-                                        ...u,
-                                        cep: resolved.cep || u.cep,
-                                        logradouro: resolved.logradouro || u.logradouro,
-                                        bairro: resolved.bairro || u.bairro,
-                                        cidade: resolved.cidade || u.cidade,
-                                        uf: resolved.uf || u.uf,
-                                        codigo_municipio_ibge:
-                                          resolved.codigo_municipio_ibge || u.codigo_municipio_ibge,
-                                        latitude: resolved.latitude ?? u.latitude,
-                                        longitude: resolved.longitude ?? u.longitude,
-                                      }
-                                    : u,
-                                ),
-                              )
-                            }}
-                            showStatusBanner={false}
-                          />
-                        </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => triggerGeocoding()}
+                          disabled={fetchingGeo}
+                          className="h-8 text-xs text-slate-700 border-slate-300"
+                        >
+                          {fetchingGeo ? (
+                            <Loader2 className="h-3 w-3 animate-spin mr-1 text-teal-600" />
+                          ) : (
+                            <MapPin className="h-3 w-3 mr-1 text-teal-600" />
+                          )}
+                          Geocodificar Endereço
+                        </Button>
 
-                        <div className="md:col-span-2 space-y-1.5">
-                          <Label className="text-xs font-semibold text-slate-700">
-                            Logradouro / Rua
-                          </Label>
-                          <Input
-                            value={unidade.logradouro || ''}
-                            onChange={(e) => {
-                              const val = e.target.value
-                              setUnidadesExtras((prev) =>
-                                prev.map((u, i) => (i === idx ? { ...u, logradouro: val } : u)),
-                              )
-                            }}
-                            placeholder="Ex: Av. Brigadeiro Faria Lima"
-                            className="h-9 text-xs bg-white"
-                          />
-                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleCaptureGps}
+                          disabled={capturingGps}
+                          className="h-8 text-xs text-teal-800 border-teal-300 hover:bg-teal-50 font-semibold"
+                        >
+                          {capturingGps ? (
+                            <Loader2 className="h-3 w-3 animate-spin mr-1 text-teal-700" />
+                          ) : (
+                            <Navigation className="h-3 w-3 mr-1 text-teal-700" />
+                          )}
+                          Capturar GPS do Aparelho
+                        </Button>
+                      </div>
+                    </div>
 
-                        <div className="space-y-1.5">
-                          <Label className="text-xs font-semibold text-slate-700">Número</Label>
-                          <Input
-                            value={unidade.numero || ''}
-                            onChange={(e) => {
-                              const val = e.target.value
-                              setUnidadesExtras((prev) =>
-                                prev.map((u, i) => (i === idx ? { ...u, numero: val } : u)),
-                              )
-                            }}
-                            placeholder="500"
-                            className="h-9 text-xs bg-white"
-                          />
-                        </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div className="space-y-1">
+                        <Label className="text-[11px] font-semibold text-slate-600">Latitude</Label>
+                        <Input
+                          type="number"
+                          step="any"
+                          value={formData.latitude != null ? formData.latitude : ''}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              latitude:
+                                e.target.value !== '' ? parseFloat(e.target.value) : undefined,
+                            })
+                          }
+                          placeholder="Ex: -23.561684"
+                          className="h-8 text-xs font-mono bg-slate-50"
+                        />
+                      </div>
 
-                        <div className="space-y-1.5">
-                          <Label className="text-xs font-semibold text-slate-700">
-                            Complemento
-                          </Label>
-                          <Input
-                            value={unidade.complemento || ''}
-                            onChange={(e) => {
-                              const val = e.target.value
-                              setUnidadesExtras((prev) =>
-                                prev.map((u, i) => (i === idx ? { ...u, complemento: val } : u)),
-                              )
-                            }}
-                            placeholder="Torre A, Canteiro de Obras"
-                            className="h-9 text-xs bg-white"
-                          />
-                        </div>
+                      <div className="space-y-1">
+                        <Label className="text-[11px] font-semibold text-slate-600">
+                          Longitude
+                        </Label>
+                        <Input
+                          type="number"
+                          step="any"
+                          value={formData.longitude != null ? formData.longitude : ''}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              longitude:
+                                e.target.value !== '' ? parseFloat(e.target.value) : undefined,
+                            })
+                          }
+                          placeholder="Ex: -46.655981"
+                          className="h-8 text-xs font-mono bg-slate-50"
+                        />
+                      </div>
+                    </div>
 
-                        <div className="space-y-1.5">
-                          <Label className="text-xs font-semibold text-slate-700">Bairro</Label>
-                          <Input
-                            value={unidade.bairro || ''}
-                            onChange={(e) => {
-                              const val = e.target.value
-                              setUnidadesExtras((prev) =>
-                                prev.map((u, i) => (i === idx ? { ...u, bairro: val } : u)),
-                              )
-                            }}
-                            placeholder="Itaim Bibi"
-                            className="h-9 text-xs bg-white"
-                          />
-                        </div>
+                    {formData.latitude != null && formData.longitude != null && (
+                      <div className="text-[11px] text-teal-800 bg-teal-50 p-2 rounded border border-teal-200 flex items-center justify-between">
+                        <span>
+                          ✓ Coordenadas vinculadas:{' '}
+                          <strong>
+                            {formData.latitude.toFixed(6)}, {formData.longitude.toFixed(6)}
+                          </strong>
+                        </span>
+                        <a
+                          href={`https://www.google.com/maps?q=${formData.latitude},${formData.longitude}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline font-semibold hover:text-teal-950 ml-2"
+                        >
+                          Ver no Google Maps ↗
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
 
-                        <div className="space-y-1.5">
-                          <Label className="text-xs font-semibold text-slate-700">Cidade</Label>
-                          <Input
-                            value={unidade.cidade || ''}
-                            onChange={(e) => {
-                              const val = e.target.value
-                              setUnidadesExtras((prev) =>
-                                prev.map((u, i) => (i === idx ? { ...u, cidade: val } : u)),
-                              )
-                            }}
-                            placeholder="São Paulo"
-                            className="h-9 text-xs bg-white"
-                          />
-                        </div>
+              {/* Lista de Unidades Extras (Obras / Filiais) */}
+              {temMultiplasUnidades && (
+                <div className="space-y-4 pt-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Building className="h-4 w-4 text-blue-600" />
+                      <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                        Unidades Adicionais / Obras vinculadas ao CNPJ ({unidadesExtras.length})
+                      </h3>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setUnidadesExtras((prev) => [
+                          ...prev,
+                          {
+                            cliente: id || '',
+                            nome_unidade: `Obra ${String(prev.length + 1).padStart(2, '0')}`,
+                            cep: '',
+                            logradouro: '',
+                            numero: '',
+                            complemento: '',
+                            bairro: '',
+                            cidade: '',
+                            uf: 'SP',
+                            codigo_municipio_ibge: '',
+                            e_principal: false,
+                          },
+                        ])
+                      }}
+                      className="h-8 text-xs text-blue-700 border-blue-200 hover:bg-blue-50"
+                    >
+                      <Plus className="h-3.5 w-3.5 mr-1" />
+                      Adicionar Outra Unidade / Obra
+                    </Button>
+                  </div>
 
-                        <div className="space-y-1.5">
-                          <Label className="text-xs font-semibold text-slate-700">
-                            Estado (UF)
-                          </Label>
-                          <Select
-                            value={unidade.uf || 'SP'}
-                            onValueChange={(val) => {
-                              setUnidadesExtras((prev) =>
-                                prev.map((u, i) => (i === idx ? { ...u, uf: val } : u)),
-                              )
-                            }}
-                          >
-                            <SelectTrigger className="h-9 text-xs bg-white">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {UFS.map((uf) => (
-                                <SelectItem key={uf} value={uf}>
-                                  {uf}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <Label className="text-xs font-semibold text-slate-700">
-                            Responsável / Contato Local
-                          </Label>
-                          <Input
-                            value={unidade.contato_nome || ''}
-                            onChange={(e) => {
-                              const val = e.target.value
-                              setUnidadesExtras((prev) =>
-                                prev.map((u, i) => (i === idx ? { ...u, contato_nome: val } : u)),
-                              )
-                            }}
-                            placeholder="Ex: Eng. Roberto"
-                            className="h-9 text-xs bg-white"
-                          />
-                        </div>
-
-                        {/* Coordenadas GPS da Unidade Extra */}
-                        <div className="md:col-span-3 p-3 bg-white border border-slate-200 rounded-lg space-y-3">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <MapPin className="h-3.5 w-3.5 text-blue-600" />
-                              <div>
-                                <h4 className="text-xs font-bold text-slate-800">
-                                  GPS / Coordenadas desta Obra
-                                </h4>
-                                <p className="text-[11px] text-slate-500">
-                                  Permite ao espelho de ponto reconhecer batidas feitas nesta obra.
-                                </p>
-                              </div>
+                  {unidadesExtras.length === 0 ? (
+                    <div className="text-center py-6 px-4 border border-dashed border-slate-300 rounded-lg bg-slate-50 text-xs text-slate-500">
+                      Nenhuma unidade extra adicionada. Clique no botão acima para incluir uma obra
+                      ou filial.
+                    </div>
+                  ) : (
+                    unidadesExtras.map((unidade, idx) => (
+                      <div
+                        key={idx}
+                        className="p-4 rounded-lg border border-slate-200 bg-slate-50/70 space-y-4 shadow-sm"
+                      >
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                          <div className="flex items-center gap-2 flex-1 max-w-md">
+                            <span className="text-xs font-bold text-slate-500 w-6">#{idx + 1}</span>
+                            <div className="flex-1">
+                              <Label className="text-[11px] font-semibold text-slate-700">
+                                Nome da Unidade / Obra *
+                              </Label>
+                              <Input
+                                value={unidade.nome_unidade}
+                                onChange={(e) => {
+                                  const val = e.target.value
+                                  setUnidadesExtras((prev) =>
+                                    prev.map((u, i) =>
+                                      i === idx ? { ...u, nome_unidade: val } : u,
+                                    ),
+                                  )
+                                }}
+                                placeholder="Ex: Obra Jardim Paulista, Filial Santos..."
+                                className="h-8 text-xs bg-white mt-0.5"
+                              />
                             </div>
+                          </div>
 
+                          <div className="flex items-center gap-2">
                             <Button
                               type="button"
                               variant="outline"
                               size="sm"
-                              onClick={async () => {
-                                const geo = await geocodeAddress({
-                                  logradouro: unidade.logradouro,
-                                  numero: unidade.numero,
-                                  bairro: unidade.bairro,
-                                  cidade: unidade.cidade,
-                                  uf: unidade.uf,
-                                  cep: unidade.cep,
-                                })
-                                if (geo) {
-                                  setUnidadesExtras((prev) =>
-                                    prev.map((u, i) =>
-                                      i === idx
-                                        ? { ...u, latitude: geo.latitude, longitude: geo.longitude }
-                                        : u,
-                                    ),
-                                  )
-                                  toast({
-                                    title: 'Coordenadas da unidade obtidas',
-                                    description: `Lat: ${geo.latitude.toFixed(5)}, Lon: ${geo.longitude.toFixed(5)}`,
-                                  })
-                                } else {
-                                  toast({
-                                    title: 'Endereço não localizado',
-                                    description: 'Verifique os dados da obra para geocodificação.',
-                                    variant: 'destructive',
-                                  })
+                              onClick={() => {
+                                // Promove esta unidade extra a Unidade Principal
+                                const target = unidadesExtras[idx]
+                                // Os dados atuais da principal passam a ser uma unidade extra
+                                const antigaPrincipal = {
+                                  cliente: id || '',
+                                  nome_unidade: nomeUnidadePrincipal || 'Unidade Anterior',
+                                  cep: formData.cep,
+                                  logradouro: formData.logradouro,
+                                  numero: formData.numero,
+                                  complemento: formData.complemento,
+                                  bairro: formData.bairro,
+                                  cidade: formData.cidade,
+                                  uf: formData.uf,
+                                  codigo_municipio_ibge: formData.codigo_municipio_ibge,
+                                  latitude: formData.latitude,
+                                  longitude: formData.longitude,
+                                  e_principal: false,
+                                  contato_nome: formData.contato_nome,
+                                  contato_telefone: formData.telefone,
                                 }
+
+                                // Atualiza formData com o endereço da nova principal
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  cep: target.cep || '',
+                                  logradouro: target.logradouro || '',
+                                  numero: target.numero || '',
+                                  complemento: target.complemento || '',
+                                  bairro: target.bairro || '',
+                                  cidade: target.cidade || '',
+                                  uf: target.uf || 'SP',
+                                  codigo_municipio_ibge: target.codigo_municipio_ibge || '',
+                                  latitude: target.latitude,
+                                  longitude: target.longitude,
+                                }))
+                                setNomeUnidadePrincipal(target.nome_unidade || 'Matriz')
+
+                                // Substitui no array de extras a unidade promovida pela antiga principal
+                                setUnidadesExtras((prev) => {
+                                  const newExtras = [...prev]
+                                  newExtras[idx] = antigaPrincipal
+                                  return newExtras
+                                })
+
+                                toast({
+                                  title: 'Unidade Principal alterada',
+                                  description: `"${target.nome_unidade}" agora é a unidade principal de cobrança/sede deste cliente.`,
+                                })
                               }}
-                              className="h-7 text-xs text-slate-700"
+                              className="h-8 text-xs text-amber-700 border-amber-300 hover:bg-amber-50"
+                              title="Tornar esta unidade a Principal (sede/cobrança)"
                             >
-                              <MapPin className="h-3 w-3 mr-1 text-blue-600" />
-                              Geocodificar Obra
+                              <Star className="h-3.5 w-3.5 mr-1 text-amber-600" />
+                              Tornar Principal
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setUnidadesExtras((prev) => prev.filter((_, i) => i !== idx))
+                              }}
+                              className="h-8 text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5 mr-1" />
+                              Remover Unidade
                             </Button>
                           </div>
+                        </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                            <div className="space-y-1">
-                              <Label className="text-[11px] font-semibold text-slate-600">
-                                Latitude
-                              </Label>
-                              <Input
-                                type="number"
-                                step="any"
-                                value={unidade.latitude != null ? unidade.latitude : ''}
-                                onChange={(e) => {
-                                  const val =
-                                    e.target.value !== '' ? parseFloat(e.target.value) : undefined
-                                  setUnidadesExtras((prev) =>
-                                    prev.map((u, i) => (i === idx ? { ...u, latitude: val } : u)),
-                                  )
-                                }}
-                                placeholder="Ex: -23.561684"
-                                className="h-8 text-xs font-mono bg-slate-50"
-                              />
-                            </div>
-
-                            <div className="space-y-1">
-                              <Label className="text-[11px] font-semibold text-slate-600">
-                                Longitude
-                              </Label>
-                              <Input
-                                type="number"
-                                step="any"
-                                value={unidade.longitude != null ? unidade.longitude : ''}
-                                onChange={(e) => {
-                                  const val =
-                                    e.target.value !== '' ? parseFloat(e.target.value) : undefined
-                                  setUnidadesExtras((prev) =>
-                                    prev.map((u, i) => (i === idx ? { ...u, longitude: val } : u)),
-                                  )
-                                }}
-                                placeholder="Ex: -46.655981"
-                                className="h-8 text-xs font-mono bg-slate-50"
-                              />
-                            </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          <div className="space-y-1.5">
+                            <CepSmartInput
+                              value={unidade.cep || ''}
+                              onChange={(newCep) => {
+                                setUnidadesExtras((prev) =>
+                                  prev.map((u, i) => (i === idx ? { ...u, cep: newCep } : u)),
+                                )
+                              }}
+                              currentAddress={{
+                                logradouro: unidade.logradouro,
+                                numero: unidade.numero,
+                                bairro: unidade.bairro,
+                                cidade: unidade.cidade,
+                                uf: unidade.uf,
+                              }}
+                              onAddressResolved={(resolved: CepAddressResult) => {
+                                setUnidadesExtras((prev) =>
+                                  prev.map((u, i) =>
+                                    i === idx
+                                      ? {
+                                          ...u,
+                                          cep: resolved.cep || u.cep,
+                                          logradouro: resolved.logradouro || u.logradouro,
+                                          bairro: resolved.bairro || u.bairro,
+                                          cidade: resolved.cidade || u.cidade,
+                                          uf: resolved.uf || u.uf,
+                                          codigo_municipio_ibge:
+                                            resolved.codigo_municipio_ibge ||
+                                            u.codigo_municipio_ibge,
+                                          latitude: resolved.latitude ?? u.latitude,
+                                          longitude: resolved.longitude ?? u.longitude,
+                                        }
+                                      : u,
+                                  ),
+                                )
+                              }}
+                              showStatusBanner={false}
+                            />
                           </div>
 
-                          {unidade.latitude != null && unidade.longitude != null && (
-                            <div className="text-[11px] text-blue-800 bg-blue-50 p-2 rounded border border-blue-200 flex items-center justify-between">
-                              <span>
-                                ✓ Obra georreferenciada:{' '}
-                                <strong>
-                                  {unidade.latitude.toFixed(6)}, {unidade.longitude.toFixed(6)}
-                                </strong>
-                              </span>
-                              <a
-                                href={`https://www.google.com/maps?q=${unidade.latitude},${unidade.longitude}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="underline font-semibold hover:text-blue-950 ml-2"
+                          <div className="md:col-span-2 space-y-1.5">
+                            <Label className="text-xs font-semibold text-slate-700">
+                              Logradouro / Rua
+                            </Label>
+                            <Input
+                              value={unidade.logradouro || ''}
+                              onChange={(e) => {
+                                const val = e.target.value
+                                setUnidadesExtras((prev) =>
+                                  prev.map((u, i) => (i === idx ? { ...u, logradouro: val } : u)),
+                                )
+                              }}
+                              placeholder="Ex: Av. Brigadeiro Faria Lima"
+                              className="h-9 text-xs bg-white"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-slate-700">Número</Label>
+                            <Input
+                              value={unidade.numero || ''}
+                              onChange={(e) => {
+                                const val = e.target.value
+                                setUnidadesExtras((prev) =>
+                                  prev.map((u, i) => (i === idx ? { ...u, numero: val } : u)),
+                                )
+                              }}
+                              placeholder="500"
+                              className="h-9 text-xs bg-white"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-slate-700">
+                              Complemento
+                            </Label>
+                            <Input
+                              value={unidade.complemento || ''}
+                              onChange={(e) => {
+                                const val = e.target.value
+                                setUnidadesExtras((prev) =>
+                                  prev.map((u, i) => (i === idx ? { ...u, complemento: val } : u)),
+                                )
+                              }}
+                              placeholder="Torre A, Canteiro de Obras"
+                              className="h-9 text-xs bg-white"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-slate-700">Bairro</Label>
+                            <Input
+                              value={unidade.bairro || ''}
+                              onChange={(e) => {
+                                const val = e.target.value
+                                setUnidadesExtras((prev) =>
+                                  prev.map((u, i) => (i === idx ? { ...u, bairro: val } : u)),
+                                )
+                              }}
+                              placeholder="Itaim Bibi"
+                              className="h-9 text-xs bg-white"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-slate-700">Cidade</Label>
+                            <Input
+                              value={unidade.cidade || ''}
+                              onChange={(e) => {
+                                const val = e.target.value
+                                setUnidadesExtras((prev) =>
+                                  prev.map((u, i) => (i === idx ? { ...u, cidade: val } : u)),
+                                )
+                              }}
+                              placeholder="São Paulo"
+                              className="h-9 text-xs bg-white"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-slate-700">
+                              Estado (UF)
+                            </Label>
+                            <Select
+                              value={unidade.uf || 'SP'}
+                              onValueChange={(val) => {
+                                setUnidadesExtras((prev) =>
+                                  prev.map((u, i) => (i === idx ? { ...u, uf: val } : u)),
+                                )
+                              }}
+                            >
+                              <SelectTrigger className="h-9 text-xs bg-white">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {UFS.map((uf) => (
+                                  <SelectItem key={uf} value={uf}>
+                                    {uf}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-slate-700">
+                              Responsável / Contato Local
+                            </Label>
+                            <Input
+                              value={unidade.contato_nome || ''}
+                              onChange={(e) => {
+                                const val = e.target.value
+                                setUnidadesExtras((prev) =>
+                                  prev.map((u, i) => (i === idx ? { ...u, contato_nome: val } : u)),
+                                )
+                              }}
+                              placeholder="Ex: Eng. Roberto"
+                              className="h-9 text-xs bg-white"
+                            />
+                          </div>
+
+                          {/* Coordenadas GPS da Unidade Extra */}
+                          <div className="md:col-span-3 p-3 bg-white border border-slate-200 rounded-lg space-y-3">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <MapPin className="h-3.5 w-3.5 text-blue-600" />
+                                <div>
+                                  <h4 className="text-xs font-bold text-slate-800">
+                                    GPS / Coordenadas desta Obra
+                                  </h4>
+                                  <p className="text-[11px] text-slate-500">
+                                    Permite ao espelho de ponto reconhecer batidas feitas nesta
+                                    obra.
+                                  </p>
+                                </div>
+                              </div>
+
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={async () => {
+                                  const geo = await geocodeAddress({
+                                    logradouro: unidade.logradouro,
+                                    numero: unidade.numero,
+                                    bairro: unidade.bairro,
+                                    cidade: unidade.cidade,
+                                    uf: unidade.uf,
+                                    cep: unidade.cep,
+                                  })
+                                  if (geo) {
+                                    setUnidadesExtras((prev) =>
+                                      prev.map((u, i) =>
+                                        i === idx
+                                          ? {
+                                              ...u,
+                                              latitude: geo.latitude,
+                                              longitude: geo.longitude,
+                                            }
+                                          : u,
+                                      ),
+                                    )
+                                    toast({
+                                      title: 'Coordenadas da unidade obtidas',
+                                      description: `Lat: ${geo.latitude.toFixed(5)}, Lon: ${geo.longitude.toFixed(5)}`,
+                                    })
+                                  } else {
+                                    toast({
+                                      title: 'Endereço não localizado',
+                                      description:
+                                        'Verifique os dados da obra para geocodificação.',
+                                      variant: 'destructive',
+                                    })
+                                  }
+                                }}
+                                className="h-7 text-xs text-slate-700"
                               >
-                                Ver no Maps ↗
-                              </a>
+                                <MapPin className="h-3 w-3 mr-1 text-blue-600" />
+                                Geocodificar Obra
+                              </Button>
                             </div>
-                          )}
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                              <div className="space-y-1">
+                                <Label className="text-[11px] font-semibold text-slate-600">
+                                  Latitude
+                                </Label>
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  value={unidade.latitude != null ? unidade.latitude : ''}
+                                  onChange={(e) => {
+                                    const val =
+                                      e.target.value !== '' ? parseFloat(e.target.value) : undefined
+                                    setUnidadesExtras((prev) =>
+                                      prev.map((u, i) => (i === idx ? { ...u, latitude: val } : u)),
+                                    )
+                                  }}
+                                  placeholder="Ex: -23.561684"
+                                  className="h-8 text-xs font-mono bg-slate-50"
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <Label className="text-[11px] font-semibold text-slate-600">
+                                  Longitude
+                                </Label>
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  value={unidade.longitude != null ? unidade.longitude : ''}
+                                  onChange={(e) => {
+                                    const val =
+                                      e.target.value !== '' ? parseFloat(e.target.value) : undefined
+                                    setUnidadesExtras((prev) =>
+                                      prev.map((u, i) =>
+                                        i === idx ? { ...u, longitude: val } : u,
+                                      ),
+                                    )
+                                  }}
+                                  placeholder="Ex: -46.655981"
+                                  className="h-8 text-xs font-mono bg-slate-50"
+                                />
+                              </div>
+                            </div>
+
+                            {unidade.latitude != null && unidade.longitude != null && (
+                              <div className="text-[11px] text-blue-800 bg-blue-50 p-2 rounded border border-blue-200 flex items-center justify-between">
+                                <span>
+                                  ✓ Obra georreferenciada:{' '}
+                                  <strong>
+                                    {unidade.latitude.toFixed(6)}, {unidade.longitude.toFixed(6)}
+                                  </strong>
+                                </span>
+                                <a
+                                  href={`https://www.google.com/maps?q=${unidade.latitude},${unidade.longitude}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="underline font-semibold hover:text-blue-950 ml-2"
+                                >
+                                  Ver no Maps ↗
+                                </a>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))
-                )}
+                    ))
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Seção 4: Fiscal (cliente) */}
+          <Card className="border-slate-200 shadow-sm">
+            <CardHeader className="pb-3 border-b border-slate-100">
+              <CardTitle className="text-sm font-semibold text-slate-900">
+                4. Critérios Fiscais do Cliente
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">
+                  E-mail específico para recebimento de Notas Fiscais (DANFE / XML)
+                </Label>
+                <Input
+                  type="email"
+                  value={formData.nota_email}
+                  onChange={(e) => setFormData({ ...formData, nota_email: e.target.value })}
+                  placeholder="nfe@empresa.com.br"
+                  className="h-9 text-xs"
+                />
               </div>
-            )}
-          </CardContent>
-        </Card>
 
-        {/* Seção 4: Fiscal (cliente) */}
-        <Card className="border-slate-200 shadow-sm">
-          <CardHeader className="pb-3 border-b border-slate-100">
-            <CardTitle className="text-sm font-semibold text-slate-900">
-              4. Critérios Fiscais do Cliente
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4 space-y-4">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">
-                E-mail específico para recebimento de Notas Fiscais (DANFE / XML)
-              </Label>
-              <Input
-                type="email"
-                value={formData.nota_email}
-                onChange={(e) => setFormData({ ...formData, nota_email: e.target.value })}
-                placeholder="nfe@empresa.com.br"
-                className="h-9 text-xs"
-              />
-            </div>
+              <div className="flex items-center space-x-2 pt-2">
+                <Checkbox
+                  id="sem_ie"
+                  checked={formData.sem_ie}
+                  onCheckedChange={(checked) =>
+                    setFormData({ ...formData, sem_ie: Boolean(checked) })
+                  }
+                />
+                <Label
+                  htmlFor="sem_ie"
+                  className="text-xs font-normal text-slate-700 cursor-pointer"
+                >
+                  Cliente sem Inscrição Estadual (não-contribuinte ou isento de ICMS)
+                </Label>
+              </div>
+            </CardContent>
+          </Card>
 
-            <div className="flex items-center space-x-2 pt-2">
-              <Checkbox
-                id="sem_ie"
-                checked={formData.sem_ie}
-                onCheckedChange={(checked) =>
-                  setFormData({ ...formData, sem_ie: Boolean(checked) })
-                }
-              />
-              <Label htmlFor="sem_ie" className="text-xs font-normal text-slate-700 cursor-pointer">
-                Cliente sem Inscrição Estadual (não-contribuinte ou isento de ICMS)
-              </Label>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Action Buttons */}
-        <div className="flex items-center justify-end gap-3 pt-4">
-          <Link to="/clientes">
-            <Button type="button" variant="outline" className="text-xs">
-              Cancelar
+          {/* Action Buttons */}
+          <div className="flex items-center justify-end gap-3 pt-4">
+            <Link to="/clientes">
+              <Button type="button" variant="outline" className="text-xs">
+                Cancelar
+              </Button>
+            </Link>
+            <Button
+              type="submit"
+              disabled={loading}
+              className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Salvando...
+                </>
+              ) : (
+                <>
+                  <Save className="mr-2 h-4 w-4" /> Salvar Cliente
+                </>
+              )}
             </Button>
-          </Link>
-          <Button
-            type="submit"
-            disabled={loading}
-            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Salvando...
-              </>
-            ) : (
-              <>
-                <Save className="mr-2 h-4 w-4" /> Salvar Cliente
-              </>
-            )}
-          </Button>
-        </div>
-      </form>
+          </div>
+        </form>
+      )}
     </div>
   )
 }

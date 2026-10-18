@@ -551,7 +551,7 @@ export const ProvisionamentoComissoesCard: React.FC<ProvisionamentoComissoesCard
         vendedor_id: vend.userId,
         vendedor_nome: vend.nome,
         proposta_id: prop.id,
-        propostaNumero: prop.numero,
+        proposta_numero: prop.numero,
         cliente_nome: prop.clienteNome,
         valor_base: prop.valor,
         percentual: prop.aliquotaAplicada,

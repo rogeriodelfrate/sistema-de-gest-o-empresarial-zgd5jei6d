@@ -29,6 +29,7 @@ import {
   ContractModel,
   ProjectModel,
   ProjectCostEntryModel,
+  CustomerModel,
 } from '@/types/erp'
 import {
   listSalesGoals,
@@ -67,6 +68,7 @@ export function DashboardComercialView() {
   const { user, isAdmin, isGestor } = useAuth()
   const canApprove = isAdmin || isGestor
   const [proposals, setProposals] = useState<ProposalModel[]>([])
+  const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [priceTables, setPriceTables] = useState<PriceTableModel[]>([])
   const [contracts, setContracts] = useState<ContractModel[]>([])
   const [users, setUsers] = useState<UserModel[]>([])
@@ -120,39 +122,55 @@ export function DashboardComercialView() {
   const loadAll = async () => {
     try {
       setLoading(true)
-      const [propsRes, contractsRes, usersRes, goalsRes, commsRes, projRes, costRes, tablesRes] =
-        await Promise.all([
-          pb.collection('proposals').getFullList<ProposalModel>({
+      const [
+        propsRes,
+        custRes,
+        contractsRes,
+        usersRes,
+        goalsRes,
+        commsRes,
+        projRes,
+        costRes,
+        tablesRes,
+      ] = await Promise.all([
+        pb.collection('proposals').getFullList<ProposalModel>({
+          sort: '-created',
+          expand: 'cliente,responsavel,vendedor',
+        }),
+        pb
+          .collection('customers')
+          .getFullList<CustomerModel>({
+            sort: 'nome_razao',
+          })
+          .catch(() => [] as CustomerModel[]),
+        pb
+          .collection('contracts')
+          .getFullList<ContractModel>({
             sort: '-created',
-            expand: 'cliente,responsavel,vendedor',
-          }),
-          pb
-            .collection('contracts')
-            .getFullList<ContractModel>({
-              sort: '-created',
-              expand: 'cliente',
-            })
-            .catch(() => [] as ContractModel[]),
-          pb.collection('users').getFullList<UserModel>({
-            sort: 'name',
-          }),
-          listSalesGoals(),
-          listSalesCommissions(),
-          pb
-            .collection('projects')
-            .getFullList<ProjectModel>({
-              sort: '-created',
-              expand: 'cliente',
-            })
-            .catch(() => [] as ProjectModel[]),
-          pb
-            .collection('project_cost_entries')
-            .getFullList<ProjectCostEntryModel>()
-            .catch(() => [] as ProjectCostEntryModel[]),
-          listPriceTables(),
-        ])
+            expand: 'cliente',
+          })
+          .catch(() => [] as ContractModel[]),
+        pb.collection('users').getFullList<UserModel>({
+          sort: 'name',
+        }),
+        listSalesGoals(),
+        listSalesCommissions(),
+        pb
+          .collection('projects')
+          .getFullList<ProjectModel>({
+            sort: '-created',
+            expand: 'cliente',
+          })
+          .catch(() => [] as ProjectModel[]),
+        pb
+          .collection('project_cost_entries')
+          .getFullList<ProjectCostEntryModel>()
+          .catch(() => [] as ProjectCostEntryModel[]),
+        listPriceTables(),
+      ])
 
       setProposals(propsRes)
+      setCustomers(custRes)
       setContracts(contractsRes)
       setUsers(usersRes)
       setGoals(goalsRes)
@@ -403,7 +421,11 @@ export function DashboardComercialView() {
       const cli = p.cliente ? cMap.get(p.cliente) : null
       const isLead = cli?.status === 'Lead' || p.status === 'Rascunho'
       if (isLead) return false
-      return cli?.status === 'Negociação' || p.status === 'Enviada' || p.status === 'Visualizada'
+      return (
+        cli?.status === 'Negociação' ||
+        (p.status as string) === 'Enviada' ||
+        (p.status as string) === 'Visualizada'
+      )
     })
 
     // Etapa 3: Clientes Ativos / Fechados (Propostas Aceitas / Em Andamento / Concluídas / Contrato Gerado)

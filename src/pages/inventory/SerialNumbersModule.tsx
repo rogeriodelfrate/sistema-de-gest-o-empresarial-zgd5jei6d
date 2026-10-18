@@ -22,8 +22,24 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, QrCode, Search, ShieldCheck, MapPin, Edit2, Trash2 } from 'lucide-react'
+import {
+  Plus,
+  QrCode,
+  Search,
+  ShieldCheck,
+  MapPin,
+  Edit2,
+  Trash2,
+  Printer,
+  Sparkles,
+  Check,
+} from 'lucide-react'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
+import {
+  generateInternalSerialNumber,
+  printEquipmentLabel,
+  generateQrCodeDataUrl,
+} from '@/services/labelPrintService'
 
 export default function SerialNumbersModule() {
   const [serials, setSerials] = useState<SerialNumberModel[]>([])
@@ -48,7 +64,21 @@ export default function SerialNumbersModule() {
     data_fim_garantia: '',
     status: 'Instalado' as any,
     observacoes: '',
+    aplicar_inventario_cliente: true,
   })
+
+  // Estado para preview/impressão de etiqueta
+  const [labelModal, setLabelModal] = useState<{
+    open: boolean
+    serialNumber: string
+    descricao: string
+    clienteNome?: string
+    localInstalacao?: string
+    data?: string
+    geradoInternamente?: boolean
+    qrCodeDataUrl?: string
+  } | null>(null)
+  const [generatingSerial, setGeneratingSerial] = useState(false)
 
   const loadData = async () => {
     try {
@@ -99,6 +129,7 @@ export default function SerialNumbersModule() {
         data_fim_garantia: s.data_fim_garantia ? s.data_fim_garantia.split('T')[0] : '',
         status: s.status || 'Instalado',
         observacoes: s.observacoes || '',
+        aplicar_inventario_cliente: false,
       })
     } else {
       setEditingSerial(null)
@@ -116,9 +147,49 @@ export default function SerialNumbersModule() {
         data_fim_garantia: endG.toISOString().split('T')[0],
         status: 'Instalado',
         observacoes: '',
+        aplicar_inventario_cliente: true,
       })
     }
     setDialogOpen(true)
+  }
+
+  const handleGenerateSerial = async () => {
+    try {
+      setGeneratingSerial(true)
+      const generated = await generateInternalSerialNumber()
+      setFormData((prev) => ({ ...prev, numero_serie: generated }))
+      toast({
+        title: 'Número gerado com sucesso!',
+        description: `Código sequencial patrimonial: ${generated}`,
+      })
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao gerar número de série',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    } finally {
+      setGeneratingSerial(false)
+    }
+  }
+
+  const handleOpenLabelModal = async (s: SerialNumberModel) => {
+    const prodNome = s.expand?.produto?.nome || 'Equipamento'
+    const cliNome = s.expand?.cliente?.nome_fantasia || s.expand?.cliente?.nome_razao || ''
+    const qrUrl = await generateQrCodeDataUrl(s.numero_serie)
+
+    setLabelModal({
+      open: true,
+      serialNumber: s.numero_serie,
+      descricao: prodNome,
+      clienteNome: cliNome,
+      localInstalacao: s.local_instalacao,
+      data: s.data_instalacao
+        ? formatDate(s.data_instalacao)
+        : formatDate(new Date().toISOString()),
+      geradoInternamente: s.numero_serie.startsWith('RDE-'),
+      qrCodeDataUrl: qrUrl,
+    })
   }
 
   const handleSave = async (e: React.FormEvent) => {
@@ -133,18 +204,56 @@ export default function SerialNumbersModule() {
     }
 
     try {
+      const { aplicar_inventario_cliente, ...serialFields } = formData
       const payload = {
-        ...formData,
+        ...serialFields,
         cliente: formData.cliente || null,
         ordem_servico: formData.ordem_servico || null,
       }
+      let savedSerial: SerialNumberModel
       if (editingSerial) {
-        await pb.collection('serial_numbers').update(editingSerial.id, payload)
+        savedSerial = await pb
+          .collection('serial_numbers')
+          .update<SerialNumberModel>(editingSerial.id, payload)
         toast({ title: 'Número de série atualizado!' })
       } else {
-        await pb.collection('serial_numbers').create(payload)
+        savedSerial = await pb.collection('serial_numbers').create<SerialNumberModel>(payload)
         toast({ title: 'Número de série registrado!' })
       }
+
+      // Se a opção "Aplicar ao inventário do cliente" estiver marcada e houver cliente selecionado
+      if (formData.aplicar_inventario_cliente && formData.cliente) {
+        const prodObj = products.find((p) => p.id === formData.produto)
+        const descProd = prodObj?.nome || formData.observacoes || 'Equipamento'
+        const isGeradoInternamente = formData.numero_serie.startsWith('RDE-')
+
+        try {
+          // Verificar se já existe item de inventário com esse número para o cliente
+          const existingInv = await pb.collection('client_inventory_items').getFullList({
+            filter: `cliente = '${formData.cliente}' && numero_serie = '${formData.numero_serie}'`,
+          })
+
+          if (existingInv.length === 0) {
+            await pb.collection('client_inventory_items').create({
+              cliente: formData.cliente,
+              descricao: descProd,
+              numero_serie: formData.numero_serie,
+              data_instalacao: formData.data_instalacao || undefined,
+              pre_existente: false,
+              local_instalacao: formData.local_instalacao || '',
+              observacoes: formData.observacoes || '',
+              gerado_internamente: isGeradoInternamente,
+            })
+            toast({
+              title: 'Item aplicado ao inventário do cliente!',
+              description: `Registrado na aba Inventário de ${customers.find((c) => c.id === formData.cliente)?.nome_fantasia || 'Cliente'}.`,
+            })
+          }
+        } catch (invErr) {
+          console.warn('Aviso ao sincronizar inventário do cliente:', invErr)
+        }
+      }
+
       setDialogOpen(false)
       loadData()
     } catch (err: any) {
@@ -273,10 +382,20 @@ export default function SerialNumbersModule() {
                       </td>
                       <td className="px-4 py-3 text-right space-x-1">
                         <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleOpenLabelModal(s)}
+                          className="h-8 px-2 text-xs text-blue-900 border-blue-200 hover:bg-blue-50"
+                          title="Imprimir Etiqueta com QR Code"
+                        >
+                          <Printer className="h-3.5 w-3.5 mr-1" /> Etiqueta
+                        </Button>
+                        <Button
                           variant="ghost"
                           size="icon"
                           onClick={() => handleOpenDialog(s)}
                           className="h-8 w-8 text-slate-600 hover:text-blue-900"
+                          title="Editar"
                         >
                           <Edit2 className="h-3.5 w-3.5" />
                         </Button>
@@ -285,6 +404,7 @@ export default function SerialNumbersModule() {
                           size="icon"
                           onClick={() => setDeleteId(s.id)}
                           className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                          title="Excluir"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -314,18 +434,36 @@ export default function SerialNumbersModule() {
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-4 pt-2">
             <div className="space-y-1">
-              <Label className="text-xs font-semibold text-slate-700">
-                Número de Série / MAC / Tag *
-              </Label>
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold text-slate-700">
+                  Número de Série / MAC / Tag *
+                </Label>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleGenerateSerial}
+                  disabled={generatingSerial}
+                  className="h-6 px-1.5 text-[11px] text-blue-900 font-semibold hover:bg-blue-50"
+                  title="Gerar automaticamente serial sequencial para equipamentos sem código do fabricante"
+                >
+                  <Sparkles className="h-3 w-3 mr-1 text-blue-600" />
+                  {generatingSerial ? 'Gerando...' : 'Gerar Novo Serial RDE'}
+                </Button>
+              </div>
               <Input
                 value={formData.numero_serie}
                 onChange={(e) =>
                   setFormData({ ...formData, numero_serie: e.target.value.toUpperCase() })
                 }
-                placeholder="Ex: SN-CAM-2024-998822"
+                placeholder="Ex: SN-CAM-2024-998822 ou RDE-2025-000001"
                 required
                 className="h-9 text-xs font-mono font-bold"
               />
+              <p className="text-[10px] text-slate-500">
+                Para equipamentos sem número de série original de fábrica, clique em &ldquo;Gerar
+                Novo Serial RDE&rdquo;.
+              </p>
             </div>
 
             <div className="space-y-1">
@@ -358,6 +496,22 @@ export default function SerialNumbersModule() {
                 placeholder="Selecione o cliente (ou deixe vazio para Estoque)..."
                 clearLabel="Em Estoque da Empresa (sem cliente)"
               />
+              {formData.cliente && (
+                <label className="flex items-center gap-2 pt-1 text-[11px] text-blue-900 cursor-pointer font-medium select-none">
+                  <input
+                    type="checkbox"
+                    checked={formData.aplicar_inventario_cliente}
+                    onChange={(e) =>
+                      setFormData({ ...formData, aplicar_inventario_cliente: e.target.checked })
+                    }
+                    className="rounded border-slate-300 text-blue-900 focus:ring-blue-800"
+                  />
+                  <span>
+                    Aplicar automaticamente este serial à aba <strong>Inventário</strong> deste
+                    cliente
+                  </span>
+                </label>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -443,6 +597,107 @@ export default function SerialNumbersModule() {
             <Button variant="destructive" onClick={handleDelete}>
               Excluir
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Pré-visualização e Impressão de Etiqueta com QR Code (Item 4) */}
+      <Dialog open={!!labelModal?.open} onOpenChange={(open) => !open && setLabelModal(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Printer className="h-5 w-5 text-blue-900" /> Etiqueta com QR Code
+            </DialogTitle>
+          </DialogHeader>
+
+          {labelModal && (
+            <div className="space-y-4 py-2 text-xs">
+              {/* Card visual da etiqueta fiel à impressão */}
+              <div className="border-2 border-slate-900 rounded-lg p-3 bg-white shadow-xs space-y-2">
+                <div className="flex justify-between items-center border-b-2 border-slate-900 pb-1.5">
+                  <span className="font-black text-slate-900 text-[11px] tracking-wide">
+                    RD ENGENHARIA &amp; SEGURANÇA
+                  </span>
+                  <Badge className="bg-slate-900 text-white text-[9px] font-bold">
+                    {labelModal.geradoInternamente ? 'PATRIMÔNIO INTERNO' : 'EQUIPAMENTO'}
+                  </Badge>
+                </div>
+
+                <div className="flex items-center gap-3 py-1">
+                  {labelModal.qrCodeDataUrl ? (
+                    <div className="w-20 h-20 shrink-0 bg-white p-1 border border-slate-200 rounded flex items-center justify-center">
+                      <img
+                        src={labelModal.qrCodeDataUrl}
+                        alt="QR Code"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  ) : null}
+                  <div className="flex-1 space-y-1">
+                    <div className="bg-slate-100 p-1.5 rounded border border-dashed border-slate-400">
+                      <span className="text-[9px] text-slate-500 uppercase font-bold block">
+                        Nº de Série / Patrimônio
+                      </span>
+                      <strong className="text-sm font-mono font-black text-slate-900 block break-all">
+                        {labelModal.serialNumber}
+                      </strong>
+                    </div>
+                    <div className="font-bold text-slate-800 text-[11px] line-clamp-2">
+                      {labelModal.descricao}
+                    </div>
+                    {labelModal.clienteNome && (
+                      <div className="text-slate-600 text-[10px] truncate">
+                        <strong>Cliente:</strong> {labelModal.clienteNome}
+                      </div>
+                    )}
+                    {labelModal.localInstalacao && (
+                      <div className="text-slate-600 text-[10px] truncate">
+                        <strong>Local:</strong> {labelModal.localInstalacao}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex justify-between text-[9px] text-slate-500 border-t border-slate-200 pt-1">
+                  <span>Data: {labelModal.data}</span>
+                  <span>Sistema RD Mini-ERP</span>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500 text-center">
+                Dimensionada para impressão em etiqueta adesiva comum ou impressora térmica (Argox,
+                Zebra, Brother).
+              </p>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setLabelModal(null)}
+              className="text-xs"
+            >
+              Fechar
+            </Button>
+            {labelModal && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  printEquipmentLabel({
+                    serialNumber: labelModal.serialNumber,
+                    descricao: labelModal.descricao,
+                    clienteNome: labelModal.clienteNome,
+                    localInstalacao: labelModal.localInstalacao,
+                    data: labelModal.data,
+                    geradoInternamente: labelModal.geradoInternamente,
+                  })
+                }}
+                className="bg-blue-900 hover:bg-blue-950 text-white text-xs"
+              >
+                <Printer className="h-4 w-4 mr-1.5" /> Imprimir Etiqueta
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
