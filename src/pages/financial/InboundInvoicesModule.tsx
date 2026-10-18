@@ -63,6 +63,7 @@ import {
 } from 'lucide-react'
 import { ExpenseModel, getNextSequence } from '@/types/erp'
 import { fetchAndPopulateInboundInvoiceItems } from '@/services/receivedInvoicesService'
+import { syncInboundPurchaseExpense } from '@/services/servicePaymentService'
 import {
   ServiceInvoicePayDialog,
   type ServiceInvoicePayTarget,
@@ -99,11 +100,14 @@ interface ParsedItemWithForm {
 
 export default function InboundInvoicesModule() {
   const location = useLocation()
-  const { hasPermission } = useAuth()
+  const { user, hasPermission } = useAuth()
   const [invoices, setInvoices] = useState<InboundInvoiceModel[]>([])
   const [units, setUnits] = useState<UnitModel[]>([])
   const [catalogProducts, setCatalogProducts] = useState<ProductModel[]>([])
   const [cachedLinks, setCachedLinks] = useState<NfeItemLinkModel[]>([])
+  const [expensesByInvoice, setExpensesByInvoice] = useState<
+    Record<string, { total: number; pendentes: number; pagas: number }>
+  >({})
   const [loading, setLoading] = useState(true)
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false)
   const [manualEntryDialogOpen, setManualEntryDialogOpen] = useState(false)
@@ -573,7 +577,7 @@ export default function InboundInvoicesModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [invRes, unitsRes, prodsRes, linksRes] = await Promise.all([
+      const [invRes, unitsRes, prodsRes, linksRes, expensesRes] = await Promise.all([
         pb.collection('inbound_invoices').getFullList<InboundInvoiceModel>({
           sort: '-data_emissao',
         }),
@@ -590,11 +594,38 @@ export default function InboundInvoicesModule() {
           })
           .catch(() => []),
         getAllNfeItemLinks().catch(() => []),
+        pb
+          .collection('expenses')
+          .getFullList<{ id: string; link_nota_entrada?: string; status?: string; valor?: number }>(
+            {
+              filter: 'link_nota_entrada != ""',
+              fields: 'id,link_nota_entrada,status,valor',
+              requestKey: null,
+            },
+          )
+          .catch(() => []),
       ])
       setInvoices(invRes)
       setUnits(unitsRes)
       setCatalogProducts(prodsRes)
       setCachedLinks(linksRes)
+
+      const groupedExpenses: Record<string, { total: number; pendentes: number; pagas: number }> =
+        {}
+      for (const exp of expensesRes) {
+        const linkId = exp.link_nota_entrada
+        if (!linkId) continue
+        if (!groupedExpenses[linkId]) {
+          groupedExpenses[linkId] = { total: 0, pendentes: 0, pagas: 0 }
+        }
+        groupedExpenses[linkId].total++
+        if (exp.status === 'Paga') {
+          groupedExpenses[linkId].pagas++
+        } else {
+          groupedExpenses[linkId].pendentes++
+        }
+      }
+      setExpensesByInvoice(groupedExpenses)
     } catch (err) {
       console.error(err)
       toast({
@@ -830,6 +861,36 @@ export default function InboundInvoicesModule() {
       parcelasIniciais: inv.pagamento_parcelas_json,
     })
     setScheduleDialogOpen(true)
+  }
+
+  const renderPurchasePaymentBadge = (inv: InboundInvoiceModel) => {
+    const expData = expensesByInvoice[inv.id]
+    if (!expData || expData.total === 0) {
+      return (
+        <Badge
+          variant="outline"
+          className="border-dashed border-slate-300 text-slate-500 bg-slate-50/70 text-[10px] whitespace-nowrap"
+        >
+          Sem financeiro
+        </Badge>
+      )
+    }
+
+    if (expData.pendentes === 0 && expData.pagas > 0) {
+      return (
+        <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] gap-1 font-semibold whitespace-nowrap">
+          <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+          Financeiro Pago
+        </Badge>
+      )
+    }
+
+    return (
+      <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] gap-1 font-semibold whitespace-nowrap">
+        <CreditCard className="h-3 w-3 text-amber-700 shrink-0" />
+        {expData.pendentes} parcela(s) pendente(s)
+      </Badge>
+    )
   }
 
   const renderPaymentBadge = (inv: InboundInvoiceModel) => {
@@ -1414,46 +1475,26 @@ export default function InboundInvoicesModule() {
           .create<InboundInvoiceModel>(payload)
       }
 
-      // 2. Gerar lançamentos no FINANCEIRO: CONTAS A PAGAR
+      // 2. Gerar lançamentos no FINANCEIRO: CONTAS A PAGAR (centralizado via syncInboundPurchaseExpense)
       let parcelasGeradas = 0
       const valorAPagar = customPayableAmount > 0 ? customPayableAmount : parsedData.valor_total
 
       if (valorAPagar > 0) {
-        const nParc = paymentMode === 'parcelado' ? Math.max(1, numInstallments) : 1
-        const valorPorParcela = Math.round((valorAPagar / nParc) * 100) / 100
-        let acumulado = 0
-
-        const baseVencDate = firstDueDate
-          ? new Date(firstDueDate)
-          : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
-        const validBaseDate = isNaN(baseVencDate.getTime()) ? new Date() : baseVencDate
-
-        for (let i = 1; i <= nParc; i++) {
-          const isLast = i === nParc
-          const valorFinal = isLast
-            ? Math.round((valorAPagar - acumulado) * 100) / 100
-            : valorPorParcela
-          acumulado += valorFinal
-
-          const dueDate = new Date(validBaseDate.getTime())
-          dueDate.setDate(dueDate.getDate() + (i - 1) * 30)
-
-          const labelParcela = nParc > 1 ? ` (Parcela ${i}/${nParc})` : ''
-          const desc = `NF-e ${parsedData.numero_nota} - ${parsedData.emitente_nome}${labelParcela}`
-
-          await pb.collection('expenses').create({
-            descricao: desc,
-            categoria: 'Compras',
-            valor: valorFinal,
-            data: dueDate.toISOString().slice(0, 10),
-            status: 'Pendente',
-            forma_pagamento: paymentMethodName,
-            link_nota_entrada: createdInvoice.id,
-            numero_nota: parsedData.numero_nota,
-            fornecedor: parsedData.emitente_nome,
-            observacoes: `Contas a Pagar gerado pela entrada da NF-e ${parsedData.numero_nota}. Emitente: ${parsedData.emitente_nome}.`,
-          })
-          parcelasGeradas++
+        const syncResult = await syncInboundPurchaseExpense({
+          inboundId: createdInvoice.id,
+          numeroNota: parsedData.numero_nota,
+          fornecedorNome: parsedData.emitente_nome,
+          fornecedorCnpj: parsedData.emitente_cnpj,
+          valorTotal: valorAPagar,
+          dataEmissao: safeDataEmissao || undefined,
+          dataVencimento: firstDueDate || undefined,
+          formaPagamento: paymentMethodName,
+          numParcelas: paymentMode === 'parcelado' ? Math.max(1, numInstallments) : 1,
+          userName: (user as any)?.nome || (user as any)?.name || user?.email || 'Sistema',
+          observacoes: `Contas a Pagar gerado pela entrada da NF-e ${parsedData.numero_nota}. Fornecedor: ${parsedData.emitente_nome}.`,
+        })
+        if (syncResult.success) {
+          parcelasGeradas = syncResult.parcelasGeradas
         }
       }
 
@@ -1791,7 +1832,9 @@ export default function InboundInvoicesModule() {
                           >
                             {inv.status || 'Importada'}
                           </Badge>
-                          {isServiceNota(inv) && renderPaymentBadge(inv)}
+                          {isServiceNota(inv)
+                            ? renderPaymentBadge(inv)
+                            : renderPurchasePaymentBadge(inv)}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right">
