@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-18T22:46:04.429Z",
+  "generatedAt": "2026-10-18T23:38:59.166Z",
   "collections": [
     {
       "name": "users",
@@ -2321,6 +2321,36 @@
           "type": "json",
           "required": false,
           "system": false
+        },
+        {
+          "name": "numero_rps",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "serie_rps",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numero_nfe_oficial",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "serie_nfe_oficial",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numeracao_avancada_info",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -2774,6 +2804,48 @@
         {
           "name": "ultimos_resultados_automacao_json",
           "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "serie_nfse",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proximo_numero_nfse",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ultimo_numero_nfse_autorizado",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "serie_nfe",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proximo_numero_nfe",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ultimo_numero_nfe_autorizado",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "verificacao_automatica_numeracao",
+          "type": "bool",
           "required": false,
           "system": false
         }
