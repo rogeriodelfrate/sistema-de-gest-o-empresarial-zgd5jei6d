@@ -82,6 +82,7 @@ import {
   DashboardDrilldownModal,
   DashboardKpiCard,
 } from '@/components/dashboard/DashboardDrilldownModal'
+import { ProvisionamentoComissoesCard } from '@/components/dashboard/ProvisionamentoComissoesCard'
 import {
   listAllMedicalCertificates,
   acknowledgeMedicalCertificate,
@@ -730,6 +731,15 @@ export function DashboardAdministrativoView() {
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Indicadores de Status - Todos Clicáveis com Drill-down */}
+          {/* CARD DE PROVISIONAMENTO DE COMISSÕES DO MÊS CORRENTE */}
+          <ProvisionamentoComissoesCard
+            currentUser={user}
+            isAdminOrGestor={isGerencia}
+            employees={employees}
+            users={employees.map((e) => e.expand?.user as any).filter(Boolean)}
+            onRefresh={loadAll}
+          />
+
           {/* CARDS DE DESTAQUE: 1) Atestados Médicos | 2) Provisão de Férias e 13º (Bloco 2) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-2">
             {/* BLOCO 2: CARD CLICÁVEL COM DRILL-DOWN PROVISÃO DE FÉRIAS E 13º - DESTAQUE TOTAL (Mobile First) */}

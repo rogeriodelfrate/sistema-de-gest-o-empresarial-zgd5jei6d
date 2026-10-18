@@ -57,6 +57,7 @@ import {
   DashboardKpiCard,
 } from '@/components/dashboard/DashboardDrilldownModal'
 import { PendingConditionsApprovalsCard } from '@/components/dashboard/PendingConditionsApprovalsCard'
+import { ProvisionamentoComissoesCard } from '@/components/dashboard/ProvisionamentoComissoesCard'
 import { useAuth } from '@/contexts/AuthContext'
 import { listPriceTables } from '@/services/pricingService'
 import { PriceTableModel } from '@/types/erp'
@@ -597,6 +598,17 @@ export function DashboardComercialView() {
         tables={priceTables}
         currentUser={user}
         canApprove={canApprove}
+        onRefresh={loadAll}
+      />
+
+      {/* Bloco 3.1: Card "Provisionamento de Comissões — Mês Atual" */}
+      <ProvisionamentoComissoesCard
+        currentUser={user}
+        isAdminOrGestor={canApprove}
+        ano={selectedYear}
+        mes={selectedMonth}
+        proposals={proposals}
+        users={users}
         onRefresh={loadAll}
       />
 

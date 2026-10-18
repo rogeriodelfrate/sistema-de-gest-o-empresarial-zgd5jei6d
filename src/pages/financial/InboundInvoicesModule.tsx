@@ -16,7 +16,7 @@ import {
   normalizeItemText,
 } from '@/services/nfeItemLinkService'
 import { ProductPickerInline } from '@/components/products/ProductPickerInline'
-import { formatCurrency, formatDate, formatCPFCNPJ } from '@/lib/formatters'
+import { formatCurrency, formatDate, formatCPFCNPJ, formatCEP } from '@/lib/formatters'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

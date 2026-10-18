@@ -1,9 +1,14 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import pb from '@/lib/pocketbase/client'
 import { RecordModel } from 'pocketbase'
-import { PrivacyPolicyModel, EmployeeModel } from '@/types/erp'
+import { PrivacyPolicyModel, EmployeeModel, CommissionPolicyModel } from '@/types/erp'
 import { getActivePrivacyPolicy, checkUserAcceptedPolicy } from '@/services/lgpdService'
 import { PrivacyAcceptanceModal } from '@/components/privacy/PrivacyAcceptanceModal'
+import { CommissionAcceptanceModal } from '@/components/commission/CommissionAcceptanceModal'
+import {
+  getActiveCommissionPolicy,
+  checkUserAcceptedCommissionPolicy,
+} from '@/services/commissionPolicyService'
 
 export type AccessLevel =
   | 'Administrador'
@@ -984,6 +989,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false)
   const [hasCheckedPrivacy, setHasCheckedPrivacy] = useState<boolean>(false)
 
+  // Commission Policy Acceptance state
+  const [pendingCommissionPolicy, setPendingCommissionPolicy] =
+    useState<CommissionPolicyModel | null>(null)
+  const [showCommissionModal, setShowCommissionModal] = useState<boolean>(false)
+  const [hasCheckedCommission, setHasCheckedCommission] = useState<boolean>(false)
+
   const fetchRole = async (userId: string) => {
     try {
       const records = await pb.collection('user_roles').getList(1, 1, {
@@ -1051,6 +1062,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [])
 
+  const checkCommissionStatus = useCallback(async (userId: string) => {
+    try {
+      const activePolicy = await getActiveCommissionPolicy()
+      if (!activePolicy) {
+        setShowCommissionModal(false)
+        setPendingCommissionPolicy(null)
+        setHasCheckedCommission(true)
+        return
+      }
+
+      const hasAccepted = await checkUserAcceptedCommissionPolicy(userId, activePolicy.versao)
+      if (!hasAccepted) {
+        setPendingCommissionPolicy(activePolicy)
+        setShowCommissionModal(true)
+      } else {
+        setPendingCommissionPolicy(activePolicy)
+        setShowCommissionModal(false)
+      }
+    } catch (e) {
+      // Fail-open: se a política falhar na busca, não bloqueia o usuário
+      console.warn('Falha na verificação de aceite de comissão (fail-open):', e)
+      setShowCommissionModal(false)
+      setPendingCommissionPolicy(null)
+    } finally {
+      setHasCheckedCommission(true)
+    }
+  }, [])
+
   const fetchEmployee = async (userId: string) => {
     try {
       const res = await pb.collection('employees').getList<EmployeeModel>(1, 1, {
@@ -1073,6 +1112,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         fetchRole(pb.authStore.record.id),
         fetchEmployee(pb.authStore.record.id),
         checkPrivacyStatus(pb.authStore.record.id),
+        checkCommissionStatus(pb.authStore.record.id),
       ])
     } else {
       setUser(null)
@@ -1084,6 +1124,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setShowPrivacyModal(false)
       setPendingPolicy(null)
       setHasCheckedPrivacy(false)
+      setShowCommissionModal(false)
+      setPendingCommissionPolicy(null)
+      setHasCheckedCommission(false)
     }
     setIsLoading(false)
   }
@@ -1119,10 +1162,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setShowPrivacyModal(false)
     setPendingPolicy(null)
     setHasCheckedPrivacy(false)
+    setShowCommissionModal(false)
+    setPendingCommissionPolicy(null)
+    setHasCheckedCommission(false)
   }
 
   const handlePolicyAccepted = () => {
     setShowPrivacyModal(false)
+  }
+
+  const handleCommissionPolicyAccepted = () => {
+    setShowCommissionModal(false)
   }
 
   const isAdmin =
@@ -1409,6 +1459,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           userId={user.id}
           onAccepted={handlePolicyAccepted}
           onLogout={logout}
+        />
+      )}
+      {user && !showPrivacyModal && showCommissionModal && pendingCommissionPolicy && (
+        <CommissionAcceptanceModal
+          open={showCommissionModal}
+          policy={pendingCommissionPolicy}
+          userId={user.id}
+          userRoleContext={{
+            isAdmin,
+            isGestor,
+            role,
+            roles: userRolesList,
+            nivelAcesso,
+            cargo: loggedEmployee?.cargo,
+          }}
+          onAccepted={handleCommissionPolicyAccepted}
         />
       )}
     </AuthContext.Provider>

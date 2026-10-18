@@ -2299,6 +2299,45 @@ export interface PrivacyPolicyModel extends RecordModel {
   vigente: boolean
 }
 
+export interface CommissionPolicyRules {
+  consultor: {
+    novo_cliente: number
+    base: number
+  }
+  executivo: {
+    novo_cliente: number
+    base: number
+  }
+  gerente: {
+    novo_cliente: number
+    base: number
+    override_equipe: number
+    recorrente_override_equipe: number
+  }
+  desconto_penalidade: {
+    por_um_porcento_novo: number
+    por_um_porcento_base: number
+  }
+  max_parcelas: number
+}
+
+export interface CommissionPolicyModel extends RecordModel {
+  versao: string
+  data_vigencia?: string
+  ativa?: boolean
+  descricao?: string
+  regras_json?: CommissionPolicyRules
+}
+
+export interface CommissionAcceptanceModel extends RecordModel {
+  user: string
+  versao_politica: string
+  data_aceite: string
+  expand?: {
+    user?: UserModel
+  }
+}
+
 export interface PrivacyAcceptanceModel extends RecordModel {
   user: string
   versao_termo: string
