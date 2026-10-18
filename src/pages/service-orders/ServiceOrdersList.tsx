@@ -271,88 +271,10 @@ export default function ServiceOrdersList() {
     }
   }, [loggedEmployee?.id, isContratado, isTecnicoContratado])
 
-  const handleGenerateInvoiceForOrder = async (order: ServiceOrderModel) => {
-    if (!order.cliente) {
-      toast({
-        title: 'Atenção',
-        description: 'Esta OS não possui cliente vinculado para faturamento.',
-        variant: 'destructive',
-      })
-      return
-    }
-    setGeneratingInvoiceId(order.id)
-    try {
-      const invNum = await getNextSequence('invoices', 'NFS')
-
-      // Carregar itens da OS
-      const itemsRes = await pb
-        .collection('service_order_items')
-        .getFullList({
-          filter: `os = "${order.id}"`,
-        })
-        .catch(() => [])
-
-      let totalVal = order.total || 0
-      if (!totalVal && itemsRes.length > 0) {
-        for (const it of itemsRes) {
-          totalVal += Number(it.subtotal) || 0
-        }
-      }
-
-      const inv = await pb.collection('invoices').create({
-        numero: invNum,
-        cliente: order.cliente,
-        tipo: 'servico',
-        data_emissao: new Date().toISOString().slice(0, 10),
-        data_vencimento: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-        status: 'Rascunho',
-        valor: totalVal,
-        custo_total: 0,
-        margem: 100,
-        provedor: 'manual',
-        link_os: order.id,
-        observacoes: `Fatura gerada a partir da OS ${order.numero} (${order.descricao || 'Serviço prestado'})`,
-        historico_status: [
-          {
-            data: new Date().toISOString(),
-            usuario: user?.id,
-            usuario_nome: user?.name || user?.email || 'Sistema',
-            status_anterior: 'Nenhum',
-            novo_status: 'Rascunho',
-            motivo: `Geração a partir da OS ${order.numero}`,
-          },
-        ],
-      })
-
-      for (const it of itemsRes) {
-        await pb.collection('invoice_items').create({
-          fatura: inv.id,
-          produto: it.produto || null,
-          nome_item: it.nome_item || 'Item de OS',
-          quantidade: it.quantidade || 1,
-          preco_unitario: it.preco_unitario || 0,
-          subtotal: it.subtotal || 0,
-        })
-      }
-
-      setInvoicesLinkedMap((prev) => ({ ...prev, [order.id]: invNum }))
-
-      toast({
-        title: 'Fatura gerada com sucesso!',
-        description: `Fatura ${invNum} criada em Rascunho vinculada à OS ${order.numero}.`,
-      })
-      navigate('/financeiro/faturas')
-    } catch (err: any) {
-      toast({
-        title: 'Erro ao gerar fatura',
-        description: err?.message || 'Falha ao criar registro da fatura.',
-        variant: 'destructive',
-      })
-    } finally {
-      setGeneratingInvoiceId(null)
-      setInvoiceModalOpen(false)
-      setSelectedOrderForInvoice(null)
-    }
+  // Abre o modal de faturamento interativo para a OS (estritamente somente leitura sobre a OS)
+  const handleOpenInvoiceModalForOrder = (order: ServiceOrderModel) => {
+    setSelectedOrderForInvoice(order)
+    setInvoiceModalOpen(true)
   }
 
   const handleDelete = async () => {
@@ -954,10 +876,7 @@ export default function ServiceOrdersList() {
                                 title="Gerar Fatura Financeira da OS"
                                 disabled={generatingInvoiceId === o.id}
                                 className="h-8 w-8 text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
-                                onClick={() => {
-                                  setSelectedOrderForInvoice(o)
-                                  setInvoiceModalOpen(true)
-                                }}
+                                onClick={() => handleOpenInvoiceModalForOrder(o)}
                               >
                                 {generatingInvoiceId === o.id ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

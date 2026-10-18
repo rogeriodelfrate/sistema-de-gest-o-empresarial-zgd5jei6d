@@ -1161,7 +1161,7 @@ export default function InvoiceForm() {
                       onClick={() => importOsItems(selectedOsId, products, billingScope)}
                       disabled={loadingOrigemData}
                       className="h-9 text-xs text-teal-700 border-teal-300 hover:bg-teal-50 shrink-0"
-                      title="Reprocessar e recarregar itens da OS"
+                      title="Recarregar itens da OS (somente leitura — não altera a OS)"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 mr-1 ${loadingOrigemData ? 'animate-spin' : ''}`}

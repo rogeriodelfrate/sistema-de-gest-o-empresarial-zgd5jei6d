@@ -125,8 +125,8 @@ function buildItemFromProduct(
  * 5. proposta_origem (itens de quote_items caso a OS tenha nascido de proposta)
  * 6. itens_serie_json (itens instalados/movimentados com número de série)
  * 7. relatorio_atividade / observacoes_motivo / descricao (caso não haja itens estruturados,
- *    analisa o texto da atividade executada para extrair serviços e peças aplicadas,
- *    cruzando com o catálogo de produtos e persistindo em service_order_items).
+ *    analisa o texto da atividade executada para sugerir serviços e peças aplicadas na fatura,
+ *    cruzando com o catálogo de produtos — estritamente SOMENTE LEITURA, sem persistir na OS).
  */
 export async function extractOsBillableItems(
   osId: string,
@@ -478,42 +478,9 @@ export async function extractOsBillableItems(
       })
     }
 
-    // Persistir os itens gerados na coleção service_order_items para que fiquem
-    // consolidados permanentemente na OS e atualizem o total dela
-    try {
-      let sumNovos = 0
-      for (const genItem of parsedGeneratedItems) {
-        sumNovos += genItem.subtotal
-        await pb.collection('service_order_items').create({
-          os: osId,
-          produto: sanitizeRelation(genItem.produtoId),
-          tipo_item: genItem.tipo,
-          nome_item: genItem.nome,
-          quantidade: genItem.quantidade,
-          preco_unitario: genItem.preco,
-          subtotal: genItem.subtotal,
-        })
-      }
-
-      // Atualizar total e materiais_utilizados_json na service_order
-      const matJson = parsedGeneratedItems
-        .filter((it) => it.tipo === 'produto')
-        .map((m) => ({
-          produtoId: m.produtoId,
-          nome: m.nome,
-          quantidade: m.quantidade,
-          preco: m.preco,
-          subtotal: m.subtotal,
-        }))
-
-      await pb.collection('service_orders').update(osId, {
-        total: sumNovos,
-        materiais_utilizados_json: matJson,
-      })
-    } catch (saveErr) {
-      console.warn('[extractOsBillableItems] Erro ao sincronizar itens gerados na OS:', saveErr)
-    }
-
+    // REGRA DE PROTEÇÃO DE DADOS: O fluxo de faturamento é ESTRITAMENTE SOMENTE LEITURA sobre a OS.
+    // NUNCA grava, cria, consolida ou "corrige" service_order_items nem atualiza campos/totais na service_orders.
+    // Os itens gerados pelo relatório são apenas sugeridos para a fatura na memória do front.
     parsedGeneratedItems.forEach((it) => addItemSafely(it))
   }
 
