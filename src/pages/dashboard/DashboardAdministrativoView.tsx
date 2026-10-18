@@ -732,6 +732,49 @@ export function DashboardAdministrativoView() {
           {/* Indicadores de Status - Todos Clicáveis com Drill-down */}
           {/* CARDS DE DESTAQUE: 1) Atestados Médicos | 2) Provisão de Férias e 13º (Bloco 2) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-2">
+            {/* BLOCO 2: CARD CLICÁVEL COM DRILL-DOWN PROVISÃO DE FÉRIAS E 13º - DESTAQUE TOTAL (Mobile First) */}
+            <div className="order-first md:order-last">
+              <DashboardKpiCard
+                className="border-purple-300 bg-gradient-to-br from-purple-50/70 via-white to-indigo-50/40 shadow-xs ring-1 ring-purple-200/60"
+                title="Provisão de Férias e 13º (Ano Vigente)"
+                value={
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="text-xl sm:text-2xl font-black text-purple-950">
+                      {formatCurrency(provisaoCalculada.totalGeral)}
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] font-mono bg-purple-100 text-purple-900 border-purple-300 font-bold"
+                    >
+                      {provisaoCalculada.mesesDecorridos}/12 avos
+                    </Badge>
+                  </div>
+                }
+                subtitle={
+                  provisaoCalculada.totalSemAdmissao > 0
+                    ? `Férias: ${formatCurrency(provisaoCalculada.totalProvisaoFerias)} | 13º: ${formatCurrency(provisaoCalculada.totalProvisao13)} • ⚠️ ${provisaoCalculada.totalSemAdmissao} sem data admissão`
+                    : `Férias: ${formatCurrency(provisaoCalculada.totalProvisaoFerias)} | 13º: ${formatCurrency(provisaoCalculada.totalProvisao13)} (${provisaoCalculada.totalComAdmissao} ativos)`
+                }
+                icon={<CalendarDays className="h-5 w-5 text-purple-700 shrink-0" />}
+                onClick={() => setAdminDrilldownModal('provisao_ferias_13')}
+                colorVariant="purple"
+              />
+              {provisaoCalculada.totalSemAdmissao > 0 && (
+                <div className="mt-1 px-2.5 py-1 text-[11px] bg-amber-50 border border-amber-200 rounded-md text-amber-900 flex items-center justify-between">
+                  <span>
+                    ⚠️ {provisaoCalculada.totalSemAdmissao} colaborador(es) sem data de admissão —
+                    preencha o cadastro
+                  </span>
+                  <Link
+                    to="/colaboradores"
+                    className="font-semibold text-amber-950 underline shrink-0 ml-2"
+                  >
+                    Corrigir
+                  </Link>
+                </div>
+              )}
+            </div>
+
             <DashboardKpiCard
               title="Atestados aguardando ciência"
               value={
@@ -752,26 +795,6 @@ export function DashboardAdministrativoView() {
               icon={<FileText className="h-5 w-5 text-rose-600" />}
               onClick={() => setAdminDrilldownModal('atestados_pendentes')}
               colorVariant={atestadosPendentesCiencia.length > 0 ? 'rose' : 'emerald'}
-            />
-
-            {/* BLOCO 2: CARD CLICÁVEL COM DRILL-DOWN PROVISÃO DE FÉRIAS E 13º */}
-            <DashboardKpiCard
-              title="Provisão de Férias e 13º (Ano Vigente)"
-              value={
-                <div className="flex items-center gap-2">
-                  <span>{formatCurrency(provisaoCalculada.totalGeral)}</span>
-                  <Badge
-                    variant="outline"
-                    className="text-[10px] bg-purple-50 text-purple-900 border-purple-300"
-                  >
-                    {provisaoCalculada.mesesDecorridos}/12 meses
-                  </Badge>
-                </div>
-              }
-              subtitle={`Férias: ${formatCurrency(provisaoCalculada.totalProvisaoFerias)} | 13º: ${formatCurrency(provisaoCalculada.totalProvisao13)} (${provisaoCalculada.totalAtivos} ativos)`}
-              icon={<CalendarDays className="h-5 w-5 text-purple-700" />}
-              onClick={() => setAdminDrilldownModal('provisao_ferias_13')}
-              colorVariant="purple"
             />
           </div>
 

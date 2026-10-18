@@ -251,7 +251,7 @@ export async function listProjects(filters?: {
 
     return await pb.collection('projects').getFullList<ProjectModel>({
       filter: filterParts.length > 0 ? filterParts.join(' && ') : undefined,
-      sort: '-created',
+      sort: 'nome',
       expand: 'cliente,proposta,ordem_servico,responsavel',
     })
   } catch (err) {

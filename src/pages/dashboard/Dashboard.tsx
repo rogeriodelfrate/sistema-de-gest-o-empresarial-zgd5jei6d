@@ -46,7 +46,9 @@ export default function Dashboard() {
         userRoleStr.includes('vendas'),
       administrativo:
         isLeadership ||
-        (isMidLeadership && (userRoleStr.includes('adm') || userRoleStr.includes('rh'))),
+        isMidLeadership ||
+        userRoleStr.includes('adm') ||
+        userRoleStr.includes('rh'),
       operacional:
         isLeadership ||
         isMidLeadership ||

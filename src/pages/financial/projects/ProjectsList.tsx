@@ -85,9 +85,9 @@ export function ProjectsList() {
     loadData()
   }, [statusFilter])
 
-  // Filtragem local
+  // Filtragem local + ordenação alfabética
   const filteredProjects = useMemo(() => {
-    return projects.filter((p) => {
+    const list = projects.filter((p) => {
       const q = search.toLowerCase()
       const matchSearch =
         p.nome.toLowerCase().includes(q) ||
@@ -103,6 +103,9 @@ export function ProjectsList() {
 
       return matchSearch && matchAlerta
     })
+    return [...list].sort((a, b) =>
+      (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' }),
+    )
   }, [projects, search, alertaFilter, summaries])
 
   // Totais Gerais de Todos os Projetos

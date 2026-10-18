@@ -64,6 +64,7 @@ import {
 import { ExpenseModel, getNextSequence } from '@/types/erp'
 import { fetchAndPopulateInboundInvoiceItems } from '@/services/receivedInvoicesService'
 import { syncInboundPurchaseExpense } from '@/services/servicePaymentService'
+import { ensureSupplierFromNfe } from '@/services/supplierService'
 import {
   ServiceInvoicePayDialog,
   type ServiceInvoicePayTarget,
@@ -412,6 +413,16 @@ export default function InboundInvoicesModule() {
     serie: string
     emitente_nome: string
     emitente_cnpj: string
+    emitente_ie?: string
+    emitente_fantasia?: string
+    emitente_logradouro?: string
+    emitente_numero?: string
+    emitente_complemento?: string
+    emitente_bairro?: string
+    emitente_cidade?: string
+    emitente_uf?: string
+    emitente_cep?: string
+    emitente_telefone?: string
     destinatario_cnpj: string
     data_emissao: string
     data_entrada: string
@@ -987,11 +998,25 @@ export default function InboundInvoicesModule() {
 
         const emit = xmlDoc.getElementsByTagName('emit')[0]
         const emitNome = emit?.getElementsByTagName('xNome')[0]?.textContent || 'Fornecedor XML'
+        const emitFantasia = emit?.getElementsByTagName('xFant')[0]?.textContent || ''
+        const emitIE = emit?.getElementsByTagName('IE')[0]?.textContent?.trim() || ''
         const rawEmitCpfCnpj =
           emit?.getElementsByTagName('CNPJ')[0]?.textContent?.trim() ||
           emit?.getElementsByTagName('CPF')[0]?.textContent?.trim() ||
           ''
         const emitCNPJ = rawEmitCpfCnpj ? formatCPFCNPJ(rawEmitCpfCnpj) : '00.000.000/0000-00'
+
+        // Extrair endereço do emitente se presente no XML (enderEmit)
+        const enderEmit = emit?.getElementsByTagName('enderEmit')[0]
+        const emitLogradouro = enderEmit?.getElementsByTagName('xLgr')[0]?.textContent || ''
+        const emitNumero = enderEmit?.getElementsByTagName('nro')[0]?.textContent || ''
+        const emitComplemento = enderEmit?.getElementsByTagName('xCpl')[0]?.textContent || ''
+        const emitBairro = enderEmit?.getElementsByTagName('xBairro')[0]?.textContent || ''
+        const emitCidade = enderEmit?.getElementsByTagName('xMun')[0]?.textContent || ''
+        const emitUf = enderEmit?.getElementsByTagName('UF')[0]?.textContent || ''
+        const rawEmitCep = enderEmit?.getElementsByTagName('CEP')[0]?.textContent || ''
+        const emitCep = rawEmitCep ? formatCEP(rawEmitCep) : ''
+        const emitTelefone = enderEmit?.getElementsByTagName('fone')[0]?.textContent || ''
 
         const dest = xmlDoc.getElementsByTagName('dest')[0]
         const destCNPJ =
@@ -1130,6 +1155,16 @@ export default function InboundInvoicesModule() {
           serie,
           emitente_nome: emitNome,
           emitente_cnpj: emitCNPJ,
+          emitente_ie: emitIE,
+          emitente_fantasia: emitFantasia,
+          emitente_logradouro: emitLogradouro,
+          emitente_numero: emitNumero,
+          emitente_complemento: emitComplemento,
+          emitente_bairro: emitBairro,
+          emitente_cidade: emitCidade,
+          emitente_uf: emitUf,
+          emitente_cep: emitCep,
+          emitente_telefone: emitTelefone,
           destinatario_cnpj: destCNPJ,
           data_emissao: emissaoDateStr,
           data_entrada: new Date().toISOString().split('T')[0],
@@ -1250,6 +1285,26 @@ export default function InboundInvoicesModule() {
 
     setImporting(true)
     try {
+      // 0. ITEM 1: Cadastro automático e não duplicado do fornecedor
+      try {
+        await ensureSupplierFromNfe({
+          nome: parsedData.emitente_nome,
+          cnpjCpf: parsedData.emitente_cnpj,
+          ie: parsedData.emitente_ie,
+          fantasia: parsedData.emitente_fantasia,
+          logradouro: parsedData.emitente_logradouro,
+          numero: parsedData.emitente_numero,
+          complemento: parsedData.emitente_complemento,
+          bairro: parsedData.emitente_bairro,
+          cidade: parsedData.emitente_cidade,
+          uf: parsedData.emitente_uf,
+          cep: parsedData.emitente_cep,
+          telefone: parsedData.emitente_telefone,
+        })
+      } catch (suppErr) {
+        console.warn('Aviso: Falha ao sincronizar fornecedor automaticamente:', suppErr)
+      }
+
       const itensProntos = parsedData.itens.map((it) => {
         const fator = it.desmembramento?.ativo
           ? Math.max(1, Number(it.desmembramento.fator_conversao) || 1)

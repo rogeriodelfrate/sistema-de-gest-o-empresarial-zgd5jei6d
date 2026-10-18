@@ -681,17 +681,21 @@ export interface EmployeeProvisionCalc {
   provisaoFerias: number // Salário × (meses/12) × (4/3)  [1/12 de férias + 1/3 constitucional]
   provisao13: number // Salário × (meses/12) [1/12 por mês decorrido]
   totalProvisao: number
+  hasDataAdmissao: boolean
 }
 
 export interface CompanyProvisionsSummary {
   mesAno: string
   mesesDecorridos: number
   totalAtivos: number
+  totalComAdmissao: number
+  totalSemAdmissao: number
   totalFolhaMensal: number
   totalProvisaoFerias: number
   totalProvisao13: number
   totalGeral: number
   funcionarios: EmployeeProvisionCalc[]
+  funcionariosSemAdmissao: EmployeeModel[]
 }
 
 /**
@@ -699,56 +703,101 @@ export interface CompanyProvisionsSummary {
  * Regra do enunciado:
  * - Provisão 13º = 1/12 do salário por mês decorrido no ano.
  * - Provisão Férias = 1/12 do salário + 1/3 constitucional = salário × (1/12) × (4/3).
+ * Trata colaboradores sem data de admissão: não derruba o cálculo, soma apenas quem tem data válida
+ * e aponta quantos estão pendentes de preenchimento cadastral.
  */
 export function calculateCompanyProvisions(
   employees: EmployeeModel[],
   mesReferenciaDate?: Date,
 ): CompanyProvisionsSummary {
   const ref = mesReferenciaDate || new Date()
-  const mesesDecorridos = ref.getMonth() + 1 // Jan = 1, Out = 10, Dez = 12
-  const mesAno = `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, '0')}`
+  const anoRef = ref.getFullYear()
+  const mesRef = ref.getMonth() + 1 // Jan = 1, Out = 10, Dez = 12
+  const mesAno = `${anoRef}-${String(mesRef).padStart(2, '0')}`
 
-  const ativos = employees.filter((e) => e.status === 'Ativo' || e.status === 'Férias')
+  const ativos = (employees || []).filter((e) => {
+    const st = (e?.status || '').toLowerCase()
+    return st === 'ativo' || st === 'férias' || st === 'ferias'
+  })
 
   let totalFolhaMensal = 0
   let totalProvisaoFerias = 0
   let totalProvisao13 = 0
 
-  const items: EmployeeProvisionCalc[] = ativos.map((emp) => {
-    const salario = Number(emp.salario) || 0
+  const items: EmployeeProvisionCalc[] = []
+  const semAdmissao: EmployeeModel[] = []
+
+  ativos.forEach((emp) => {
+    const salario = Number(emp.salario_base) || Number((emp as any).salario) || 0
+    const rawAdmissao = emp.data_admissao ? String(emp.data_admissao).trim() : ''
+    const hasDataAdmissao = !!rawAdmissao && !isNaN(new Date(rawAdmissao).getTime())
+
+    if (!hasDataAdmissao) {
+      semAdmissao.push(emp)
+      items.push({
+        funcionario: emp,
+        salario,
+        mesesDecorridos: 0,
+        provisaoFerias: 0,
+        provisao13: 0,
+        totalProvisao: 0,
+        hasDataAdmissao: false,
+      })
+      return
+    }
+
+    // Calcula avos decorridos no ano corrente considerando a data de admissão
+    const dtAdmissao = new Date(rawAdmissao)
+    const anoAdmissao = dtAdmissao.getFullYear()
+    const mesAdmissao = dtAdmissao.getMonth() + 1
+    const diaAdmissao = dtAdmissao.getDate()
+
+    let mesesNoAno = mesRef
+    if (anoAdmissao === anoRef) {
+      // Admitido este ano: fração pro-rata (CLT: >= 15 dias no mês de admissão conta como mês inteiro)
+      const primeiroMesConta = diaAdmissao <= 15 ? mesAdmissao : mesAdmissao + 1
+      mesesNoAno = Math.max(0, mesRef - primeiroMesConta + 1)
+    } else if (anoAdmissao > anoRef) {
+      mesesNoAno = 0
+    }
+
     totalFolhaMensal += salario
 
     // Cálculo pro-rata no ano:
-    // 13º: (Salário / 12) × mesesDecorridos
-    const provisao13 = Number(((salario / 12) * mesesDecorridos).toFixed(2))
+    // 13º: (Salário / 12) × mesesNoAno
+    const provisao13 = Number(((salario / 12) * mesesNoAno).toFixed(2))
 
-    // Férias: (Salário / 12) × (4 / 3) × mesesDecorridos
-    const provisaoFerias = Number(((salario / 12) * (4 / 3) * mesesDecorridos).toFixed(2))
+    // Férias: (Salário / 12) × (4 / 3) × mesesNoAno
+    const provisaoFerias = Number(((salario / 12) * (4 / 3) * mesesNoAno).toFixed(2))
 
     const totalProvisao = Number((provisao13 + provisaoFerias).toFixed(2))
 
     totalProvisao13 += provisao13
     totalProvisaoFerias += provisaoFerias
 
-    return {
+    items.push({
       funcionario: emp,
       salario,
-      mesesDecorridos,
+      mesesDecorridos: mesesNoAno,
       provisaoFerias,
       provisao13,
       totalProvisao,
-    }
+      hasDataAdmissao: true,
+    })
   })
 
   return {
     mesAno,
-    mesesDecorridos,
+    mesesDecorridos: mesRef,
     totalAtivos: ativos.length,
+    totalComAdmissao: ativos.length - semAdmissao.length,
+    totalSemAdmissao: semAdmissao.length,
     totalFolhaMensal: Number(totalFolhaMensal.toFixed(2)),
     totalProvisaoFerias: Number(totalProvisaoFerias.toFixed(2)),
     totalProvisao13: Number(totalProvisao13.toFixed(2)),
     totalGeral: Number((totalProvisaoFerias + totalProvisao13).toFixed(2)),
     funcionarios: items,
+    funcionariosSemAdmissao: semAdmissao,
   }
 }
 

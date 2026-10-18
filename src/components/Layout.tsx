@@ -283,6 +283,10 @@ export default function Layout() {
       }
       return item
     })
+    .sort((a, b) => {
+      // ITEM 2(a): Ordem alfabética pelo rótulo em pt-BR
+      return a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' })
+    })
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
