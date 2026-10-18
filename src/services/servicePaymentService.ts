@@ -150,7 +150,7 @@ export async function syncInboundPurchaseExpense(
     }
   }
 
-  // 5. Criar parcelas na collection expenses
+  // 5. Criar parcelas na collection expenses (substituindo apenas as pendentes; parcelas pagas são intocáveis)
   const createdExpenses: ExpenseModel[] = []
   const totalParcs = parcelasToCreate.length
 
@@ -162,13 +162,34 @@ export async function syncInboundPurchaseExpense(
       observacoes ||
       `Contas a Pagar gerado pela entrada da NF-e ${numeroNota}. Fornecedor: ${fornecedorNome}.`
 
+    // Normalizar forma de pagamento para os valores aceitos pela collection expenses
+    let formaPgtoClean: 'Boleto' | 'Pix' | 'Cartao' | 'Transferencia' | 'Dinheiro' = 'Boleto'
+    const fpUpper = String(formaPagamento || '').toUpperCase()
+    if (fpUpper.includes('PIX')) {
+      formaPgtoClean = 'Pix'
+    } else if (fpUpper.includes('DINHEIRO')) {
+      formaPgtoClean = 'Dinheiro'
+    } else if (
+      fpUpper.includes('CART') ||
+      fpUpper.includes('CRÉDITO') ||
+      fpUpper.includes('CREDITO') ||
+      fpUpper.includes('DÉBITO') ||
+      fpUpper.includes('DEBITO')
+    ) {
+      formaPgtoClean = 'Cartao'
+    } else if (fpUpper.includes('TRANSF') || fpUpper.includes('TED') || fpUpper.includes('DOC')) {
+      formaPgtoClean = 'Transferencia'
+    } else {
+      formaPgtoClean = 'Boleto'
+    }
+
     const exp = await pb.collection('expenses').create<ExpenseModel>({
       descricao: desc,
       categoria: 'Compras',
       valor: p.valor,
       data: p.vencimento ? p.vencimento.split('T')[0] : new Date().toISOString().split('T')[0],
       status: 'Pendente',
-      forma_pagamento: formaPagamento as any,
+      forma_pagamento: formaPgtoClean,
       link_nota_entrada: inboundId,
       numero_nota: numeroNota,
       fornecedor: fornecedorNome,

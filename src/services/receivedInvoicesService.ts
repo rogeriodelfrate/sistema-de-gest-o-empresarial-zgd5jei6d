@@ -224,31 +224,129 @@ export function parseNfeXmlContent(xmlStr: string) {
     }
   }
 
-  // Parcelas do XML
+  // Leitura das formas e condições de pagamento do XML
+  // //pag/detPag/tPag e //pag/detPag/indPag
+  const detPagList = xmlDoc.getElementsByTagName('detPag')
+  let tPag = ''
+  let indPag = ''
+  if (detPagList.length > 0) {
+    tPag = detPagList[0].getElementsByTagName('tPag')[0]?.textContent?.trim() || ''
+    indPag = detPagList[0].getElementsByTagName('indPag')[0]?.textContent?.trim() || ''
+  } else {
+    // Caso o XML use <pag><tPag> diretamente
+    tPag = xmlDoc.getElementsByTagName('tPag')[0]?.textContent?.trim() || ''
+    indPag = xmlDoc.getElementsByTagName('indPag')[0]?.textContent?.trim() || ''
+  }
+
+  // Tabela de conversão tPag -> forma de pagamento interna:
+  // 01 -> 'Dinheiro', 02 -> 'Cheque', 03 -> 'Cartão de Crédito', 04 -> 'Cartão de Débito', 15 -> 'Boleto', 16/17 -> 'PIX', demais/99 -> 'Boleto'
+  let formaPagamentoSugerida = 'Boleto'
+  if (tPag === '01') {
+    formaPagamentoSugerida = 'Dinheiro'
+  } else if (tPag === '02') {
+    formaPagamentoSugerida = 'Cheque'
+  } else if (tPag === '03') {
+    formaPagamentoSugerida = 'Cartão de Crédito'
+  } else if (tPag === '04') {
+    formaPagamentoSugerida = 'Cartão de Débito'
+  } else if (tPag === '15') {
+    formaPagamentoSugerida = 'Boleto'
+  } else if (tPag === '16' || tPag === '17') {
+    formaPagamentoSugerida = 'PIX'
+  } else {
+    formaPagamentoSugerida = 'Boleto'
+  }
+
+  const dataEmissaoLimpa = dhEmi.split('T')[0]
+
+  // Parcelas do XML: ler as duplicatas <cobr><dup>
   const installments: { numero: string; vencimento: string; valor: number }[] = []
   const dupList = xmlDoc.getElementsByTagName('dup')
   for (let i = 0; i < dupList.length; i++) {
     const d = dupList[i]
     const nDup = d.getElementsByTagName('nDup')[0]?.textContent || `${i + 1}`
-    const dVenc = d.getElementsByTagName('dVenc')[0]?.textContent || ''
+    const rawVenc = d.getElementsByTagName('dVenc')[0]?.textContent?.trim() || ''
+    const dVenc = rawVenc.includes('T') ? rawVenc.split('T')[0] : rawVenc
     const vDup = parseFloat(d.getElementsByTagName('vDup')[0]?.textContent || '0')
     if (dVenc) {
       installments.push({ numero: nDup, vencimento: dVenc, valor: vDup })
     }
   }
 
+  const totalNotaCalculado = vNF || vProd
+
+  // Fallback 1: se não houver <dup> mas houver <cobr><fat> com vLiq / dVenc
+  if (installments.length === 0) {
+    const fatList = xmlDoc.getElementsByTagName('fat')
+    if (fatList.length > 0) {
+      const fat = fatList[0]
+      const vLiq = parseFloat(fat.getElementsByTagName('vLiq')[0]?.textContent || '0')
+      const rawFatVenc = fat.getElementsByTagName('dVenc')[0]?.textContent?.trim() || ''
+      const fatVenc = rawFatVenc.includes('T') ? rawFatVenc.split('T')[0] : rawFatVenc
+      const fatValor = vLiq > 0 ? vLiq : totalNotaCalculado
+      if (fatVenc || fatValor > 0) {
+        let fallbackVenc = fatVenc
+        if (!fallbackVenc) {
+          if (indPag === '0') {
+            fallbackVenc = dataEmissaoLimpa
+          } else {
+            const d = new Date(dataEmissaoLimpa || Date.now())
+            d.setDate(d.getDate() + 30)
+            fallbackVenc = d.toISOString().split('T')[0]
+          }
+        }
+        installments.push({
+          numero: '1',
+          vencimento: fallbackVenc,
+          valor: fatValor,
+        })
+      }
+    }
+  }
+
+  // Fallback 2: se não houver cobrança nenhuma, gerar 1 parcela única com o valor total da nota
+  // (vencimento = data de emissão se à vista; D+30 se a prazo)
+  if (installments.length === 0) {
+    let vencimentoPadrao = dataEmissaoLimpa
+    if (indPag !== '0') {
+      // a prazo (indPag === '1' ou ausente)
+      const d = new Date(dataEmissaoLimpa || Date.now())
+      if (isNaN(d.getTime())) {
+        vencimentoPadrao = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .split('T')[0]
+      } else {
+        d.setDate(d.getDate() + 30)
+        vencimentoPadrao = d.toISOString().split('T')[0]
+      }
+    }
+    installments.push({
+      numero: '1',
+      vencimento: vencimentoPadrao,
+      valor: totalNotaCalculado,
+    })
+  }
+
+  // Condição de pagamento tipo: 'a_vista' ou 'parcelado'
+  const condicaoPagamentoTipo: 'a_vista' | 'parcelado' =
+    installments.length > 1 || indPag === '1' ? 'parcelado' : 'a_vista'
+
   return {
     chave_acesso: chNFe,
     numero_nota: nNF,
     serie,
-    data_emissao: dhEmi.split('T')[0],
+    data_emissao: dataEmissaoLimpa,
     emitente_nome: emitNome,
     emitente_cnpj: emitCNPJ,
     destinatario_cnpj: destCNPJ,
-    valor_total: vNF || vProd,
+    valor_total: totalNotaCalculado,
     valor_produtos: vProd,
     items,
     installments,
+    forma_pagamento_sugerida: formaPagamentoSugerida,
+    condicao_pagamento_tipo: condicaoPagamentoTipo,
+    tPag,
+    indPag,
   }
 }
 
@@ -625,11 +723,11 @@ export async function processAutomationsForInboundNfes(options: {
               valor: parc.valor,
               data: parc.vencimento,
               status: 'Pendente',
-              forma_pagamento: 'Boleto',
+              forma_pagamento: (parsed.forma_pagamento_sugerida || 'Boleto') as any,
               link_nota_entrada: createdInvoiceId,
               numero_nota: parsed.numero_nota,
               fornecedor: parsed.emitente_nome,
-              observacoes: `Contas a pagar gerado automaticamente pelo Sistema (regra automática). Emitente: ${parsed.emitente_nome}.`,
+              observacoes: `Contas a pagar gerado automaticamente pelo Sistema (regra automática). Emitente: ${parsed.emitente_nome}. Meio: ${parsed.forma_pagamento_sugerida || 'Boleto'}.`,
             })
             parcelasGeradas++
           }

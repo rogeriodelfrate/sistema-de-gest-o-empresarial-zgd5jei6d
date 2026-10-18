@@ -62,7 +62,10 @@ import {
   Loader2,
 } from 'lucide-react'
 import { ExpenseModel, getNextSequence } from '@/types/erp'
-import { fetchAndPopulateInboundInvoiceItems } from '@/services/receivedInvoicesService'
+import {
+  fetchAndPopulateInboundInvoiceItems,
+  parseNfeXmlContent,
+} from '@/services/receivedInvoicesService'
 import { syncInboundPurchaseExpense } from '@/services/servicePaymentService'
 import { ensureSupplierFromNfe } from '@/services/supplierService'
 import {
@@ -403,6 +406,9 @@ export default function InboundInvoicesModule() {
   const [paymentMethodName, setPaymentMethodName] = useState<
     'Boleto' | 'Pix' | 'Transferencia' | 'Cartao' | 'Dinheiro'
   >('Boleto')
+  const [xmlInstallments, setXmlInstallments] = useState<
+    Array<{ numero: string | number; vencimento: string; valor: number }>
+  >([])
 
   // Arquivo XML e itens parseados
   const [xmlContent, setXmlContent] = useState<string>('')
@@ -430,6 +436,9 @@ export default function InboundInvoicesModule() {
     valor_produtos: number
     origem?: 'Upload XML Manual' | 'Digitação Manual'
     itens: ParsedItemWithForm[]
+    installments?: Array<{ numero: string | number; vencimento: string; valor: number }>
+    forma_pagamento_sugerida?: string
+    condicao_pagamento_tipo?: 'a_vista' | 'parcelado'
   } | null>(null)
 
   // Item sob edição de desmembramento no modal
@@ -798,16 +807,86 @@ export default function InboundInvoicesModule() {
       }
     })
 
-    setFirstDueDate(
-      inv.data_emissao ||
-        new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    )
-    setNumInstallments(1)
-    setPaymentMode('a_vista')
+    const effectiveXml = rawXml || inv.xml_raw || ''
+    setXmlContent(effectiveXml)
+
+    // Tentar extrair condições e duplicatas do XML da nota (ou parcelas salvas no inv)
+    let extractedInstallments: Array<{
+      numero: string | number
+      vencimento: string
+      valor: number
+    }> = []
+    let extractedPaymentMethod: 'Boleto' | 'Pix' | 'Transferencia' | 'Cartao' | 'Dinheiro' =
+      'Boleto'
+    let extractedPaymentMode: 'a_vista' | 'parcelado' = 'a_vista'
+    let suggestedForma = 'Boleto'
+
+    if (effectiveXml) {
+      try {
+        const parsedXml = parseNfeXmlContent(effectiveXml)
+        if (parsedXml.installments && parsedXml.installments.length > 0) {
+          extractedInstallments = parsedXml.installments
+        }
+        suggestedForma = parsedXml.forma_pagamento_sugerida || 'Boleto'
+        extractedPaymentMode =
+          parsedXml.condicao_pagamento_tipo ||
+          (extractedInstallments.length > 1 ? 'parcelado' : 'a_vista')
+      } catch (parseErr) {
+        console.warn('Aviso: falha ao extrair duplicatas do XML em conferência:', parseErr)
+      }
+    }
+
+    // Se o XML não tinha ou deu erro, verificar se a nota já tinha parcelas salvas em pagamento_parcelas_json
+    if (
+      extractedInstallments.length === 0 &&
+      Array.isArray(inv.pagamento_parcelas_json) &&
+      inv.pagamento_parcelas_json.length > 0
+    ) {
+      extractedInstallments = inv.pagamento_parcelas_json.map((p: any, pIdx: number) => ({
+        numero: p.numero || pIdx + 1,
+        vencimento: p.vencimento,
+        valor: Number(p.valor) || 0,
+      }))
+      extractedPaymentMode = extractedInstallments.length > 1 ? 'parcelado' : 'a_vista'
+    }
+
+    // Fallback de parcelas se ainda vazio
+    if (extractedInstallments.length === 0) {
+      const fallbackVenc =
+        (inv.data_emissao || '').split('T')[0] ||
+        new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+      extractedInstallments = [
+        {
+          numero: 1,
+          vencimento: fallbackVenc,
+          valor: totalNota,
+        },
+      ]
+    }
+
+    // Mapear meio de pagamento para as opções aceitas pelo select
+    if (suggestedForma === 'PIX' || suggestedForma === 'Pix') {
+      extractedPaymentMethod = 'Pix'
+    } else if (suggestedForma === 'Dinheiro') {
+      extractedPaymentMethod = 'Dinheiro'
+    } else if (suggestedForma.includes('Cartão') || suggestedForma.includes('Cartao')) {
+      extractedPaymentMethod = 'Cartao'
+    } else {
+      extractedPaymentMethod = 'Boleto'
+    }
+
+    const firstVenc =
+      extractedInstallments[0]?.vencimento ||
+      (inv.data_emissao || '').split('T')[0] ||
+      new Date().toISOString().split('T')[0]
+    setFirstDueDate(firstVenc)
+    setNumInstallments(Math.max(1, extractedInstallments.length))
+    setPaymentMode(extractedPaymentMode)
+    setPaymentMethodName(extractedPaymentMethod)
+    setXmlInstallments(extractedInstallments)
     setCustomPayableAmount(totalNota)
     setIsManualAmountEdited(false)
     setDontTrackStock(false)
-    setXmlContent(rawXml || inv.xml_raw || '')
 
     setParsedData({
       id: inv.id,
@@ -824,6 +903,9 @@ export default function InboundInvoicesModule() {
       valor_produtos: vProd,
       origem: 'Upload XML Manual',
       itens: mappedItems,
+      installments: extractedInstallments,
+      forma_pagamento_sugerida: suggestedForma,
+      condicao_pagamento_tipo: extractedPaymentMode,
     })
 
     setUploadDialogOpen(true)
