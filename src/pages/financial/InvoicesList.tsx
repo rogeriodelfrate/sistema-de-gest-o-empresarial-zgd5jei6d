@@ -325,11 +325,53 @@ export default function InvoicesList() {
     }
   }
 
-  const handleOpenCancelModal = (
+  const handleOpenCancelModal = async (
     inv: InvoiceModel,
     targetRef?: string,
     tipo?: 'produto' | 'servico' | 'todas',
   ) => {
+    const ident = targetRef || inv.numero_provedor || inv.numero || inv.id
+
+    // DÚVIDA REC-005 / PROTEÇÃO ANTES DE CANCELAR:
+    // Antes de abrir o cancelamento e correr risco de conflito caso a nota já tenha sido cancelada
+    // direto no site da prefeitura/SEFAZ, consultar o status real no provedor (Focus NFe).
+    try {
+      const checkRes = await pb
+        .send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/consultar`, { method: 'GET' })
+        .catch(() => null)
+
+      const sitProvedor = (checkRes?.status || '').toLowerCase()
+      const msgSefaz = (checkRes?.mensagem_sefaz || '').toLowerCase()
+      const isAlreadyCancelledInGov =
+        sitProvedor === 'cancelado' ||
+        sitProvedor === 'cancelada' ||
+        msgSefaz.includes('cancelada') ||
+        msgSefaz.includes('cancelamento')
+
+      if (isAlreadyCancelledInGov) {
+        // Alinhar status local imediatamente sem tentar nova requisição de cancelamento
+        await pb
+          .collection('invoices')
+          .update(inv.id, {
+            status: 'Cancelada',
+            situacao_provedor: 'cancelado',
+            observacoes:
+              `${inv.observacoes || ''} [Sincronizado: Nota já cancelada na prefeitura/Focus NFe]`.trim(),
+          })
+          .catch(() => {})
+
+        toast({
+          title: 'Nota já cancelada na prefeitura',
+          description:
+            'A nota já consta cancelada no sistema fiscal oficial. O status local foi sincronizado sem conflitos.',
+        })
+        loadData()
+        return
+      }
+    } catch (_) {
+      // prossegue normalmente se a consulta inicial falhar
+    }
+
     setInvoiceToCancel(inv)
     setCancelTargetRef(targetRef || '')
     setCancelTargetTipo(tipo || 'todas')
@@ -355,6 +397,37 @@ export default function InvoicesList() {
 
     setCanceling(true)
     try {
+      // 1. Checagem prévia na Focus NFe: se a nota já foi cancelada na prefeitura
+      const checkRes = await pb
+        .send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/consultar`, { method: 'GET' })
+        .catch(() => null)
+
+      const sitProvedor = (checkRes?.status || '').toLowerCase()
+      const msgCheck = (checkRes?.mensagem_sefaz || '').toLowerCase()
+      if (
+        sitProvedor === 'cancelado' ||
+        sitProvedor === 'cancelada' ||
+        msgCheck.includes('cancelada') ||
+        msgCheck.includes('cancelamento')
+      ) {
+        await pb.collection('invoices').update(invoiceToCancel.id, {
+          status: 'Cancelada',
+          situacao_provedor: 'cancelado',
+          observacoes:
+            `${invoiceToCancel.observacoes || ''} [Nota já cancelada na prefeitura/Focus NFe]`.trim(),
+        })
+
+        toast({
+          title: 'Nota já cancelada na prefeitura',
+          description:
+            'A nota já se encontrava cancelada na prefeitura. Status sincronizado com sucesso no ERP sem gerar conflito.',
+        })
+        setCancelModalOpen(false)
+        loadData()
+        return
+      }
+
+      // 2. Se ainda não cancelada, enviar o evento de cancelamento oficial
       const res = await pb.send(`/backend/v1/fiscal/nfe/${encodeURIComponent(ident)}/cancelar`, {
         method: 'DELETE',
         body: { justificativa: cancelReason.trim() },
@@ -376,6 +449,33 @@ export default function InvoicesList() {
         err?.data?.error ||
         err?.message ||
         'Falha ao cancelar nota no provedor.'
+
+      // Se a mensagem do provedor indicar que já foi cancelada, sincronizar amigavelmente
+      if (
+        typeof msg === 'string' &&
+        (msg.toLowerCase().includes('já cancelad') ||
+          msg.toLowerCase().includes('ja cancelad') ||
+          msg.toLowerCase().includes('cancelada anteriormente'))
+      ) {
+        await pb
+          .collection('invoices')
+          .update(invoiceToCancel.id, {
+            status: 'Cancelada',
+            situacao_provedor: 'cancelado',
+            observacoes: `${invoiceToCancel.observacoes || ''} [Cancelamento sincronizado]`.trim(),
+          })
+          .catch(() => {})
+
+        toast({
+          title: 'Nota já cancelada na prefeitura',
+          description:
+            'A prefeitura já havia processado este cancelamento. O sistema foi sincronizado.',
+        })
+        setCancelModalOpen(false)
+        loadData()
+        return
+      }
+
       toast({
         title: 'Erro ao Cancelar Nota',
         description: msg,

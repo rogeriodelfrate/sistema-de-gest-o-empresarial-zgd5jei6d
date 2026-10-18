@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-18T12:19:09.269Z",
+  "generatedAt": "2026-10-18T14:02:56.693Z",
   "collections": [
     {
       "name": "users",
@@ -4050,6 +4050,18 @@
           "required": false,
           "system": false,
           "collectionRef": "departments"
+        },
+        {
+          "name": "nao_provisionar_ferias_13",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cnpj",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -9936,6 +9948,214 @@
         }
       ],
       "indexes": []
+    },
+    {
+      "name": "commission_status_control",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "chave_registro",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "mes_ano",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "vendedor_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "vendedor_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proposta_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proposta_numero",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cliente_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_comissao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_base",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "percentual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_comissao",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["APROVADA", "REPROVADA", "PROGRAMADA", "PAGA"]
+        },
+        {
+          "name": "data_programada",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_pagamento",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "atualizado_por_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_comm_status_chave ON commission_status_control (chave_registro)",
+        "CREATE INDEX idx_comm_status_mes ON commission_status_control (mes_ano)",
+        "CREATE INDEX idx_comm_status_vendedor ON commission_status_control (vendedor_id)"
+      ]
+    },
+    {
+      "name": "client_inventory_items",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "cliente",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "numero_serie",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_instalacao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pre_existente",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "local_instalacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "gerado_internamente",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_client_inv_cliente ON client_inventory_items (cliente)",
+        "CREATE INDEX idx_client_inv_serie ON client_inventory_items (numero_serie)"
+      ]
     }
   ]
 }

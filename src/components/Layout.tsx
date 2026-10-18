@@ -261,32 +261,45 @@ export default function Layout() {
 
   // PARTE 1 — Técnico Contratado tem acesso SOMENTE a Ordens de Serviço
   const isContratadoPerfil = (isContratado || isTecnicoContratado) && !isAdmin
-  const visibleNavItems = navItems
-    .filter((item) => {
-      if (isContratadoPerfil) {
-        return item.module === 'ordens_servico'
-      }
-      if (item.module === 'frota') {
-        if (!hasPermission('frota', 'consultar')) return false
-      }
-      return true
-    })
-    .map((item) => {
-      // Adaptação dinâmica de rótulo e ícone conforme o tipo_operacao da empresa
-      if (item.path === '/produtos-servicos') {
-        if (tipoOperacao === 'Serviços') {
-          return { ...item, label: 'Serviços', icon: Wrench }
+  const visibleNavItems = (() => {
+    const filtered = navItems
+      .filter((item) => {
+        if (isContratadoPerfil) {
+          return item.module === 'ordens_servico'
         }
-        if (tipoOperacao === 'Produtos') {
-          return { ...item, label: 'Produtos', icon: Package }
+        if (item.module === 'frota') {
+          if (!hasPermission('frota', 'consultar')) return false
         }
-      }
-      return item
-    })
-    .sort((a, b) => {
-      // ITEM 2(a): Ordem alfabética pelo rótulo em pt-BR
-      return a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' })
-    })
+        return true
+      })
+      .map((item) => {
+        // Adaptação dinâmica de rótulo e ícone conforme o tipo_operacao da empresa
+        if (item.path === '/produtos-servicos') {
+          if (tipoOperacao === 'Serviços') {
+            return { ...item, label: 'Serviços', icon: Wrench }
+          }
+          if (tipoOperacao === 'Produtos') {
+            return { ...item, label: 'Produtos', icon: Package }
+          }
+        }
+        return item
+      })
+
+    // Exceção à regra alfabética solicitada pelo usuário:
+    // DASHBOARD no topo, CONFIGURAÇÕES na base. Restante manter em ordem alfabética pt-BR.
+    // "Sobre o Sistema" continua fixo por último no rodapé da barra lateral.
+    const dashboardItem = filtered.find((i) => i.path === '/dashboard')
+    const configItem = filtered.find((i) => i.path === '/configuracoes')
+    const middleItems = filtered
+      .filter((i) => i.path !== '/dashboard' && i.path !== '/configuracoes')
+      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' }))
+
+    const result: NavItem[] = []
+    if (dashboardItem) result.push(dashboardItem)
+    result.push(...middleItems)
+    if (configItem) result.push(configItem)
+    return result
+  })()
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">

@@ -313,6 +313,8 @@ export default function EmployeesModule() {
     email: string
     telefone: string
     tipo_contrato: 'CLT' | 'PJ' | 'Estágio' | 'Terceirizado' | 'Contratado'
+    cnpj: string
+    nao_provisionar_ferias_13: boolean
     salario_base: number
     jornada_semanal: number
     horario_trabalho: string
@@ -347,6 +349,8 @@ export default function EmployeesModule() {
     email: '',
     telefone: '',
     tipo_contrato: 'CLT',
+    cnpj: '',
+    nao_provisionar_ferias_13: false,
     salario_base: 0,
     jornada_semanal: 44,
     horario_trabalho: '08:00 às 17:48 (Seg a Sex)',
@@ -796,6 +800,8 @@ export default function EmployeesModule() {
         email: emp.email || '',
         telefone: emp.telefone || '',
         tipo_contrato: emp.tipo_contrato || 'CLT',
+        cnpj: emp.cnpj || '',
+        nao_provisionar_ferias_13: !!emp.nao_provisionar_ferias_13,
         salario_base: emp.salario_base || 0,
         jornada_semanal: emp.jornada_semanal || 44,
         horario_trabalho: emp.horario_trabalho || '08:00 às 17:48 (Seg a Sex)',
@@ -839,6 +845,8 @@ export default function EmployeesModule() {
         email: '',
         telefone: '',
         tipo_contrato: 'CLT',
+        cnpj: '',
+        nao_provisionar_ferias_13: false,
         salario_base: 0,
         jornada_semanal: 44,
         horario_trabalho: '08:00 às 17:48 (Seg a Sex)',
@@ -931,6 +939,8 @@ export default function EmployeesModule() {
         email: empForm.email.trim(),
         telefone: empForm.telefone.trim(),
         tipo_contrato: empForm.tipo_contrato,
+        cnpj: empForm.tipo_contrato === 'PJ' ? empForm.cnpj.trim() : '',
+        nao_provisionar_ferias_13: !!empForm.nao_provisionar_ferias_13,
         salario_base: empForm.salario_base || 0,
         jornada_semanal: empForm.jornada_semanal || 44,
         horario_trabalho: empForm.horario_trabalho.trim(),
@@ -3083,6 +3093,44 @@ export default function EmployeesModule() {
                   className="h-9 text-xs"
                 />
               </div>
+            </div>
+
+            {/* Campo condicional para CNPJ quando for PJ */}
+            {empForm.tipo_contrato === 'PJ' && (
+              <div className="p-3 bg-indigo-50/60 rounded-lg border border-indigo-200 space-y-1">
+                <Label className="text-xs font-semibold text-indigo-900">
+                  CNPJ da Empresa do Colaborador PJ *
+                </Label>
+                <Input
+                  type="text"
+                  value={empForm.cnpj || ''}
+                  onChange={(e) => setEmpForm({ ...empForm, cnpj: e.target.value })}
+                  placeholder="00.000.000/0000-00"
+                  className="h-9 text-xs font-mono bg-white"
+                />
+                <p className="text-[10px] text-indigo-700">
+                  Informe o CNPJ da empresa prestadora para fins fiscais e contratuais.
+                </p>
+              </div>
+            )}
+
+            {/* Flag no cadastro: Não provisionar férias e 13º */}
+            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
+                <Checkbox
+                  checked={empForm.nao_provisionar_ferias_13}
+                  onCheckedChange={(checked) =>
+                    setEmpForm({ ...empForm, nao_provisionar_ferias_13: !!checked })
+                  }
+                />
+                <div>
+                  <span className="font-semibold text-slate-900">Não provisionar férias e 13º</span>
+                  <p className="text-[11px] text-slate-500">
+                    Quando marcado, este colaborador é excluído do cálculo mensal de provisões
+                    trabalhistas nos dashboards.
+                  </p>
+                </div>
+              </label>
             </div>
 
             {/* SEÇÃO DE ESCALA SEMANAL POR FUNCIONÁRIO (Ponto & Jornada MTE 671) */}

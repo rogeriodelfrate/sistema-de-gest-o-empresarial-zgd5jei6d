@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-292',
+    version: 'v0.0.292',
+    title:
+      'Evolução Geral: Performance Mobile, Ordem do Menu, Governança de Funcionários, REC-005, Auto-Update PWA, Comissões e Inventário de Clientes',
+    conclusion:
+      'Pacote completo de evolução do Mini-ERP: 1) Performance e Dashboard Mobile: otimização e paralelização de consultas no dashboard, memoização de totais e carregamento adiado sem travamento; 2) Menu com exceção alfabética: Dashboard fixo no topo, Configurações na base, restante estritamente alfabético e Sobre o Sistema no rodapé; 3) Funcionários: inativação/exclusão de Eduardo Rochescky; flag "Não provisionar férias e 13º" no cadastro e exclusão do cálculo de provisões (respeitando Rogério Delfrate); campo condicional de CNPJ quando contrato PJ; 4) REC-005 e cancelamentos fiscais: sincronização defensiva com checagem prévia na Focus NFe sem disparar conflito se já cancelada na prefeitura; 5) PWA Auto-Update: verificação periódica de version.json a cada 1 hora com notificação e reload automático; 6) Modal de Política de Comissões: visualização estrita por perfil (consultor vê apenas consultor, executivo apenas executivo, gerente completo); 7) Novo cargo Gerente Comercial na tabela salarial e no mapeamento de comissões; 8) Clientes: novos status "Lead" e "Negociação", vendedor responsável persistido e comissões baseadas na indicação do cliente; 9) Provisionamento de Comissões: filtros de mês e vendedor nos Dashboards Comercial e Administrativo, com controle de status APROVADA, REPROVADA, PROGRAMADA e PAGA conectado ao financeiro; 10) Notas de Compra: toggle "Marcar como Paga" / "Reverter Pagamento" com sync nas contas a pagar; 11) Estoque: gerador de serial interno com QR Code e impressão de etiqueta; 12) Ficha do Cliente: aba Inventário de Equipamentos com serial, data de instalação ou indicação de Pré-existente (sem garantia).',
+    date: '2026-10-18',
+    category: 'Evolução Global & Auditoria',
+  },
+  {
     id: 'v0-0-277',
     version: 'v0.0.277',
     title:

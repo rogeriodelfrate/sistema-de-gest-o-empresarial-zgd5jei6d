@@ -736,6 +736,8 @@ export interface EmployeeModel extends RecordModel {
   email?: string
   telefone?: string
   tipo_contrato?: 'CLT' | 'PJ' | 'Estágio' | 'Terceirizado' | 'Contratado'
+  cnpj?: string
+  nao_provisionar_ferias_13?: boolean
   salario_base?: number
   jornada_semanal?: number
   horario_trabalho?: string

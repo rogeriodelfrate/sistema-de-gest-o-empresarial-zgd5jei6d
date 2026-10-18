@@ -717,7 +717,12 @@ export function calculateCompanyProvisions(
 
   const ativos = (employees || []).filter((e) => {
     const st = (e?.status || '').toLowerCase()
-    return st === 'ativo' || st === 'férias' || st === 'ferias'
+    const isAtivo = st === 'ativo' || st === 'férias' || st === 'ferias'
+    // Se o funcionário tiver a flag ativa de não provisionar férias/13º, respeitar a regra
+    if (e?.nao_provisionar_ferias_13) {
+      return false
+    }
+    return isAtivo
   })
 
   let totalFolhaMensal = 0
