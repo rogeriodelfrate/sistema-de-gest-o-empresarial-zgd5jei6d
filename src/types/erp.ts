@@ -1866,6 +1866,11 @@ export interface InvoiceModel extends RecordModel {
   data_vencimento?: string
   status?: InvoiceStatus
   valor?: number
+  numero_rps?: string
+  serie_rps?: string
+  numero_nfe_oficial?: string
+  serie_nfe_oficial?: string
+  numeracao_avancada_info?: string
   custo_total?: number
   margem?: number
   provedor?: 'nuvem_fiscal' | 'focus_nfe' | 'enotas' | 'manual'
@@ -1983,6 +1988,13 @@ export interface FiscalSettingsModel extends RecordModel {
   simples_faixa_rbt12?: number
   cnae_principal?: string
   cnaes_secundarios?: string[]
+  serie_nfse?: string
+  proximo_numero_nfse?: number
+  ultimo_numero_nfse_autorizado?: number
+  serie_nfe?: string
+  proximo_numero_nfe?: number
+  ultimo_numero_nfe_autorizado?: number
+  verificacao_automatica_numeracao?: boolean
 }
 
 export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor'
