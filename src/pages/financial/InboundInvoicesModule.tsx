@@ -335,22 +335,46 @@ export default function InboundInvoicesModule() {
         itens: updatedItens,
       })
 
-      // Se o usuário marcou para salvar preferência e o item possui produto vinculado ou vínculo prévio
-      if (savePreferenceForFuture && it.produto_id) {
-        try {
-          await saveNfeItemLink({
-            supplierCnpj: parsedData.emitente_cnpj,
-            supplierProductCode: it.codigo,
-            supplierDescription: it.descricao,
-            ncm: it.ncm,
-            productId: it.produto_id,
-            customName: trimmed,
-          })
-          const updatedLinks = await getAllNfeItemLinks()
-          setCachedLinks(updatedLinks)
-        } catch (err) {
-          console.error('Erro ao salvar preferência de nome no vínculo:', err)
+      // Se a nota já tem id persistido no PocketBase (ou localizamos pela chave de acesso),
+      // atualizamos itens_json imediatamente no banco para não perder ao fechar ou reabrir
+      let invoiceIdToUpdate = parsedData.id
+      if (!invoiceIdToUpdate && parsedData.chave_acesso) {
+        const foundLocal = invoices.find((inv) => inv.chave_acesso === parsedData.chave_acesso)
+        if (foundLocal?.id) {
+          invoiceIdToUpdate = foundLocal.id
         }
+      }
+
+      if (invoiceIdToUpdate) {
+        try {
+          await pb.collection('inbound_invoices').update(invoiceIdToUpdate, {
+            itens_json: updatedItens,
+          })
+          // Atualiza estado local de notas
+          setInvoices((prev) =>
+            prev.map((inv) =>
+              inv.id === invoiceIdToUpdate ? { ...inv, itens_json: updatedItens } : inv,
+            ),
+          )
+        } catch (pbErr) {
+          console.error('Erro ao persistir itens_json da nota:', pbErr)
+        }
+      }
+
+      // Salvar vínculo permanente em nfe_item_links para que o nome não volte ao reabrir conferência
+      try {
+        await saveNfeItemLink({
+          supplierCnpj: parsedData.emitente_cnpj,
+          supplierProductCode: it.codigo,
+          supplierDescription: it.descricao,
+          ncm: it.ncm,
+          productId: it.produto_id,
+          customName: trimmed,
+        })
+        const updatedLinks = await getAllNfeItemLinks()
+        setCachedLinks(updatedLinks)
+      } catch (err) {
+        console.error('Erro ao salvar preferência de nome no vínculo:', err)
       }
 
       setEditNameDialogOpen(false)
@@ -382,6 +406,7 @@ export default function InboundInvoicesModule() {
   // Arquivo XML e itens parseados
   const [xmlContent, setXmlContent] = useState<string>('')
   const [parsedData, setParsedData] = useState<{
+    id?: string
     chave_acesso: string
     numero_nota: string
     serie: string
@@ -774,6 +799,7 @@ export default function InboundInvoicesModule() {
     setXmlContent(rawXml || inv.xml_raw || '')
 
     setParsedData({
+      id: inv.id,
       chave_acesso: inv.chave_acesso,
       numero_nota: inv.numero_nota || '0000',
       serie: inv.serie || '1',

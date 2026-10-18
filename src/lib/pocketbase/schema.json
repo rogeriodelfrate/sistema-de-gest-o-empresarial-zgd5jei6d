@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-18T00:46:10.165Z",
+  "generatedAt": "2026-10-18T11:52:06.200Z",
   "collections": [
     {
       "name": "users",
@@ -362,6 +362,13 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "vendedor_responsavel",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
         }
       ],
       "indexes": [
@@ -9852,6 +9859,83 @@
         "CREATE UNIQUE INDEX idx_simples_history_mes ON simples_history (mes_competencia)",
         "CREATE INDEX idx_simples_history_data ON simples_history (data_calculo)"
       ]
+    },
+    {
+      "name": "commission_policies",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "versao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_vigencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativa",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "regras_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "name": "commission_acceptances",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "user",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "versao_politica",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "data_aceite",
+          "type": "text",
+          "required": true,
+          "system": false
+        }
+      ],
+      "indexes": []
     }
   ]
 }
