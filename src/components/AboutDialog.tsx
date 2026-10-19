@@ -140,7 +140,7 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
     if (isUpdating) return
     setIsUpdating(true)
     try {
-      // 1. Busca version.json (no-store) direto da rede antes da limpeza para log e exibição
+      // 1. Busca version.json e index.html (no-store) direto da rede antes da limpeza para log e exibição
       try {
         const remoteVer = await fetchRemoteVersion()
         if (remoteVer) {
@@ -148,30 +148,31 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
           console.log('[AboutDialog] Versão do servidor antes de recarregar:', remoteVer)
         }
       } catch (err) {
-        console.warn('[AboutDialog] Falha não impeditiva ao consultar version.json:', err)
+        console.warn('[AboutDialog] Falha não impeditiva ao consultar versão remota:', err)
       }
 
       // 2. Executa a rotina completa de atualização:
       // (a) registration.update()
       // (b) SKIP_WAITING no waiting worker
       // (c) limpar todos os caches (caches.delete)
-      // (d) window.location.reload() / replace
+      // (d) aguardar controllerchange ou timeout e window.location.replace com cache-busting
       await forceAppUpdate()
     } catch (e) {
       console.warn('[AboutDialog] Erro durante forceAppUpdate:', e)
       const sep = window.location.search ? '&' : '?'
-      window.location.href =
+      window.location.replace(
         window.location.pathname +
-        window.location.search +
-        sep +
-        '_upd=' +
-        Date.now() +
-        window.location.hash
+          window.location.search +
+          sep +
+          '_upd=' +
+          Date.now() +
+          window.location.hash,
+      )
     } finally {
       // Garantir que o botão nunca fique desabilitado indefinidamente caso o reload demore
       setTimeout(() => {
         setIsUpdating(false)
-      }, 5000)
+      }, 6000)
     }
   }
 

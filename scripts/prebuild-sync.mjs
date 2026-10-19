@@ -85,13 +85,13 @@ function syncAppVersion() {
     fs.writeFileSync(swPath, swContent, 'utf8')
     console.log(`[prebuild-sync] public/sw.js atualizado para v${version}`)
 
-    // Também emitir o SW com nome versionado (ex: public/sw-0.0.83.js)
+    // Também emitir o SW com nome versionado (ex: public/sw-0.0.83.js) para compatibilidade retroativa
     const versionedSwPath = path.join(rootDir, `public/sw-${version}.js`)
     fs.writeFileSync(versionedSwPath, swContent, 'utf8')
     console.log(`[prebuild-sync] public/sw-${version}.js gerado com sucesso`)
   }
 
-  // 2. Sincronizar src/lib/pwa-register.ts
+  // 2. Sincronizar src/lib/pwa-register.ts (APP_VERSION e BUILD_INFO.buildDate)
   const pwaRegisterPath = path.join(rootDir, 'src/lib/pwa-register.ts')
   if (fs.existsSync(pwaRegisterPath)) {
     let pwaReg = fs.readFileSync(pwaRegisterPath, 'utf8')
@@ -99,6 +99,7 @@ function syncAppVersion() {
       /export const APP_VERSION = '.*?'/,
       `export const APP_VERSION = '${version}'`,
     )
+    pwaReg = pwaReg.replace(/buildDate:\s*['"][^'"]*['"]/, `buildDate: '${buildTime}'`)
     fs.writeFileSync(pwaRegisterPath, pwaReg, 'utf8')
     console.log(`[prebuild-sync] src/lib/pwa-register.ts atualizado para v${version}`)
   }

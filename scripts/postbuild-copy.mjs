@@ -53,7 +53,17 @@ function postBuildCopy() {
         )
       }
 
-      // 5. Garantir que outros sw-*.js mais recentes também estejam presentes se existirem
+      // 5. Garantir _headers em dist e dev-dist se existir em public/
+      const headersSource = path.join(rootDir, 'public/_headers')
+      if (fs.existsSync(headersSource)) {
+        fs.writeFileSync(
+          path.join(dirPath, '_headers'),
+          fs.readFileSync(headersSource, 'utf8'),
+          'utf8',
+        )
+      }
+
+      // 6. Garantir que outros sw-*.js mais recentes também estejam presentes se existirem
       const publicFiles = fs.readdirSync(path.join(rootDir, 'public'))
       for (const f of publicFiles) {
         if (f.startsWith('sw-') && f.endsWith('.js')) {
@@ -66,7 +76,7 @@ function postBuildCopy() {
       }
 
       console.log(
-        `[postbuild-copy] Service workers, version.json e delivery-conclusions.json copiados para ${dirName}/`,
+        `[postbuild-copy] Service workers, version.json, delivery-conclusions.json e _headers copiados para ${dirName}/`,
       )
     }
   }

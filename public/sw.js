@@ -1,7 +1,7 @@
 /**
  * Service Worker PWA para o Sistema de Gestão Empresarial — RD (Fallback padrão v0.0.203)
  */
-const APP_VERSION = '0.0.307'
+const APP_VERSION = '0.0.308'
 const CACHE_VERSION = `rd-gestao-v${APP_VERSION}`
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`
@@ -138,9 +138,9 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 4. HTML de navegação (index.html e rota raiz): Network-First estrito
+  // 4. HTML de navegação (index.html e qualquer rota de SPA): Network-First estrito
   // Busca sempre a versão mais nova do servidor para não prender bundles antigos indefinidamente.
-  // Apenas se offline recorre ao cache local.
+  // Salva no cache /index.html canônico para permitir que qualquer rota funcione offline.
   const isHtmlNavigation =
     request.mode === 'navigate' ||
     request.destination === 'document' ||
@@ -149,17 +149,32 @@ self.addEventListener('fetch', (event) => {
 
   if (isHtmlNavigation) {
     event.respondWith(
-      fetch(request, { cache: 'no-store' })
+      fetch(request, {
+        cache: 'no-store',
+        headers: {
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          Pragma: 'no-cache',
+        },
+      })
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
-            const copy = networkResponse.clone()
-            caches.open(CACHE_STATIC_NAME).then((cache) => cache.put(request, copy))
+            const copy1 = networkResponse.clone()
+            const copy2 = networkResponse.clone()
+            caches.open(CACHE_STATIC_NAME).then((cache) => {
+              // Salva tanto na rota atual quanto na chave canônica '/index.html'
+              cache.put(request, copy1).catch(() => {})
+              cache.put('/index.html', copy2).catch(() => {})
+            })
           }
           return networkResponse
         })
         .catch(async () => {
-          const cached = await caches.match(request)
-          if (cached) return cached
+          const cachedExact = await caches.match(request)
+          if (cachedExact) return cachedExact
+          const cachedIndex = await caches.match('/index.html')
+          if (cachedIndex) return cachedIndex
+          const cachedRoot = await caches.match('/')
+          if (cachedRoot) return cachedRoot
           return new Response(
             'Offline: Conecte-se à internet para carregar o aplicativo RD Gestão.',
             {

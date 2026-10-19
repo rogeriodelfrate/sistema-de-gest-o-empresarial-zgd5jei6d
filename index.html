@@ -12,145 +12,48 @@
     <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
-    <meta name="app-version" content="0.0.307" />
+    <meta name="app-version" content="0.0.308" />
 
     <!--
-      MECANISMO DE AUTO-RECUPERAÇÃO (SELF-HEALING) INLINE CONTRA SERVICE WORKER E CACHES LEGADOS
-      Executa imediatamente antes de carregar qualquer script, desarmando caches antigos (ex: rd-gestao-v2,
-      rd-gestao-v4-official-logo ou qualquer outro sem a versão atual) e desregistrando SWs obsoletos
-      para forçar o navegador do usuário a carregar o bundle atualizado.
+      MECANISMO DE AUTO-RECUPERAÇÃO (SELF-HEALING) INLINE CONTRA CACHES LEGADOS
+      Executa antes de carregar o app, expurgando caches antigos do CacheStorage.
+      NÃO desregistra o Service Worker arbitrariamente para permitir o ciclo natural de update
+      e garantir que o navegador mantenha a elegibilidade de instalação do PWA.
     -->
     <script id="rd-app-version-script">
       (function() {
         try {
-          var CURRENT_APP_VERSION = '0.0.307';
+          var CURRENT_APP_VERSION = '0.0.308';
           var CURRENT_CACHE_TAG = 'rd-gestao-v' + CURRENT_APP_VERSION;
-          var RELOAD_GUARD_KEY = 'rd_pwa_healed_' + CURRENT_APP_VERSION;
 
-          // Função de auxílio para recarregar com segurança (máximo 1 vez por versão)
-          function safeReloadOnce(reason) {
-            try {
-              if (window.sessionStorage && !window.sessionStorage.getItem(RELOAD_GUARD_KEY)) {
-                window.sessionStorage.setItem(RELOAD_GUARD_KEY, '1');
-                console.warn('[Self-Healing] Recarregando página para ativar build v' + CURRENT_APP_VERSION + ' (' + reason + ')');
-                // Adiciona timestamp para furar eventual cache HTTP do browser
-                var sep = window.location.search ? '&' : '?';
-                window.location.replace(window.location.pathname + window.location.search + sep + '_v=' + CURRENT_APP_VERSION + '_' + Date.now() + window.location.hash);
-              }
-            } catch (e) {
-              console.error('[Self-Healing] Erro ao recarregar com guard:', e);
-            }
-          }
-
-          var cleanupPromises = [];
-          var somethingCleaned = false;
-
-          // 1. Purga imediata no CacheStorage: qualquer cache que NÃO contenha a versão atual
+          // Purga imediata no CacheStorage: qualquer cache antigo que NÃO pertença à versão atual
           if ('caches' in window) {
-            var cacheCleanup = window.caches.keys().then(function(keys) {
-              var deletes = [];
+            window.caches.keys().then(function(keys) {
               for (var i = 0; i < keys.length; i++) {
                 var keyName = keys[i];
-                // Se o nome do cache NÃO contiver a versão atual do app (ex: 'rd-gestao-v2', 'rd-gestao-v4-official-logo')
-                if (keyName.indexOf(CURRENT_APP_VERSION) === -1 && keyName.indexOf(CURRENT_CACHE_TAG) === -1) {
-                  console.warn('[Self-Healing] Removendo cache obsoleto do navegador:', keyName);
-                  somethingCleaned = true;
-                  deletes.push(window.caches.delete(keyName));
+                if (keyName.indexOf('rd-gestao-') === 0 && keyName.indexOf(CURRENT_APP_VERSION) === -1) {
+                  console.warn('[Self-Healing] Purgando cache legado:', keyName);
+                  window.caches.delete(keyName);
                 }
               }
-              return Promise.all(deletes);
-            }).catch(function(err) {
-              console.warn('[Self-Healing] Erro ao listar/limpar caches:', err);
-            });
-            cleanupPromises.push(cacheCleanup);
+            }).catch(function() {});
           }
 
-          // 2. Verificação do Service Worker: obter registrations e verificar versão ou scriptURL
+          // Notifica Service Workers em waiting para skipWaiting
           if ('serviceWorker' in navigator) {
-            var swCleanup = navigator.serviceWorker.getRegistrations().then(function(registrations) {
-              if (!registrations || !registrations.length) return;
-
-              var swPromises = [];
-              for (var j = 0; j < registrations.length; j++) {
-                (function(reg) {
-                  var targetWorker = reg.active || reg.waiting || reg.installing;
-                  if (!targetWorker) return;
-
-                  // Se a scriptURL do worker não contém sw-CURRENT_APP_VERSION.js nem ?v=CURRENT_APP_VERSION, é de uma versão anterior
-                  var scriptUrl = targetWorker.scriptURL || '';
-                  var isVersionedUrl = scriptUrl && (scriptUrl.indexOf('sw-' + CURRENT_APP_VERSION + '.js') !== -1 || scriptUrl.indexOf('v=' + CURRENT_APP_VERSION) !== -1);
-                  var isOldScriptUrl = scriptUrl && !isVersionedUrl;
-
-                  // Testa se o SW responde ao ping de GET_VERSION
-                  var checkPromise = new Promise(function(resolve) {
-                    var replied = false;
-                    var channel = null;
-
-                    if (typeof MessageChannel !== 'undefined') {
-                      channel = new MessageChannel();
-                      channel.port1.onmessage = function(event) {
-                        replied = true;
-                        var data = event.data || {};
-                        var workerVer = data.version || '';
-                        var cacheVer = data.cacheVersion || '';
-                        // Se respondeu versão diferente da atual
-                        if (workerVer !== CURRENT_APP_VERSION && cacheVer.indexOf(CURRENT_APP_VERSION) === -1) {
-                          console.warn('[Self-Healing] SW obsoleto detectado (v' + workerVer + '), desregistrando:', reg.scope);
-                          somethingCleaned = true;
-                          reg.unregister().then(function() { resolve(true); }).catch(function() { resolve(false); });
-                        } else {
-                          resolve(false);
-                        }
-                      };
-                    }
-
-                    try {
-                      targetWorker.postMessage({ type: 'GET_VERSION' }, channel ? [channel.port2] : []);
-                    } catch (e) {
-                      // Se falhou postMessage (ex: transfer error), considera suspeito
-                    }
-
-                    // Timeout rápido (400ms): SWs antigos (ex: v2) NÃO implementavam GET_VERSION e nunca respondem!
-                    setTimeout(function() {
-                      if (!replied) {
-                        // Se não respondeu ou scriptURL é antiga, desregistra imediatamente!
-                        console.warn('[Self-Healing] SW não respondeu à verificação de versão ou script obsoleto. Desregistrando:', reg.scope, scriptUrl);
-                        somethingCleaned = true;
-                        reg.unregister().then(function() { resolve(true); }).catch(function() { resolve(false); });
-                      } else if (isOldScriptUrl) {
-                        // Respondeu, mas o scriptURL ainda é antigo
-                        console.warn('[Self-Healing] SW com scriptURL sem query atual. Desregistrando para forçar novo SW:', scriptUrl);
-                        somethingCleaned = true;
-                        reg.unregister().then(function() { resolve(true); }).catch(function() { resolve(false); });
-                      }
-                    }, 400);
-                  });
-
-                  swPromises.push(checkPromise);
-                })(registrations[j]);
+            navigator.serviceWorker.getRegistration().then(function(reg) {
+              if (reg && reg.waiting) {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
               }
-
-              return Promise.all(swPromises);
-            }).catch(function(err) {
-              console.warn('[Self-Healing] Erro ao inspecionar SW registrations:', err);
-            });
-
-            cleanupPromises.push(swCleanup);
+            }).catch(function() {});
           }
-
-          // Quando todas as tarefas de limpeza terminarem, se algo foi limpo, recarrega uma vez
-          Promise.all(cleanupPromises).then(function() {
-            if (somethingCleaned) {
-              safeReloadOnce('Caches ou SW obsoletos purgados com sucesso');
-            }
-          });
         } catch (globalErr) {
           console.error('[Self-Healing] Falha não crítica na auto-recuperação:', globalErr);
         }
       })();
     </script>
 
-    <link rel="manifest" href="/manifest.webmanifest?v=0.0.307" />
+    <link rel="manifest" href="/manifest.webmanifest" />
 
     <!-- PWA & Mobile Web App Meta Tags -->
     <meta name="theme-color" content="#0F172A" />
@@ -164,13 +67,13 @@
     <meta name="msapplication-tap-highlight" content="no" />
 
     <!-- Favicons & App Icons com Logomarca Oficial RD Engenharia & Segurança -->
-    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-icon-192.png?v=0.0.307" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=0.0.307" />
-    <link rel="icon" type="image/svg+xml" href="/pwa-icon.svg?v=0.0.307" />
-    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=0.0.307" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=0.0.307" />
-    <link rel="apple-touch-icon" sizes="192x192" href="/pwa-icon-192.png?v=0.0.307" />
-    <link rel="mask-icon" href="/pwa-icon.svg?v=0.0.307" color="#0F172A" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-icon-192.png?v=0.0.308" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=0.0.308" />
+    <link rel="icon" type="image/svg+xml" href="/pwa-icon.svg?v=0.0.308" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=0.0.308" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=0.0.308" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/pwa-icon-192.png?v=0.0.308" />
+    <link rel="mask-icon" href="/pwa-icon.svg?v=0.0.308" color="#0F172A" />
 
     <meta property="og:title" content="Sistema de Gestão Empresarial — RD" />
     <meta property="og:description" content="Gestão comercial, propostas, ordens de serviço e operações integradas da RD Engenharia &amp; Segurança" />
