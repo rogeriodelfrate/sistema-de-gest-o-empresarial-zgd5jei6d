@@ -379,16 +379,18 @@ export const GenerateInvoiceFromOsModal: React.FC<GenerateInvoiceFromOsModalProp
                         </td>
                         <td className="px-3 py-2 font-medium text-slate-800">
                           <div>{it.nome}</div>
-                          {it.ncm && (
-                            <span className="text-[10px] text-slate-400 font-mono">
-                              NCM: {it.ncm} • CFOP: {it.cfop || '5.102'}
+                          {it.tipo === 'produto' ? (
+                            it.ncm ? (
+                              <span className="text-[10px] text-amber-700 font-mono block">
+                                NCM: {it.ncm} • CFOP: {it.cfop || '5.102'}
+                              </span>
+                            ) : null
+                          ) : it.lc116 || it.codigo_municipal ? (
+                            <span className="text-[10px] text-blue-700 font-mono block">
+                              {it.lc116 ? `LC 116: ${it.lc116}` : ''}
+                              {it.codigo_municipal ? ` • Cód. Mun: ${it.codigo_municipal}` : ''}
                             </span>
-                          )}
-                          {it.lc116 && (
-                            <span className="text-[10px] text-slate-400 font-mono">
-                              LC 116: {it.lc116}
-                            </span>
-                          )}
+                          ) : null}
                         </td>
                         <td className="px-3 py-2 text-center font-mono">{it.quantidade}</td>
                         <td className="px-3 py-2 text-right font-mono text-slate-600">

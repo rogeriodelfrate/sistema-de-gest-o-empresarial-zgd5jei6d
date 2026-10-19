@@ -64,6 +64,7 @@ import {
 interface InvItemForm {
   id?: string
   produtoId: string
+  tipo_item?: 'produto' | 'servico'
   nome: string
   quantidade: number
   preco: number
@@ -341,7 +342,13 @@ export default function InvoiceForm() {
             .toLowerCase()
             .trim()
           const isServico =
-            qi.tipo_item === 'servico' || matchedTipo === 'serviço' || matchedTipo === 'servico'
+            qi.tipo_item === 'servico' ||
+            matchedTipo === 'serviço' ||
+            matchedTipo === 'servico' ||
+            Boolean(
+              !matchedProd?.ncm &&
+              (matchedProd?.lc116 || (matchedProd as any)?.codigo_servico_municipal),
+            )
           if (isServico) hasSrv = true
           else hasProd = true
 
@@ -352,21 +359,26 @@ export default function InvoiceForm() {
 
           return {
             produtoId: qi.produto || '',
+            tipo_item: isServico ? 'servico' : 'produto',
             nome: qi.nome_item || matchedProd?.nome || 'Item da Proposta',
             quantidade: qtd,
             preco: unit,
             custo: custo,
             subtotal: sub,
-            ncm: matchedProd?.ncm || '',
-            cfop: matchedProd?.cfop || (isServico ? '' : '5.102'),
-            codigo_emissao:
-              matchedProd?.codigo_emissao || matchedProd?.codigo_servico_municipal || '',
-            codigo_municipal:
-              matchedProd?.codigo_servico_municipal || matchedProd?.codigo_municipal || '',
-            cnae: matchedProd?.cnae || '',
-            lc116: matchedProd?.lc116 || '',
-            aliquota_icms: matchedProd?.aliquota_icms || 0,
-            aliquota_ipi: matchedProd?.aliquota_ipi || 0,
+            // Itens de serviço NUNCA levam NCM nem CFOP
+            ncm: isServico ? '' : matchedProd?.ncm || '',
+            cfop: isServico ? '' : matchedProd?.cfop || '5.102',
+            // Itens de produto NUNCA levam campos de prefeitura/LC116
+            codigo_emissao: isServico
+              ? matchedProd?.codigo_emissao || matchedProd?.codigo_servico_municipal || ''
+              : '',
+            codigo_municipal: isServico
+              ? matchedProd?.codigo_servico_municipal || matchedProd?.codigo_municipal || ''
+              : '',
+            cnae: isServico ? matchedProd?.cnae || '' : '',
+            lc116: isServico ? matchedProd?.lc116 || '14.01' : '',
+            aliquota_icms: isServico ? 0 : matchedProd?.aliquota_icms || 0,
+            aliquota_ipi: isServico ? 0 : matchedProd?.aliquota_ipi || 0,
           }
         })
       }
@@ -375,6 +387,7 @@ export default function InvoiceForm() {
       if ((prop.frete || 0) > 0) {
         importedItems.push({
           produtoId: '',
+          tipo_item: 'produto',
           nome: `Frete e Despacho de Materiais — Proposta ${prop.numero}`,
           quantidade: 1,
           preco: prop.frete || 0,
@@ -396,6 +409,7 @@ export default function InvoiceForm() {
       if (importedItems.length === 0 && (prop.valor || 0) > 0) {
         importedItems.push({
           produtoId: '',
+          tipo_item: 'servico',
           nome: prop.descricao || `Serviços/Produtos conf. Proposta ${prop.numero}`,
           quantidade: 1,
           preco: prop.valor || 0,
@@ -406,7 +420,7 @@ export default function InvoiceForm() {
           codigo_emissao: '',
           codigo_municipal: '',
           cnae: '',
-          lc116: '',
+          lc116: '14.01',
           aliquota_icms: 0,
           aliquota_ipi: 0,
         })
@@ -467,19 +481,20 @@ export default function InvoiceForm() {
 
       const importedItems: InvItemForm[] = filtered.map((it) => ({
         produtoId: it.produtoId,
+        tipo_item: it.tipo,
         nome: it.nome,
         quantidade: it.quantidade,
         preco: it.preco,
         custo: it.custo,
         subtotal: it.subtotal,
-        ncm: it.ncm || '',
-        cfop: it.cfop || (it.tipo === 'servico' ? '' : '5.102'),
-        codigo_emissao: it.codigo_emissao || '',
-        codigo_municipal: it.codigo_municipal || '',
-        cnae: it.cnae || '',
-        lc116: it.lc116 || (it.tipo === 'servico' ? '14.01' : ''),
-        aliquota_icms: it.aliquota_icms || 0,
-        aliquota_ipi: it.aliquota_ipi || 0,
+        ncm: it.tipo === 'servico' ? '' : it.ncm || '',
+        cfop: it.tipo === 'servico' ? '' : it.cfop || '5.102',
+        codigo_emissao: it.tipo === 'servico' ? it.codigo_emissao || '' : '',
+        codigo_municipal: it.tipo === 'servico' ? it.codigo_municipal || '' : '',
+        cnae: it.tipo === 'servico' ? it.cnae || '' : '',
+        lc116: it.tipo === 'servico' ? it.lc116 || '14.01' : '',
+        aliquota_icms: it.tipo === 'servico' ? 0 : it.aliquota_icms || 0,
+        aliquota_ipi: it.tipo === 'servico' ? 0 : it.aliquota_ipi || 0,
       }))
 
       setItems(importedItems)
@@ -539,19 +554,20 @@ export default function InvoiceForm() {
         const filtered = filterItemsByBillingScope(rawExtractedOsItems, newScope)
         const updated: InvItemForm[] = filtered.map((it) => ({
           produtoId: it.produtoId,
+          tipo_item: it.tipo,
           nome: it.nome,
           quantidade: it.quantidade,
           preco: it.preco,
           custo: it.custo,
           subtotal: it.subtotal,
-          ncm: it.ncm || '',
-          cfop: it.cfop || (it.tipo === 'servico' ? '' : '5.102'),
-          codigo_emissao: it.codigo_emissao || '',
-          codigo_municipal: it.codigo_municipal || '',
-          cnae: it.cnae || '',
-          lc116: it.lc116 || (it.tipo === 'servico' ? '14.01' : ''),
-          aliquota_icms: it.aliquota_icms || 0,
-          aliquota_ipi: it.aliquota_ipi || 0,
+          ncm: it.tipo === 'servico' ? '' : it.ncm || '',
+          cfop: it.tipo === 'servico' ? '' : it.cfop || '5.102',
+          codigo_emissao: it.tipo === 'servico' ? it.codigo_emissao || '' : '',
+          codigo_municipal: it.tipo === 'servico' ? it.codigo_municipal || '' : '',
+          cnae: it.tipo === 'servico' ? it.cnae || '' : '',
+          lc116: it.tipo === 'servico' ? it.lc116 || '14.01' : '',
+          aliquota_icms: it.tipo === 'servico' ? 0 : it.aliquota_icms || 0,
+          aliquota_ipi: it.tipo === 'servico' ? 0 : it.aliquota_ipi || 0,
         }))
         setItems(updated)
         if (newScope === 'produtos') setTipo('produto')
@@ -566,23 +582,34 @@ export default function InvoiceForm() {
     const p = products.find((prod) => prod.id === pId)
     if (!p) return
 
+    const pTipoStr = String(p.tipo || '')
+      .toLowerCase()
+      .trim()
+    const isServ =
+      pTipoStr === 'serviço' ||
+      pTipoStr === 'servico' ||
+      Boolean(!p.ncm && (p.lc116 || (p as any).codigo_servico_municipal))
+
     setItems((prev) => [
       ...prev,
       {
         produtoId: p.id,
+        tipo_item: isServ ? 'servico' : 'produto',
         nome: p.nome,
         quantidade: 1,
         preco: p.preco_venda || 0,
         custo: p.custo_unitario || 0,
         subtotal: p.preco_venda || 0,
-        ncm: p.ncm || '',
-        cfop: p.cfop || '5.102',
-        codigo_emissao: p.codigo_emissao || '',
-        codigo_municipal: p.codigo_municipal || '',
-        cnae: p.cnae || '',
-        lc116: p.lc116 || '',
-        aliquota_icms: p.aliquota_icms || 0,
-        aliquota_ipi: p.aliquota_ipi || 0,
+        ncm: isServ ? '' : p.ncm || '',
+        cfop: isServ ? '' : p.cfop || '5.102',
+        codigo_emissao: isServ ? p.codigo_emissao || (p as any).codigo_servico_municipal || '' : '',
+        codigo_municipal: isServ
+          ? (p as any).codigo_servico_municipal || p.codigo_municipal || ''
+          : '',
+        cnae: isServ ? p.cnae || '' : '',
+        lc116: isServ ? p.lc116 || '14.01' : '',
+        aliquota_icms: isServ ? 0 : p.aliquota_icms || 0,
+        aliquota_ipi: isServ ? 0 : p.aliquota_ipi || 0,
       },
     ])
   }
@@ -762,9 +789,10 @@ export default function InvoiceForm() {
           .toLowerCase()
           .trim()
         const isSrv =
+          it.tipo_item === 'servico' ||
           prodTipo === 'serviço' ||
           prodTipo === 'servico' ||
-          (!it.ncm && Boolean(it.codigo_municipal || it.lc116))
+          Boolean(!it.ncm && (it.codigo_municipal || it.lc116))
         if (isSrv) calcValorServicos += it.subtotal
         else calcValorProdutos += it.subtotal
       }
@@ -784,21 +812,36 @@ export default function InvoiceForm() {
         }
       }
 
-      // Se não for avulsa, garantir coerência estrita de 'tipo' com o escopo/itens:
-      // se possui apenas produtos -> 'produto'; caso contrário (apenas serviços ou ambos/mista) -> 'servico'
-      let effectiveTipo: 'servico' | 'produto' = tipo
-      if (origemTipo !== 'avulsa') {
-        if (calcValorProdutos > 0 && calcValorServicos === 0) {
-          effectiveTipo = 'produto'
-        } else {
-          effectiveTipo = 'servico'
+      // O banco aceita apenas 'servico' ou 'produto' na coluna 'tipo'.
+      // Para qualquer fatura que envolva serviços (mesmo mista/bipartida), o tipo da mãe é 'servico'.
+      // Apenas faturas exclusivas de produtos gravam 'produto'.
+      let effectiveTipo: 'servico' | 'produto' = 'servico'
+      if (calcValorProdutos > 0 && calcValorServicos === 0) {
+        effectiveTipo = 'produto'
+      } else if (calcValorServicos > 0) {
+        effectiveTipo = 'servico'
+      } else {
+        effectiveTipo = tipo === 'produto' ? 'produto' : 'servico'
+      }
+
+      // Validar enderecoExecucao antes de enviar para evitar falha de FK
+      let safeEndereco: string | null = null
+      if (enderecoExecucao) {
+        try {
+          const addr = await pb
+            .collection('client_addresses')
+            .getOne(enderecoExecucao)
+            .catch(() => null)
+          if (addr) safeEndereco = addr.id
+        } catch {
+          safeEndereco = null
         }
       }
 
       const payload: any = {
         numero: numero.trim(),
         cliente: sanitizeRelation(cliente),
-        endereco_execucao: enderecoExecucao || null,
+        endereco_execucao: safeEndereco,
         tipo: effectiveTipo,
         data_emissao: sanitizeDate(dataEmissao),
         data_vencimento: sanitizeDate(dataVencimento),
@@ -852,6 +895,16 @@ export default function InvoiceForm() {
       }
 
       for (const it of items) {
+        const prod = it.produtoId ? products.find((p) => p.id === it.produtoId) : undefined
+        const prodTipo = String(prod?.tipo ?? '')
+          .toLowerCase()
+          .trim()
+        const isSrv =
+          it.tipo_item === 'servico' ||
+          prodTipo === 'serviço' ||
+          prodTipo === 'servico' ||
+          Boolean(!it.ncm && (it.codigo_municipal || it.lc116))
+
         await pb.collection('invoice_items').create({
           fatura: invoiceId,
           produto: sanitizeRelation(it.produtoId),
@@ -860,14 +913,24 @@ export default function InvoiceForm() {
           preco_unitario: it.preco || 0,
           custo_unitario: it.custo || 0,
           subtotal: it.subtotal || 0,
-          ncm: sanitizeText(it.ncm),
-          cfop: sanitizeText(it.cfop),
-          codigo_emissao: sanitizeText(it.codigo_emissao),
-          codigo_municipal: sanitizeText(it.codigo_municipal),
-          cnae: sanitizeText(it.cnae),
-          lc116: sanitizeText(it.lc116),
-          aliquota_icms: it.aliquota_icms !== undefined ? Number(it.aliquota_icms) : null,
-          aliquota_ipi: it.aliquota_ipi !== undefined ? Number(it.aliquota_ipi) : null,
+          // Se for serviço, NUNCA grava NCM/CFOP
+          ncm: isSrv ? null : sanitizeText(it.ncm),
+          cfop: isSrv ? null : sanitizeText(it.cfop),
+          // Se for produto, NUNCA grava campos municipais/serviço
+          codigo_emissao: isSrv ? sanitizeText(it.codigo_emissao) : null,
+          codigo_municipal: isSrv ? sanitizeText(it.codigo_municipal) : null,
+          cnae: isSrv ? sanitizeText(it.cnae) : null,
+          lc116: isSrv ? sanitizeText(it.lc116) : null,
+          aliquota_icms: isSrv
+            ? null
+            : it.aliquota_icms !== undefined
+              ? Number(it.aliquota_icms)
+              : null,
+          aliquota_ipi: isSrv
+            ? null
+            : it.aliquota_ipi !== undefined
+              ? Number(it.aliquota_ipi)
+              : null,
         })
       }
 
@@ -1815,78 +1878,7 @@ export default function InvoiceForm() {
                   </div>
                 </div>
 
-                {/* Linha Fiscal */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/70">
-                  <div>
-                    <Label className="text-[10px] text-slate-400">NCM</Label>
-                    <Input
-                      value={it.ncm}
-                      onChange={(e) => updateItem(idx, { ncm: e.target.value })}
-                      placeholder="0000.00.00"
-                      className="h-7 text-[11px] bg-white font-mono"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-[10px] text-slate-400">CFOP</Label>
-                    <Input
-                      value={it.cfop}
-                      onChange={(e) => updateItem(idx, { cfop: e.target.value })}
-                      placeholder="5.102"
-                      className="h-7 text-[11px] bg-white font-mono"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-[10px] text-slate-400">Cód. Tributação / LC116</Label>
-                    <Input
-                      value={it.codigo_emissao}
-                      onChange={(e) =>
-                        updateItem(idx, {
-                          codigo_emissao: e.target.value,
-                          lc116: it.lc116 || e.target.value,
-                        })
-                      }
-                      placeholder="07498 / 14.06"
-                      className="h-7 text-[11px] bg-white font-mono"
-                    />
-                  </div>
-                  {(() => {
-                    const prod = it.produtoId
-                      ? products.find((p) => p.id === it.produtoId)
-                      : undefined
-                    const prodTipo = String(prod?.tipo ?? '')
-                      .toLowerCase()
-                      .trim()
-                    const isServicoItem =
-                      prodTipo === 'serviço' ||
-                      prodTipo === 'servico' ||
-                      (!it.ncm && Boolean(it.codigo_municipal || it.lc116)) ||
-                      tipo === 'servico'
-                    if (!isServicoItem) return null
-                    return (
-                      <div>
-                        <Label className="text-[10px] text-amber-700 font-semibold">
-                          Cód. Municipal (Prefeitura)
-                        </Label>
-                        <Input
-                          value={it.codigo_municipal || ''}
-                          onChange={(e) =>
-                            updateItem(idx, {
-                              codigo_municipal: e.target.value.replace(/[^a-zA-Z0-9.\-_/]/g, ''),
-                            })
-                          }
-                          placeholder="Ex: 01406"
-                          className="h-7 text-[11px] bg-amber-50/40 border-amber-200 font-mono"
-                        />
-                      </div>
-                    )
-                  })()}
-                  <div className="text-right flex flex-col justify-end">
-                    <span className="text-[10px] text-slate-400">Subtotal:</span>
-                    <span className="text-xs font-bold text-slate-900 font-mono">
-                      {formatCurrency(it.subtotal)}
-                    </span>
-                  </div>
-                </div>
+                {/* Linha Fiscal: Campos EXCLUSIVOS por tipo individual do item (sem troca entre produto e serviço) */}
                 {(() => {
                   const prod = it.produtoId
                     ? products.find((p) => p.id === it.produtoId)
@@ -1894,17 +1886,143 @@ export default function InvoiceForm() {
                   const prodTipo = String(prod?.tipo ?? '')
                     .toLowerCase()
                     .trim()
-                  const isServicoItem =
+                  // Classificação individual estrita por item:
+                  const isItemServico =
+                    it.tipo_item === 'servico' ||
                     prodTipo === 'serviço' ||
                     prodTipo === 'servico' ||
-                    (!it.ncm && Boolean(it.codigo_municipal || it.lc116)) ||
-                    tipo === 'servico'
-                  if (!isServicoItem || (!it.cnae && !it.lc116)) return null
+                    Boolean(
+                      !it.ncm &&
+                      !prod?.ncm &&
+                      (it.lc116 || it.codigo_municipal || (prod as any)?.codigo_servico_municipal),
+                    )
+
+                  if (isItemServico) {
+                    // ITEM DE SERVIÇO: exibe unicamente Cód. Tributação/LC116, CNAE e Cód. Municipal (obrigatório destacado)
+                    return (
+                      <div className="pt-2 border-t border-blue-200/70 space-y-2 bg-blue-50/30 p-2 rounded">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold text-blue-900 uppercase flex items-center gap-1">
+                            <span className="w-2 h-2 rounded-full bg-blue-600 inline-block" />
+                            Classificação Fiscal: Serviço Municipal (NFS-e)
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            Subtotal:{' '}
+                            <strong className="text-slate-900 font-mono">
+                              {formatCurrency(it.subtotal)}
+                            </strong>
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div>
+                            <Label className="text-[10px] text-slate-500 font-semibold">
+                              Cód. Tributação / LC 116
+                            </Label>
+                            <Input
+                              value={it.codigo_emissao || it.lc116 || ''}
+                              onChange={(e) =>
+                                updateItem(idx, {
+                                  codigo_emissao: e.target.value,
+                                  lc116: e.target.value,
+                                })
+                              }
+                              placeholder="Ex: 14.01 ou 07498"
+                              className="h-7 text-[11px] bg-white font-mono"
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-[10px] text-slate-500 font-semibold">
+                              CNAE Serviço
+                            </Label>
+                            <Input
+                              value={it.cnae || ''}
+                              onChange={(e) => updateItem(idx, { cnae: e.target.value })}
+                              placeholder="Ex: 4321-5/00"
+                              className="h-7 text-[11px] bg-white font-mono"
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-[10px] text-amber-800 font-bold flex items-center gap-1">
+                              <span>Cód. Municipal (Prefeitura)*</span>
+                            </Label>
+                            <Input
+                              value={it.codigo_municipal || ''}
+                              onChange={(e) =>
+                                updateItem(idx, {
+                                  codigo_municipal: e.target.value.replace(
+                                    /[^a-zA-Z0-9.\-_/]/g,
+                                    '',
+                                  ),
+                                })
+                              }
+                              placeholder="Ex: 01406"
+                              className="h-7 text-[11px] bg-amber-50/80 border-amber-300 font-mono focus:border-amber-500"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  }
+
+                  // ITEM DE PRODUTO: exibe unicamente NCM, CFOP e Alíquotas (NUNCA Cód. Municipal nem LC116)
                   return (
-                    <div className="text-[10px] text-slate-400 font-mono pt-1">
-                      {it.lc116 ? `LC 116: ${it.lc116}` : ''}
-                      {it.cnae ? ` | CNAE: ${it.cnae}` : ''}
-                      {it.codigo_municipal ? ` | Mun: ${it.codigo_municipal}` : ''}
+                    <div className="pt-2 border-t border-amber-200/70 space-y-2 bg-amber-50/20 p-2 rounded">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold text-amber-900 uppercase flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full bg-amber-600 inline-block" />
+                          Classificação Fiscal: Produto / Material (NF-e)
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          Subtotal:{' '}
+                          <strong className="text-slate-900 font-mono">
+                            {formatCurrency(it.subtotal)}
+                          </strong>
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div>
+                          <Label className="text-[10px] text-slate-500 font-semibold">NCM</Label>
+                          <Input
+                            value={it.ncm}
+                            onChange={(e) => updateItem(idx, { ncm: e.target.value })}
+                            placeholder="8301.40.00"
+                            className="h-7 text-[11px] bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-slate-500 font-semibold">CFOP</Label>
+                          <Input
+                            value={it.cfop || '5.102'}
+                            onChange={(e) => updateItem(idx, { cfop: e.target.value })}
+                            placeholder="5.102"
+                            className="h-7 text-[11px] bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-slate-500">Alíq. ICMS (%)</Label>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            value={it.aliquota_icms || 0}
+                            onChange={(e) =>
+                              updateItem(idx, { aliquota_icms: parseFloat(e.target.value) || 0 })
+                            }
+                            className="h-7 text-[11px] bg-white font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-slate-500">Alíq. IPI (%)</Label>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            value={it.aliquota_ipi || 0}
+                            onChange={(e) =>
+                              updateItem(idx, { aliquota_ipi: parseFloat(e.target.value) || 0 })
+                            }
+                            className="h-7 text-[11px] bg-white font-mono"
+                          />
+                        </div>
+                      </div>
                     </div>
                   )
                 })()}

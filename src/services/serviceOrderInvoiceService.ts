@@ -77,13 +77,59 @@ function buildItemFromProduct(
     preco?: number
     custo?: number
     subtotal?: number
+    ncm?: string
+    cfop?: string
+    codigo_emissao?: string
+    codigo_municipal?: string
+    cnae?: string
+    lc116?: string
+    aliquota_icms?: number
+    aliquota_ipi?: number
     origemFonte?: string
   },
 ): ExtractedBillableItem {
-  const isServico =
-    base.tipo === 'servico' ||
-    matchedProd?.tipo === 'Serviço' ||
-    String(matchedProd?.tipo || '').toLowerCase() === 'servico'
+  // Resolução individual e precisa da natureza do item (produto vs serviço)
+  let isServico = false
+  if (base.tipo === 'servico') {
+    isServico = true
+  } else if (base.tipo === 'produto') {
+    isServico = false
+  } else if (matchedProd) {
+    const pt = String(matchedProd.tipo || '')
+      .toLowerCase()
+      .trim()
+    if (pt === 'serviço' || pt === 'servico') {
+      isServico = true
+    } else if (pt === 'produto') {
+      isServico = false
+    } else if (matchedProd.ncm && matchedProd.ncm.trim().length > 0) {
+      isServico = false
+    } else if (matchedProd.lc116 || (matchedProd as any).codigo_servico_municipal) {
+      isServico = true
+    }
+  } else {
+    // Sem catálogo vinculado
+    if (base.ncm && base.ncm.trim().length > 0) {
+      isServico = false
+    } else if (base.lc116 || base.codigo_municipal) {
+      isServico = true
+    } else {
+      const n = String(base.nome || '').toLowerCase()
+      if (
+        n.includes('serviço') ||
+        n.includes('servico') ||
+        n.includes('manuten') ||
+        n.includes('visita') ||
+        n.includes('instal') ||
+        n.includes('mão de obra') ||
+        n.includes('mao de obra') ||
+        n.includes('reparo') ||
+        n.includes('atendimento')
+      ) {
+        isServico = true
+      }
+    }
+  }
 
   const qtd = Math.max(0.01, Number(base.quantidade) || 1)
   const precoUnit =
@@ -102,16 +148,26 @@ function buildItemFromProduct(
     preco: precoUnit,
     custo: custoUnit,
     subtotal: sub,
-    ncm: matchedProd?.ncm || '',
-    cfop: matchedProd?.cfop || (isServico ? '' : '5.102'),
-    codigo_emissao:
-      matchedProd?.codigo_emissao || (matchedProd as any)?.codigo_servico_municipal || '',
-    codigo_municipal:
-      (matchedProd as any)?.codigo_servico_municipal || matchedProd?.codigo_municipal || '',
-    cnae: matchedProd?.cnae || '',
-    lc116: matchedProd?.lc116 || (isServico ? '14.01' : ''),
-    aliquota_icms: matchedProd?.aliquota_icms || 0,
-    aliquota_ipi: matchedProd?.aliquota_ipi || 0,
+    // Itens de serviço NUNCA levam NCM nem CFOP
+    ncm: isServico ? '' : matchedProd?.ncm || base.ncm || '',
+    cfop: isServico ? '' : matchedProd?.cfop || base.cfop || '5.102',
+    // Itens de produto NUNCA levam Cód. Municipal, LC116 ou CNAE
+    codigo_emissao: isServico
+      ? matchedProd?.codigo_emissao ||
+        (matchedProd as any)?.codigo_servico_municipal ||
+        base.codigo_emissao ||
+        ''
+      : '',
+    codigo_municipal: isServico
+      ? (matchedProd as any)?.codigo_servico_municipal ||
+        matchedProd?.codigo_municipal ||
+        base.codigo_municipal ||
+        ''
+      : '',
+    cnae: isServico ? matchedProd?.cnae || base.cnae || '' : '',
+    lc116: isServico ? matchedProd?.lc116 || base.lc116 || '14.01' : '',
+    aliquota_icms: isServico ? 0 : matchedProd?.aliquota_icms || base.aliquota_icms || 0,
+    aliquota_ipi: isServico ? 0 : matchedProd?.aliquota_ipi || base.aliquota_ipi || 0,
     origemFonte: base.origemFonte || 'os',
   }
 }
@@ -585,7 +641,11 @@ export async function createInvoiceFromOS(params: {
   const invNum = await getNextSequence('invoices', 'REC')
 
   const isBipartida = scope === 'ambos' && prodItems.length > 0 && srvItems.length > 0
-  const tipoFatura: 'servico' | 'produto' = scope === 'produtos' ? 'produto' : 'servico'
+  // O banco aceita estritamente 'servico' ou 'produto'.
+  // Para faturas mãe bipartidas (com produtos e serviços), a mãe grava 'servico' com nota_divisao='mae'
+  // e as filhas levam 'produto' (-PRD) e 'servico' (-SRV).
+  const tipoFatura: 'servico' | 'produto' =
+    scope === 'produtos' || (prodItems.length > 0 && srvItems.length === 0) ? 'produto' : 'servico'
   const notaDivisao = isBipartida ? 'mae' : 'unica'
 
   const obsBase = `Fatura gerada a partir da OS ${osRec.numero} (${osRec.descricao || 'Atendimento em Campo'}) — Escopo: ${
@@ -598,6 +658,20 @@ export async function createInvoiceFromOS(params: {
   const observacoes = params.observacoesAdicionais
     ? `${obsBase}. ${params.observacoesAdicionais}`
     : obsBase
+
+  // Validar se endereco_execucao existe no banco antes de gravar para evitar falha de FK
+  let safeEndereco: string | null = null
+  if ((osRec as any).endereco_execucao) {
+    try {
+      const addr = await pb
+        .collection('client_addresses')
+        .getOne((osRec as any).endereco_execucao)
+        .catch(() => null)
+      if (addr) safeEndereco = addr.id
+    } catch {
+      safeEndereco = null
+    }
+  }
 
   // 2. Criar a fatura principal
   const invPayload: any = {
@@ -619,7 +693,7 @@ export async function createInvoiceFromOS(params: {
     data_vencimento_servico: isBipartida ? sanitizeDate(defaultDueDate) : null,
     status_produto: isBipartida ? 'Pendente' : null,
     status_servico: isBipartida ? 'Pendente' : null,
-    endereco_execucao: sanitizeRelation((osRec as any).endereco_execucao),
+    endereco_execucao: safeEndereco,
     observacoes,
     historico_status: [
       {
@@ -663,21 +737,26 @@ export async function createInvoiceFromOS(params: {
     const seqPrd = `${invNum.trim()}-PRD`
     const seqSrv = `${invNum.trim()}-SRV`
 
-    // Filho 1: NF-e Materiais
-    const childPrd = await pb.collection('invoices').create<InvoiceModel>({
+    // Filho 1: NF-e Materiais (verificar se já existe para evitar erro de número duplicado)
+    const existingPrd = await pb
+      .collection('invoices')
+      .getList<InvoiceModel>(1, 1, { filter: `numero = "${seqPrd}"` })
+      .catch(() => null)
+
+    const payloadPrd = {
       numero: seqPrd,
       cliente: sanitizeRelation(clienteId),
-      tipo: 'produto',
+      tipo: 'produto' as const,
       data_emissao: sanitizeDate(todayYmd),
       data_vencimento: sanitizeDate(defaultDueDate),
-      status: 'Rascunho',
+      status: 'Rascunho' as const,
       valor: valProdutos,
       custo_total: 0,
       margem: 100,
-      provedor: 'manual',
+      provedor: 'manual' as const,
       link_os: osId,
       fatura_pai: createdInvoice.id,
-      nota_divisao: 'desdobrada_produto',
+      nota_divisao: 'desdobrada_produto' as const,
       valor_produtos: valProdutos,
       observacoes: `Recebimento NF-e Materiais — Desdobramento da fatura mãe ${invNum.trim()} (OS ${osRec.numero})`,
       historico_status: [
@@ -690,24 +769,38 @@ export async function createInvoiceFromOS(params: {
           motivo: `Desdobramento NF-e Materiais da OS ${osRec.numero}`,
         },
       ],
-    })
+    }
+
+    let childPrd: InvoiceModel
+    if (existingPrd && existingPrd.totalItems > 0) {
+      childPrd = await pb
+        .collection('invoices')
+        .update<InvoiceModel>(existingPrd.items[0].id, payloadPrd)
+    } else {
+      childPrd = await pb.collection('invoices').create<InvoiceModel>(payloadPrd)
+    }
     createdChildren.push(childPrd)
 
-    // Filho 2: NFS-e Serviços
-    const childSrv = await pb.collection('invoices').create<InvoiceModel>({
+    // Filho 2: NFS-e Serviços (verificar se já existe para evitar erro de número duplicado)
+    const existingSrv = await pb
+      .collection('invoices')
+      .getList<InvoiceModel>(1, 1, { filter: `numero = "${seqSrv}"` })
+      .catch(() => null)
+
+    const payloadSrv = {
       numero: seqSrv,
       cliente: sanitizeRelation(clienteId),
-      tipo: 'servico',
+      tipo: 'servico' as const,
       data_emissao: sanitizeDate(todayYmd),
       data_vencimento: sanitizeDate(defaultDueDate),
-      status: 'Rascunho',
+      status: 'Rascunho' as const,
       valor: valServicos,
       custo_total: 0,
       margem: 100,
-      provedor: 'manual',
+      provedor: 'manual' as const,
       link_os: osId,
       fatura_pai: createdInvoice.id,
-      nota_divisao: 'desdobrada_servico',
+      nota_divisao: 'desdobrada_servico' as const,
       valor_servicos: valServicos,
       observacoes: `Recebimento NFS-e Serviços — Desdobramento da fatura mãe ${invNum.trim()} (OS ${osRec.numero})`,
       historico_status: [
@@ -720,7 +813,16 @@ export async function createInvoiceFromOS(params: {
           motivo: `Desdobramento NFS-e Serviços da OS ${osRec.numero}`,
         },
       ],
-    })
+    }
+
+    let childSrv: InvoiceModel
+    if (existingSrv && existingSrv.totalItems > 0) {
+      childSrv = await pb
+        .collection('invoices')
+        .update<InvoiceModel>(existingSrv.items[0].id, payloadSrv)
+    } else {
+      childSrv = await pb.collection('invoices').create<InvoiceModel>(payloadSrv)
+    }
     createdChildren.push(childSrv)
   }
 
