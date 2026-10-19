@@ -14,6 +14,8 @@ import {
   Sliders,
   CheckCircle2,
   Radio,
+  RefreshCw,
+  CloudDownload,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -25,6 +27,7 @@ import {
   LAST_DELIVERY_UPDATE,
   CURRENT_BUILD_VERSION,
 } from '@/data/deliveryConclusions'
+import { forceAppUpdate } from '@/lib/pwa-register'
 
 type PlaybackMode = 'idle' | 'playing_all' | 'playing_single' | 'paused'
 
@@ -36,6 +39,14 @@ export default function ConclusoesAudioPage() {
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([])
   const [selectedVoiceUri, setSelectedVoiceUri] = useState<string>('')
   const [searchFilter, setSearchFilter] = useState<string>('')
+
+  // Estado dos dados dinâmicos do servidor com fallback para o bundle embutido
+  const [itemsList, setItemsList] = useState<DeliveryConclusionItem[]>(DELIVERY_CONCLUSIONS)
+  const [displayVersion, setDisplayVersion] = useState<string>(CURRENT_BUILD_VERSION)
+  const [displayLastUpdate, setDisplayLastUpdate] = useState<string>(LAST_DELIVERY_UPDATE)
+  const [isFetchingRemote, setIsFetchingRemote] = useState<boolean>(false)
+  const [isForcingUpdate, setIsForcingUpdate] = useState<boolean>(false)
+  const [dataSource, setDataSource] = useState<'server' | 'fallback'>('fallback')
 
   // Interface interna para um chunk na fila de reprodução
   interface QueuedChunk {
@@ -88,6 +99,74 @@ export default function ConclusoesAudioPage() {
     setActiveItemId(null)
     setPlaybackMode('idle')
   }, [stopWatchdog])
+
+  // Carregar dados de conclusões do servidor a cada abertura da tela (busca com cache-busting rigoroso)
+  const fetchRemoteConclusions = useCallback(async () => {
+    setIsFetchingRemote(true)
+    try {
+      // 1. Tenta buscar endpoint /delivery-conclusions.json com cache-busting estrito ?t=Date.now()
+      const url = `/delivery-conclusions.json?t=${Date.now()}`
+      const resp = await fetch(url, {
+        cache: 'no-store',
+        headers: {
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          Pragma: 'no-cache',
+        },
+      })
+
+      if (resp.ok) {
+        const data = await resp.json()
+        if (data && Array.isArray(data.items) && data.items.length > 0) {
+          setItemsList(data.items)
+          if (data.version) setDisplayVersion(data.version)
+          if (data.lastUpdate) setDisplayLastUpdate(data.lastUpdate)
+          setDataSource('server')
+          console.log(
+            `[Conclusões] ${data.items.length} conclusões sincronizadas do servidor com sucesso (?t=${Date.now()}).`,
+          )
+          return
+        }
+      }
+      console.warn(
+        '[Conclusões] Servidor não retornou itens válidos, usando conteúdo embutido como fallback.',
+      )
+      setItemsList(DELIVERY_CONCLUSIONS)
+      setDisplayVersion(CURRENT_BUILD_VERSION)
+      setDisplayLastUpdate(LAST_DELIVERY_UPDATE)
+      setDataSource('fallback')
+    } catch (err) {
+      console.warn(
+        '[Conclusões] Falha de rede ao buscar do servidor, caindo no conteúdo embutido como fallback:',
+        err,
+      )
+      setItemsList(DELIVERY_CONCLUSIONS)
+      setDisplayVersion(CURRENT_BUILD_VERSION)
+      setDisplayLastUpdate(LAST_DELIVERY_UPDATE)
+      setDataSource('fallback')
+    } finally {
+      setIsFetchingRemote(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchRemoteConclusions()
+  }, [fetchRemoteConclusions])
+
+  // Função para forçar atualização do app diretamente desta tela
+  const handleForceRefreshApp = async () => {
+    if (isForcingUpdate) return
+    setIsForcingUpdate(true)
+    try {
+      await forceAppUpdate()
+    } catch (e) {
+      console.warn('[Conclusões] Erro no forceAppUpdate:', e)
+      window.location.reload()
+    } finally {
+      setTimeout(() => {
+        setIsForcingUpdate(false)
+      }, 4000)
+    }
+  }
 
   // Carregar vozes disponíveis
   useEffect(() => {
@@ -414,7 +493,7 @@ export default function ConclusoesAudioPage() {
 
     stopSpeech()
 
-    const chunks = buildChunksQueue(DELIVERY_CONCLUSIONS)
+    const chunks = buildChunksQueue(itemsList)
     if (!chunks.length) return
 
     playSessionIdRef.current += 1
@@ -524,7 +603,7 @@ export default function ConclusoesAudioPage() {
   }
 
   // Itens filtrados para busca opcional
-  const filteredItems = DELIVERY_CONCLUSIONS.filter((item) => {
+  const filteredItems = itemsList.filter((item) => {
     if (!searchFilter.trim()) return true
     const term = searchFilter.toLowerCase()
     return (
@@ -558,22 +637,54 @@ export default function ConclusoesAudioPage() {
           </div>
         </div>
 
-        {/* METADADOS DO BUILD */}
+        {/* METADADOS DO BUILD E AÇÕES DE ATUALIZAÇÃO */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <Badge
             variant="outline"
             className="border-slate-300 bg-white text-slate-700 px-2.5 py-1 flex items-center gap-1.5 shadow-2xs font-mono"
           >
             <Layers className="h-3.5 w-3.5 text-teal-600" />
-            <span>Versão: {CURRENT_BUILD_VERSION}</span>
+            <span>Versão: {displayVersion}</span>
           </Badge>
           <Badge
             variant="outline"
             className="border-slate-300 bg-white text-slate-700 px-2.5 py-1 flex items-center gap-1.5 shadow-2xs"
           >
             <Calendar className="h-3.5 w-3.5 text-amber-500" />
-            <span>Atualizado em: {LAST_DELIVERY_UPDATE}</span>
+            <span>Atualizado em: {displayLastUpdate}</span>
           </Badge>
+
+          {/* Indicador de fonte do conteúdo */}
+          <Badge
+            variant="outline"
+            className={`px-2 py-1 flex items-center gap-1 shadow-2xs ${
+              dataSource === 'server'
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                : 'border-slate-200 bg-slate-50 text-slate-600'
+            }`}
+            title={
+              dataSource === 'server'
+                ? 'Sincronizado diretamente do servidor'
+                : 'Exibindo fallback embutido'
+            }
+          >
+            <CloudDownload className="h-3 w-3" />
+            <span>{dataSource === 'server' ? 'Servidor (Online)' : 'Fallback local'}</span>
+          </Badge>
+
+          {/* Botão de força bruta de atualização do app/PWA */}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isForcingUpdate}
+            onClick={handleForceRefreshApp}
+            className="h-7 text-xs border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 font-medium flex items-center gap-1.5 shadow-2xs"
+            title="Recarrega forçadamente o app limpando todos os caches locais"
+          >
+            <RefreshCw className={`h-3 w-3 ${isForcingUpdate ? 'animate-spin' : ''}`} />
+            <span>{isForcingUpdate ? 'Atualizando app...' : 'Forçar Atualização'}</span>
+          </Button>
         </div>
       </div>
 

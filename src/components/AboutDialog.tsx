@@ -140,7 +140,7 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
     if (isUpdating) return
     setIsUpdating(true)
     try {
-      // 1. Busca version.json (no-store) antes da limpeza para log e exibição
+      // 1. Busca version.json (no-store) direto da rede antes da limpeza para log e exibição
       try {
         const remoteVer = await fetchRemoteVersion()
         if (remoteVer) {
@@ -151,7 +151,11 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
         console.warn('[AboutDialog] Falha não impeditiva ao consultar version.json:', err)
       }
 
-      // 2. Executa a rotina completa de limpeza e reload
+      // 2. Executa a rotina completa de atualização:
+      // (a) registration.update()
+      // (b) SKIP_WAITING no waiting worker
+      // (c) limpar todos os caches (caches.delete)
+      // (d) window.location.reload() / replace
       await forceAppUpdate()
     } catch (e) {
       console.warn('[AboutDialog] Erro durante forceAppUpdate:', e)
@@ -163,6 +167,11 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
         '_upd=' +
         Date.now() +
         window.location.hash
+    } finally {
+      // Garantir que o botão nunca fique desabilitado indefinidamente caso o reload demore
+      setTimeout(() => {
+        setIsUpdating(false)
+      }, 5000)
     }
   }
 
@@ -398,12 +407,12 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
             disabled={isUpdating}
             onClick={handleForceReload}
             className="flex-1 text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white font-medium shadow-xs active:scale-[0.98] transition-transform"
-            title="Forçar busca da versão mais recente e limpar caches obsoletos"
+            title="Forçar busca da versão mais recente e limpar todos os caches obsoletos"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 mr-1.5 ${isUpdating ? 'animate-spin' : 'text-teal-200'}`}
             />
-            <span>{isUpdating ? 'Atualizando e recarregando...' : 'Recarregar / Atualizar'}</span>
+            <span>{isUpdating ? 'Atualizando...' : 'Recarregar / Atualizar'}</span>
           </Button>
         </div>
       </DialogContent>

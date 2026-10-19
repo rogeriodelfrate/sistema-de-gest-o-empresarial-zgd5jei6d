@@ -26,11 +26,62 @@ function syncAppVersion() {
   fs.writeFileSync(versionJsonPath, JSON.stringify(versionData, null, 2) + '\n', 'utf8')
   console.log(`[prebuild-sync] public/version.json gerado com sucesso (v${version}, ${buildTime})`)
 
+  // 0.1 Gerar public/delivery-conclusions.json a partir de src/data/deliveryConclusions.ts para busca dinâmica
+  try {
+    const deliveryTsPath = path.join(rootDir, 'src/data/deliveryConclusions.ts')
+    if (fs.existsSync(deliveryTsPath)) {
+      // Extrair data de atualização e versão corrente
+      const deliveryTs = fs.readFileSync(deliveryTsPath, 'utf8')
+      const lastUpdateMatch = deliveryTs.match(
+        /export const LAST_DELIVERY_UPDATE\s*=\s*['"]([^'"]+)['"]/,
+      )
+      const lastUpdate = lastUpdateMatch ? lastUpdateMatch[1] : 'Recente'
+
+      // Importar ou ler itens dinamicamente: extrai os itens do array DELIVERY_CONCLUSIONS
+      const itemsMatch = deliveryTs.match(
+        /export const DELIVERY_CONCLUSIONS:\s*DeliveryConclusionItem\[\]\s*=\s*(\[[\s\S]*?\n\])/,
+      )
+      if (itemsMatch) {
+        // Avaliação segura do array literal
+        const evalFunc = new Function(`return ${itemsMatch[1]}`)
+        const items = evalFunc()
+        const targetJson = {
+          version: `v${version}`,
+          lastUpdate: lastUpdate,
+          updatedAt: buildTime,
+          items: items,
+        }
+        const deliveryJsonPath = path.join(rootDir, 'public/delivery-conclusions.json')
+        fs.writeFileSync(deliveryJsonPath, JSON.stringify(targetJson, null, 2) + '\n', 'utf8')
+        console.log(
+          `[prebuild-sync] public/delivery-conclusions.json gerado com ${items.length} itens`,
+        )
+      }
+    }
+  } catch (err) {
+    console.warn('[prebuild-sync] Aviso ao gerar public/delivery-conclusions.json:', err.message)
+  }
+
   // 1. Sincronizar public/sw.js e emitir cópia versionada public/sw-<versão>.js
   const swPath = path.join(rootDir, 'public/sw.js')
   if (fs.existsSync(swPath)) {
     let swContent = fs.readFileSync(swPath, 'utf8')
     swContent = swContent.replace(/const APP_VERSION = '.*?'/, `const APP_VERSION = '${version}'`)
+    // Garantir que sw.js sempre contenha skipWaiting() e clients.claim()
+    if (!swContent.includes('self.skipWaiting()')) {
+      console.warn('[prebuild-sync] Inserindo self.skipWaiting() ausente no sw.js')
+      swContent = swContent.replace(
+        "self.addEventListener('install', (event) => {",
+        "self.addEventListener('install', (event) => {\n  self.skipWaiting()",
+      )
+    }
+    if (!swContent.includes('self.clients.claim()') && !swContent.includes('clients.claim()')) {
+      console.warn('[prebuild-sync] Inserindo clients.claim() ausente no sw.js')
+      swContent = swContent.replace(
+        "self.addEventListener('activate', (event) => {",
+        "self.addEventListener('activate', (event) => {\n  self.clients.claim()",
+      )
+    }
     fs.writeFileSync(swPath, swContent, 'utf8')
     console.log(`[prebuild-sync] public/sw.js atualizado para v${version}`)
 
