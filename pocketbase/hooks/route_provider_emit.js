@@ -48,8 +48,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     return String(val || '').replace(/\D/g, '')
   }
 
-  // Função para registrar falha no historico_status da fatura e persistir via $app.save
-  function registrarFalhaFatura(invRecord, etapa, mensagemErro) {
+  // Função para registrar evento (falha ou aviso) no historico_status da fatura e persistir via $app.save
+  function registrarFalhaFatura(invRecord, etapa, mensagemErro, isErro = true) {
     if (!invRecord) return
     try {
       let hist = []
@@ -60,25 +60,27 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       if (!Array.isArray(hist)) hist = []
 
       const statusAtual = invRecord.getString('status') || 'Rascunho'
-      const eventoFalha = {
+      const prefixoTipo = isErro ? 'Falha na Emissão' : 'Aviso na Emissão'
+      const eventoRegistro = {
         data: new Date().toISOString(),
         usuario: e.auth ? e.auth.id : 'sistema',
         usuario_nome: 'Sistema Fiscal (Focus NFe)',
         status_anterior: statusAtual,
         novo_status: statusAtual,
-        motivo: `[Falha na Emissão - ${etapa}] ${mensagemErro}`,
-        tem_erro: true,
+        motivo: `[${prefixoTipo} - ${etapa}] ${mensagemErro}`,
+        tem_erro: isErro === true,
+        tipo_evento: isErro ? 'erro' : 'aviso',
         etapa_falha: etapa,
       }
 
-      hist.unshift(eventoFalha)
+      hist.unshift(eventoRegistro)
       invRecord.set('historico_status', JSON.stringify(hist.slice(0, 30)))
       $app.save(invRecord)
       console.log(
-        `[route_provider_emit] Falha registrada na fatura ${invRecord.getString('numero') || invRecord.id} [${etapa}]: ${mensagemErro}`,
+        `[route_provider_emit] ${isErro ? 'Falha' : 'Aviso'} registrado na fatura ${invRecord.getString('numero') || invRecord.id} [${etapa}]: ${mensagemErro}`,
       )
     } catch (errReg) {
-      console.warn('[route_provider_emit] Erro ao registrar falha no historico_status:', errReg)
+      console.warn('[route_provider_emit] Erro ao registrar evento no historico_status:', errReg)
     }
   }
 
@@ -446,13 +448,22 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           '[route_provider_emit] Verificação automática de numeração ativada. Consultando Focus NFe empresa...',
         )
         const empUrl = baseUrl + '/v2/empresas/' + encodeURIComponent(cnpjEmitente)
+
+        // Se houver token de conta específico cadastrado (ex: client_id_focus diferente do token de emissão),
+        // podemos tentar com ele; caso contrário ou vazio, usa o authHeader padrão de emissão.
+        const accountToken = (fs.getString('client_id_focus') || '').trim()
+        const empAuthHeader =
+          accountToken && accountToken !== token
+            ? 'Basic ' + encodeBase64(accountToken + ':')
+            : authHeader
+
         let empRes = null
         try {
           empRes = $http.send({
             url: empUrl,
             method: 'GET',
             headers: {
-              Authorization: authHeader,
+              Authorization: empAuthHeader,
               Accept: 'application/json',
               'User-Agent': 'RD-Gestao-ERP/1.0 (AutoNumbering Check)',
             },
@@ -467,13 +478,24 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
         if (empRes) {
           if (empRes.statusCode === 401 || empRes.statusCode === 403) {
-            const authErrMsg =
-              'Falha de autenticação no provedor fiscal (Focus NFe). Verifique o token em Configurações > Fiscal'
-            registrarFalhaFatura(invoice, 'Verificação de Numeração', authErrMsg)
-            return e.json(401, {
-              ok: false,
-              error: authErrMsg,
-            })
+            const proxNfse = fs.getInt('proximo_numero_nfse') || 1
+            const serieNfse = fs.getString('serie_nfse') || '1'
+            const proxNfe = fs.getInt('proximo_numero_nfe') || 1
+            const serieNfe = fs.getString('serie_nfe') || '1'
+
+            const avisoMsg =
+              `Verificação de numeração indisponível (autenticação da API de empresas da Focus retornou HTTP ${empRes.statusCode} com o token da empresa). ` +
+              `Emissão segue com a numeração local (NFS-e série ${serieNfse}, próximo nº ${proxNfse}; NF-e série ${serieNfe}, próximo nº ${proxNfe}). ` +
+              `Configure um token de conta na Focus em Configurações > Fiscal para habilitar a verificação automática.`
+
+            console.warn(
+              '[route_provider_emit] API /v2/empresas da Focus retornou ' +
+                empRes.statusCode +
+                ' (token da empresa não tem escopo de conta multi-empresa). Seguindo em contingência com numeração local segura.',
+            )
+
+            // Registra aviso informativo no histórico da fatura sem abortar a emissão
+            registrarFalhaFatura(invoice, 'Verificação de Numeração', avisoMsg, false)
           }
 
           if (empRes.statusCode === 200) {

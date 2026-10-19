@@ -272,7 +272,7 @@ export default function InvoiceForm() {
             })),
           )
         } else {
-          const num = await getNextSequence('invoices', 'NFS')
+          const num = await getNextSequence('invoices', 'REC')
           setNumero(num)
 
           // Ler searchParams para pré-selecionar proposta ou OS

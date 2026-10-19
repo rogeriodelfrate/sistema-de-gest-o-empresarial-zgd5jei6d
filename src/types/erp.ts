@@ -1845,6 +1845,9 @@ export interface StatusChangeLog {
   status_anterior: string
   novo_status: string
   motivo?: string
+  tem_erro?: boolean
+  tipo_evento?: 'erro' | 'aviso' | 'transicao' | string
+  etapa_falha?: string
 }
 
 export type InvoiceStatus =
