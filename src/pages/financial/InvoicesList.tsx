@@ -325,16 +325,17 @@ export default function InvoicesList() {
       }
     } catch (err: any) {
       const errDetail =
-        err?.response?.error ||
-        err?.data?.error ||
         err?.response?.data?.error ||
+        err?.data?.error ||
+        err?.response?.error ||
         err?.message ||
         'Falha ao comunicar com backend fiscal.'
       toast({
-        title: 'Falha na emissão da NF-e',
+        title: 'Falha na emissão fiscal',
         description: errDetail,
         variant: 'destructive',
       })
+      loadData()
     } finally {
       setEmittingId(null)
     }
@@ -1036,6 +1037,29 @@ export default function InvoicesList() {
   }, [invoices])
 
   const getStatusBadge = (s?: string, inv?: InvoiceModel) => {
+    // Quando fatura em Rascunho tiver evento com tem_erro=true ou motivo contendo 'Falha na Emissão' em historico_status
+    if (inv && (!s || s === 'Rascunho') && Array.isArray(inv.historico_status)) {
+      const hasFalha = inv.historico_status.some(
+        (h: any) =>
+          h?.tem_erro === true ||
+          (typeof h?.motivo === 'string' && h.motivo.includes('Falha na Emissão')),
+      )
+      if (hasFalha) {
+        return (
+          <Badge
+            className="bg-rose-600 text-white hover:bg-rose-700 font-semibold text-[10px] whitespace-nowrap cursor-pointer shadow-xs"
+            onClick={() => {
+              setSelectedInvoiceForNotes(inv)
+              setNotesModalOpen(true)
+            }}
+            title="Clique para ver o histórico detalhado da falha na emissão"
+          >
+            Falha na emissão — ver histórico
+          </Badge>
+        )
+      }
+    }
+
     switch (s) {
       case 'Paga':
         return <Badge className="bg-emerald-100 text-emerald-800">Paga</Badge>

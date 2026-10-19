@@ -582,7 +582,7 @@ export async function createInvoiceFromOS(params: {
   const valServicos = srvItems.reduce((acc, it) => acc + it.subtotal, 0)
   const totalFatura = valProdutos + valServicos
 
-  const invNum = await getNextSequence('invoices', 'NFS')
+  const invNum = await getNextSequence('invoices', 'REC')
 
   const isBipartida = scope === 'ambos' && prodItems.length > 0 && srvItems.length > 0
   const tipoFatura: 'servico' | 'produto' = scope === 'produtos' ? 'produto' : 'servico'

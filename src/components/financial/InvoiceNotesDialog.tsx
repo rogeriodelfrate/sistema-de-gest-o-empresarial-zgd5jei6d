@@ -378,6 +378,45 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             </DialogDescription>
           </DialogHeader>
 
+          {/* Banner de Falha na Emissão Fiscal Gravada */}
+          {(() => {
+            if (!invoice || !Array.isArray(invoice.historico_status)) return null
+            const falhaEvent = invoice.historico_status.find(
+              (h: any) =>
+                h?.tem_erro === true ||
+                (typeof h?.motivo === 'string' && h.motivo.includes('Falha na Emissão')),
+            )
+            if (!falhaEvent) return null
+
+            const rawMotivo = String(falhaEvent.motivo || '')
+            // Limpando o prefixo entre colchetes do motivo (ex: "[Falha na Emissão - X] mensagem" -> "mensagem")
+            const msgLimpa =
+              rawMotivo.replace(/^\[Falha na Emissão\s*-\s*[^\]]+\]\s*/i, '').trim() || rawMotivo
+            const etapa =
+              falhaEvent.etapa_falha ||
+              (() => {
+                const match = rawMotivo.match(/^\[Falha na Emissão\s*-\s*([^\]]+)\]/i)
+                return match ? match[1].trim() : 'Geral'
+              })()
+
+            return (
+              <div className="p-3.5 bg-rose-50 border border-rose-300 rounded-lg text-rose-950 text-xs space-y-1 shadow-2xs">
+                <div className="flex items-center gap-2 font-bold text-rose-900">
+                  <XCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                  <span>Falha na emissão fiscal ({etapa}):</span>
+                </div>
+                <p className="text-[11px] text-rose-800 leading-relaxed pl-6 whitespace-pre-wrap font-medium">
+                  {msgLimpa}
+                </p>
+                {falhaEvent.data && (
+                  <div className="text-[10px] text-rose-600 pl-6 pt-0.5">
+                    Data do erro: {new Date(falhaEvent.data).toLocaleString('pt-BR')}
+                  </div>
+                )}
+              </div>
+            )
+          })()}
+
           {/* Aviso de Numeração Avançada / RPS e Número Oficial Utilizados */}
           {(invoice?.numeracao_avancada_info ||
             invoice?.numero_rps ||

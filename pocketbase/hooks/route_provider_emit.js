@@ -48,6 +48,40 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     return String(val || '').replace(/\D/g, '')
   }
 
+  // Função para registrar falha no historico_status da fatura e persistir via $app.save
+  function registrarFalhaFatura(invRecord, etapa, mensagemErro) {
+    if (!invRecord) return
+    try {
+      let hist = []
+      try {
+        const raw = invRecord.getString('historico_status')
+        if (raw) hist = JSON.parse(raw)
+      } catch (_) {}
+      if (!Array.isArray(hist)) hist = []
+
+      const statusAtual = invRecord.getString('status') || 'Rascunho'
+      const eventoFalha = {
+        data: new Date().toISOString(),
+        usuario: e.auth ? e.auth.id : 'sistema',
+        usuario_nome: 'Sistema Fiscal (Focus NFe)',
+        status_anterior: statusAtual,
+        novo_status: statusAtual,
+        motivo: `[Falha na Emissão - ${etapa}] ${mensagemErro}`,
+        tem_erro: true,
+        etapa_falha: etapa,
+      }
+
+      hist.unshift(eventoFalha)
+      invRecord.set('historico_status', JSON.stringify(hist.slice(0, 30)))
+      $app.save(invRecord)
+      console.log(
+        `[route_provider_emit] Falha registrada na fatura ${invRecord.getString('numero') || invRecord.id} [${etapa}]: ${mensagemErro}`,
+      )
+    } catch (errReg) {
+      console.warn('[route_provider_emit] Erro ao registrar falha no historico_status:', errReg)
+    }
+  }
+
   // Data/hora atual no fuso de São Paulo (offset fixo -03:00, sem horário de verão)
   // Formato: YYYY-MM-DDTHH:mm:ss-03:00
   // Evita rejeição 313 da Prefeitura de SP ("A data da Emissão do RPS não poderá ser superior a data de hoje")
@@ -412,114 +446,134 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           '[route_provider_emit] Verificação automática de numeração ativada. Consultando Focus NFe empresa...',
         )
         const empUrl = baseUrl + '/v2/empresas/' + encodeURIComponent(cnpjEmitente)
-        const empRes = $http.send({
-          url: empUrl,
-          method: 'GET',
-          headers: {
-            Authorization: authHeader,
-            Accept: 'application/json',
-            'User-Agent': 'RD-Gestao-ERP/1.0 (AutoNumbering Check)',
-          },
-          timeout: 10,
-        })
-
-        if (empRes.statusCode === 200) {
-          let empData = null
-          try {
-            empData = JSON.parse(empRes.raw)
-          } catch (_) {
-            empData = empRes.json || {}
-          }
-
-          if (empData) {
-            // --- 1. Verificação NFS-e ---
-            const focusNextNfseRaw = isProducao
-              ? empData.proximo_numero_nfse_producao || empData.proximo_numero_nfse
-              : empData.proximo_numero_nfse_homologacao || empData.proximo_numero_nfse
-            const focusSerieNfseRaw = isProducao
-              ? empData.serie_nfse_producao || empData.serie_nfse
-              : empData.serie_nfse_homologacao || empData.serie_nfse
-
-            const focusNextNfse = parseInt(focusNextNfseRaw, 10) || 0
-            const localNextNfse = fs.getInt('proximo_numero_nfse') || 1
-            const serieNfseFinal = (focusSerieNfseRaw || fs.getString('serie_nfse') || '1').trim()
-
-            if (focusNextNfse > localNextNfse) {
-              const msgAvancoNfse = `NFS-e: número ${localNextNfse} já utilizado/consumido — avançando automaticamente para o RPS/número ${focusNextNfse} (Série ${serieNfseFinal}).`
-              console.log('[route_provider_emit] ' + msgAvancoNfse)
-              nfseNumberingInfo = {
-                usedRpsNumero: focusNextNfse,
-                usedRpsSerie: serieNfseFinal,
-                avancoMensagem: msgAvancoNfse,
-                avancou: true,
-              }
-              fs.set('proximo_numero_nfse', focusNextNfse)
-              fs.set('serie_nfse', serieNfseFinal)
-              if (focusNextNfse > 1) {
-                fs.set('ultimo_numero_nfse_autorizado', focusNextNfse - 1)
-              }
-            } else {
-              nfseNumberingInfo.usedRpsNumero = localNextNfse
-              nfseNumberingInfo.usedRpsSerie = serieNfseFinal
-              if (serieNfseFinal && !fs.getString('serie_nfse')) {
-                fs.set('serie_nfse', serieNfseFinal)
-              }
-            }
-
-            // --- 2. Verificação NF-e ---
-            const focusNextNfeRaw = isProducao
-              ? empData.proximo_numero_nfe_producao || empData.proximo_numero_nfe
-              : empData.proximo_numero_nfe_homologacao || empData.proximo_numero_nfe
-            const focusSerieNfeRaw = isProducao
-              ? empData.serie_nfe_producao || empData.serie_nfe
-              : empData.serie_nfe_homologacao || empData.serie_nfe
-
-            const focusNextNfe = parseInt(focusNextNfeRaw, 10) || 0
-            const localNextNfe = fs.getInt('proximo_numero_nfe') || 1
-            const serieNfeFinal = (focusSerieNfeRaw || fs.getString('serie_nfe') || '1').trim()
-
-            if (focusNextNfe > localNextNfe) {
-              const msgAvancoNfe = `NF-e: número ${localNextNfe} já utilizado/consumido — avançando automaticamente para o número ${focusNextNfe} (Série ${serieNfeFinal}).`
-              console.log('[route_provider_emit] ' + msgAvancoNfe)
-              nfeNumberingInfo = {
-                usedNfeNumero: focusNextNfe,
-                usedNfeSerie: serieNfeFinal,
-                avancoMensagem: msgAvancoNfe,
-                avancou: true,
-              }
-              fs.set('proximo_numero_nfe', focusNextNfe)
-              fs.set('serie_nfe', serieNfeFinal)
-              if (focusNextNfe > 1) {
-                fs.set('ultimo_numero_nfe_autorizado', focusNextNfe - 1)
-              }
-            } else {
-              nfeNumberingInfo.usedNfeNumero = localNextNfe
-              nfeNumberingInfo.usedNfeSerie = serieNfeFinal
-              if (serieNfeFinal && !fs.getString('serie_nfe')) {
-                fs.set('serie_nfe', serieNfeFinal)
-              }
-            }
-
-            // Salva fiscal_settings se houve avanço ou atualização de séries
-            try {
-              $app.save(fs)
-            } catch (errSaveFs) {
-              console.warn(
-                '[route_provider_emit] Falha ao persistir avanço de numeração em fiscal_settings:',
-                errSaveFs,
-              )
-            }
-          }
-        } else {
+        let empRes = null
+        try {
+          empRes = $http.send({
+            url: empUrl,
+            method: 'GET',
+            headers: {
+              Authorization: authHeader,
+              Accept: 'application/json',
+              'User-Agent': 'RD-Gestao-ERP/1.0 (AutoNumbering Check)',
+            },
+            timeout: 10,
+          })
+        } catch (errNetCheck) {
           console.warn(
-            '[route_provider_emit] Consulta de empresa na Focus retornou HTTP ' +
-              empRes.statusCode +
-              ' — seguindo fail-open com numeração local segura.',
+            '[route_provider_emit] Erro de rede/timeout ao consultar numeração na Focus — seguindo em contingência:',
+            errNetCheck,
           )
+        }
+
+        if (empRes) {
+          if (empRes.statusCode === 401 || empRes.statusCode === 403) {
+            const authErrMsg =
+              'Falha de autenticação no provedor fiscal (Focus NFe). Verifique o token em Configurações > Fiscal'
+            registrarFalhaFatura(invoice, 'Verificação de Numeração', authErrMsg)
+            return e.json(401, {
+              ok: false,
+              error: authErrMsg,
+            })
+          }
+
+          if (empRes.statusCode === 200) {
+            let empData = null
+            try {
+              empData = JSON.parse(empRes.raw)
+            } catch (_) {
+              empData = empRes.json || {}
+            }
+
+            if (empData) {
+              // --- 1. Verificação NFS-e ---
+              const focusNextNfseRaw = isProducao
+                ? empData.proximo_numero_nfse_producao || empData.proximo_numero_nfse
+                : empData.proximo_numero_nfse_homologacao || empData.proximo_numero_nfse
+              const focusSerieNfseRaw = isProducao
+                ? empData.serie_nfse_producao || empData.serie_nfse
+                : empData.serie_nfse_homologacao || empData.serie_nfse
+
+              const focusNextNfse = parseInt(focusNextNfseRaw, 10) || 0
+              const localNextNfse = fs.getInt('proximo_numero_nfse') || 1
+              const serieNfseFinal = (focusSerieNfseRaw || fs.getString('serie_nfse') || '1').trim()
+
+              if (focusNextNfse > localNextNfse) {
+                const msgAvancoNfse = `NFS-e: número ${localNextNfse} já utilizado/consumido — avançando automaticamente para o RPS/número ${focusNextNfse} (Série ${serieNfseFinal}).`
+                console.log('[route_provider_emit] ' + msgAvancoNfse)
+                nfseNumberingInfo = {
+                  usedRpsNumero: focusNextNfse,
+                  usedRpsSerie: serieNfseFinal,
+                  avancoMensagem: msgAvancoNfse,
+                  avancou: true,
+                }
+                fs.set('proximo_numero_nfse', focusNextNfse)
+                fs.set('serie_nfse', serieNfseFinal)
+                if (focusNextNfse > 1) {
+                  fs.set('ultimo_numero_nfse_autorizado', focusNextNfse - 1)
+                }
+              } else {
+                nfseNumberingInfo.usedRpsNumero = localNextNfse
+                nfseNumberingInfo.usedRpsSerie = serieNfseFinal
+                if (serieNfseFinal && !fs.getString('serie_nfse')) {
+                  fs.set('serie_nfse', serieNfseFinal)
+                }
+              }
+
+              // --- 2. Verificação NF-e ---
+              const focusNextNfeRaw = isProducao
+                ? empData.proximo_numero_nfe_producao || empData.proximo_numero_nfe
+                : empData.proximo_numero_nfe_homologacao || empData.proximo_numero_nfe
+              const focusSerieNfeRaw = isProducao
+                ? empData.serie_nfe_producao || empData.serie_nfe
+                : empData.serie_nfe_homologacao || empData.serie_nfe
+
+              const focusNextNfe = parseInt(focusNextNfeRaw, 10) || 0
+              const localNextNfe = fs.getInt('proximo_numero_nfe') || 1
+              const serieNfeFinal = (focusSerieNfeRaw || fs.getString('serie_nfe') || '1').trim()
+
+              if (focusNextNfe > localNextNfe) {
+                const msgAvancoNfe = `NF-e: número ${localNextNfe} já utilizado/consumido — avançando automaticamente para o número ${focusNextNfe} (Série ${serieNfeFinal}).`
+                console.log('[route_provider_emit] ' + msgAvancoNfe)
+                nfeNumberingInfo = {
+                  usedNfeNumero: focusNextNfe,
+                  usedNfeSerie: serieNfeFinal,
+                  avancoMensagem: msgAvancoNfe,
+                  avancou: true,
+                }
+                fs.set('proximo_numero_nfe', focusNextNfe)
+                fs.set('serie_nfe', serieNfeFinal)
+                if (focusNextNfe > 1) {
+                  fs.set('ultimo_numero_nfe_autorizado', focusNextNfe - 1)
+                }
+              } else {
+                nfeNumberingInfo.usedNfeNumero = localNextNfe
+                nfeNumberingInfo.usedNfeSerie = serieNfeFinal
+                if (serieNfeFinal && !fs.getString('serie_nfe')) {
+                  fs.set('serie_nfe', serieNfeFinal)
+                }
+              }
+
+              // Salva fiscal_settings se houve avanço ou atualização de séries
+              try {
+                $app.save(fs)
+              } catch (errSaveFs) {
+                console.warn(
+                  '[route_provider_emit] Falha ao persistir avanço de numeração em fiscal_settings:',
+                  errSaveFs,
+                )
+              }
+            }
+          } else {
+            console.warn(
+              '[route_provider_emit] Consulta de empresa na Focus retornou HTTP ' +
+                empRes.statusCode +
+                ' — contingência: seguindo com numeração local segura.',
+            )
+          }
         }
       } catch (errNumCheck) {
         console.warn(
-          '[route_provider_emit] Falha não bloqueante na verificação automática de numeração (fail-open seguro):',
+          '[route_provider_emit] Erro na verificação automática de numeração — contingência: seguindo com numeração local segura:',
           errNumCheck,
         )
       }
@@ -960,11 +1014,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       try {
         resNfe = emitirNfeFocus(refNfeProd, totalProdutos, itensProdutos)
       } catch (netErr) {
+        const netMsg =
+          'Falha de rede ao conectar com a Focus NFe para emissão da NF-e de materiais: ' +
+          String(netErr)
+        registrarFalhaFatura(invoice, 'Envio NF-e Materiais', netMsg)
         return e.json(500, {
           ok: false,
-          error:
-            'Falha de rede ao conectar com a Focus NFe para emissão da NF-e de materiais: ' +
-            String(netErr),
+          error: netMsg,
         })
       }
 
@@ -979,20 +1035,26 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         resNfe.statusCode === 200 || resNfe.statusCode === 201 || resNfe.statusCode === 202
 
       if (!isSuccessNfe) {
-        const errDetail = formatFocusError(
+        let errDetail = formatFocusError(
           respNfeData,
           'Erro ao emitir NF-e de materiais (HTTP ' + resNfe.statusCode + ')',
         )
-        return e.json(400, {
+        if (resNfe.statusCode === 401 || resNfe.statusCode === 403) {
+          errDetail =
+            'Falha de autenticação no provedor fiscal (Focus NFe). Verifique o token em Configurações > Fiscal'
+        }
+        const fullErr =
+          'Focus NFe recusou a NF-e de materiais (' +
+          itensProdutos.length +
+          ' itens, R$ ' +
+          totalProdutos.toFixed(2) +
+          '): ' +
+          errDetail +
+          '. Nenhuma nota foi gerada para manter integridade.'
+        registrarFalhaFatura(invoice, 'Envio NF-e Materiais', fullErr)
+        return e.json(resNfe.statusCode === 401 || resNfe.statusCode === 403 ? 401 : 400, {
           ok: false,
-          error:
-            'Focus NFe recusou a NF-e de materiais (' +
-            itensProdutos.length +
-            ' itens, R$ ' +
-            totalProdutos.toFixed(2) +
-            '): ' +
-            errDetail +
-            '. Nenhuma nota foi gerada para manter integridade.',
+          error: fullErr,
           detalhes: respNfeData,
         })
       }
@@ -1001,13 +1063,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       try {
         resNfse = emitirNfseFocus(refNfseSrv, totalServicos, itensServicos)
       } catch (netErr) {
+        const netMsg =
+          'NF-e de materiais foi enviada (' +
+          refNfeProd +
+          '), mas ocorreu falha de rede na NFS-e de serviços: ' +
+          String(netErr)
+        registrarFalhaFatura(invoice, 'Envio NFS-e Serviços', netMsg)
         return e.json(500, {
           ok: false,
-          error:
-            'NF-e de materiais foi enviada (' +
-            refNfeProd +
-            '), mas ocorreu falha de rede na NFS-e de serviços: ' +
-            String(netErr),
+          error: netMsg,
           ref_nfe: refNfeProd,
         })
       }
@@ -1021,6 +1085,29 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       const isSuccessNfse =
         resNfse.statusCode === 200 || resNfse.statusCode === 201 || resNfse.statusCode === 202
+
+      if (!isSuccessNfse) {
+        let errDetail = formatFocusError(
+          respNfseData,
+          'Erro ao emitir NFS-e de serviços (HTTP ' + resNfse.statusCode + ')',
+        )
+        if (resNfse.statusCode === 401 || resNfse.statusCode === 403) {
+          errDetail =
+            'Falha de autenticação no provedor fiscal (Focus NFe). Verifique o token em Configurações > Fiscal'
+        }
+        const fullErr =
+          'NF-e de materiais foi enviada (' +
+          refNfeProd +
+          '), mas a Focus NFe recusou a NFS-e de serviços: ' +
+          errDetail
+        registrarFalhaFatura(invoice, 'Envio NFS-e Serviços', fullErr)
+        return e.json(resNfse.statusCode === 401 || resNfse.statusCode === 403 ? 401 : 400, {
+          ok: false,
+          error: fullErr,
+          ref_nfe: refNfeProd,
+          detalhes: respNfseData,
+        })
+      }
 
       // Atualizar numeração utilizada e gravar no invoice
       const msgsAvancoMisto = [
@@ -1167,11 +1254,25 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
     const refFocus = 'REC' + safeInvNum + (isServico ? '_SRV_' : '_PRD_') + Date.now().toString(36)
 
+    const etapaEnvio = isServico ? 'Envio NFS-e Serviços' : 'Envio NF-e Materiais'
     let resFocus = null
-    if (isServico) {
-      resFocus = emitirNfseFocus(refFocus, valorNotaFinal, itensPayloadFinal)
-    } else {
-      resFocus = emitirNfeFocus(refFocus, valorNotaFinal, itensPayloadFinal)
+    try {
+      if (isServico) {
+        resFocus = emitirNfseFocus(refFocus, valorNotaFinal, itensPayloadFinal)
+      } else {
+        resFocus = emitirNfeFocus(refFocus, valorNotaFinal, itensPayloadFinal)
+      }
+    } catch (netErr) {
+      const netMsg =
+        'Falha de rede ao conectar com a Focus NFe para ' +
+        (isServico ? 'NFS-e de serviços' : 'NF-e de materiais') +
+        ': ' +
+        String(netErr)
+      registrarFalhaFatura(invoice, etapaEnvio, netMsg)
+      return e.json(500, {
+        ok: false,
+        error: netMsg,
+      })
     }
 
     let respData = null
@@ -1192,14 +1293,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       if (statusCode === 401 || statusCode === 403) {
         erroMsg =
-          'Acesso não autorizado na Focus NFe (' +
-          (isProducao ? 'Produção' : 'Homologação') +
-          '). Verifique se o token cadastrado em Configurações > Fiscal está correto e ativo.'
+          'Falha de autenticação no provedor fiscal (Focus NFe). Verifique o token em Configurações > Fiscal'
       }
 
-      return e.json(400, {
+      const fullErrMsg = 'Focus NFe recusou a emissão: ' + erroMsg
+      registrarFalhaFatura(invoice, etapaEnvio, fullErrMsg)
+
+      return e.json(statusCode === 401 || statusCode === 403 ? 401 : 400, {
         ok: false,
-        error: 'Focus NFe recusou a emissão: ' + erroMsg,
+        error: fullErrMsg,
         status_code: statusCode,
         detalhes: respData,
       })
@@ -1217,27 +1319,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           (respData?.mensagem_sefaz || respData?.status || 'Erro de validação'),
       )
 
-      let existingHistory = []
-      try {
-        const rawHist = invoice.getString('historico_status')
-        if (rawHist) existingHistory = JSON.parse(rawHist)
-      } catch (_) {}
-      if (!Array.isArray(existingHistory)) existingHistory = []
-
       const statusAnterior = invoice.getString('status') || 'Rascunho'
-      existingHistory.unshift({
-        data: new Date().toISOString(),
-        usuario: e.auth ? e.auth.id : 'sistema',
-        usuario_nome: e.auth
-          ? e.auth.getString('name') || e.auth.getString('email')
-          : 'Emissão Fiscal',
-        status_anterior: statusAnterior,
-        novo_status: statusAnterior,
-        motivo: `Tentativa de emissão recusada pela SEFAZ/Focus (${ambiente}): ${rejeicaoMsg}`,
-      })
-
-      invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
-      $app.save(invoice)
+      const rejFullMsg = `Tentativa de emissão recusada pela SEFAZ/Focus (${ambiente}): ${rejeicaoMsg}`
+      registrarFalhaFatura(invoice, etapaEnvio, rejFullMsg)
 
       return e.json(400, {
         ok: false,
