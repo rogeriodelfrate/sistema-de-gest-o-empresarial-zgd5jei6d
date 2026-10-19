@@ -29,7 +29,10 @@ import {
   Building,
   ShieldCheck,
   RefreshCw,
+  Hash,
+  Sparkles,
 } from 'lucide-react'
+import { Switch } from '@/components/ui/switch'
 
 export default function FiscalModule() {
   const [settings, setSettings] = useState<FiscalSettingsModel | null>(null)
@@ -64,6 +67,13 @@ export default function FiscalModule() {
     simples_faixa_rbt12: 180000,
     cnae_principal: '43.21-5-00',
     cnaes_secundarios: ['43.22-3-01', '43.29-1-04', '71.12-0-00', '80.20-0-01', '95.21-5-00'],
+    serie_nfse: '1',
+    proximo_numero_nfse: 1,
+    ultimo_numero_nfse_autorizado: 0,
+    serie_nfe: '1',
+    proximo_numero_nfe: 1,
+    ultimo_numero_nfe_autorizado: 0,
+    verificacao_automatica_numeracao: true,
   })
   const [novoCnae, setNovoCnae] = useState('')
 
@@ -111,6 +121,13 @@ export default function FiscalModule() {
             Array.isArray(s.cnaes_secundarios) && s.cnaes_secundarios.length > 0
               ? s.cnaes_secundarios
               : ['43.22-3-01', '43.29-1-04', '71.12-0-00', '80.20-0-01', '95.21-5-00'],
+          serie_nfse: s.serie_nfse || '1',
+          proximo_numero_nfse: s.proximo_numero_nfse ?? 1,
+          ultimo_numero_nfse_autorizado: s.ultimo_numero_nfse_autorizado ?? 0,
+          serie_nfe: s.serie_nfe || '1',
+          proximo_numero_nfe: s.proximo_numero_nfe ?? 1,
+          ultimo_numero_nfe_autorizado: s.ultimo_numero_nfe_autorizado ?? 0,
+          verificacao_automatica_numeracao: s.verificacao_automatica_numeracao !== false,
         })
       }
       setDraftInvoices(draftsRes)
@@ -540,12 +557,175 @@ export default function FiscalModule() {
           </CardContent>
         </Card>
 
+        {/* Controle de Séries e Numeração Fiscal (NFS-e e NF-e) */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <Hash className="h-4 w-4 text-teal-700" />
+                  2. Séries e Numeração Fiscal Oficial (NFS-e e NF-e)
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Gerencie as séries e a contagem sequencial para emissões durante o período de
+                  migração de sistemas.
+                </CardDescription>
+              </div>
+              <div className="flex items-center gap-2 bg-blue-50/80 px-3 py-1.5 rounded-lg border border-blue-200">
+                <Sparkles className="h-4 w-4 text-blue-700 shrink-0" />
+                <div className="text-xs font-semibold text-blue-950">Verificação Automática</div>
+                <Switch
+                  checked={formData.verificacao_automatica_numeracao}
+                  onCheckedChange={(checked) =>
+                    setFormData({ ...formData, verificacao_automatica_numeracao: checked })
+                  }
+                  className="data-[state=checked]:bg-teal-600 ml-1"
+                />
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-4">
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 leading-relaxed">
+              <strong className="text-slate-800 font-semibold block mb-0.5">
+                Regra de Blindagem e Período de Convivência:
+              </strong>
+              Quando a verificação automática está ativa, antes de cada envio o sistema consulta a
+              Focus NFe / Prefeitura / SEFAZ. Se um número planejado já tiver sido consumido (por
+              exemplo, nota emitida no sistema legado ou no portal oficial), o sistema avança
+              automaticamente para o próximo número livre sem duplicar numeração.
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Bloco NFS-e (Serviços) */}
+              <div className="p-3.5 border border-blue-200 rounded-lg bg-blue-50/40 space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-blue-100">
+                  <div className="font-bold text-xs text-blue-950 flex items-center gap-1.5">
+                    <Badge
+                      variant="outline"
+                      className="border-blue-400 text-blue-900 bg-blue-100/60 text-[10px] font-bold"
+                    >
+                      NFS-e
+                    </Badge>
+                    <span>Serviços Municipais (Prefeitura de SP)</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">Série RPS</Label>
+                    <Input
+                      value={formData.serie_nfse}
+                      onChange={(e) => setFormData({ ...formData, serie_nfse: e.target.value })}
+                      placeholder="Ex: 1 ou NFS"
+                      className="h-8 text-xs font-mono font-bold"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">Próximo RPS</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={formData.proximo_numero_nfse}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          proximo_numero_nfse: parseInt(e.target.value, 10) || 1,
+                        })
+                      }
+                      className="h-8 text-xs font-mono font-bold text-blue-900"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-500">
+                      Último Autorizado
+                    </Label>
+                    <div className="h-8 px-2.5 flex items-center rounded border border-slate-200 bg-white/80 font-mono text-xs font-semibold text-slate-700">
+                      {formData.ultimo_numero_nfse_autorizado > 0
+                        ? formData.ultimo_numero_nfse_autorizado
+                        : '—'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bloco NF-e (Materiais/Produtos) */}
+              <div className="p-3.5 border border-amber-200 rounded-lg bg-amber-50/40 space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-amber-100">
+                  <div className="font-bold text-xs text-amber-950 flex items-center gap-1.5">
+                    <Badge
+                      variant="outline"
+                      className="border-amber-400 text-amber-900 bg-amber-100/60 text-[10px] font-bold"
+                    >
+                      NF-e
+                    </Badge>
+                    <span>Materiais / Comércio (SEFAZ Estadual)</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">Série NF-e</Label>
+                    <Input
+                      value={formData.serie_nfe}
+                      onChange={(e) => setFormData({ ...formData, serie_nfe: e.target.value })}
+                      placeholder="Ex: 1"
+                      className="h-8 text-xs font-mono font-bold"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Próximo Número
+                    </Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={formData.proximo_numero_nfe}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          proximo_numero_nfe: parseInt(e.target.value, 10) || 1,
+                        })
+                      }
+                      className="h-8 text-xs font-mono font-bold text-amber-900"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-500">
+                      Último Autorizado
+                    </Label>
+                    <div className="h-8 px-2.5 flex items-center rounded border border-slate-200 bg-white/80 font-mono text-xs font-semibold text-slate-700">
+                      {formData.ultimo_numero_nfe_autorizado > 0
+                        ? formData.ultimo_numero_nfe_autorizado
+                        : '—'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <Button
+                type="submit"
+                disabled={saving}
+                className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
+              >
+                {saving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                ) : (
+                  <Save className="h-3.5 w-3.5 mr-1.5" />
+                )}
+                Salvar Numeração &amp; Séries
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Dados da Empresa Emissora */}
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3 border-b border-slate-100">
             <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
               <Building className="h-4 w-4 text-teal-700" />
-              2. Dados Fiscais da Empresa Emissora
+              3. Dados Fiscais da Empresa Emissora
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">

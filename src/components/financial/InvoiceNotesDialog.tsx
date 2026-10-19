@@ -28,6 +28,7 @@ import {
   Layers,
   FileCode2,
   Info,
+  Hash,
 } from 'lucide-react'
 
 export interface InvoiceNotesDialogProps {
@@ -376,6 +377,52 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
               esta fatura.
             </DialogDescription>
           </DialogHeader>
+
+          {/* Aviso de Numeração Avançada / RPS e Número Oficial Utilizados */}
+          {(invoice?.numeracao_avancada_info ||
+            invoice?.numero_rps ||
+            invoice?.numero_nfe_oficial) && (
+            <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-lg text-blue-950 text-xs space-y-1.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 font-bold text-blue-900">
+                  <Hash className="h-4 w-4 text-blue-700 shrink-0" />
+                  <span>Numeração Fiscal Utilizada</span>
+                </div>
+                {invoice?.numeracao_avancada_info && (
+                  <Badge className="bg-blue-200/80 text-blue-900 border-blue-300 text-[10px] py-0 px-1.5 font-semibold">
+                    Avanço Automático Ativo
+                  </Badge>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11px]">
+                {invoice?.numero_rps && (
+                  <div className="bg-white/80 border border-blue-100 rounded px-2.5 py-1.5 flex items-center justify-between">
+                    <span className="text-slate-600 font-medium">NFS-e (RPS Oficial):</span>
+                    <span className="font-mono font-bold text-blue-950">
+                      RPS nº {invoice.numero_rps} (Série {invoice.serie_rps || '1'})
+                    </span>
+                  </div>
+                )}
+                {invoice?.numero_nfe_oficial && (
+                  <div className="bg-white/80 border border-blue-100 rounded px-2.5 py-1.5 flex items-center justify-between">
+                    <span className="text-slate-600 font-medium">NF-e (Materiais Oficial):</span>
+                    <span className="font-mono font-bold text-amber-950">
+                      NF-e nº {invoice.numero_nfe_oficial} (Série {invoice.serie_nfe_oficial || '1'}
+                      )
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {invoice?.numeracao_avancada_info && (
+                <div className="text-[11px] text-blue-800 bg-white/60 rounded p-2 border border-blue-100 mt-1 flex items-start gap-1.5">
+                  <Info className="h-3.5 w-3.5 text-blue-600 shrink-0 mt-0.5" />
+                  <p className="leading-snug">{invoice.numeracao_avancada_info}</p>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Indicador de Integração Automática com o Financeiro */}
           {invoice?.lancamento_financeiro_auto && (

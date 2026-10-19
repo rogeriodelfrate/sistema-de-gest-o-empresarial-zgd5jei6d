@@ -387,6 +387,199 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       targetTipo,
     )
 
+    // =========================================================================
+    // VERIFICAÇÃO AUTOMÁTICA DE NUMERAÇÃO FISCAL (NFS-e e NF-e)
+    // Sincroniza com a Focus NFe / Prefeitura / SEFAZ antes de emitir,
+    // avançando automaticamente números já consumidos em outros sistemas/portais.
+    // =========================================================================
+    const autoNumberingEnabled = fs.getBool('verificacao_automatica_numeracao') !== false
+    let nfseNumberingInfo = {
+      usedRpsNumero: fs.getInt('proximo_numero_nfse') || 1,
+      usedRpsSerie: fs.getString('serie_nfse') || '1',
+      avancoMensagem: '',
+      avancou: false,
+    }
+    let nfeNumberingInfo = {
+      usedNfeNumero: fs.getInt('proximo_numero_nfe') || 1,
+      usedNfeSerie: fs.getString('serie_nfe') || '1',
+      avancoMensagem: '',
+      avancou: false,
+    }
+
+    if (autoNumberingEnabled) {
+      try {
+        console.log(
+          '[route_provider_emit] Verificação automática de numeração ativada. Consultando Focus NFe empresa...',
+        )
+        const empUrl = baseUrl + '/v2/empresas/' + encodeURIComponent(cnpjEmitente)
+        const empRes = $http.send({
+          url: empUrl,
+          method: 'GET',
+          headers: {
+            Authorization: authHeader,
+            Accept: 'application/json',
+            'User-Agent': 'RD-Gestao-ERP/1.0 (AutoNumbering Check)',
+          },
+          timeout: 10,
+        })
+
+        if (empRes.statusCode === 200) {
+          let empData = null
+          try {
+            empData = JSON.parse(empRes.raw)
+          } catch (_) {
+            empData = empRes.json || {}
+          }
+
+          if (empData) {
+            // --- 1. Verificação NFS-e ---
+            const focusNextNfseRaw = isProducao
+              ? empData.proximo_numero_nfse_producao || empData.proximo_numero_nfse
+              : empData.proximo_numero_nfse_homologacao || empData.proximo_numero_nfse
+            const focusSerieNfseRaw = isProducao
+              ? empData.serie_nfse_producao || empData.serie_nfse
+              : empData.serie_nfse_homologacao || empData.serie_nfse
+
+            const focusNextNfse = parseInt(focusNextNfseRaw, 10) || 0
+            const localNextNfse = fs.getInt('proximo_numero_nfse') || 1
+            const serieNfseFinal = (focusSerieNfseRaw || fs.getString('serie_nfse') || '1').trim()
+
+            if (focusNextNfse > localNextNfse) {
+              const msgAvancoNfse = `NFS-e: número ${localNextNfse} já utilizado/consumido — avançando automaticamente para o RPS/número ${focusNextNfse} (Série ${serieNfseFinal}).`
+              console.log('[route_provider_emit] ' + msgAvancoNfse)
+              nfseNumberingInfo = {
+                usedRpsNumero: focusNextNfse,
+                usedRpsSerie: serieNfseFinal,
+                avancoMensagem: msgAvancoNfse,
+                avancou: true,
+              }
+              fs.set('proximo_numero_nfse', focusNextNfse)
+              fs.set('serie_nfse', serieNfseFinal)
+              if (focusNextNfse > 1) {
+                fs.set('ultimo_numero_nfse_autorizado', focusNextNfse - 1)
+              }
+            } else {
+              nfseNumberingInfo.usedRpsNumero = localNextNfse
+              nfseNumberingInfo.usedRpsSerie = serieNfseFinal
+              if (serieNfseFinal && !fs.getString('serie_nfse')) {
+                fs.set('serie_nfse', serieNfseFinal)
+              }
+            }
+
+            // --- 2. Verificação NF-e ---
+            const focusNextNfeRaw = isProducao
+              ? empData.proximo_numero_nfe_producao || empData.proximo_numero_nfe
+              : empData.proximo_numero_nfe_homologacao || empData.proximo_numero_nfe
+            const focusSerieNfeRaw = isProducao
+              ? empData.serie_nfe_producao || empData.serie_nfe
+              : empData.serie_nfe_homologacao || empData.serie_nfe
+
+            const focusNextNfe = parseInt(focusNextNfeRaw, 10) || 0
+            const localNextNfe = fs.getInt('proximo_numero_nfe') || 1
+            const serieNfeFinal = (focusSerieNfeRaw || fs.getString('serie_nfe') || '1').trim()
+
+            if (focusNextNfe > localNextNfe) {
+              const msgAvancoNfe = `NF-e: número ${localNextNfe} já utilizado/consumido — avançando automaticamente para o número ${focusNextNfe} (Série ${serieNfeFinal}).`
+              console.log('[route_provider_emit] ' + msgAvancoNfe)
+              nfeNumberingInfo = {
+                usedNfeNumero: focusNextNfe,
+                usedNfeSerie: serieNfeFinal,
+                avancoMensagem: msgAvancoNfe,
+                avancou: true,
+              }
+              fs.set('proximo_numero_nfe', focusNextNfe)
+              fs.set('serie_nfe', serieNfeFinal)
+              if (focusNextNfe > 1) {
+                fs.set('ultimo_numero_nfe_autorizado', focusNextNfe - 1)
+              }
+            } else {
+              nfeNumberingInfo.usedNfeNumero = localNextNfe
+              nfeNumberingInfo.usedNfeSerie = serieNfeFinal
+              if (serieNfeFinal && !fs.getString('serie_nfe')) {
+                fs.set('serie_nfe', serieNfeFinal)
+              }
+            }
+
+            // Salva fiscal_settings se houve avanço ou atualização de séries
+            try {
+              $app.save(fs)
+            } catch (errSaveFs) {
+              console.warn(
+                '[route_provider_emit] Falha ao persistir avanço de numeração em fiscal_settings:',
+                errSaveFs,
+              )
+            }
+          }
+        } else {
+          console.warn(
+            '[route_provider_emit] Consulta de empresa na Focus retornou HTTP ' +
+              empRes.statusCode +
+              ' — seguindo fail-open com numeração local segura.',
+          )
+        }
+      } catch (errNumCheck) {
+        console.warn(
+          '[route_provider_emit] Falha não bloqueante na verificação automática de numeração (fail-open seguro):',
+          errNumCheck,
+        )
+      }
+    }
+
+    // Helper para atualizar fiscal_settings após autorização de nota
+    function updateFiscalSettingsAfterSuccess(tipoNota, numeroAutorizado, serieUsada) {
+      if (!numeroAutorizado || isNaN(numeroAutorizado)) return
+      try {
+        const numInt = parseInt(numeroAutorizado, 10)
+        if (!numInt || numInt <= 0) return
+        let updated = false
+        if (tipoNota === 'servico') {
+          const currentUltimo = fs.getInt('ultimo_numero_nfse_autorizado') || 0
+          if (numInt > currentUltimo) {
+            fs.set('ultimo_numero_nfse_autorizado', numInt)
+            updated = true
+          }
+          const currentProx = fs.getInt('proximo_numero_nfse') || 1
+          if (numInt >= currentProx) {
+            fs.set('proximo_numero_nfse', numInt + 1)
+            updated = true
+          }
+          if (
+            serieUsada &&
+            (!fs.getString('serie_nfse') || fs.getString('serie_nfse') !== serieUsada)
+          ) {
+            fs.set('serie_nfse', serieUsada)
+            updated = true
+          }
+        } else if (tipoNota === 'produto') {
+          const currentUltimo = fs.getInt('ultimo_numero_nfe_autorizado') || 0
+          if (numInt > currentUltimo) {
+            fs.set('ultimo_numero_nfe_autorizado', numInt)
+            updated = true
+          }
+          const currentProx = fs.getInt('proximo_numero_nfe') || 1
+          if (numInt >= currentProx) {
+            fs.set('proximo_numero_nfe', numInt + 1)
+            updated = true
+          }
+          if (
+            serieUsada &&
+            (!fs.getString('serie_nfe') || fs.getString('serie_nfe') !== serieUsada)
+          ) {
+            fs.set('serie_nfe', serieUsada)
+            updated = true
+          }
+        }
+        if (updated) {
+          $app.save(fs)
+        }
+      } catch (errUpd) {
+        console.warn(
+          '[route_provider_emit] Falha não bloqueante ao salvar numeração pós-sucesso:',
+          errUpd,
+        )
+      }
+    }
+
     // FUNÇÃO AUXILIAR DE EMISSÃO DE NFS-e NA FOCUS
     function emitirNfseFocus(refNota, valorTotalSrv, listaSrv) {
       const codMunicipalItem = (
@@ -467,6 +660,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           codigo_municipio: codigoMunPrestador,
         },
         tomador: tomadorEnvio,
+        ...(nfseNumberingInfo.usedRpsNumero
+          ? {
+              numero_rps: String(nfseNumberingInfo.usedRpsNumero),
+              serie_rps: String(nfseNumberingInfo.usedRpsSerie || '1'),
+            }
+          : {}),
         servico: {
           valor_servicos: valorTotalSrv,
           iss_retido: false,
@@ -530,6 +729,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         tipo_documento: 1,
         local_destino: 1,
         finalidade_emissao: 1,
+        ...(nfeNumberingInfo.usedNfeNumero
+          ? {
+              numero: String(nfeNumberingInfo.usedNfeNumero),
+              serie: String(nfeNumberingInfo.usedNfeSerie || '1'),
+            }
+          : {}),
         consumidor_final: 1,
         presenca_comprador: 9,
         cnpj_emitente: cnpjEmitente,
@@ -817,6 +1022,33 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const isSuccessNfse =
         resNfse.statusCode === 200 || resNfse.statusCode === 201 || resNfse.statusCode === 202
 
+      // Atualizar numeração utilizada e gravar no invoice
+      const msgsAvancoMisto = [
+        nfseNumberingInfo.avancoMensagem,
+        nfeNumberingInfo.avancoMensagem,
+      ].filter(Boolean)
+      const avancoInfoMisto = msgsAvancoMisto.join(' | ')
+
+      invoice.set('numero_rps', String(nfseNumberingInfo.usedRpsNumero))
+      invoice.set('serie_rps', String(nfseNumberingInfo.usedRpsSerie))
+      invoice.set('numero_nfe_oficial', String(nfeNumberingInfo.usedNfeNumero))
+      invoice.set('serie_nfe_oficial', String(nfeNumberingInfo.usedNfeSerie))
+      if (avancoInfoMisto) {
+        invoice.set('numeracao_avancada_info', avancoInfoMisto)
+      }
+
+      // Atualiza próximo número e último autorizado em fiscal_settings
+      updateFiscalSettingsAfterSuccess(
+        'servico',
+        nfseNumberingInfo.usedRpsNumero,
+        nfseNumberingInfo.usedRpsSerie,
+      )
+      updateFiscalSettingsAfterSuccess(
+        'produto',
+        nfeNumberingInfo.usedNfeNumero,
+        nfeNumberingInfo.usedNfeSerie,
+      )
+
       // Atualizar a fatura principal como 'mae' e registrar referências
       let existingHistory = []
       try {
@@ -825,6 +1057,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       } catch (_) {}
       if (!Array.isArray(existingHistory)) existingHistory = []
 
+      const avancoHistSuffix = avancoInfoMisto ? ` [AVANÇO NUMERAÇÃO: ${avancoInfoMisto}]` : ''
       existingHistory.unshift({
         data: new Date().toISOString(),
         usuario: e.auth ? e.auth.id : 'sistema',
@@ -833,7 +1066,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           : 'Emissão Dividida',
         status_anterior: invoice.getString('status') || 'Rascunho',
         novo_status: 'Emitida',
-        motivo: `Emissão dividida com sucesso via Focus NFe (${ambiente}): NF-e de materiais ref "${refNfeProd}" (R$ ${totalProdutos.toFixed(2)}) + NFS-e de serviços ref "${refNfseSrv}" (R$ ${totalServicos.toFixed(2)}). Total da fatura R$ ${(totalProdutos + totalServicos).toFixed(2)}.`,
+        motivo: `Emissão dividida com sucesso via Focus NFe (${ambiente}): NF-e de materiais ref "${refNfeProd}" nº ${nfeNumberingInfo.usedNfeNumero} (R$ ${totalProdutos.toFixed(2)}) + NFS-e de serviços ref "${refNfseSrv}" RPS ${nfseNumberingInfo.usedRpsNumero} (R$ ${totalServicos.toFixed(2)}). Total da fatura R$ ${(totalProdutos + totalServicos).toFixed(2)}.${avancoHistSuffix}`,
       })
 
       invoice.set('status', 'Emitida')
@@ -854,7 +1087,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       invoice.set(
         'observacoes',
         (invoice.getString('observacoes') || '') +
-          ` | Emissão dividida Focus NFe (${ambiente}): NF-e Materiais ${refNfeProd} (R$ ${totalProdutos.toFixed(2)}) e NFS-e Serviços ${refNfseSrv} (R$ ${totalServicos.toFixed(2)}) em ${new Date().toISOString()}`,
+          ` | Emissão dividida Focus NFe (${ambiente}): NF-e Materiais ${refNfeProd} (Nº ${nfeNumberingInfo.usedNfeNumero}, R$ ${totalProdutos.toFixed(2)}) e NFS-e Serviços ${refNfseSrv} (RPS ${nfseNumberingInfo.usedRpsNumero}, R$ ${totalServicos.toFixed(2)}) em ${new Date().toISOString()}` +
+          (avancoInfoMisto ? ` [${avancoInfoMisto}]` : ''),
       )
 
       $app.save(invoice)
@@ -864,11 +1098,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       return e.json(200, {
         ok: true,
         divisao: true,
-        message: `Fatura dividida com sucesso em 2 notas fiscais na Focus NFe (${ambiente})!`,
+        message: `Fatura dividida com sucesso em 2 notas fiscais na Focus NFe (${ambiente})!${avancoInfoMisto ? ' ' + avancoInfoMisto : ''}`,
+        numeracao_avancada_info: avancoInfoMisto || null,
         nfe: {
           tipo: 'produto',
           documento: 'NF-e (Materiais)',
           numero_provedor: refNfeProd,
+          numero: nfeNumberingInfo.usedNfeNumero,
+          serie: nfeNumberingInfo.usedNfeSerie,
           url_danfe: `/backend/v1/fiscal/nfe/${encodeURIComponent(refNfeProd)}/danfe`,
           valor: totalProdutos,
           itens: itensProdutos.length,
@@ -878,6 +1115,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           tipo: 'servico',
           documento: 'NFS-e (Serviços)',
           numero_provedor: refNfseSrv,
+          numero_rps: nfseNumberingInfo.usedRpsNumero,
+          serie_rps: nfseNumberingInfo.usedRpsSerie,
           url_danfe: `/backend/v1/fiscal/nfe/${encodeURIComponent(refNfseSrv)}/danfe`,
           valor: totalServicos,
           itens: itensServicos.length,
@@ -1049,6 +1288,37 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       ? ` (Reemissão individual da ${docTipoDesc} mantendo a outra metade)`
       : ''
 
+    const activeNumberingInfo = isServico ? nfseNumberingInfo : nfeNumberingInfo
+    const activeMsgAvanco = activeNumberingInfo.avancoMensagem
+    const activeNumUsado = isServico
+      ? activeNumberingInfo.usedRpsNumero
+      : activeNumberingInfo.usedNfeNumero
+    const activeSerieUsada = isServico
+      ? activeNumberingInfo.usedRpsSerie
+      : activeNumberingInfo.usedNfeSerie
+
+    if (isServico) {
+      invoice.set('numero_rps', String(activeNumUsado))
+      invoice.set('serie_rps', String(activeSerieUsada))
+    } else {
+      invoice.set('numero_nfe_oficial', String(activeNumUsado))
+      invoice.set('serie_nfe_oficial', String(activeSerieUsada))
+    }
+
+    if (activeMsgAvanco) {
+      const prevAvanco = invoice.getString('numeracao_avancada_info') || ''
+      const newAvanco = prevAvanco ? `${prevAvanco} | ${activeMsgAvanco}` : activeMsgAvanco
+      invoice.set('numeracao_avancada_info', newAvanco)
+    }
+
+    // Persiste próximo número e último autorizado em fiscal_settings
+    updateFiscalSettingsAfterSuccess(
+      isServico ? 'servico' : 'produto',
+      activeNumUsado,
+      activeSerieUsada,
+    )
+
+    const avancoSingleSuffix = activeMsgAvanco ? ` [AVANÇO NUMERAÇÃO: ${activeMsgAvanco}]` : ''
     existingHistory.unshift({
       data: new Date().toISOString(),
       usuario: e.auth ? e.auth.id : 'sistema',
@@ -1057,7 +1327,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         : 'Emissão Fiscal',
       status_anterior: invoice.getString('status') || 'Rascunho',
       novo_status: 'Emitida',
-      motivo: `Enviada com sucesso à Focus NFe (${ambiente}) com ref "${refFocus}". Tipo: ${docTipoDesc}.${reemissaoNote} Status provedor: ${statusProvedor}.`,
+      motivo: `Enviada com sucesso à Focus NFe (${ambiente}) com ref "${refFocus}". Tipo: ${docTipoDesc} (${isServico ? 'RPS ' + activeNumUsado : 'Nº ' + activeNumUsado}).${reemissaoNote} Status provedor: ${statusProvedor}.${avancoSingleSuffix}`,
     })
 
     invoice.set('status', 'Emitida')
@@ -1101,13 +1371,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     return e.json(200, {
       ok: true,
       divisao: isSplitInvoice,
-      message: `${docTipoDesc} enviada com sucesso à Focus NFe (${ambiente})! Ref: ${refFocus}`,
+      message: `${docTipoDesc} enviada com sucesso à Focus NFe (${ambiente})! Ref: ${refFocus}${activeMsgAvanco ? ' ' + activeMsgAvanco : ''}`,
       ref_gerada: refFocus,
       numero_provedor: isSplitInvoice ? newCombinedProvedor : refFocus,
       url_provedor: `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`,
       status_provedor: statusProvedor,
       tipo: isServico ? 'servico' : 'produto',
       itens_processados: itensPayloadFinal.length,
+      numero_utilizado: activeNumUsado,
+      serie_utilizada: activeSerieUsada,
+      numeracao_avancada_info: activeMsgAvanco || null,
     })
   } catch (err) {
     return e.json(500, {

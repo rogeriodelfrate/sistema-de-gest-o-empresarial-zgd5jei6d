@@ -299,14 +299,20 @@ export default function InvoicesList() {
 
       if (res.ok) {
         if (res.divisao) {
+          const avancoNotice = res.numeracao_avancada_info
+            ? ` (${res.numeracao_avancada_info})`
+            : ''
           toast({
             title: 'Fatura Desdobrada e Emitida com Sucesso!',
-            description: `Geradas 2 notas separadas: NF-e Materiais (${res.nfe?.numero_provedor} - R$ ${res.nfe?.valor?.toFixed(2)}) e NFS-e Serviços (${res.nfse?.numero_provedor} - R$ ${res.nfse?.valor?.toFixed(2)}).`,
+            description: `Geradas 2 notas separadas: NF-e Materiais (${res.nfe?.numero_provedor} - R$ ${res.nfe?.valor?.toFixed(2)}) e NFS-e Serviços (${res.nfse?.numero_provedor} - R$ ${res.nfse?.valor?.toFixed(2)}).${avancoNotice}`,
           })
         } else {
+          const avancoNotice = res.numeracao_avancada_info
+            ? ` (${res.numeracao_avancada_info})`
+            : ''
           toast({
             title: 'Nota Fiscal Emitida!',
-            description: `Número retornado pelo provedor: ${res.numero_provedor}`,
+            description: `Número retornado pelo provedor: ${res.numero_provedor}.${avancoNotice}`,
           })
         }
         loadData()
