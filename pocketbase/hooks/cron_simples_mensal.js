@@ -29,7 +29,7 @@ cronAdd('simples_nacional_monthly_calc', '0 4 1 * *', () => {
 
     function calcularAliquotaEfetivaSimples(rbt12, faixas) {
       const safeRbt = Math.max(0, Number(rbt12) || 0)
-      const sorted = [...faixas].sort((a, b) => a.limite_superior - b.limite_superior)
+      const sorted = faixas.slice().sort((a, b) => a.limite_superior - b.limite_superior)
 
       let matched = sorted[0]
       for (let i = 0; i < sorted.length; i++) {

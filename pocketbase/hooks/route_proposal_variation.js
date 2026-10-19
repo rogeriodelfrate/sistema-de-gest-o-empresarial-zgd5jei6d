@@ -6,19 +6,14 @@ routerAdd(
       let id = ''
       try {
         if (e.request && typeof e.request.pathValue === 'function') {
-          id = e.request.pathValue('id') || ''
+          id = (e.request.pathValue('id') || '').trim()
         }
       } catch (_) {}
       if (!id) {
         try {
           const reqInfo = e.requestInfo()
-          id = (reqInfo && reqInfo.pathParams && reqInfo.pathParams.id) || ''
-        } catch (_) {}
-      }
-      if (!id) {
-        try {
-          const body = e.requestInfo().body || {}
-          id = body.id || body.proposalId || ''
+          const body = (reqInfo && reqInfo.body) || {}
+          id = (body.id || body.proposalId || '').trim()
         } catch (_) {}
       }
 
@@ -381,11 +376,15 @@ routerAdd(
           txApp.save(itRec)
 
           newTotalCalc += it.subtotal
-          copiedItemsForSnap.push({
-            id: itRec.id,
-            orcamento: newQuote.id,
-            ...it,
-          })
+          copiedItemsForSnap.push(
+            Object.assign(
+              {
+                id: itRec.id,
+                orcamento: newQuote.id,
+              },
+              it,
+            ),
+          )
         }
 
         const finalTotal = newTotalCalc > 0 ? newTotalCalc : originalTotalValue

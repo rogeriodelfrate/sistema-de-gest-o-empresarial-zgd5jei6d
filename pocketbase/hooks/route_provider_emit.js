@@ -725,6 +725,21 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const tomadorEnvio = getTomadorPayloadFor('servico')
 
       const endpoint = '/v2/nfse?ref=' + encodeURIComponent(refNota)
+      const servicoPayload = {
+        valor_servicos: valorTotalSrv,
+        iss_retido: false,
+        item_lista_servico: itemListaServicoEnvio,
+        codigo_tributario_municipio: codMunTribEnvio,
+        discriminacao: discriminacao.substring(0, 2000),
+        codigo_municipio:
+          (tomadorEnvio && tomadorEnvio.endereco && tomadorEnvio.endereco.codigo_municipio) ||
+          '3550308',
+      }
+      if (codLc116_6Item) {
+        servicoPayload.codigo_servico_nacional = codLc116_6Item
+        servicoPayload.codigo_tributacao_nacional = codLc116_6Item
+      }
+
       const payload = {
         data_emissao: getSaoPauloIsoDateTime(),
         natureza_operacao: '1',
@@ -736,26 +751,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           codigo_municipio: codigoMunPrestador,
         },
         tomador: tomadorEnvio,
-        ...(nfseNumberingInfo.usedRpsNumero
-          ? {
-              numero_rps: String(nfseNumberingInfo.usedRpsNumero),
-              serie_rps: String(nfseNumberingInfo.usedRpsSerie || '1'),
-            }
-          : {}),
-        servico: {
-          valor_servicos: valorTotalSrv,
-          iss_retido: false,
-          item_lista_servico: itemListaServicoEnvio,
-          codigo_tributario_municipio: codMunTribEnvio,
-          ...(codLc116_6Item
-            ? {
-                codigo_servico_nacional: codLc116_6Item,
-                codigo_tributacao_nacional: codLc116_6Item,
-              }
-            : {}),
-          discriminacao: discriminacao.substring(0, 2000),
-          codigo_municipio: tomadorEnvio.endereco?.codigo_municipio || '3550308',
-        },
+        servico: servicoPayload,
+      }
+      if (nfseNumberingInfo.usedRpsNumero) {
+        payload.numero_rps = String(nfseNumberingInfo.usedRpsNumero)
+        payload.serie_rps = String(nfseNumberingInfo.usedRpsSerie || '1')
       }
 
       console.log('[route_provider_emit] POST Focus NFS-e:', baseUrl + endpoint)
@@ -805,12 +805,6 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         tipo_documento: 1,
         local_destino: 1,
         finalidade_emissao: 1,
-        ...(nfeNumberingInfo.usedNfeNumero
-          ? {
-              numero: String(nfeNumberingInfo.usedNfeNumero),
-              serie: String(nfeNumberingInfo.usedNfeSerie || '1'),
-            }
-          : {}),
         consumidor_final: 1,
         presenca_comprador: 9,
         cnpj_emitente: cnpjEmitente,
@@ -847,6 +841,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           },
         ],
         items: itemsNfe,
+      }
+      if (nfeNumberingInfo.usedNfeNumero) {
+        payload.numero = String(nfeNumberingInfo.usedNfeNumero)
+        payload.serie = String(nfeNumberingInfo.usedNfeSerie || '1')
       }
 
       console.log('[route_provider_emit] POST Focus NF-e:', baseUrl + endpoint)
