@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-20T18:06:02.842Z",
+  "generatedAt": "2026-10-20T18:28:15.790Z",
   "collections": [
     {
       "name": "users",
@@ -2846,6 +2846,12 @@
         {
           "name": "verificacao_automatica_numeracao",
           "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "focus_account_token",
+          "type": "text",
           "required": false,
           "system": false
         }

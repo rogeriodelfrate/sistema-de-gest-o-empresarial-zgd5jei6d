@@ -1998,6 +1998,7 @@ export interface FiscalSettingsModel extends RecordModel {
   proximo_numero_nfe?: number
   ultimo_numero_nfe_autorizado?: number
   verificacao_automatica_numeracao?: boolean
+  focus_account_token?: string
 }
 
 export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor'
