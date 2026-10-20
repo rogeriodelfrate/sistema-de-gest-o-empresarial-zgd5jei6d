@@ -437,9 +437,16 @@ export function ManagerTimeMirrorView() {
   const entryByDayAndType = useMemo(() => {
     const map = new Map<string, TimeClockEntryModel>()
     entries.forEach((e) => {
-      // e.timestamp_servidor formato ISO "YYYY-MM-DDTHH:MM:SS" ou e.timestamp_dispositivo
+      // Usa fuso horário de São Paulo para associar ao dia civil correto
       const rawDate = e.timestamp_servidor || e.timestamp_dispositivo || ''
-      const ymd = rawDate.slice(0, 10)
+      const ymd = rawDate
+        ? new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/Sao_Paulo',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+          }).format(new Date(rawDate))
+        : ''
       if (ymd && e.tipo) {
         const key = `${ymd}_${e.tipo}`
         // se houver mais de uma, preserva a primeira ou mais relevante

@@ -32,7 +32,8 @@ import {
   registerTimeClockEntry,
   suggestNextTimeClockType,
 } from '@/services/timeClockService'
-import { formatDateTime } from '@/lib/formatters'
+import { formatDateTime, formatTime, TIMEZONE_SP, getSaoPauloDateYMD } from '@/lib/formatters'
+import { useRealtime } from '@/hooks/use-realtime'
 
 export function MobilePunchView() {
   const { user } = useAuth()
@@ -71,31 +72,28 @@ export function MobilePunchView() {
     return () => clearInterval(timer)
   }, [])
 
-  // Carrega registros do dia atual
+  // Carrega registros do dia atual (filtrando pelo dia civil no fuso de São Paulo)
   const fetchDayEntries = async () => {
     if (!user) return
     setIsLoadingEntries(true)
     try {
-      const today = new Date()
-      const startOfDay = new Date(
-        today.getFullYear(),
-        today.getMonth(),
-        today.getDate(),
-      ).toISOString()
-      const endOfDay = new Date(
-        today.getFullYear(),
-        today.getMonth(),
-        today.getDate(),
-        23,
-        59,
-        59,
-      ).toISOString()
-
-      const res = await pb.collection('time_clock_entries').getList<TimeClockEntryModel>(1, 20, {
-        filter: `funcionario = "${user.id}" && timestamp_servidor >= "${startOfDay}" && timestamp_servidor <= "${endOfDay}"`,
-        sort: 'timestamp_servidor',
+      const todayYMD = getSaoPauloDateYMD(new Date())
+      // Busca os últimos registros do funcionário (ordem decrescente para pegar os mais recentes)
+      const res = await pb.collection('time_clock_entries').getList<TimeClockEntryModel>(1, 30, {
+        filter: `funcionario = "${user.id}"`,
+        sort: '-timestamp_servidor',
       })
-      setDayEntries(res.items)
+      // Filtra estritamente os registros cujo dia em São Paulo corresponde a hoje
+      const itemsToday = res.items.filter((item) => {
+        const itemYMD = getSaoPauloDateYMD(new Date(item.timestamp_servidor))
+        return itemYMD === todayYMD
+      })
+      // Ordena cronologicamente crescente para a timeline do dia
+      itemsToday.sort(
+        (a, b) =>
+          new Date(a.timestamp_servidor).getTime() - new Date(b.timestamp_servidor).getTime(),
+      )
+      setDayEntries(itemsToday)
     } catch (err) {
       console.error('Erro ao carregar batidas do dia:', err)
     } finally {
@@ -106,6 +104,13 @@ export function MobilePunchView() {
   useEffect(() => {
     fetchDayEntries()
   }, [user])
+
+  // Assinatura realtime na coleção time_clock_entries para atualizar instantaneamente
+  useRealtime<TimeClockEntryModel>('time_clock_entries', (data) => {
+    if (data.record && user && data.record.funcionario === user.id) {
+      fetchDayEntries()
+    }
+  })
 
   // Para qualquer stream ativo
   const stopCamera = () => {
@@ -567,12 +572,36 @@ export function MobilePunchView() {
   const lastEntryToday =
     sortedDayEntries.length > 0 ? sortedDayEntries[sortedDayEntries.length - 1] : null
 
-  // Regra estrita de travas sequenciais:
-  // Estado inicial (sem batida hoje): só "Entrada" habilitado
-  // Após Entrada: habilita "Saída Intervalo" e "Saída Final"
-  // Após Saída Intervalo: habilita "Retorno Intervalo" e "Saída Final"
-  // Após Retorno Intervalo: só "Saída Final" habilitado
-  // Após Saída Final: permite nova Entrada (para novo turno) e bloqueia as outras
+  // Determina o estado geral da sessão do colaborador hoje
+  // 'nao_iniciado' | 'em_jornada' | 'em_pausa' | 'encerrado'
+  const sessionState = useMemo<'nao_iniciado' | 'em_jornada' | 'em_pausa' | 'encerrado'>(() => {
+    if (!lastEntryToday) return 'nao_iniciado'
+    switch (lastEntryToday.tipo) {
+      case 'entrada':
+      case 'intervalo_retorno':
+        return 'em_jornada'
+      case 'intervalo_saida':
+        return 'em_pausa'
+      case 'saida':
+        return 'encerrado'
+      default:
+        return 'nao_iniciado'
+    }
+  }, [lastEntryToday])
+
+  // Regras de liberação dos botões conforme acordado:
+  // 1. Não iniciado: apenas "Entrada" (iniciar jornada); pausa e saída bloqueados
+  // 2. Em jornada (após Entrada ou Retorno Intervalo):
+  //    - "Saída Intervalo" (Pausa) HABILITADO
+  //    - "Saída Final" (Encerrar jornada) HABILITADO
+  //    - Entrada e Retorno bloqueados
+  // 3. Em pausa (após Saída Intervalo):
+  //    - "Retorno Intervalo" HABILITADO
+  //    - "Saída Final" HABILITADO (caso precise encerrar o turno mesmo em pausa/emergência)
+  //    - Entrada e Saída Intervalo bloqueados
+  // 4. Encerrado (após Saída Final):
+  //    - Nova "Entrada" HABILITADA (para novo turno ou turno extraordinário)
+  //    - Pausa e Saída bloqueados até que nova jornada seja iniciada
   const allowedPunchTypes = useMemo<{ [key in TimeClockType]: boolean }>(() => {
     if (!lastEntryToday) {
       return {
@@ -601,12 +630,12 @@ export function MobilePunchView() {
       case 'intervalo_retorno':
         return {
           entrada: false,
-          intervalo_saida: false,
+          intervalo_saida: true, // Permite novas pausas ao longo do expediente
           intervalo_retorno: false,
           saida: true,
         }
       case 'saida':
-        // Dia encerrado — permite nova entrada de turno extraordinário
+        // Jornada encerrada — permite nova entrada de turno extraordinário/adicional
         return {
           entrada: true,
           intervalo_saida: false,
@@ -642,20 +671,19 @@ export function MobilePunchView() {
     }
     switch (lastEntryToday.tipo) {
       case 'entrada':
-        if (t === 'entrada') return 'Entrada já registrada neste turno'
-        if (t === 'intervalo_retorno') return 'Necessário registrar Saída Intervalo antes'
+        if (t === 'entrada') return 'Entrada já registrada. Jornada ativa'
+        if (t === 'intervalo_retorno') return 'Necessário registrar início de intervalo antes'
         return ''
       case 'intervalo_saida':
         if (t === 'entrada') return 'Em intervalo de repouso'
-        if (t === 'intervalo_saida') return 'Saída de intervalo já registrada'
+        if (t === 'intervalo_saida') return 'Pausa já em andamento. Registre o retorno'
         return ''
       case 'intervalo_retorno':
-        if (t === 'entrada') return 'Turno em andamento'
-        if (t === 'intervalo_saida') return 'Intervalo já concluído hoje'
+        if (t === 'entrada') return 'Jornada em andamento'
         if (t === 'intervalo_retorno') return 'Retorno já registrado'
         return ''
       case 'saida':
-        if (t !== 'entrada') return 'Turno encerrado. Inicie nova entrada se necessário'
+        if (t !== 'entrada') return 'Jornada encerrada. Inicie nova jornada se necessário'
         return ''
       default:
         return 'Ação bloqueada pela sequência da jornada'
@@ -676,11 +704,12 @@ export function MobilePunchView() {
           </div>
 
           <div className="text-4xl sm:text-5xl font-mono font-black tracking-tight text-white drop-shadow-md my-1">
-            {currentTime.toLocaleTimeString('pt-BR')}
+            {currentTime.toLocaleTimeString('pt-BR', { timeZone: TIMEZONE_SP })}
           </div>
 
           <div className="text-sm font-medium text-slate-300 capitalize">
             {currentTime.toLocaleDateString('pt-BR', {
+              timeZone: TIMEZONE_SP,
               weekday: 'long',
               day: 'numeric',
               month: 'long',
@@ -688,11 +717,42 @@ export function MobilePunchView() {
             })}
           </div>
 
-          <div className="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
-            <span className="truncate">
-              Colaborador: <strong className="text-slate-200">{user?.name || user?.email}</strong>
-            </span>
-            <span className="font-mono text-[11px] text-teal-400">Hora do Servidor</span>
+          {/* STATUS ATUAL DA SESSÃO */}
+          <div className="mt-4 pt-3 border-t border-slate-800/80 flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
+                Estado da Jornada:
+              </span>
+              {sessionState === 'nao_iniciado' && (
+                <Badge className="bg-slate-700/80 text-slate-200 border border-slate-600 text-xs font-bold">
+                  Não Iniciado
+                </Badge>
+              )}
+              {sessionState === 'em_jornada' && (
+                <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 animate-pulse">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  Em Jornada (Ativo)
+                </Badge>
+              )}
+              {sessionState === 'em_pausa' && (
+                <Badge className="bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+                  Em Pausa / Intervalo
+                </Badge>
+              )}
+              {sessionState === 'encerrado' && (
+                <Badge className="bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold">
+                  Jornada Encerrada
+                </Badge>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span className="truncate">
+                Colaborador: <strong className="text-slate-200">{user?.name || user?.email}</strong>
+              </span>
+              <span className="font-mono text-[11px] text-teal-400">Horário de Brasília (SP)</span>
+            </div>
           </div>
 
           {/* AVISO LEGAL LGPD: GEOLOCALIZAÇÃO NO PONTO */}
@@ -750,7 +810,7 @@ export function MobilePunchView() {
                 Registrando: {getPunchTypeLabel(selectedType)}
               </CardTitle>
               <Badge className="bg-teal-600 text-white font-mono text-xs">
-                {currentTime.toLocaleTimeString('pt-BR')}
+                {currentTime.toLocaleTimeString('pt-BR', { timeZone: TIMEZONE_SP })}
               </Badge>
             </div>
             <CardDescription className="text-xs">
@@ -1209,12 +1269,7 @@ export function MobilePunchView() {
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {dayEntries.map((item, idx) => {
-                const dateObj = new Date(item.timestamp_servidor)
-                const timeOnly = dateObj.toLocaleTimeString('pt-BR', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  second: '2-digit',
-                })
+                const timeOnly = formatTime(item.timestamp_servidor)
                 return (
                   <div key={item.id} className="py-2.5 flex items-center justify-between text-xs">
                     <div className="flex items-center gap-3">
@@ -1240,7 +1295,7 @@ export function MobilePunchView() {
                           )}
                         </div>
                         <span className="text-[10px] text-slate-500 font-mono">
-                          Hash: {item.hash_registro.slice(0, 12)}...
+                          Hash: {item.hash_registro ? item.hash_registro.slice(0, 12) : ''}...
                         </span>
                       </div>
                     </div>
@@ -1249,7 +1304,7 @@ export function MobilePunchView() {
                       <span className="font-mono font-bold text-sm text-slate-800 dark:text-slate-200">
                         {timeOnly}
                       </span>
-                      <div className="text-[10px] text-slate-400">Servidor</div>
+                      <div className="text-[10px] text-slate-400">Brasília (SP)</div>
                     </div>
                   </div>
                 )

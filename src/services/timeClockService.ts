@@ -1,5 +1,6 @@
 import pb from '@/lib/pocketbase/client'
 import { sortByNome } from '@/lib/sortUtils'
+import { TIMEZONE_SP, getSaoPauloDateYMD } from '@/lib/formatters'
 import {
   TimeClockEntryModel,
   TimeClockType,
@@ -907,10 +908,8 @@ export function calculateMonthMirror(params: {
     const dayEntries = entries
       .filter((e) => {
         const eDate = new Date(e.timestamp_servidor)
-        const eYear = eDate.getFullYear()
-        const eMonth = eDate.getMonth() + 1
-        const eDay = eDate.getDate()
-        return eYear === year && eMonth === month && eDay === d
+        const spYMD = getSaoPauloDateYMD(eDate)
+        return spYMD === dateYMD
       })
       .sort(
         (a, b) =>
@@ -931,7 +930,11 @@ export function calculateMonthMirror(params: {
 
     dayEntries.forEach((e) => {
       const t = new Date(e.timestamp_servidor)
-      const hhmm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`
+      const hhmm = t.toLocaleTimeString('pt-BR', {
+        timeZone: TIMEZONE_SP,
+        hour: '2-digit',
+        minute: '2-digit',
+      })
       if (e.tipo === 'entrada' && !entradaStr) entradaStr = hhmm
       else if (e.tipo === 'intervalo_saida' && !intSaidaStr) intSaidaStr = hhmm
       else if (e.tipo === 'intervalo_retorno' && !intRetornoStr) intRetornoStr = hhmm

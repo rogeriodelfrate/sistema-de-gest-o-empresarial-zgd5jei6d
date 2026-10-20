@@ -17,12 +17,19 @@ export function formatPercent(value: number | string | null | undefined): string
   return `${num.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 })}%`
 }
 
+export const TIMEZONE_SP = 'America/Sao_Paulo'
+
 export function formatDate(dateString: string | null | undefined): string {
   if (!dateString) return '-'
   try {
     const d = new Date(dateString)
     if (isNaN(d.getTime())) return '-'
-    return d.toLocaleDateString('pt-BR', { timeZone: 'UTC' })
+    // Se for apenas YYYY-MM-DD sem hora, formata direto sem deslocamento
+    if (typeof dateString === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateString.trim())) {
+      const [year, month, day] = dateString.trim().split('-')
+      return `${day}/${month}/${year}`
+    }
+    return d.toLocaleDateString('pt-BR', { timeZone: TIMEZONE_SP })
   } catch {
     return '-'
   }
@@ -33,10 +40,39 @@ export function formatDateTime(dateString: string | null | undefined): string {
   try {
     const d = new Date(dateString)
     if (isNaN(d.getTime())) return '-'
-    return d.toLocaleString('pt-BR')
+    return d.toLocaleString('pt-BR', { timeZone: TIMEZONE_SP })
   } catch {
     return '-'
   }
+}
+
+export function formatTime(dateString: string | null | undefined): string {
+  if (!dateString) return '--:--'
+  try {
+    const d = new Date(dateString)
+    if (isNaN(d.getTime())) return '--:--'
+    return d.toLocaleTimeString('pt-BR', {
+      timeZone: TIMEZONE_SP,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+  } catch {
+    return '--:--'
+  }
+}
+
+/**
+ * Retorna a data no fuso de São Paulo em formato YYYY-MM-DD
+ */
+export function getSaoPauloDateYMD(date: Date = new Date()): string {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIMEZONE_SP,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+  return formatter.format(date) // Retorna YYYY-MM-DD
 }
 
 export function formatCPFCNPJ(value: string | null | undefined): string {
