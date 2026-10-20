@@ -79,6 +79,23 @@ interface InvItemForm {
   aliquota_icms: number
   aliquota_ipi: number
 }
+
+function isItemServico(item: InvItemForm, productsList: ProductModel[] = []): boolean {
+  const prod = item.produtoId ? productsList.find((p) => p.id === item.produtoId) : undefined
+  const prodTipo = String(prod?.tipo ?? '')
+    .toLowerCase()
+    .trim()
+  return (
+    item.tipo_item === 'servico' ||
+    prodTipo === 'serviço' ||
+    prodTipo === 'servico' ||
+    Boolean(
+      !item.ncm &&
+      !prod?.ncm &&
+      (item.lc116 || item.codigo_municipal || (prod as any)?.codigo_servico_municipal),
+    )
+  )
+}
 export default function InvoiceForm() {
   const { id } = useParams<{ id: string }>()
   const isEditing = Boolean(id)
@@ -1022,16 +1039,16 @@ export default function InvoiceForm() {
 
             // Gravar itens correspondentes nas faturas filhas de forma idempotente
             for (const it of items) {
-              const isItSrv = isItemServico(it)
+              const isItSrv = isItemServico(it, products)
               const targetChildId = isItSrv ? createdChildSrv.id : createdChildPrd.id
               await pb.collection('invoice_items').create({
                 fatura: targetChildId,
-                produto: sanitizeRelation(it.produto_id),
-                nome_item: it.nome_item,
+                produto: sanitizeRelation(it.produtoId),
+                nome_item: sanitizeText(it.nome) || 'Item da Fatura',
                 quantidade: Number(it.quantidade) || 1,
-                preco_unitario: Number(it.preco_unitario) || 0,
+                preco_unitario: Number(it.preco) || 0,
                 subtotal: Number(it.subtotal) || 0,
-                custo_unitario: Number(it.custo_unitario) || 0,
+                custo_unitario: Number(it.custo) || 0,
                 ncm: !isItSrv ? sanitizeText(it.ncm) : null,
                 cfop: !isItSrv ? sanitizeText(it.cfop) : null,
                 codigo_emissao: isItSrv ? sanitizeText(it.codigo_emissao) : null,
@@ -1081,21 +1098,22 @@ export default function InvoiceForm() {
                 .catch(() => ({ items: [], totalItems: 0 }))
 
               const itemsToCopy = items.filter((it) =>
-                isChildProd ? !isItemServico(it) : isItemServico(it),
+                isChildProd ? !isItemServico(it, products) : isItemServico(it, products),
               )
               for (const it of itemsToCopy) {
+                const itemName = sanitizeText(it.nome) || 'Item da Fatura'
                 const alreadyExists = childItemsExisting.items.some(
-                  (cIt: any) => cIt.nome_item === it.nome_item,
+                  (cIt: any) => cIt.nome_item === itemName,
                 )
                 if (!alreadyExists) {
                   await pb.collection('invoice_items').create({
                     fatura: child.id,
-                    produto: sanitizeRelation(it.produto_id),
-                    nome_item: it.nome_item,
+                    produto: sanitizeRelation(it.produtoId),
+                    nome_item: itemName,
                     quantidade: Number(it.quantidade) || 1,
-                    preco_unitario: Number(it.preco_unitario) || 0,
+                    preco_unitario: Number(it.preco) || 0,
                     subtotal: Number(it.subtotal) || 0,
-                    custo_unitario: Number(it.custo_unitario) || 0,
+                    custo_unitario: Number(it.custo) || 0,
                     ncm: isChildProd ? sanitizeText(it.ncm) : null,
                     cfop: isChildProd ? sanitizeText(it.cfop) : null,
                     codigo_emissao: !isChildProd ? sanitizeText(it.codigo_emissao) : null,
@@ -1945,24 +1963,10 @@ export default function InvoiceForm() {
 
                 {/* Linha Fiscal: Campos EXCLUSIVOS por tipo individual do item (sem troca entre produto e serviço) */}
                 {(() => {
-                  const prod = it.produtoId
-                    ? products.find((p) => p.id === it.produtoId)
-                    : undefined
-                  const prodTipo = String(prod?.tipo ?? '')
-                    .toLowerCase()
-                    .trim()
                   // Classificação individual estrita por item:
-                  const isItemServico =
-                    it.tipo_item === 'servico' ||
-                    prodTipo === 'serviço' ||
-                    prodTipo === 'servico' ||
-                    Boolean(
-                      !it.ncm &&
-                      !prod?.ncm &&
-                      (it.lc116 || it.codigo_municipal || (prod as any)?.codigo_servico_municipal),
-                    )
+                  const isServ = isItemServico(it, products)
 
-                  if (isItemServico) {
+                  if (isServ) {
                     // ITEM DE SERVIÇO: exibe unicamente Cód. Tributação/LC116, CNAE e Cód. Municipal (obrigatório destacado)
                     return (
                       <div className="pt-2 border-t border-blue-200/70 space-y-2 bg-blue-50/30 p-2 rounded">
