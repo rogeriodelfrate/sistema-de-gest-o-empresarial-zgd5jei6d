@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-20T17:49:02.802Z",
+  "generatedAt": "2026-10-20T18:06:02.842Z",
   "collections": [
     {
       "name": "users",
@@ -10308,11 +10308,18 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "slug",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE INDEX idx_combined_rules_status ON combined_rules (status)",
-        "CREATE INDEX idx_combined_rules_ordem ON combined_rules (ordem)"
+        "CREATE INDEX idx_combined_rules_ordem ON combined_rules (ordem)",
+        "CREATE INDEX `idx_combined_rules_slug` ON `combined_rules` (slug)"
       ]
     }
   ]

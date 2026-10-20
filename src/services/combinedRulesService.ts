@@ -2,6 +2,7 @@ import pb from '@/lib/pocketbase/client'
 import { CombinedRuleModel, CombinedRuleStatus } from '@/types/erp'
 
 export interface CreateCombinedRuleData {
+  slug?: string
   titulo: string
   descricao: string
   status: CombinedRuleStatus
@@ -13,6 +14,7 @@ export interface CreateCombinedRuleData {
 }
 
 export interface UpdateCombinedRuleData {
+  slug?: string
   titulo?: string
   descricao?: string
   status?: CombinedRuleStatus
@@ -86,4 +88,37 @@ export async function deleteCombinedRule(id: string): Promise<boolean> {
     console.error(`Erro ao excluir combinado ${id}:`, error)
     throw error
   }
+}
+
+/**
+ * Obter um combinado específico por SLUG
+ */
+export async function getCombinedRuleBySlug(slug: string): Promise<CombinedRuleModel | null> {
+  try {
+    return await pb
+      .collection('combined_rules')
+      .getFirstListItem<CombinedRuleModel>(`slug = "${slug}"`)
+  } catch (error) {
+    return null
+  }
+}
+
+/**
+ * Upsert idempotente de regra combinada por slug
+ */
+export async function upsertCombinedRuleBySlug(
+  slug: string,
+  data: CreateCombinedRuleData,
+): Promise<CombinedRuleModel> {
+  const existing = await getCombinedRuleBySlug(slug)
+  if (existing) {
+    return await updateCombinedRule(existing.id, {
+      ...data,
+      slug,
+    })
+  }
+  return await createCombinedRule({
+    ...data,
+    slug,
+  })
 }

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { rdLogoUrl } from '@/assets/logo'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
@@ -35,6 +35,7 @@ import FiscalModule from '@/pages/fiscal/FiscalModule'
 import { PwaSettingsCard } from '@/components/pwa/PwaSettingsCard'
 import { EmailSmtpSettingsCard } from '@/components/settings/EmailSmtpSettingsCard'
 import { PricingSettingsTab } from '@/components/settings/PricingSettingsTab'
+import { CombinedRulesTab } from '@/components/settings/CombinedRulesTab'
 import {
   Settings,
   Building,
@@ -65,6 +66,7 @@ import {
   Briefcase,
   UserCheck,
   Calculator,
+  Scale,
 } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
@@ -102,8 +104,45 @@ interface UserItem {
   roleId?: string
 }
 
+const VALID_SETTINGS_TABS = [
+  'geral',
+  'precificacao',
+  'combinados',
+  'usuarios',
+  'fiscal',
+  'smtp',
+  'app-pwa',
+  'lgpd',
+] as const
+
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState('geral')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const initialTab = tabParam && VALID_SETTINGS_TABS.includes(tabParam as any) ? tabParam : 'geral'
+
+  const [activeTab, setActiveTab] = useState<string>(initialTab)
+
+  const handleTabChange = (val: string) => {
+    setActiveTab(val)
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (val === 'geral') {
+          next.delete('tab')
+        } else {
+          next.set('tab', val)
+        }
+        return next
+      },
+      { replace: true },
+    )
+  }
+
+  useEffect(() => {
+    if (tabParam && VALID_SETTINGS_TABS.includes(tabParam as any) && tabParam !== activeTab) {
+      setActiveTab(tabParam)
+    }
+  }, [tabParam])
   const { user: currentUser, role: currentRole, hasPermission, isAdmin, isGestor } = useAuth()
   const { toast } = useToast()
 
@@ -799,7 +838,7 @@ export default function SettingsPage() {
         </p>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-6">
         <TabsList className="bg-slate-100 p-1 border border-slate-200">
           <TabsTrigger value="geral" className="text-xs flex items-center gap-1.5">
             <Building className="h-3.5 w-3.5" /> Dados da Empresa
@@ -809,6 +848,12 @@ export default function SettingsPage() {
             className="text-xs flex items-center gap-1.5 font-semibold text-blue-900 bg-amber-50/50"
           >
             <Calculator className="h-3.5 w-3.5 text-amber-600" /> Precificação
+          </TabsTrigger>
+          <TabsTrigger
+            value="combinados"
+            className="text-xs flex items-center gap-1.5 font-semibold text-teal-900 bg-teal-50/70"
+          >
+            <Scale className="h-3.5 w-3.5 text-teal-700" /> Combinados &amp; Regras
           </TabsTrigger>
           <TabsTrigger value="usuarios" className="text-xs flex items-center gap-1.5">
             <Users className="h-3.5 w-3.5" /> Usuários & Permissões
@@ -830,6 +875,11 @@ export default function SettingsPage() {
         {/* TAB: PRECIFICAÇÃO (CADEIA OFICIAL, TAXA ADM E TABELAS) */}
         <TabsContent value="precificacao" className="space-y-6">
           <PricingSettingsTab />
+        </TabsContent>
+
+        {/* TAB: COMBINADOS & REGRAS */}
+        <TabsContent value="combinados" className="space-y-6">
+          <CombinedRulesTab />
         </TabsContent>
 
         {/* TAB: APP CELULAR & PWA */}

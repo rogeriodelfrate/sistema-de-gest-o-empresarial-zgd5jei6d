@@ -2520,6 +2520,7 @@ export interface InAppNotificationModel extends RecordModel {
 export type CombinedRuleStatus = 'ativo' | 'provisorio' | 'suspenso'
 
 export interface CombinedRuleModel extends RecordModel {
+  slug?: string
   titulo: string
   descricao: string
   status: CombinedRuleStatus
