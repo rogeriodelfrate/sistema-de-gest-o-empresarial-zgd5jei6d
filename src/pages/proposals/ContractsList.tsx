@@ -16,7 +16,19 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Plus, Search, Edit2, Trash2, ArrowLeft, RefreshCw, Zap } from 'lucide-react'
+import {
+  Plus,
+  Search,
+  Edit2,
+  Trash2,
+  ArrowLeft,
+  RefreshCw,
+  Zap,
+  FileText,
+  Scale,
+} from 'lucide-react'
+import { ContractPdfPreviewDialog } from '@/components/documents/ContractPdfPreviewDialog'
+import { ContractTerminationModal } from '@/components/contracts/ContractTerminationModal'
 
 export default function ContractsList() {
   const [contracts, setContracts] = useState<ContractModel[]>([])
@@ -24,6 +36,10 @@ export default function ContractsList() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+
+  // Estados dos modais de PDF e Multa Rescisória
+  const [previewContract, setPreviewContract] = useState<ContractModel | null>(null)
+  const [terminationContract, setTerminationContract] = useState<ContractModel | null>(null)
 
   const { user, isAdmin, isGestor, isSupervisor, isConsultor, hasPermission } = useAuth()
   const { toast } = useToast()
@@ -205,13 +221,37 @@ export default function ContractsList() {
                         {c.status || 'Ativo'}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3.5 text-right space-x-1">
+                    <td className="px-4 py-3.5 text-right space-x-1 whitespace-nowrap">
+                      {/* BOTÃO DO DOCUMENTO FORMAL / PDF DO CONTRATO */}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setPreviewContract(c)}
+                        className="h-7 text-xs border-blue-200 text-blue-800 hover:bg-blue-50"
+                        title="Ver e Baixar Minuta Formal do Contrato (PDF com todas as cláusulas)"
+                      >
+                        <FileText className="mr-1 h-3 w-3" /> Minuta PDF
+                      </Button>
+
+                      {/* BOTÃO DE CÁLCULO DE MULTA RESCISÓRIA (ITEM 3 DO PEDIDO) */}
+                      {c.status !== 'Cancelado' && c.status !== 'Encerrado' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setTerminationContract(c)}
+                          className="h-7 text-xs border-amber-300 text-amber-900 bg-amber-50/70 hover:bg-amber-100"
+                          title="Calcular Multa Rescisória (50% do Saldo Devedor)"
+                        >
+                          <Scale className="mr-1 h-3 w-3 text-amber-700" /> Rescisão & Multa
+                        </Button>
+                      )}
+
                       {hasPermission('propostas_contratos', 'editar') && (
                         <Link to={`/propostas-contratos/contratos/${c.id}/editar`}>
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                            className="h-7 w-7 text-slate-600 hover:text-teal-700"
                             title="Editar Contrato"
                           >
                             <Edit2 className="h-3.5 w-3.5" />
@@ -223,7 +263,7 @@ export default function ContractsList() {
                           variant="ghost"
                           size="icon"
                           onClick={() => setDeleteId(c.id)}
-                          className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                          className="h-7 w-7 text-slate-400 hover:text-rose-600"
                           title="Excluir Contrato"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -244,6 +284,23 @@ export default function ContractsList() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Visualizador de Minuta Formal PDF do Contrato */}
+      <ContractPdfPreviewDialog
+        contract={previewContract}
+        open={Boolean(previewContract)}
+        onOpenChange={(open) => !open && setPreviewContract(null)}
+      />
+
+      {/* Modal de Cálculo de Multa Rescisória (50% do Saldo Devedor) */}
+      <ContractTerminationModal
+        contract={terminationContract}
+        open={Boolean(terminationContract)}
+        onOpenChange={(open) => !open && setTerminationContract(null)}
+        onSuccess={() => {
+          loadContracts()
+        }}
+      />
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>

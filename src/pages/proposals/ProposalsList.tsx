@@ -73,7 +73,6 @@ export default function ProposalsList() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
-  const [generatingContractId, setGeneratingContractId] = useState<string | null>(null)
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
   const [techEmAndamentoProposal, setTechEmAndamentoProposal] = useState<ProposalModel | null>(null)
   const [techEmAndamentoOpen, setTechEmAndamentoOpen] = useState(false)
@@ -204,44 +203,6 @@ export default function ProposalsList() {
     }
   }
 
-  const handleGenerateContract = async (prop: ProposalModel) => {
-    try {
-      setGeneratingContractId(prop.id)
-      const count = contracts.length + 1
-      const numContract = `CON-${String(count).padStart(4, '0')}`
-
-      await pb.collection('contracts').create({
-        numero: numContract,
-        nome: `Contrato decorrente da proposta ${prop.numero}`,
-        cliente: prop.cliente,
-        valor_mensal: prop.valor || 0,
-        data_inicio: new Date().toISOString().slice(0, 10),
-        recorrente: true,
-        automatico: false,
-        intervalo: 'Mensal',
-        dia_referencia: 5,
-        status: 'Ativo',
-        proposta_id: prop.id,
-        descricao: prop.descricao || '',
-      })
-
-      // Atualizar status da proposta para "Contrato Gerado"
-      await pb.collection('proposals').update(prop.id, {
-        status: 'Contrato Gerado',
-      })
-
-      toast({
-        title: 'Contrato gerado com sucesso!',
-        description: `Contrato ${numContract} criado com status Ativo.`,
-      })
-      loadData()
-    } catch (err: any) {
-      toast({ title: 'Erro ao gerar contrato', description: err?.message, variant: 'destructive' })
-    } finally {
-      setGeneratingContractId(null)
-    }
-  }
-
   const handleDelete = async () => {
     if (!deleteId) return
     try {
@@ -327,6 +288,7 @@ export default function ProposalsList() {
     'Em Andamento',
     'Concluída',
     'Rejeitada',
+    // Preservar 'Contrato Gerado' para filtrar registros históricos existentes
     'Contrato Gerado',
   ]
 
@@ -855,20 +817,6 @@ export default function ProposalsList() {
                         )}
                       </td>
                       <td className="px-4 py-3.5 text-right space-x-1">
-                        {!isDiscarded &&
-                          p.status !== 'Contrato Gerado' &&
-                          hasPermission('propostas_contratos', 'incluir') && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => handleGenerateContract(p)}
-                              disabled={generatingContractId === p.id}
-                              className="h-7 text-xs border-teal-200 text-teal-800 hover:bg-teal-50"
-                              title="Gerar contrato a partir desta variação específica"
-                            >
-                              <CheckCircle2 className="mr-1 h-3 w-3" /> Gerar Contrato
-                            </Button>
-                          )}
                         {!isDiscarded &&
                           (() => {
                             const isPendenteAprovacao =

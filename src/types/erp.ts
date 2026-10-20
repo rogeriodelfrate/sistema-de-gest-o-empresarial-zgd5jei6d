@@ -1661,6 +1661,34 @@ export interface ProposalModel extends RecordModel {
   }
 }
 
+export type ContractTipo =
+  | 'Locação de Equipamentos'
+  | 'Monitoramento de Alarmes e Imagens'
+  | 'Portaria Remota'
+  | 'Manutenção Corretiva e Preventiva'
+  | 'Alocação de Mão de Obra'
+  | 'Venda com Serviços'
+  | 'Outro'
+
+export interface ContractRescisaoDados {
+  data_rescisao: string
+  motivo?: string
+  saldo_devedor_total: number
+  percentual_multa: number // 50%
+  multa_valor: number
+  forma_cobranca: 'unica' | 'parcelada'
+  numero_parcelas: number
+  parcelas?: Array<{
+    numero: number
+    valor: number
+    vencimento: string
+    fatura_id?: string
+  }>
+  faturas_geradas_ids?: string[]
+  registrado_em: string
+  registrado_por_nome?: string
+}
+
 export interface ContractModel extends RecordModel {
   numero: string
   nome?: string
@@ -1683,6 +1711,20 @@ export interface ContractModel extends RecordModel {
   periodo_reajuste?: 'Anual' | 'Semestral' | 'Bienal' | 'Nenhum'
   centro_custo?: string
   vendedor?: string
+  // Novos campos: tipos, composição, vinculação e fiscal
+  tipo_contrato?: ContractTipo
+  contrato_atrelado_proposta?: boolean
+  custo_materiais?: number
+  incluir_servicos_locacao?: boolean
+  markup?: number
+  composicao_tipo?: 'proposta' | 'manual'
+  composicao_campos?: Record<string, any>
+  documento_fiscal_tipo?: 'nfe' | 'nfse'
+  lc116_codigo?: string
+  rescisao_dados?: ContractRescisaoDados
+  data_rescisao?: string
+  multa_rescisoria_valor?: number
+  clausulas_personalizadas?: Record<string, string>
   expand?: {
     cliente?: CustomerModel
     endereco_execucao?: ClientAddressModel

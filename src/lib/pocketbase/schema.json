@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-20T18:28:15.790Z",
+  "generatedAt": "2026-10-20T20:01:27.045Z",
   "collections": [
     {
       "name": "users",
@@ -1604,6 +1604,95 @@
           "required": false,
           "system": false,
           "collectionRef": "client_addresses"
+        },
+        {
+          "name": "tipo_contrato",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Locação de Equipamentos",
+            "Monitoramento de Alarmes e Imagens",
+            "Portaria Remota",
+            "Manutenção Corretiva e Preventiva",
+            "Alocação de Mão de Obra",
+            "Venda com Serviços",
+            "Outro"
+          ]
+        },
+        {
+          "name": "contrato_atrelado_proposta",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "custo_materiais",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "incluir_servicos_locacao",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "markup",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "composicao_tipo",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["proposta", "manual"]
+        },
+        {
+          "name": "composicao_campos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "documento_fiscal_tipo",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["nfe", "nfse"]
+        },
+        {
+          "name": "lc116_codigo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "rescisao_dados",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_rescisao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "multa_rescisoria_valor",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "clausulas_personalizadas",
+          "type": "json",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

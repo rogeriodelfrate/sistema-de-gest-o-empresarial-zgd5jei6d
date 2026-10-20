@@ -7,6 +7,7 @@ import {
   CostCenterModel,
   getNextSequence,
   calculateLocacaoPricing,
+  ContractTipo,
 } from '@/types/erp'
 import { formatCurrency } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
@@ -24,9 +25,24 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
-import { ArrowLeft, Save, Loader2, Zap, Calculator, PieChart } from 'lucide-react'
+import {
+  ArrowLeft,
+  Save,
+  Loader2,
+  Zap,
+  Calculator,
+  PieChart,
+  FileText,
+  Building2,
+  ShieldCheck,
+  Wrench,
+  Users,
+  Layers,
+  FileCode2,
+} from 'lucide-react'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
 import { ClientAddressSelector } from '@/components/customers/ClientAddressSelector'
+import { CONTRACT_FISCAL_MAP } from '@/data/contractFiscalMapping'
 
 export default function ContractForm() {
   const { id } = useParams<{ id: string }>()
@@ -38,8 +54,9 @@ export default function ContractForm() {
   const [proposals, setProposals] = useState<ProposalModel[]>([])
   const [costCenters, setCostCenters] = useState<CostCenterModel[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadingProposalItems, setLoadingProposalItems] = useState(false)
 
-  // Itens 24 e 25: Reajuste, Período, Modalidade Venda vs Locação
+  // Itens de cálculo de locação
   const [custoMateriaisCalc, setCustoMateriaisCalc] = useState<number>(10000)
   const [markupCalc, setMarkupCalc] = useState<number>(1.5)
   const [servicosTaxaCalc, setServicosTaxaCalc] = useState<number>(3500)
@@ -52,7 +69,7 @@ export default function ContractForm() {
     cliente: '',
     endereco_execucao: '',
     valor_mensal: 0,
-    modalidade: 'Venda' as 'Venda' | 'Locação',
+    modalidade: 'Locação' as 'Venda' | 'Locação',
     meses_locacao: 36 as number,
     taxa_implantacao: 0 as number,
     indice_reajuste: 'IPCA' as 'IPCA' | 'IGP-M' | 'INPC' | 'Fixo' | 'Outro',
@@ -68,6 +85,16 @@ export default function ContractForm() {
     proposta_id: '',
     descricao: '',
     vendedor: '',
+    // Novos campos do pedido
+    tipo_contrato: 'Locação de Equipamentos' as ContractTipo,
+    contrato_atrelado_proposta: false,
+    custo_materiais: 0,
+    incluir_servicos_locacao: false,
+    markup: 1.5,
+    composicao_tipo: 'manual' as 'proposta' | 'manual',
+    composicao_campos: {} as Record<string, any>,
+    documento_fiscal_tipo: 'nfe' as 'nfe' | 'nfse',
+    lc116_codigo: '',
   })
 
   useEffect(() => {
@@ -100,6 +127,17 @@ export default function ContractForm() {
 
         if (id) {
           const rec = await pb.collection('contracts').getOne(id)
+          const tipo = (rec.tipo_contrato as ContractTipo) || 'Locação de Equipamentos'
+          const fiscalDefault = CONTRACT_FISCAL_MAP[tipo] || CONTRACT_FISCAL_MAP['Outro']
+
+          const custoMat = rec.custo_materiais ?? 0
+          const mk = rec.markup || 1.5
+          const taxaImp = rec.taxa_implantacao || 0
+
+          setCustoMateriaisCalc(custoMat)
+          setMarkupCalc(mk)
+          setServicosTaxaCalc(taxaImp)
+
           setFormData({
             numero: rec.numero,
             nome: rec.nome || '',
@@ -114,14 +152,24 @@ export default function ContractForm() {
             dia_referencia: rec.dia_referencia || 5,
             status: rec.status || 'Ativo',
             proposta_id: rec.proposta_id || '',
-            modalidade: rec.modalidade || 'Venda',
+            modalidade:
+              rec.modalidade || (tipo === 'Locação de Equipamentos' ? 'Locação' : 'Venda'),
             meses_locacao: rec.meses_locacao || 36,
-            taxa_implantacao: rec.taxa_implantacao || 0,
+            taxa_implantacao: taxaImp,
             indice_reajuste: rec.indice_reajuste || 'IPCA',
             periodo_reajuste: rec.periodo_reajuste || 'Anual',
             centro_custo: rec.centro_custo || '',
             descricao: rec.descricao || '',
             vendedor: rec.vendedor || '',
+            tipo_contrato: tipo,
+            contrato_atrelado_proposta: Boolean(rec.contrato_atrelado_proposta),
+            custo_materiais: custoMat,
+            incluir_servicos_locacao: Boolean(rec.incluir_servicos_locacao),
+            markup: mk,
+            composicao_tipo: rec.composicao_tipo || 'manual',
+            composicao_campos: rec.composicao_campos || {},
+            documento_fiscal_tipo: rec.documento_fiscal_tipo || fiscalDefault.documento_fiscal_tipo,
+            lc116_codigo: rec.lc116_codigo || fiscalDefault.lc116_padrao || '',
           })
         } else {
           const num = await getNextSequence('contracts', 'CON')
@@ -134,23 +182,149 @@ export default function ContractForm() {
     init()
   }, [id])
 
-  // Recalcular locação com a regra exata do Item 25:
-  // Custo materiais x markup = valor de venda
-  // Pago até a metade do tempo do contrato (12, 24, 36, 48, 60 meses) para mensalidade
-  // Taxa de implantação no valor do serviço
-  const handleRecalculateLocacao = (custo: number, mk: number, serv: number, meses: number) => {
+  // Quando o tipo de contrato muda, sincronizar sugestão fiscal e modalidade
+  const handleTipoContratoChange = (tipo: ContractTipo) => {
+    const fiscal = CONTRACT_FISCAL_MAP[tipo] || CONTRACT_FISCAL_MAP['Outro']
+    const isLocacao = tipo === 'Locação de Equipamentos'
+    setFormData((prev) => ({
+      ...prev,
+      tipo_contrato: tipo,
+      modalidade: isLocacao ? 'Locação' : 'Venda',
+      documento_fiscal_tipo: fiscal.documento_fiscal_tipo,
+      lc116_codigo: fiscal.lc116_padrao || '',
+      nome: prev.nome ? prev.nome : `Contrato de ${tipo}`,
+    }))
+  }
+
+  // Recalcular locação com a regra do Item 25 e amortização inalterada
+  // Opção: incluir serviços na locação (mensalidade) ou manter apenas como taxa de implantação única
+  const handleRecalculateLocacao = (
+    custo: number,
+    mk: number,
+    serv: number,
+    meses: number,
+    incluirServicos: boolean,
+  ) => {
     const res = calculateLocacaoPricing({
       custoMateriais: custo,
       markup: mk,
       valorServicos: serv,
       mesesContrato: meses,
     })
+
+    // Se incluir serviços na mensalidade da locação: amortiza materiais + distribui serviços pelo prazo total
+    let mensalidade = res.mensalidadeLocacao
+    if (incluirServicos && meses > 0) {
+      // Valor de venda dos materiais amortizado em meses/2
+      const parcelasAmortizacao = Math.max(1, Math.floor(meses / 2))
+      const mensalidadeMateriais = (custo * mk) / parcelasAmortizacao
+      // Serviços diluídos pelo prazo da locação
+      const mensalidadeServicos = serv / meses
+      mensalidade = mensalidadeMateriais + mensalidadeServicos
+    }
+
     setFormData((prev) => ({
       ...prev,
-      valor_mensal: Number(res.mensalidadeLocacao.toFixed(2)),
-      taxa_implantacao: Number(res.taxaImplantacao.toFixed(2)),
+      custo_materiais: custo,
+      markup: mk,
+      taxa_implantacao: incluirServicos ? 0 : Number(res.taxaImplantacao.toFixed(2)),
       meses_locacao: meses,
+      valor_mensal: Number(mensalidade.toFixed(2)),
+      incluir_servicos_locacao: incluirServicos,
     }))
+  }
+
+  // NOVO FLUXO: Ao selecionar proposta no contrato de locação (ou em outros contratos)
+  const handleSelectProposta = async (propostaId: string) => {
+    if (!propostaId) {
+      setFormData((prev) => ({ ...prev, proposta_id: '' }))
+      return
+    }
+
+    setLoadingProposalItems(true)
+    try {
+      const selectedProp = proposals.find((p) => p.id === propostaId)
+      if (!selectedProp) return
+
+      // Preencher cliente automaticamente se ainda não preenchido
+      if (selectedProp.cliente) {
+        setFormData((prev) => ({
+          ...prev,
+          cliente: selectedProp.cliente,
+          proposta_id: propostaId,
+          endereco_execucao: (selectedProp as any).endereco_execucao || prev.endereco_execucao,
+        }))
+      }
+
+      // Buscar orçamento de origem para ler os itens de produto e serviço
+      let custoEstimadoMateriais = 0
+      let valorVendaServicos = 0
+      let valorVendaProdutos = 0
+
+      if (selectedProp.orcamento_origem) {
+        const items = await pb.collection('quote_items').getFullList({
+          filter: `orcamento = "${selectedProp.orcamento_origem}"`,
+          expand: 'produto',
+          $autoCancel: false,
+        })
+
+        for (const it of items) {
+          const subtotal =
+            Number(it.subtotal) || Number(it.quantidade) * Number(it.preco_unitario) || 0
+          const prodExpand = (it as any).expand?.produto
+
+          if (it.tipo_item === 'servico') {
+            valorVendaServicos += subtotal
+          } else {
+            valorVendaProdutos += subtotal
+            // Custo estimado de materiais: pegar do cadastro do produto (custo_unitario ou custo_materiais)
+            const custoUnit =
+              Number(prodExpand?.custo_unitario) ||
+              Number(prodExpand?.custo_materiais) ||
+              Number(prodExpand?.ultimo_preco_pago) ||
+              // Se não houver custo no cadastro, inferir pelo markup padrão de 1.5
+              (Number(it.preco_unitario) > 0 ? Number(it.preco_unitario) / 1.5 : 0)
+            custoEstimadoMateriais += custoUnit * (Number(it.quantidade) || 1)
+          }
+        }
+      }
+
+      // Se não encontrou quote_items detalhados, usar valores da proposta
+      if (custoEstimadoMateriais === 0 && valorVendaProdutos > 0) {
+        custoEstimadoMateriais = valorVendaProdutos / 1.5
+      }
+      if (custoEstimadoMateriais === 0 && Number(selectedProp.valor) > 0) {
+        custoEstimadoMateriais = (Number(selectedProp.valor) * 0.7) / 1.5
+        valorVendaServicos = Number(selectedProp.valor) * 0.3
+      }
+
+      custoEstimadoMateriais = Math.round(custoEstimadoMateriais * 100) / 100
+      valorVendaServicos = Math.round(valorVendaServicos * 100) / 100
+
+      setCustoMateriaisCalc(custoEstimadoMateriais)
+      setServicosTaxaCalc(valorVendaServicos)
+
+      // Atualizar formulário e recalcular
+      const meses = selectedProp.meses_locacao || formData.meses_locacao || 36
+      const mk = formData.markup || 1.5
+      const incServ = formData.incluir_servicos_locacao
+
+      handleRecalculateLocacao(custoEstimadoMateriais, mk, valorVendaServicos, meses, incServ)
+
+      toast({
+        title: 'Dados da Proposta Vinculados!',
+        description: `Custo de materiais: ${formatCurrency(custoEstimadoMateriais)} | Serviços / Implantação: ${formatCurrency(valorVendaServicos)}`,
+      })
+    } catch (err: any) {
+      console.error('[ContractForm] Erro ao carregar itens da proposta:', err)
+      toast({
+        title: 'Erro ao ler itens da proposta',
+        description: err?.message,
+        variant: 'destructive',
+      })
+    } finally {
+      setLoadingProposalItems(false)
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -172,6 +346,10 @@ export default function ContractForm() {
         data_fim: formData.data_fim || null,
         proposta_id: formData.proposta_id || null,
         vendedor: formData.vendedor || null,
+        custo_materiais: custoMateriaisCalc,
+        markup: markupCalc,
+        taxa_implantacao: formData.taxa_implantacao,
+        meses_locacao: formData.meses_locacao,
       }
 
       if (isEditing && id) {
@@ -189,6 +367,24 @@ export default function ContractForm() {
     }
   }
 
+  // Helper para ícone do tipo de contrato
+  const getTipoIcon = (tipo: ContractTipo) => {
+    switch (tipo) {
+      case 'Locação de Equipamentos':
+        return <Layers className="h-4 w-4 text-blue-600" />
+      case 'Monitoramento de Alarmes e Imagens':
+        return <ShieldCheck className="h-4 w-4 text-emerald-600" />
+      case 'Portaria Remota':
+        return <Building2 className="h-4 w-4 text-purple-600" />
+      case 'Manutenção Corretiva e Preventiva':
+        return <Wrench className="h-4 w-4 text-amber-600" />
+      case 'Alocação de Mão de Obra':
+        return <Users className="h-4 w-4 text-rose-600" />
+      default:
+        return <FileText className="h-4 w-4 text-slate-600" />
+    }
+  }
+
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-12">
       <div className="flex items-center gap-3">
@@ -199,15 +395,106 @@ export default function ContractForm() {
         </Link>
         <div>
           <h2 className="text-xl font-bold tracking-tight text-slate-900">
-            {isEditing ? `Editar Contrato ${formData.numero}` : 'Novo Contrato Recorrente'}
+            {isEditing ? `Editar Contrato ${formData.numero}` : 'Novo Contrato'}
           </h2>
           <p className="text-xs text-slate-500">
-            Defina o valor mensal, cliente e automação para geração periódica de notas fiscais.
+            Defina o tipo, cliente, vínculo com proposta, composição de valor e modelo jurídico.
           </p>
         </div>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        {/* SELEÇÃO DO TIPO DE CONTRATO (ITEM 4 DO PEDIDO) */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <FileCode2 className="h-4 w-4 text-blue-900" />
+              <CardTitle className="text-sm font-semibold text-slate-900">
+                Tipo de Contrato & Modalidade Operacional
+              </CardTitle>
+            </div>
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
+              {formData.tipo_contrato}
+            </span>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Selecione o Tipo de Contrato:
+              </Label>
+              <Select
+                value={formData.tipo_contrato}
+                onValueChange={(val: any) => handleTipoContratoChange(val)}
+              >
+                <SelectTrigger className="h-10 text-xs font-medium">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Locação de Equipamentos">
+                    📦 Locação de Equipamentos (Cessão de Ativos & Amortização)
+                  </SelectItem>
+                  <SelectItem value="Monitoramento de Alarmes e Imagens">
+                    🚨 Monitoramento de Alarmes e Imagens (CFTV 24h)
+                  </SelectItem>
+                  <SelectItem value="Portaria Remota">
+                    🏢 Portaria Remota (Controle de Acesso Virtual 24h)
+                  </SelectItem>
+                  <SelectItem value="Manutenção Corretiva e Preventiva">
+                    🛠️ Manutenção Corretiva e Preventiva (SLA & Visitas Periódicas)
+                  </SelectItem>
+                  <SelectItem value="Alocação de Mão de Obra">
+                    👥 Alocação de Mão de Obra (Técnicos Dedicados)
+                  </SelectItem>
+                  <SelectItem value="Venda com Serviços">
+                    💼 Venda de Equipamentos com Serviços de Instalação
+                  </SelectItem>
+                  <SelectItem value="Outro">📄 Outro Tipo de Contrato de Prestação</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* BOX COM VINCULAÇÃO FISCAL OBRIGATÓRIA (ITEM 5 DO PEDIDO) */}
+            <div className="p-3 bg-slate-50 border rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-800">Documento Fiscal Vinculado:</span>
+                  <span
+                    className={`font-bold px-2 py-0.5 rounded text-[11px] ${
+                      formData.documento_fiscal_tipo === 'nfe'
+                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                        : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                    }`}
+                  >
+                    {formData.documento_fiscal_tipo === 'nfe'
+                      ? 'NF-e (Materiais)'
+                      : 'NFS-e (Serviços)'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  {CONTRACT_FISCAL_MAP[formData.tipo_contrato]?.motivo_tributario}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                {formData.documento_fiscal_tipo === 'nfse' && (
+                  <div className="space-y-0.5">
+                    <Label className="text-[10px] uppercase font-bold text-slate-500">
+                      Código LC 116:
+                    </Label>
+                    <Input
+                      value={formData.lc116_codigo}
+                      onChange={(e) => setFormData({ ...formData, lc116_codigo: e.target.value })}
+                      placeholder="14.01 / 11.02"
+                      className="h-7 w-28 text-xs font-mono font-bold bg-white"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* DADOS GERAIS DO CONTRATO */}
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3 border-b border-slate-100">
             <CardTitle className="text-sm font-semibold text-slate-900">
@@ -231,7 +518,7 @@ export default function ContractForm() {
               <Input
                 value={formData.nome}
                 onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
-                placeholder="Ex: Contrato de Manutenção Preventiva Mensal"
+                placeholder="Ex: Contrato de Locação e Monitoramento de CFTV"
                 required
                 className="h-9 text-xs"
               />
@@ -316,11 +603,8 @@ export default function ContractForm() {
               </Select>
             </div>
 
-            {/* Item 24: Índice de Reajuste e Período */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">
-                Índice de Reajuste (Item 24)
-              </Label>
+              <Label className="text-xs font-semibold text-slate-700">Índice de Reajuste</Label>
               <Select
                 value={formData.indice_reajuste}
                 onValueChange={(val: any) => setFormData({ ...formData, indice_reajuste: val })}
@@ -339,9 +623,7 @@ export default function ContractForm() {
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">
-                Período de Reajuste (Item 24)
-              </Label>
+              <Label className="text-xs font-semibold text-slate-700">Período de Reajuste</Label>
               <Select
                 value={formData.periodo_reajuste}
                 onValueChange={(val: any) => setFormData({ ...formData, periodo_reajuste: val })}
@@ -358,7 +640,6 @@ export default function ContractForm() {
               </Select>
             </div>
 
-            {/* Centro de Custo Vinculado (Item 11) */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
                 <PieChart className="h-3.5 w-3.5 text-blue-900" /> Centro de Custo
@@ -383,7 +664,6 @@ export default function ContractForm() {
               </Select>
             </div>
 
-            {/* Consultor / Vendedor Responsável */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">
                 Consultor / Vendedor Responsável
@@ -423,47 +703,151 @@ export default function ContractForm() {
           </CardContent>
         </Card>
 
-        {/* Item 25: Opção de Venda ou Locação com Regra Específica */}
-        <Card className="border-blue-200 shadow-sm bg-blue-50/20">
-          <CardHeader className="pb-3 border-b border-blue-100 flex flex-row items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Calculator className="h-4 w-4 text-blue-900" />
-              <CardTitle className="text-sm font-semibold text-blue-950">
-                Modalidade Contratual: Venda vs Locação (Item 25)
-              </CardTitle>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant={formData.modalidade === 'Venda' ? 'default' : 'outline'}
-                onClick={() => setFormData({ ...formData, modalidade: 'Venda' })}
-                className="h-7 text-xs"
-              >
-                Venda
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={formData.modalidade === 'Locação' ? 'default' : 'outline'}
-                onClick={() => setFormData({ ...formData, modalidade: 'Locação' })}
-                className="h-7 text-xs bg-blue-900 text-white"
-              >
-                Locação de Equipamentos
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-4 space-y-4">
-            {formData.modalidade === 'Locação' ? (
-              <div className="space-y-4 bg-white p-4 rounded border border-blue-200 text-xs">
-                <div className="p-3 bg-blue-50 rounded border border-blue-200 text-blue-900 text-xs leading-relaxed">
-                  <strong>Regra de Locação (Item 25):</strong> O custo dos materiais é multiplicado
-                  pelo markup para gerar o valor de venda. Esse valor é amortizado até a metade do
-                  prazo do contrato (12, 24, 36, 48 ou 60 meses) para calcular a mensalidade,
-                  somando-se a taxa de implantação no valor do serviço.
+        {/* =========================================================================
+            ITEM 2 DO PEDIDO: FLUXO DE LOCAÇÃO VINCULADO A PROPOSTA
+            "Em relação ao contrato de locação abrir uma pergunta de se ele está atrelado
+            a uma proposta. Se uma proposta for indicada ele deverá levantar os custos
+            estimados dos materiais constantes da proposta e preencher automaticamente o
+            valor do custo de materiais, acrescentando o valor de serviços como taxa de
+            implantação. Abrir também uma pergunta sobre incluir os valores de serviço na
+            locação. Considerar o valor de venda de serviço mas os custos de materiais e
+            colocar no campo de custo de materiais. A regra de amortização continua como está."
+           ========================================================================= */}
+        {formData.tipo_contrato === 'Locação de Equipamentos' && (
+          <Card className="border-blue-300 shadow-sm bg-blue-50/20">
+            <CardHeader className="pb-3 border-b border-blue-200 flex flex-row items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Calculator className="h-4 w-4 text-blue-900" />
+                <CardTitle className="text-sm font-semibold text-blue-950">
+                  Fluxo de Locação & Vinculação de Proposta (Item 2)
+                </CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-4">
+              {/* PERGUNTA 1: CONTRATO ATRELADO A UMA PROPOSTA? */}
+              <div className="p-3.5 bg-white rounded-lg border border-blue-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className="text-xs font-bold text-slate-800">
+                      Contrato atrelado a uma proposta?
+                    </Label>
+                    <p className="text-[11px] text-slate-500">
+                      Permite puxar os custos estimados de materiais e serviços diretamente da
+                      proposta do cliente.
+                    </p>
+                  </div>
+                  <RadioGroup
+                    value={formData.contrato_atrelado_proposta ? 'sim' : 'nao'}
+                    onValueChange={(val) => {
+                      const isSim = val === 'sim'
+                      setFormData((prev) => ({
+                        ...prev,
+                        contrato_atrelado_proposta: isSim,
+                        proposta_id: isSim ? prev.proposta_id : '',
+                      }))
+                    }}
+                    className="flex items-center gap-4"
+                  >
+                    <div className="flex items-center space-x-1.5">
+                      <RadioGroupItem value="sim" id="atrelado-sim" />
+                      <Label
+                        htmlFor="atrelado-sim"
+                        className="text-xs font-semibold cursor-pointer"
+                      >
+                        Sim
+                      </Label>
+                    </div>
+                    <div className="flex items-center space-x-1.5">
+                      <RadioGroupItem value="nao" id="atrelado-nao" />
+                      <Label
+                        htmlFor="atrelado-nao"
+                        className="text-xs font-semibold cursor-pointer"
+                      >
+                        Não (Manual)
+                      </Label>
+                    </div>
+                  </RadioGroup>
                 </div>
 
+                {formData.contrato_atrelado_proposta && (
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <Label className="text-xs font-semibold text-blue-900 flex items-center gap-1.5">
+                      Selecione a Proposta Vinculada:
+                      {loadingProposalItems && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                      )}
+                    </Label>
+                    <Select
+                      value={formData.proposta_id}
+                      onValueChange={(pId) => handleSelectProposta(pId)}
+                    >
+                      <SelectTrigger className="h-9 text-xs bg-slate-50">
+                        <SelectValue placeholder="Selecione a proposta correspondente..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {proposals
+                          .filter(
+                            (p) =>
+                              !formData.cliente ||
+                              p.cliente === formData.cliente ||
+                              p.status === 'Aceita' ||
+                              p.status === 'Em Andamento',
+                          )
+                          .map((p) => (
+                            <SelectItem key={p.id} value={p.id}>
+                              {p.numero} - {formatCurrency(p.valor || 0)} - {p.status} (
+                              {p.descricao?.slice(0, 40) || 'Sem descrição'})
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+
+              {/* PERGUNTA 2: INCLUIR VALORES DE SERVIÇO NA LOCAÇÃO? */}
+              <div className="p-3.5 bg-white rounded-lg border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <Label className="text-xs font-bold text-slate-800">
+                    Incluir os valores de serviço na locação?
+                  </Label>
+                  <p className="text-[11px] text-slate-500">
+                    <strong>Sim:</strong> Os serviços são diluídos na mensalidade da locação. |{' '}
+                    <strong>Não:</strong> Serviços cobrados como Taxa de Implantação única separada.
+                  </p>
+                </div>
+
+                <RadioGroup
+                  value={formData.incluir_servicos_locacao ? 'sim' : 'nao'}
+                  onValueChange={(val) => {
+                    const inc = val === 'sim'
+                    handleRecalculateLocacao(
+                      custoMateriaisCalc,
+                      markupCalc,
+                      servicosTaxaCalc,
+                      formData.meses_locacao,
+                      inc,
+                    )
+                  }}
+                  className="flex items-center gap-4 flex-shrink-0"
+                >
+                  <div className="flex items-center space-x-1.5">
+                    <RadioGroupItem value="sim" id="inc-serv-sim" />
+                    <Label htmlFor="inc-serv-sim" className="text-xs font-semibold cursor-pointer">
+                      Sim (Na Mensalidade)
+                    </Label>
+                  </div>
+                  <div className="flex items-center space-x-1.5">
+                    <RadioGroupItem value="nao" id="inc-serv-nao" />
+                    <Label htmlFor="inc-serv-nao" className="text-xs font-semibold cursor-pointer">
+                      Não (Taxa Única)
+                    </Label>
+                  </div>
+                </RadioGroup>
+              </div>
+
+              {/* CAMPOS DE CÁLCULO E AMORTIZAÇÃO (INALTERADOS) */}
+              <div className="space-y-4 bg-white p-4 rounded-lg border border-blue-200 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold text-slate-700">
@@ -478,6 +862,7 @@ export default function ContractForm() {
                           markupCalc,
                           servicosTaxaCalc,
                           m,
+                          formData.incluir_servicos_locacao,
                         )
                       }}
                     >
@@ -496,7 +881,7 @@ export default function ContractForm() {
 
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold text-slate-700">
-                      Custo dos Materiais (R$)
+                      Custo de Materiais (R$)
                     </Label>
                     <Input
                       type="number"
@@ -510,9 +895,10 @@ export default function ContractForm() {
                           markupCalc,
                           servicosTaxaCalc,
                           formData.meses_locacao,
+                          formData.incluir_servicos_locacao,
                         )
                       }}
-                      className="h-9 text-xs"
+                      className="h-9 text-xs font-bold"
                     />
                   </div>
 
@@ -530,6 +916,7 @@ export default function ContractForm() {
                           mk,
                           servicosTaxaCalc,
                           formData.meses_locacao,
+                          formData.incluir_servicos_locacao,
                         )
                       }}
                       className="h-9 text-xs font-mono"
@@ -538,7 +925,9 @@ export default function ContractForm() {
 
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold text-slate-700">
-                      Taxa Implantação / Serviços (R$)
+                      {formData.incluir_servicos_locacao
+                        ? 'Valor Serviços Diluídos (R$)'
+                        : 'Taxa de Implantação / Serviços (R$)'}
                     </Label>
                     <Input
                       type="number"
@@ -552,26 +941,30 @@ export default function ContractForm() {
                           markupCalc,
                           s,
                           formData.meses_locacao,
+                          formData.incluir_servicos_locacao,
                         )
                       }}
-                      className="h-9 text-xs"
+                      className="h-9 text-xs font-bold"
                     />
                   </div>
                 </div>
 
-                <div className="p-3 bg-slate-50 border rounded flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="p-3 bg-slate-50 border rounded-lg flex flex-col sm:flex-row items-center justify-between gap-3">
                   <div>
                     <span className="text-slate-500">Valor de Venda Base dos Materiais:</span>{' '}
                     <strong className="text-slate-900">
                       {formatCurrency(custoMateriaisCalc * markupCalc)}
                     </strong>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-[11px] text-slate-500 mt-0.5">
                       Amortização em {Math.floor(formData.meses_locacao / 2)} parcelas mensais
+                      {formData.incluir_servicos_locacao
+                        ? ' + Serviços diluídos na mensalidade'
+                        : ` · Taxa de Implantação única de ${formatCurrency(formData.taxa_implantacao)}`}
                     </div>
                   </div>
 
                   <div className="text-right">
-                    <span className="text-[11px] font-bold text-slate-400 block uppercase">
+                    <span className="text-[11px] font-bold text-slate-500 block uppercase">
                       Mensalidade de Locação Calculada
                     </span>
                     <span className="text-xl font-black text-blue-950 font-mono">
@@ -580,15 +973,333 @@ export default function ContractForm() {
                   </div>
                 </div>
               </div>
-            ) : (
-              <p className="text-xs text-slate-500">
-                Contrato em modalidade tradicional de venda/prestação de serviços mensais fixos.
-              </p>
-            )}
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        )}
 
-        {/* Automação de Notas Fiscais */}
+        {/* =========================================================================
+            ITEM 4 DO PEDIDO: COMPOSIÇÃO DE VALOR PARA NOVOS TIPOS DE CONTRATO
+            (Monitoramento, Portaria Remota, Manutenção, Alocação de Mão de Obra)
+           ========================================================================= */}
+        {formData.tipo_contrato !== 'Locação de Equipamentos' && (
+          <Card className="border-indigo-200 shadow-sm bg-indigo-50/20">
+            <CardHeader className="pb-3 border-b border-indigo-100 flex flex-row items-center justify-between">
+              <div className="flex items-center gap-2">
+                {getTipoIcon(formData.tipo_contrato)}
+                <CardTitle className="text-sm font-semibold text-indigo-950">
+                  Composição do Valor: {formData.tipo_contrato} (Item 4)
+                </CardTitle>
+              </div>
+
+              {/* Escolha: Cálculo por proposta OU livre digitação manual */}
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={formData.composicao_tipo === 'manual' ? 'default' : 'outline'}
+                  onClick={() => setFormData({ ...formData, composicao_tipo: 'manual' })}
+                  className="h-7 text-xs"
+                >
+                  Livre Digitação (Manual)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={formData.composicao_tipo === 'proposta' ? 'default' : 'outline'}
+                  onClick={() => setFormData({ ...formData, composicao_tipo: 'proposta' })}
+                  className="h-7 text-xs bg-indigo-900 text-white"
+                >
+                  Proposta Vinculada
+                </Button>
+              </div>
+            </CardHeader>
+
+            <CardContent className="pt-4 space-y-4">
+              {formData.composicao_tipo === 'proposta' && (
+                <div className="p-3 bg-white border border-indigo-200 rounded-lg space-y-2">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Selecione a Proposta de Origem:
+                  </Label>
+                  <Select
+                    value={formData.proposta_id}
+                    onValueChange={(pId) => {
+                      const prop = proposals.find((p) => p.id === pId)
+                      if (prop) {
+                        setFormData((prev) => ({
+                          ...prev,
+                          proposta_id: pId,
+                          cliente: prop.cliente || prev.cliente,
+                          valor_mensal: prop.valor || prev.valor_mensal,
+                        }))
+                        toast({
+                          title: 'Valor vinculado da proposta',
+                          description: `Valor mensal ajustado para ${formatCurrency(prop.valor || 0)}.`,
+                        })
+                      }
+                    }}
+                  >
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue placeholder="Selecione a proposta..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {proposals.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.numero} - {formatCurrency(p.valor || 0)} ({p.status})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {/* CAMPOS ESPECÍFICOS POR TIPO */}
+              {formData.tipo_contrato === 'Monitoramento de Alarmes e Imagens' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-3.5 rounded-lg border border-indigo-200 text-xs">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Qtd. Pontos / Câmeras Monitoradas
+                    </Label>
+                    <Input
+                      type="number"
+                      placeholder="Ex: 16"
+                      defaultValue={formData.composicao_campos?.qtd_cameras || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: {
+                            ...prev.composicao_campos,
+                            qtd_cameras: e.target.value,
+                          },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Tipo de Comunicação
+                    </Label>
+                    <Input
+                      placeholder="Ex: IP + GPRS / Chip M2M"
+                      defaultValue={formData.composicao_campos?.comunicacao || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: {
+                            ...prev.composicao_campos,
+                            comunicacao: e.target.value,
+                          },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Ronda Móvel / Apoio Tático
+                    </Label>
+                    <Input
+                      placeholder="Ex: Inclusa até 2 acionamentos"
+                      defaultValue={formData.composicao_campos?.ronda_movel || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: {
+                            ...prev.composicao_campos,
+                            ronda_movel: e.target.value,
+                          },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {formData.tipo_contrato === 'Portaria Remota' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-3.5 rounded-lg border border-indigo-200 text-xs">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Número de Unidades / Apartamentos
+                    </Label>
+                    <Input
+                      type="number"
+                      placeholder="Ex: 48"
+                      defaultValue={formData.composicao_campos?.num_unidades || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: {
+                            ...prev.composicao_campos,
+                            num_unidades: e.target.value,
+                          },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Qtd. Portões / Eclusas Controladas
+                    </Label>
+                    <Input
+                      type="number"
+                      placeholder="Ex: 3"
+                      defaultValue={formData.composicao_campos?.num_portões || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: {
+                            ...prev.composicao_campos,
+                            num_portões: e.target.value,
+                          },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Nobreak / Gerador Autonomia
+                    </Label>
+                    <Input
+                      placeholder="Ex: Banco de baterias 4h"
+                      defaultValue={formData.composicao_campos?.autonomia_energia || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: {
+                            ...prev.composicao_campos,
+                            autonomia_energia: e.target.value,
+                          },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {formData.tipo_contrato === 'Manutenção Corretiva e Preventiva' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-3.5 rounded-lg border border-indigo-200 text-xs">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Periodicidade Preventiva
+                    </Label>
+                    <Input
+                      placeholder="Ex: Mensal / Bimestral"
+                      defaultValue={formData.composicao_campos?.periodicidade_preventiva || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: {
+                            ...prev.composicao_campos,
+                            periodicidade_preventiva: e.target.value,
+                          },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      SLA Máximo de Atendimento
+                    </Label>
+                    <Input
+                      placeholder="Ex: 4 horas para emergências"
+                      defaultValue={formData.composicao_campos?.sla || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: { ...prev.composicao_campos, sla: e.target.value },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Peças de Reposição Inclusas?
+                    </Label>
+                    <Input
+                      placeholder="Ex: Apenas mão de obra / Peças faturadas a parte"
+                      defaultValue={formData.composicao_campos?.pecas_inclusas || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: {
+                            ...prev.composicao_campos,
+                            pecas_inclusas: e.target.value,
+                          },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {formData.tipo_contrato === 'Alocação de Mão de Obra' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-3.5 rounded-lg border border-indigo-200 text-xs">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Qtd. Profissionais / Técnicos
+                    </Label>
+                    <Input
+                      type="number"
+                      placeholder="Ex: 2"
+                      defaultValue={formData.composicao_campos?.qtd_profissionais || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: {
+                            ...prev.composicao_campos,
+                            qtd_profissionais: e.target.value,
+                          },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Carga Horária / Escala
+                    </Label>
+                    <Input
+                      placeholder="Ex: 44h semanais / 12x36"
+                      defaultValue={formData.composicao_campos?.escala || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: { ...prev.composicao_campos, escala: e.target.value },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-slate-700">
+                      Função / Especialidade
+                    </Label>
+                    <Input
+                      placeholder="Ex: Técnico de CFTV / Eletrotécnico"
+                      defaultValue={formData.composicao_campos?.funcao || ''}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          composicao_campos: { ...prev.composicao_campos, funcao: e.target.value },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* AUTOMAÇÃO DE NOTAS FISCAIS & RECORRÊNCIA */}
         <Card className="border-teal-200 shadow-sm bg-teal-50/20">
           <CardHeader className="pb-3 border-b border-teal-100 flex flex-row items-center gap-2">
             <Zap className="h-4 w-4 text-amber-500" />
