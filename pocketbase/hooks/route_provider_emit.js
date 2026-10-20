@@ -18,10 +18,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     for (let i = 0; i < listaProd.length; i++) {
       const it = listaProd[i]
       const ncmClean = cleanDigits(it.ncm)
-      if (!ncmClean || ncmClean.length < 4) {
+      if (!ncmClean || ncmClean.length !== 8) {
         return {
           valido: false,
-          erro: `Item "${it.item || 'Item ' + (i + 1)}" não possui NCM válido cadastrado (necessário para emissão de NF-e).`,
+          erro: `Item "${it.item || 'Item ' + (i + 1)}" possui NCM inválido ("${it.ncm || 'vazio'}" -> ${ncmClean ? ncmClean.length : 0} dígitos numéricos). A SEFAZ exige exatamente 8 dígitos numéricos (ex.: 83014000).`,
         }
       }
     }
@@ -819,7 +819,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         numero_item: idx + 1,
         codigo_produto: 'PROD-' + (idx + 1),
         descricao: it.item.substring(0, 120),
-        cfop: it.cfop || '5102',
+        cfop: cleanDigits(it.cfop) || '5102',
         quantidade_comercial: it.quantidade,
         quantidade_tributavel: it.quantidade,
         valor_unitario_comercial: it.preco_unitario,
@@ -1039,31 +1039,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // Deve gerar automaticamente duas notas distintas na Focus NFe:
     // - NF-e (produtos): ref REC{num}_PRD_{ts}
     // - NFS-e (serviços): ref REC{num}_SRV_{ts}
-    if (hasAmbos && (targetTipo === 'auto' || targetTipo === 'ambos')) {
-      // BLINDAGEM DE REEMISSÃO CASO BIPARTIDO
-      if (autorizadaNfeInfo && autorizadaNfseInfo) {
-        const numMsgNfe = autorizadaNfeInfo.numero ? ' nº ' + autorizadaNfeInfo.numero : ''
-        const numMsgNfse = autorizadaNfseInfo.numero ? ' nº ' + autorizadaNfseInfo.numero : ''
-        return e.json(400, {
-          ok: false,
-          error: `Já existem NF-e${numMsgNfe} e NFS-e${numMsgNfse} autorizadas para esta fatura. Cancele as notas antes de reemitir.`,
-        })
-      }
-      if (autorizadaNfeInfo) {
-        const numMsgNfe = autorizadaNfeInfo.numero ? ' nº ' + autorizadaNfeInfo.numero : ''
-        return e.json(400, {
-          ok: false,
-          error: `Já existe NF-e autorizada${numMsgNfe} para esta fatura — cancele a nota antes de reemitir.`,
-        })
-      }
-      if (autorizadaNfseInfo) {
-        const numMsgNfse = autorizadaNfseInfo.numero ? ' nº ' + autorizadaNfseInfo.numero : ''
-        return e.json(400, {
-          ok: false,
-          error: `Já existe NFS-e autorizada${numMsgNfe || numMsgNfse} para esta fatura — cancele a nota antes de reemitir.`,
-        })
-      }
-
+    // NOTA: Se uma das metades JÁ estiver autorizada, targetTipo='auto' NÃO deve tentar emitir ambas ou bloquear;
+    // em vez disso, direciona a emissão automaticamente para a metade que ainda NÃO foi autorizada!
+    if (
+      hasAmbos &&
+      (targetTipo === 'auto' || targetTipo === 'ambos') &&
+      !autorizadaNfeInfo &&
+      !autorizadaNfseInfo
+    ) {
       // Validação prévia de TODOS os itens antes de disparar qualquer requisição
       const valNfe = validarItensNfe(itensProdutos)
       if (!valNfe.valido) {
@@ -1292,16 +1275,21 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     }
 
     // CASO 2: APENAS UM DOS TIPOS (OU EMISSÃO ESPECÍFICA DE UM DOS TIPOS / REEMISSÃO DE METADE)
+    // Se for 'auto' em fatura com produtos e serviços onde NFS-e já foi autorizada, direciona para produtos (NF-e)
     const isServico =
       targetTipo === 'servico'
         ? true
         : targetTipo === 'produto'
           ? false
-          : itensServicos.length > 0 && itensProdutos.length === 0
-            ? true
-            : itensProdutos.length > 0 && itensServicos.length === 0
-              ? false
-              : invoice.getString('tipo') === 'servico'
+          : autorizadaNfseInfo && !autorizadaNfeInfo && itensProdutos.length > 0
+            ? false
+            : autorizadaNfeInfo && !autorizadaNfseInfo && itensServicos.length > 0
+              ? true
+              : itensServicos.length > 0 && itensProdutos.length === 0
+                ? true
+                : itensProdutos.length > 0 && itensServicos.length === 0
+                  ? false
+                  : invoice.getString('tipo') === 'servico'
 
     // BLINDAGEM DE REEMISSÃO CASO EMISSÃO DE UM DOS TIPOS
     if (isServico && autorizadaNfseInfo) {

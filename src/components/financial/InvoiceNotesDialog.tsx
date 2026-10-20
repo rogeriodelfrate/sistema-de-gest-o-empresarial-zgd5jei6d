@@ -68,6 +68,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
   const [cancelModalRef, setCancelModalRef] = useState<NoteAttempt | null>(null)
   const [cancelReason, setCancelReason] = useState('')
   const [canceling, setCanceling] = useState(false)
+  const [emittingTipo, setEmittingTipo] = useState<'produto' | 'servico' | null>(null)
 
   // Estados de reenvio de e-mail
   const [resendingRef, setResendingRef] = useState<string | null>(null)
@@ -251,6 +252,56 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
       isMounted = false
     }
   }, [open, invoice, allRefs])
+
+  // Ação de Emissão da Metade Pendente do Par Bipartido
+  const handleEmitPendingHalf = async (tipo: 'produto' | 'servico') => {
+    if (!invoice) return
+    setEmittingTipo(tipo)
+    try {
+      const res = await pb.send('/backend/v1/fiscal/emit', {
+        method: 'POST',
+        body: {
+          invoice_id: invoice.id,
+          target_tipo: tipo,
+        },
+      })
+
+      if (res && res.ok) {
+        const docName = tipo === 'produto' ? 'NF-e de Materiais' : 'NFS-e de Serviços'
+        const avancoNotice = res.numeracao_avancada_info ? ` (${res.numeracao_avancada_info})` : ''
+        toast({
+          title: `${docName} emitida com sucesso!`,
+          description: `Referência gerada: ${res.ref_gerada || res.numero_provedor}${avancoNotice}.`,
+        })
+
+        // Atualizar fatura recarregando do banco e chamando callback
+        if (onInvoiceUpdated) {
+          onInvoiceUpdated()
+        }
+        // Fechar diálogo para atualizar o estado da fatura na listagem
+        onOpenChange(false)
+      } else {
+        throw new Error(res?.error || 'Erro no provedor fiscal ao emitir a nota.')
+      }
+    } catch (err: any) {
+      const errDetail =
+        err?.response?.data?.error ||
+        err?.data?.error ||
+        err?.response?.error ||
+        err?.message ||
+        'Falha ao emitir metade pendente junto ao Focus NFe.'
+      toast({
+        title: 'Falha na emissão fiscal',
+        description: errDetail,
+        variant: 'destructive',
+      })
+      if (onInvoiceUpdated) {
+        onInvoiceUpdated()
+      }
+    } finally {
+      setEmittingTipo(null)
+    }
+  }
 
   // Ação de Cancelamento Individual da linha
   const handleOpenCancel = (att: NoteAttempt) => {
@@ -504,6 +555,108 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             </ul>
           </div>
 
+          {/* Card de Emissão da Metade Pendente do Par Bipartido */}
+          {(() => {
+            if (!invoice) return null
+            const isSplit =
+              invoice.nota_divisao === 'mae' ||
+              (invoice.numero_provedor && invoice.numero_provedor.includes(';')) ||
+              (invoice.valor_produtos &&
+                invoice.valor_produtos > 0 &&
+                invoice.valor_servicos &&
+                invoice.valor_servicos > 0)
+
+            if (!isSplit) return null
+
+            const hasAutSrv = attempts.some((a) => a.tipo === 'servico' && a.isAutorizada)
+            const hasAutPrd = attempts.some((a) => a.tipo === 'produto' && a.isAutorizada)
+
+            // Se NFS-e autorizada mas NF-e (produtos) não autorizada
+            const needPrd = (invoice.valor_produtos || 0) > 0 && hasAutSrv && !hasAutPrd
+            // Se NF-e autorizada mas NFS-e (serviços) não autorizada
+            const needSrv = (invoice.valor_servicos || 0) > 0 && hasAutPrd && !hasAutSrv
+
+            if (!needPrd && !needSrv) return null
+
+            return (
+              <div className="p-3.5 bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300 rounded-lg text-amber-950 space-y-2 shadow-2xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-1.5 font-bold text-amber-950 text-xs">
+                      <Layers className="h-4 w-4 text-amber-700 shrink-0" />
+                      <span>Emissão da Metade Pendente do Par Bipartido</span>
+                      <Badge className="bg-amber-200 text-amber-900 border-amber-300 text-[10px] py-0 px-1 font-semibold">
+                        Ação Fiscal Disponível
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] text-amber-900 leading-snug">
+                      {needPrd && (
+                        <>
+                          A <strong>NFS-e de Serviços já foi autorizada</strong>. A{' '}
+                          <strong>NF-e de Materiais</strong> (R${' '}
+                          {(invoice.valor_produtos || 0).toFixed(2)}) ainda está pendente de emissão
+                          com NCM normalizado (8 dígitos).
+                        </>
+                      )}
+                      {needSrv && (
+                        <>
+                          A <strong>NF-e de Materiais já foi autorizada</strong>. A{' '}
+                          <strong>NFS-e de Serviços</strong> (R${' '}
+                          {(invoice.valor_servicos || 0).toFixed(2)}) ainda está pendente de
+                          emissão.
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="shrink-0 flex items-center gap-2">
+                    {needPrd && (
+                      <Button
+                        size="sm"
+                        disabled={Boolean(emittingTipo)}
+                        onClick={() => handleEmitPendingHalf('produto')}
+                        className="bg-amber-600 hover:bg-amber-700 text-white font-bold h-8 px-3 text-xs shadow-xs"
+                      >
+                        {emittingTipo === 'produto' ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                            Emitindo NF-e...
+                          </>
+                        ) : (
+                          <>
+                            <FileText className="h-3.5 w-3.5 mr-1.5" />
+                            Emitir NF-e (Materiais)
+                          </>
+                        )}
+                      </Button>
+                    )}
+
+                    {needSrv && (
+                      <Button
+                        size="sm"
+                        disabled={Boolean(emittingTipo)}
+                        onClick={() => handleEmitPendingHalf('servico')}
+                        className="bg-blue-600 hover:bg-blue-700 text-white font-bold h-8 px-3 text-xs shadow-xs"
+                      >
+                        {emittingTipo === 'servico' ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                            Emitindo NFS-e...
+                          </>
+                        ) : (
+                          <>
+                            <FileText className="h-3.5 w-3.5 mr-1.5" />
+                            Emitir NFS-e (Serviços)
+                          </>
+                        )}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )
+          })()}
+
           {/* Listagem de Tentativas */}
           <div className="space-y-3 py-2">
             {loading && attempts.length === 0 ? (
@@ -591,6 +744,33 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                             </td>
                             <td className="py-3 px-3 text-right">
                               <div className="inline-flex items-center gap-1.5 justify-end">
+                                {/* Botão Reemitir se Rejeitada ou Não Autorizada */}
+                                {!att.isAutorizada && !att.isCancelada && (
+                                  <Button
+                                    size="sm"
+                                    disabled={Boolean(emittingTipo)}
+                                    onClick={() =>
+                                      handleEmitPendingHalf(
+                                        att.tipo === 'servico' ? 'servico' : 'produto',
+                                      )
+                                    }
+                                    className={`h-7 px-2 text-[11px] font-bold text-white shadow-2xs ${
+                                      att.tipo === 'produto'
+                                        ? 'bg-amber-600 hover:bg-amber-700'
+                                        : 'bg-blue-600 hover:bg-blue-700'
+                                    }`}
+                                    title={`Emitir ${att.tipoLabel}`}
+                                  >
+                                    {emittingTipo ===
+                                    (att.tipo === 'servico' ? 'servico' : 'produto') ? (
+                                      <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                                    ) : (
+                                      <RefreshCw className="h-3 w-3 mr-1" />
+                                    )}
+                                    <span>Emitir {att.tipo === 'servico' ? 'NFS-e' : 'NF-e'}</span>
+                                  </Button>
+                                )}
+
                                 {/* Botão Abrir PDF */}
                                 <a
                                   href={danfeUrl}

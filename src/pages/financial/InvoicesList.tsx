@@ -261,30 +261,57 @@ export default function InvoicesList() {
       }
     }
 
-    if (isTargetBoth && hasAutPrd && hasAutSrv) {
-      toast({
-        title: 'Reemissão Bloqueada',
-        description:
-          'Já existem NF-e e NFS-e autorizadas para esta fatura. Abra "Notas da Fatura" e cancele a nota antes de reemitir.',
-        variant: 'destructive',
-      })
-      return
-    }
-    if ((isTargetBoth || isTargetPrd) && hasAutPrd) {
-      toast({
-        title: 'Reemissão Bloqueada',
-        description: `Já existe NF-e autorizada (${autPrdRef}) para esta fatura — cancele a nota antes de reemitir.`,
-        variant: 'destructive',
-      })
-      return
-    }
-    if ((isTargetBoth || isTargetSrv) && hasAutSrv) {
-      toast({
-        title: 'Reemissão Bloqueada',
-        description: `Já existe NFS-e autorizada (${autSrvRef}) para esta fatura — cancele a nota antes de reemitir.`,
-        variant: 'destructive',
-      })
-      return
+    // Se for 'auto' ou 'ambos', mas UMA das metades já estiver autorizada,
+    // direcionar automaticamente a emissão para a metade que ainda NÃO foi autorizada!
+    let finalTargetTipo = targetTipo || 'auto'
+    if (isTargetBoth) {
+      if (hasAutPrd && hasAutSrv) {
+        toast({
+          title: 'Reemissão Bloqueada',
+          description:
+            'Já existem NF-e e NFS-e autorizadas para esta fatura. Abra "Notas da Fatura" e cancele a nota antes de reemitir.',
+          variant: 'destructive',
+        })
+        return
+      }
+      if (hasAutSrv && !hasAutPrd && (inv.valor_produtos || 0) > 0) {
+        // NFS-e já autorizada, redireciona emissão apenas para produto (NF-e)
+        finalTargetTipo = 'produto'
+      } else if (hasAutPrd && !hasAutSrv && (inv.valor_servicos || 0) > 0) {
+        // NF-e já autorizada, redireciona emissão apenas para serviço (NFS-e)
+        finalTargetTipo = 'servico'
+      } else if (hasAutPrd) {
+        toast({
+          title: 'Reemissão Bloqueada',
+          description: `Já existe NF-e autorizada (${autPrdRef}) para esta fatura — cancele a nota antes de reemitir.`,
+          variant: 'destructive',
+        })
+        return
+      } else if (hasAutSrv) {
+        toast({
+          title: 'Reemissão Bloqueada',
+          description: `Já existe NFS-e autorizada (${autSrvRef}) para esta fatura — cancele a nota antes de reemitir.`,
+          variant: 'destructive',
+        })
+        return
+      }
+    } else {
+      if (isTargetPrd && hasAutPrd) {
+        toast({
+          title: 'Reemissão Bloqueada',
+          description: `Já existe NF-e autorizada (${autPrdRef}) para esta fatura — cancele a nota antes de reemitir.`,
+          variant: 'destructive',
+        })
+        return
+      }
+      if (isTargetSrv && hasAutSrv) {
+        toast({
+          title: 'Reemissão Bloqueada',
+          description: `Já existe NFS-e autorizada (${autSrvRef}) para esta fatura — cancele a nota antes de reemitir.`,
+          variant: 'destructive',
+        })
+        return
+      }
     }
 
     setEmittingId(inv.id)
@@ -293,7 +320,7 @@ export default function InvoicesList() {
         method: 'POST',
         body: {
           invoice_id: inv.id,
-          target_tipo: targetTipo || 'auto',
+          target_tipo: finalTargetTipo,
         },
       })
 
