@@ -263,19 +263,34 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     const itensProdutos = []
     const itensServicos = []
 
-    function classifyItemIsServico(itName, prodRecord, explicitTipo) {
-      if (explicitTipo === 'servico') return true
+    function classifyItemIsServico(itName, prodRecord, explicitTipo, itemObjAux) {
+      if (explicitTipo === 'servico' || explicitTipo === 'serviço') return true
       if (explicitTipo === 'produto') return false
       if (prodRecord) {
-        const pt = prodRecord.getString('tipo')
-        if (pt === 'servico') return true
+        const pt = (prodRecord.getString('tipo') || '').toLowerCase().trim()
+        if (pt === 'servico' || pt === 'serviço') return true
         if (pt === 'produto') return false
       }
-      const lower = String(itName || '').toLowerCase()
+      // Se possui código municipal ou LC116 mas NÃO possui NCM, é serviço
+      const hasNcm = Boolean(
+        cleanDigits(itemObjAux?.ncm || (prodRecord ? prodRecord.getString('ncm') : '')),
+      )
+      const hasServiceCodes = Boolean(
+        itemObjAux?.lc116 ||
+        itemObjAux?.codigo_servico_municipal ||
+        (prodRecord && (prodRecord.getString('lc116') || prodRecord.getString('codigo_municipal'))),
+      )
+      if (hasServiceCodes && !hasNcm) return true
+      if (hasNcm && !hasServiceCodes) return false
+
+      const lower = String(itName || '')
+        .toLowerCase()
+        .trim()
       if (
         lower.startsWith('instala') ||
         lower.startsWith('manuten') ||
         lower.startsWith('configura') ||
+        lower.startsWith('visita') ||
         lower.startsWith('serviço') ||
         lower.startsWith('servico') ||
         lower.startsWith('mão de obra') ||
@@ -332,7 +347,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           cnae: cnaeItem,
         }
 
-        if (classifyItemIsServico(itemObj.item, prodRecord, null)) {
+        if (classifyItemIsServico(itemObj.item, prodRecord, null, itemObj)) {
           itensServicos.push(itemObj)
         } else {
           itensProdutos.push(itemObj)
@@ -393,7 +408,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               cnae: cnaeItem,
             }
 
-            if (classifyItemIsServico(itemObj.item, prodRecord, itemTipoQi)) {
+            if (classifyItemIsServico(itemObj.item, prodRecord, itemTipoQi, itemObj)) {
               itensServicos.push(itemObj)
             } else {
               itensProdutos.push(itemObj)
@@ -1024,6 +1039,26 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           error: `Já existe NFS-e autorizada${numMsgNfe || numMsgNfse} para esta fatura — cancele a nota antes de reemitir.`,
         })
       }
+
+      // Validação prévia de TODOS os itens antes de disparar qualquer requisição
+      const valNfe = validarItensNfe(itensProdutos)
+      if (!valNfe.valido) {
+        registrarFalhaFatura(invoice, 'Envio NF-e Materiais', valNfe.erro)
+        return e.json(400, {
+          ok: false,
+          error: valNfe.erro,
+        })
+      }
+
+      const valNfse = validarItensNfse(itensServicos)
+      if (!valNfse.valido) {
+        registrarFalhaFatura(invoice, 'Envio NFS-e Serviços', valNfse.erro)
+        return e.json(400, {
+          ok: false,
+          error: valNfse.erro,
+        })
+      }
+
       const refNfeProd = baseRefNum + '_PRD_' + Date.now().toString(36)
       const refNfseSrv = baseRefNum + '_SRV_' + (Date.now() + 1).toString(36)
 
@@ -1260,17 +1295,45 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       })
     }
 
-    const itensPayloadFinal = isServico
-      ? itensServicos.length > 0
-        ? itensServicos
-        : itensProdutos
-      : itensProdutos.length > 0
-        ? itensProdutos
-        : itensServicos
+    // NUNCA cruzar tipos: NF-e só recebe itens de produto; NFS-e só recebe itens de serviço.
+    const itensPayloadFinal = isServico ? itensServicos : itensProdutos
 
+    if (itensPayloadFinal.length === 0) {
+      const docDesc = isServico ? 'NFS-e de Serviços' : 'NF-e de Materiais'
+      const errVazio = `Nenhum item de ${isServico ? 'serviço' : 'produto'} encontrado nesta fatura para emissão da ${docDesc}. Verifique os itens vinculados.`
+      registrarFalhaFatura(
+        invoice,
+        isServico ? 'Envio NFS-e Serviços' : 'Envio NF-e Materiais',
+        errVazio,
+      )
+      return e.json(400, {
+        ok: false,
+        error: errVazio,
+      })
+    }
+
+    // Validação prévia de itens antes de submeter ao Focus NFe
+    const validacaoIndividual = isServico
+      ? validarItensNfse(itensPayloadFinal)
+      : validarItensNfe(itensPayloadFinal)
+
+    if (!validacaoIndividual.valido) {
+      const etapa = isServico ? 'Envio NFS-e Serviços' : 'Envio NF-e Materiais'
+      registrarFalhaFatura(invoice, etapa, validacaoIndividual.erro)
+      return e.json(400, {
+        ok: false,
+        error: validacaoIndividual.erro,
+      })
+    }
+
+    const valorCalculadoItens = itensPayloadFinal.reduce((acc, it) => acc + (it.subtotal || 0), 0)
     const valorNotaFinal = isServico
-      ? totalServicos || invoice.getFloat('valor_servicos') || invoice.getFloat('valor') || 0
-      : totalProdutos || invoice.getFloat('valor_produtos') || invoice.getFloat('valor') || 0
+      ? valorCalculadoItens > 0
+        ? valorCalculadoItens
+        : invoice.getFloat('valor_servicos') || invoice.getFloat('valor') || 0
+      : valorCalculadoItens > 0
+        ? valorCalculadoItens
+        : invoice.getFloat('valor_produtos') || invoice.getFloat('valor') || 0
 
     const refFocus = 'REC' + safeInvNum + (isServico ? '_SRV_' : '_PRD_') + Date.now().toString(36)
 

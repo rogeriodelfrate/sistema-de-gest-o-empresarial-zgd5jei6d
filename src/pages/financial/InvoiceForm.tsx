@@ -947,7 +947,7 @@ export default function InvoiceForm() {
             const seqSrv = `${numero.trim()}-SRV`
 
             // Filho 1: NF-e Materiais
-            await pb.collection('invoices').create({
+            const createdChildPrd = await pb.collection('invoices').create({
               numero: seqPrd,
               cliente: sanitizeRelation(cliente),
               tipo: 'produto',
@@ -984,7 +984,7 @@ export default function InvoiceForm() {
             })
 
             // Filho 2: NFS-e Serviços
-            await pb.collection('invoices').create({
+            const createdChildSrv = await pb.collection('invoices').create({
               numero: seqSrv,
               cliente: sanitizeRelation(cliente),
               tipo: 'servico',
@@ -1019,8 +1019,33 @@ export default function InvoiceForm() {
                 },
               ],
             })
+
+            // Gravar itens correspondentes nas faturas filhas de forma idempotente
+            for (const it of items) {
+              const isItSrv = isItemServico(it)
+              const targetChildId = isItSrv ? createdChildSrv.id : createdChildPrd.id
+              await pb.collection('invoice_items').create({
+                fatura: targetChildId,
+                produto: sanitizeRelation(it.produto_id),
+                nome_item: it.nome_item,
+                quantidade: Number(it.quantidade) || 1,
+                preco_unitario: Number(it.preco_unitario) || 0,
+                subtotal: Number(it.subtotal) || 0,
+                custo_unitario: Number(it.custo_unitario) || 0,
+                ncm: !isItSrv ? sanitizeText(it.ncm) : null,
+                cfop: !isItSrv ? sanitizeText(it.cfop) : null,
+                codigo_emissao: isItSrv ? sanitizeText(it.codigo_emissao) : null,
+                codigo_municipal: isItSrv ? sanitizeText(it.codigo_municipal) : null,
+                cnae: isItSrv ? sanitizeText(it.cnae) : null,
+                lc116: isItSrv ? sanitizeText(it.lc116) : null,
+                aliquota_icms:
+                  !isItSrv && it.aliquota_icms !== undefined ? Number(it.aliquota_icms) : null,
+                aliquota_ipi:
+                  !isItSrv && it.aliquota_ipi !== undefined ? Number(it.aliquota_ipi) : null,
+              })
+            }
           } else {
-            // Se já existem registros filhos, atualizar os vencimentos e status
+            // Se já existem registros filhos, atualizar os vencimentos, status e garantir itens preenchidos
             for (const child of existingChildren.items) {
               const isChildProd =
                 child.nota_divisao === 'desdobrada_produto' || child.tipo === 'produto'
@@ -1046,6 +1071,46 @@ export default function InvoiceForm() {
                   isChildProd ? carteiraProduto || carteira : carteiraServico || carteira,
                 ),
               })
+
+              // Sincronizar itens na filha de forma idempotente se faltar
+              const childItemsExisting = await pb
+                .collection('invoice_items')
+                .getList(1, 100, {
+                  filter: `fatura = "${child.id}"`,
+                })
+                .catch(() => ({ items: [], totalItems: 0 }))
+
+              const itemsToCopy = items.filter((it) =>
+                isChildProd ? !isItemServico(it) : isItemServico(it),
+              )
+              for (const it of itemsToCopy) {
+                const alreadyExists = childItemsExisting.items.some(
+                  (cIt: any) => cIt.nome_item === it.nome_item,
+                )
+                if (!alreadyExists) {
+                  await pb.collection('invoice_items').create({
+                    fatura: child.id,
+                    produto: sanitizeRelation(it.produto_id),
+                    nome_item: it.nome_item,
+                    quantidade: Number(it.quantidade) || 1,
+                    preco_unitario: Number(it.preco_unitario) || 0,
+                    subtotal: Number(it.subtotal) || 0,
+                    custo_unitario: Number(it.custo_unitario) || 0,
+                    ncm: isChildProd ? sanitizeText(it.ncm) : null,
+                    cfop: isChildProd ? sanitizeText(it.cfop) : null,
+                    codigo_emissao: !isChildProd ? sanitizeText(it.codigo_emissao) : null,
+                    codigo_municipal: !isChildProd ? sanitizeText(it.codigo_municipal) : null,
+                    cnae: !isChildProd ? sanitizeText(it.cnae) : null,
+                    lc116: !isChildProd ? sanitizeText(it.lc116) : null,
+                    aliquota_icms:
+                      isChildProd && it.aliquota_icms !== undefined
+                        ? Number(it.aliquota_icms)
+                        : null,
+                    aliquota_ipi:
+                      isChildProd && it.aliquota_ipi !== undefined ? Number(it.aliquota_ipi) : null,
+                  })
+                }
+              }
             }
           }
         } catch (childErr) {

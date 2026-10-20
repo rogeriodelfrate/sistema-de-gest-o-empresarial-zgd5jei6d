@@ -781,6 +781,36 @@ export async function createInvoiceFromOS(params: {
     }
     createdChildren.push(childPrd)
 
+    // Preencher itens da filha de PRODUTOS (-PRD) de forma idempotente
+    for (const it of prodItems) {
+      const existingItems = await pb
+        .collection('invoice_items')
+        .getList(1, 1, {
+          filter: `fatura = "${childPrd.id}" && nome_item = "${it.nome.replace(/"/g, '\\"')}"`,
+        })
+        .catch(() => null)
+
+      if (!existingItems || existingItems.totalItems === 0) {
+        await pb.collection('invoice_items').create({
+          fatura: childPrd.id,
+          produto: sanitizeRelation(it.produtoId),
+          nome_item: it.nome,
+          quantidade: it.quantidade,
+          preco_unitario: it.preco,
+          subtotal: it.subtotal,
+          custo_unitario: it.custo,
+          ncm: sanitizeText(it.ncm),
+          cfop: sanitizeText(it.cfop),
+          codigo_emissao: sanitizeText(it.codigo_emissao),
+          codigo_municipal: sanitizeText(it.codigo_municipal),
+          cnae: sanitizeText(it.cnae),
+          lc116: sanitizeText(it.lc116),
+          aliquota_icms: it.aliquota_icms || null,
+          aliquota_ipi: it.aliquota_ipi || null,
+        })
+      }
+    }
+
     // Filho 2: NFS-e Serviços (verificar se já existe para evitar erro de número duplicado)
     const existingSrv = await pb
       .collection('invoices')
@@ -824,6 +854,36 @@ export async function createInvoiceFromOS(params: {
       childSrv = await pb.collection('invoices').create<InvoiceModel>(payloadSrv)
     }
     createdChildren.push(childSrv)
+
+    // Preencher itens da filha de SERVIÇOS (-SRV) de forma idempotente
+    for (const it of srvItems) {
+      const existingItems = await pb
+        .collection('invoice_items')
+        .getList(1, 1, {
+          filter: `fatura = "${childSrv.id}" && nome_item = "${it.nome.replace(/"/g, '\\"')}"`,
+        })
+        .catch(() => null)
+
+      if (!existingItems || existingItems.totalItems === 0) {
+        await pb.collection('invoice_items').create({
+          fatura: childSrv.id,
+          produto: sanitizeRelation(it.produtoId),
+          nome_item: it.nome,
+          quantidade: it.quantidade,
+          preco_unitario: it.preco,
+          subtotal: it.subtotal,
+          custo_unitario: it.custo,
+          ncm: sanitizeText(it.ncm),
+          cfop: sanitizeText(it.cfop),
+          codigo_emissao: sanitizeText(it.codigo_emissao),
+          codigo_municipal: sanitizeText(it.codigo_municipal),
+          cnae: sanitizeText(it.cnae),
+          lc116: sanitizeText(it.lc116),
+          aliquota_icms: it.aliquota_icms || null,
+          aliquota_ipi: it.aliquota_ipi || null,
+        })
+      }
+    }
   }
 
   const successMessage = isBipartida
