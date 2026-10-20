@@ -59,15 +59,11 @@ routerAdd(
         }
       }
 
-      if (!invoice) {
-        return e.json(404, {
-          ok: false,
-          error:
-            'Fatura correspondente a "' + numProvedorParam + '" não foi localizada no sistema.',
-        })
-      }
-
-      const invoiceNumProvedor = invoice.getString('numero_provedor') || numProvedorParam
+      // Se não encontrou a fatura mas o parâmetro é uma referência direta Focus (ex: REC006_SRV_mvgkyhfv),
+      // permitir o cancelamento administrativo na Focus NFe mesmo assim!
+      const invoiceNumProvedor = invoice
+        ? invoice.getString('numero_provedor') || numProvedorParam
+        : numProvedorParam
       // Detectar se está cancelando apenas uma ref específica
       const isIndividualPart =
         numProvedorParam.includes('_PRD_') || numProvedorParam.includes('_SRV_')
@@ -75,7 +71,7 @@ routerAdd(
       const isServico =
         targetCancelRef.indexOf('_SRV_') >= 0 ||
         targetCancelRef.indexOf('NFS') >= 0 ||
-        (invoice.getString('tipo') === 'servico' && targetCancelRef.indexOf('_PRD_') < 0)
+        (invoice && invoice.getString('tipo') === 'servico' && targetCancelRef.indexOf('_PRD_') < 0)
 
       // 2. Carregar configurações fiscais
       let fs = null
@@ -234,27 +230,29 @@ routerAdd(
         motivo: `${cancellationTypeNote} Via Focus NFe (${ambiente}). Motivo SEFAZ/Prefeitura: "${justificativa}". Retorno: ${respData?.status || 'cancelado'}.`,
       })
 
-      invoice.set('status', finalInvoiceStatus)
-      // Se cancelou a nota de serviço ou a nota inteira, estornar o lançamento financeiro automático
-      if (finalInvoiceStatus === 'Cancelada') {
-        invoice.set('lancamento_financeiro_auto', false)
+      if (invoice) {
+        invoice.set('status', finalInvoiceStatus)
+        // Se cancelou a nota de serviço ou a nota inteira, estornar o lançamento financeiro automático
+        if (finalInvoiceStatus === 'Cancelada') {
+          invoice.set('lancamento_financeiro_auto', false)
+          invoice.set(
+            'financeiro_status_detalhe',
+            `Lançamento cancelado / estornado devido ao cancelamento da nota fiscal (${targetCancelRef}) em ${new Date().toLocaleDateString('pt-BR')}`,
+          )
+        } else if (isBipartida && isIndividualPart && isServico) {
+          invoice.set(
+            'financeiro_status_detalhe',
+            `NFS-e de Serviços (${targetCancelRef}) cancelada / estornada no Financeiro`,
+          )
+        }
+        invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
         invoice.set(
-          'financeiro_status_detalhe',
-          `Lançamento cancelado / estornado devido ao cancelamento da nota fiscal (${targetCancelRef}) em ${new Date().toLocaleDateString('pt-BR')}`,
+          'observacoes',
+          (invoice.getString('observacoes') || '') +
+            ` | [CANCELAMENTO ${targetCancelRef}] em ${new Date().toISOString()} por ${userNome}: ${justificativa}`,
         )
-      } else if (isBipartida && isIndividualPart && isServico) {
-        invoice.set(
-          'financeiro_status_detalhe',
-          `NFS-e de Serviços (${targetCancelRef}) cancelada / estornada no Financeiro`,
-        )
+        $app.save(invoice)
       }
-      invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
-      invoice.set(
-        'observacoes',
-        (invoice.getString('observacoes') || '') +
-          ` | [CANCELAMENTO ${targetCancelRef}] em ${new Date().toISOString()} por ${userNome}: ${justificativa}`,
-      )
-      $app.save(invoice)
 
       return e.json(200, {
         ok: true,
@@ -262,8 +260,8 @@ routerAdd(
           isBipartida && isIndividualPart
             ? `Nota individual (${isServico ? 'NFS-e Serviços' : 'NF-e Materiais'}) cancelada com sucesso! A outra nota do par permanece ativa.`
             : 'Nota fiscal cancelada com sucesso junto à SEFAZ/Prefeitura!',
-        fatura_id: invoice.id,
-        numero_fatura: invoice.getString('numero'),
+        fatura_id: invoice ? invoice.id : null,
+        numero_fatura: invoice ? invoice.getString('numero') : targetCancelRef,
         ref_cancelada: targetCancelRef,
         is_individual: isBipartida && isIndividualPart,
         status: finalInvoiceStatus,

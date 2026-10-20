@@ -467,6 +467,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // Sincroniza com a Focus NFe / Prefeitura / SEFAZ antes de emitir,
     // avançando automaticamente números já consumidos em outros sistemas/portais.
     // =========================================================================
+    // Sempre recarrega fiscal_settings fresco do banco para ler o número mais recente
+    try {
+      const freshFs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+      if (freshFs) fs = freshFs
+    } catch (_) {}
+
     const autoNumberingEnabled = fs.getBool('verificacao_automatica_numeracao') !== false
     let nfseNumberingInfo = {
       usedRpsNumero: fs.getInt('proximo_numero_nfse') || 1,
@@ -641,57 +647,69 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     }
 
     // Helper para atualizar fiscal_settings após autorização de nota
+    // Recarrega fiscal_settings fresco do banco para evitar race conditions ou sobrescrita
     function updateFiscalSettingsAfterSuccess(tipoNota, numeroAutorizado, serieUsada) {
       if (!numeroAutorizado || isNaN(numeroAutorizado)) return
       try {
         const numInt = parseInt(numeroAutorizado, 10)
         if (!numInt || numInt <= 0) return
+
+        let freshFs = null
+        try {
+          freshFs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+        } catch (_) {
+          freshFs = fs
+        }
+        if (!freshFs) freshFs = fs
+
         let updated = false
         if (tipoNota === 'servico') {
-          const currentUltimo = fs.getInt('ultimo_numero_nfse_autorizado') || 0
+          const currentUltimo = freshFs.getInt('ultimo_numero_nfse_autorizado') || 0
           if (numInt > currentUltimo) {
-            fs.set('ultimo_numero_nfse_autorizado', numInt)
+            freshFs.set('ultimo_numero_nfse_autorizado', numInt)
             updated = true
           }
-          const currentProx = fs.getInt('proximo_numero_nfse') || 1
+          const currentProx = freshFs.getInt('proximo_numero_nfse') || 1
           if (numInt >= currentProx) {
-            fs.set('proximo_numero_nfse', numInt + 1)
+            freshFs.set('proximo_numero_nfse', numInt + 1)
             updated = true
           }
           if (
             serieUsada &&
-            (!fs.getString('serie_nfse') || fs.getString('serie_nfse') !== serieUsada)
+            (!freshFs.getString('serie_nfse') || freshFs.getString('serie_nfse') !== serieUsada)
           ) {
-            fs.set('serie_nfse', serieUsada)
+            freshFs.set('serie_nfse', serieUsada)
             updated = true
           }
         } else if (tipoNota === 'produto') {
-          const currentUltimo = fs.getInt('ultimo_numero_nfe_autorizado') || 0
+          const currentUltimo = freshFs.getInt('ultimo_numero_nfe_autorizado') || 0
           if (numInt > currentUltimo) {
-            fs.set('ultimo_numero_nfe_autorizado', numInt)
+            freshFs.set('ultimo_numero_nfe_autorizado', numInt)
             updated = true
           }
-          const currentProx = fs.getInt('proximo_numero_nfe') || 1
+          const currentProx = freshFs.getInt('proximo_numero_nfe') || 1
           if (numInt >= currentProx) {
-            fs.set('proximo_numero_nfe', numInt + 1)
+            freshFs.set('proximo_numero_nfe', numInt + 1)
             updated = true
           }
           if (
             serieUsada &&
-            (!fs.getString('serie_nfe') || fs.getString('serie_nfe') !== serieUsada)
+            (!freshFs.getString('serie_nfe') || freshFs.getString('serie_nfe') !== serieUsada)
           ) {
-            fs.set('serie_nfe', serieUsada)
+            freshFs.set('serie_nfe', serieUsada)
             updated = true
           }
         }
         if (updated) {
-          $app.save(fs)
+          $app.save(freshFs)
+          // Sincroniza a instância fs em memória também
+          fs = freshFs
+          console.log(
+            `[route_provider_emit] Numeração atualizada com sucesso no banco: ${tipoNota} usado=${numInt}, prox_nfe=${freshFs.getInt('proximo_numero_nfe')}, prox_nfse=${freshFs.getInt('proximo_numero_nfse')}`,
+          )
         }
       } catch (errUpd) {
-        console.warn(
-          '[route_provider_emit] Falha não bloqueante ao salvar numeração pós-sucesso:',
-          errUpd,
-        )
+        console.warn('[route_provider_emit] Falha ao salvar numeração pós-sucesso:', errUpd)
       }
     }
 
@@ -1047,6 +1065,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       !autorizadaNfeInfo &&
       !autorizadaNfseInfo
     ) {
+      // REGRA DE ORDEM FISCAL: Emitir NF-e PRIMEIRO. Se a NF-e for rejeitada pela SEFAZ
+      // (ex: duplicidade de número ou validação cadastral), ABORTAR ANTES de emitir a NFS-e.
+      // Desta forma, NUNCA deixa a NFS-e autorizada órfã enquanto a NF-e falha!
       // Validação prévia de TODOS os itens antes de disparar qualquer requisição
       const valNfe = validarItensNfe(itensProdutos)
       if (!valNfe.valido) {
@@ -1096,7 +1117,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const isSuccessNfe =
         resNfe.statusCode === 200 || resNfe.statusCode === 201 || resNfe.statusCode === 202
 
-      if (!isSuccessNfe) {
+      const statusNfeRetorno = respNfeData?.status || ''
+      const isRejeitadaNfe =
+        !isSuccessNfe ||
+        statusNfeRetorno === 'erro_autorizacao' ||
+        statusNfeRetorno === 'rejeitado' ||
+        statusNfeRetorno === 'erro'
+
+      if (isRejeitadaNfe) {
         let errDetail = formatFocusError(
           respNfeData,
           'Erro ao emitir NF-e de materiais (HTTP ' + resNfe.statusCode + ')',
@@ -1105,14 +1133,29 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           errDetail =
             'Falha de autenticação no provedor fiscal (Focus NFe). Verifique o token em Configurações > Fiscal'
         }
+
+        // Se foi duplicidade de número ou erro de contingência de numeração na SEFAZ, sugerir avanço
+        const isDuplicidade =
+          String(errDetail).toLowerCase().includes('duplicidade') ||
+          String(respNfeData?.mensagem_sefaz || '')
+            .toLowerCase()
+            .includes('duplicidade') ||
+          String(respNfeData?.codigo_sefaz || '') === '204' ||
+          String(respNfeData?.codigo_sefaz || '') === '539'
+
+        if (isDuplicidade) {
+          const proxSugerido = (nfeNumberingInfo.usedNfeNumero || 1) + 1
+          errDetail += ` | A numeração ${nfeNumberingInfo.usedNfeNumero} já foi utilizada na SEFAZ. O próximo número deve ser ajustado para ${proxSugerido} ou sincronizado.`
+        }
+
         const fullErr =
-          'Focus NFe recusou a NF-e de materiais (' +
+          'SEFAZ/Focus NFe recusou a NF-e de materiais (' +
           itensProdutos.length +
           ' itens, R$ ' +
           totalProdutos.toFixed(2) +
           '): ' +
           errDetail +
-          '. Nenhuma nota foi gerada para manter integridade.'
+          '. A NFS-e de serviços NÃO foi disparada para manter a integridade fiscal (nenhuma nota emitida).'
         registrarFalhaFatura(invoice, 'Envio NF-e Materiais', fullErr)
         return e.json(resNfe.statusCode === 401 || resNfe.statusCode === 403 ? 401 : 400, {
           ok: false,
