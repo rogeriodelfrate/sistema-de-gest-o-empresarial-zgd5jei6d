@@ -10,6 +10,30 @@
 // Cada nota com seu total próprio, cálculo tributário isolado e status independente na Focus NFe.
 
 routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
+  // Funções de validação estrita de itens para NF-e e NFS-e (declaradas internamente no escopo da rota)
+  function validarItensNfe(listaProd) {
+    if (!Array.isArray(listaProd) || listaProd.length === 0) {
+      return { valido: false, erro: 'Nenhum item de produto para emitir NF-e de materiais.' }
+    }
+    for (let i = 0; i < listaProd.length; i++) {
+      const it = listaProd[i]
+      const ncmClean = cleanDigits(it.ncm)
+      if (!ncmClean || ncmClean.length < 4) {
+        return {
+          valido: false,
+          erro: `Item "${it.item || 'Item ' + (i + 1)}" não possui NCM válido cadastrado (necessário para emissão de NF-e).`,
+        }
+      }
+    }
+    return { valido: true, erro: null }
+  }
+
+  function validarItensNfse(listaSrv) {
+    if (!Array.isArray(listaSrv) || listaSrv.length === 0) {
+      return { valido: false, erro: 'Nenhum item de serviço para emitir NFS-e de serviços.' }
+    }
+    return { valido: true, erro: null }
+  }
   // Permitir chamada autenticada regular OU chave interna de sistema para operações assistidas
   const authHeader = (e.request.header.get('Authorization') || '').trim()
   const internalKey = (e.request.header.get('X-Internal-System-Key') || '').trim()
