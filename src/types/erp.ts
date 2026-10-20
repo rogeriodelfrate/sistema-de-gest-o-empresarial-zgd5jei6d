@@ -2516,3 +2516,16 @@ export interface InAppNotificationModel extends RecordModel {
     user?: UserModel
   }
 }
+
+export type CombinedRuleStatus = 'ativo' | 'provisorio' | 'suspenso'
+
+export interface CombinedRuleModel extends RecordModel {
+  titulo: string
+  descricao: string
+  status: CombinedRuleStatus
+  data_registro?: string
+  data_ultima_atualizacao?: string
+  observacao_pendente?: string
+  categoria?: string
+  ordem?: number
+}
