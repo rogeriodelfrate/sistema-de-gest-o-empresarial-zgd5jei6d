@@ -1307,8 +1307,66 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       })
     }
 
+    // Se a fatura recebida já for uma filha (fatura_pai preenchido), localizar a mãe
+    let maeInvoice = null
+    const faturaPaiId = invoice.getString('fatura_pai')
+    if (faturaPaiId) {
+      try {
+        maeInvoice = $app.findFirstRecordByData('invoices', 'id', faturaPaiId)
+      } catch (_) {}
+    } else if (invoice.getString('nota_divisao') === 'mae' || hasAmbos) {
+      maeInvoice = invoice
+    }
+
     // NUNCA cruzar tipos: NF-e só recebe itens de produto; NFS-e só recebe itens de serviço.
-    const itensPayloadFinal = isServico ? itensServicos : itensProdutos
+    // Se invoice for uma filha sem itens ou for a mãe, usamos os itens filtrados pelo tipo alvo
+    let itensPayloadFinal = isServico ? itensServicos : itensProdutos
+
+    // Se a lista de itens estiver vazia mas houver mãe, tentar carregar os itens da mãe
+    if (itensPayloadFinal.length === 0 && maeInvoice && maeInvoice.id !== invoice.id) {
+      const maeItems = $app.findRecordsByFilter(
+        'invoice_items',
+        `fatura = "${maeInvoice.id}"`,
+        'created',
+        100,
+        0,
+      )
+      for (let m = 0; m < maeItems.length; m++) {
+        const itM = maeItems[m]
+        const subM =
+          itM.getFloat('subtotal') ||
+          itM.getFloat('quantidade') * itM.getFloat('preco_unitario') ||
+          0
+        let prodRecM = null
+        const pIdM = itM.getString('produto')
+        if (pIdM) {
+          try {
+            prodRecM = $app.findFirstRecordByData('products', 'id', pIdM)
+          } catch (_) {}
+        }
+        const itemObjM = {
+          item: itM.getString('nome_item') || 'Item',
+          quantidade: itM.getFloat('quantidade') || 1,
+          preco_unitario: itM.getFloat('preco_unitario') || subM,
+          subtotal: subM,
+          ncm: itM.getString('ncm') || (prodRecM ? prodRecM.getString('ncm') : ''),
+          cfop: itM.getString('cfop') || (prodRecM ? prodRecM.getString('cfop') : ''),
+          codigo_servico_municipal:
+            itM.getString('codigo_municipal') ||
+            (prodRecM ? prodRecM.getString('codigo_municipal') : ''),
+          lc116: itM.getString('lc116') || (prodRecM ? prodRecM.getString('lc116') : ''),
+          lc116_codigo6:
+            itM.getString('lc116_codigo6') || (prodRecM ? prodRecM.getString('lc116_codigo6') : ''),
+          cnae: itM.getString('cnae') || (prodRecM ? prodRecM.getString('cnae') : ''),
+        }
+        const isSrvM = classifyItemIsServico(itemObjM.item, prodRecM, null, itemObjM)
+        if (isServico && isSrvM) {
+          itensPayloadFinal.push(itemObjM)
+        } else if (!isServico && !isSrvM) {
+          itensPayloadFinal.push(itemObjM)
+        }
+      }
+    }
 
     if (itensPayloadFinal.length === 0) {
       const docDesc = isServico ? 'NFS-e de Serviços' : 'NF-e de Materiais'
@@ -1324,7 +1382,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       })
     }
 
-    // Validação prévia de itens antes de submeter ao Focus NFe
+    // Validação prévia de itens antes de submeter ao Focus NFe (apenas sobre itens do tipo alvo)
     const validacaoIndividual = isServico
       ? validarItensNfse(itensPayloadFinal)
       : validarItensNfe(itensPayloadFinal)
@@ -1547,6 +1605,134 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
     $app.save(invoice)
 
+    // SINCRONIZAÇÃO/DESTINO EM FATURA FILHA CORRESPONDENTE (QUANDO FATURA BIPARTIDA)
+    // Se a emissão partiu da mãe ou de uma filha bipartida, localizar ou recriar a filha correspondente
+    // e gravar nela o resultado da emissão (ref_gerada, status, url_provedor, número oficial).
+    let targetChildInvoice = null
+    if (maeInvoice) {
+      try {
+        const expectedChildNumero =
+          (maeInvoice.getString('numero') || '') + (isServico ? '-SRV' : '-PRD')
+        const targetDivisao = isServico ? 'desdobrada_servico' : 'desdobrada_produto'
+        const targetTipoStr = isServico ? 'servico' : 'produto'
+
+        // 1. Tentar encontrar filha existente
+        const existingChildren = $app.findRecordsByFilter(
+          'invoices',
+          `fatura_pai = "${maeInvoice.id}" && (nota_divisao = "${targetDivisao}" || numero = "${expectedChildNumero}")`,
+          'created',
+          1,
+          0,
+        )
+
+        if (existingChildren.length > 0) {
+          targetChildInvoice = existingChildren[0]
+        } else {
+          // Se a filha foi deletada ou não existia, recriar
+          const invoicesCol = $app.findCollectionByNameOrId('invoices')
+          targetChildInvoice = new Record(invoicesCol)
+          targetChildInvoice.set('fatura_pai', maeInvoice.id)
+          targetChildInvoice.set('numero', expectedChildNumero)
+          targetChildInvoice.set('cliente', maeInvoice.getString('cliente'))
+          targetChildInvoice.set('data_emissao', maeInvoice.getString('data_emissao'))
+          const vencMae = isServico
+            ? maeInvoice.getString('data_vencimento_servico') ||
+              maeInvoice.getString('data_vencimento')
+            : maeInvoice.getString('data_vencimento_produto') ||
+              maeInvoice.getString('data_vencimento')
+          targetChildInvoice.set('data_vencimento', vencMae)
+          const carteiraMae = isServico
+            ? maeInvoice.getString('carteira_servico') || maeInvoice.getString('carteira')
+            : maeInvoice.getString('carteira_produto') || maeInvoice.getString('carteira')
+          if (carteiraMae) targetChildInvoice.set('carteira', carteiraMae)
+          targetChildInvoice.set('link_os', maeInvoice.getString('link_os'))
+          targetChildInvoice.set('link_proposta', maeInvoice.getString('link_proposta'))
+          targetChildInvoice.set('link_orcamento', maeInvoice.getString('link_orcamento'))
+          targetChildInvoice.set('contrato_id', maeInvoice.getString('contrato_id'))
+          targetChildInvoice.set('endereco_execucao', maeInvoice.getString('endereco_execucao'))
+          targetChildInvoice.set('margem', maeInvoice.getFloat('margem') || 100)
+        }
+
+        targetChildInvoice.set('nota_divisao', targetDivisao)
+        targetChildInvoice.set('tipo', targetTipoStr)
+        targetChildInvoice.set('valor', valorNotaFinal)
+        targetChildInvoice.set('valor_produtos', isServico ? 0 : valorNotaFinal)
+        targetChildInvoice.set('valor_servicos', isServico ? valorNotaFinal : 0)
+        targetChildInvoice.set('provedor', 'focus_nfe')
+        targetChildInvoice.set('numero_provedor', refFocus)
+        targetChildInvoice.set(
+          'url_provedor',
+          `/backend/v1/fiscal/nfe/${encodeURIComponent(refFocus)}/danfe`,
+        )
+        targetChildInvoice.set('status', 'Emitida')
+        if (isServico) {
+          targetChildInvoice.set('numero_rps', String(activeNumUsado))
+          targetChildInvoice.set('serie_rps', String(activeSerieUsada))
+          targetChildInvoice.set('lancamento_financeiro_auto', true)
+          targetChildInvoice.set(
+            'financeiro_status_detalhe',
+            `Receita NFS-e (${refFocus}) vinculada automaticamente ao Financeiro no valor de R$ ${valorNotaFinal.toFixed(2)}`,
+          )
+        } else {
+          targetChildInvoice.set('numero_nfe_oficial', String(activeNumUsado))
+          targetChildInvoice.set('serie_nfe_oficial', String(activeSerieUsada))
+        }
+
+        let childHist = []
+        try {
+          const rawCh = targetChildInvoice.getString('historico_status')
+          if (rawCh) childHist = JSON.parse(rawCh)
+        } catch (_) {}
+        if (!Array.isArray(childHist)) childHist = []
+        childHist.unshift({
+          data: new Date().toISOString(),
+          usuario: e.auth ? e.auth.id : 'sistema',
+          usuario_nome: e.auth
+            ? e.auth.getString('name') || e.auth.getString('email')
+            : 'Emissão Fiscal',
+          status_anterior: targetChildInvoice.getString('status') || 'Rascunho',
+          novo_status: 'Emitida',
+          motivo: `${docTipoDesc} emitida via Focus NFe (${ambiente}) com ref "${refFocus}". Documento desdobrado atualizado.`,
+        })
+        targetChildInvoice.set('historico_status', JSON.stringify(childHist.slice(0, 30)))
+        $app.save(targetChildInvoice)
+
+        // Sincronizar itens na filha se não existirem
+        const existingChildItems = $app.findRecordsByFilter(
+          'invoice_items',
+          `fatura = "${targetChildInvoice.id}"`,
+          'created',
+          1,
+          0,
+        )
+        if (existingChildItems.length === 0 && itensPayloadFinal.length > 0) {
+          const invItemsCol = $app.findCollectionByNameOrId('invoice_items')
+          for (let itIdx = 0; itIdx < itensPayloadFinal.length; itIdx++) {
+            const rawIt = itensPayloadFinal[itIdx]
+            const newItemRec = new Record(invItemsCol)
+            newItemRec.set('fatura', targetChildInvoice.id)
+            newItemRec.set('nome_item', rawIt.item)
+            newItemRec.set('quantidade', rawIt.quantidade)
+            newItemRec.set('preco_unitario', rawIt.preco_unitario)
+            newItemRec.set('subtotal', rawIt.subtotal)
+            newItemRec.set('ncm', rawIt.ncm || '')
+            newItemRec.set('cfop', rawIt.cfop || '')
+            newItemRec.set('codigo_emissao', rawIt.codigo_emissao || '')
+            newItemRec.set('codigo_municipal', rawIt.codigo_servico_municipal || '')
+            newItemRec.set('cnae', rawIt.cnae || '')
+            newItemRec.set('lc116', rawIt.lc116 || '')
+            newItemRec.set('lc116_codigo6', rawIt.lc116_codigo6 || '')
+            $app.save(newItemRec)
+          }
+        }
+      } catch (errSyncChild) {
+        console.warn(
+          '[route_provider_emit] Falha ao sincronizar fatura filha desdobrada:',
+          errSyncChild,
+        )
+      }
+    }
+
     return e.json(200, {
       ok: true,
       divisao: isSplitInvoice,
@@ -1560,6 +1746,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       numero_utilizado: activeNumUsado,
       serie_utilizada: activeSerieUsada,
       numeracao_avancada_info: activeMsgAvanco || null,
+      filha_id: targetChildInvoice ? targetChildInvoice.id : null,
     })
   } catch (err) {
     return e.json(500, {

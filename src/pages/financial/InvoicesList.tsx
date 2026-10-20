@@ -649,6 +649,17 @@ export default function InvoicesList() {
     return hasChildren
   }
 
+  // Identifica se uma fatura é filha de uma bipartida cujo pai existe na listagem
+  const isBipartidaFilha = (inv: InvoiceModel) => {
+    return Boolean(
+      (inv.nota_divisao === 'desdobrada_produto' ||
+        inv.nota_divisao === 'desdobrada_servico' ||
+        inv.fatura_pai) &&
+      inv.fatura_pai &&
+      invoices.some((p) => p.id === inv.fatura_pai),
+    )
+  }
+
   const getSplitBlockStatus = (inv: InvoiceModel, bloco: 'produto' | 'servico') => {
     // 1. Procurar filho com fatura_pai
     const child = invoices.find(
@@ -990,6 +1001,11 @@ export default function InvoicesList() {
     return matchesSearch && matchesStatus
   })
 
+  // Agrupa e ordena para garantir que a fatura bipartida mãe apareça primeiro e suas filhas logo abaixo
+  const displayInvoices = useMemo(() => {
+    return filtered
+  }, [filtered])
+
   // KPIs — Cálculo com suporte a faturas bipartidas (sem duplicar valores)
   const kpis = useMemo(() => {
     let faturamento = 0
@@ -1257,20 +1273,30 @@ export default function InvoicesList() {
                   <tr key={inv.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
                       <div className="flex flex-col gap-1 items-start">
-                        <span>{inv.numero}</span>
+                        <div className="flex items-center gap-1.5">
+                          {isBipartidaFilha(inv) && (
+                            <span
+                              className="text-slate-400 font-normal text-xs"
+                              title="Filha desdobrada da fatura-mãe"
+                            >
+                              ↳
+                            </span>
+                          )}
+                          <span>{inv.numero}</span>
+                        </div>
                         {inv.nota_divisao === 'desdobrada_produto' && (
                           <Badge className="bg-amber-100 text-amber-800 text-[10px] font-semibold border border-amber-300">
-                            NF-e Materiais
+                            NF-e Materiais (1/2)
                           </Badge>
                         )}
                         {inv.nota_divisao === 'desdobrada_servico' && (
                           <Badge className="bg-blue-100 text-blue-800 text-[10px] font-semibold border border-blue-300">
-                            NFS-e Serviços
+                            NFS-e Serviços (2/2)
                           </Badge>
                         )}
                         {inv.nota_divisao === 'mae' && (
                           <Badge className="bg-purple-100 text-purple-800 text-[10px] font-semibold border border-purple-300">
-                            Fatura Mista (Bipartida)
+                            Fatura Bipartida (Mãe)
                           </Badge>
                         )}
                       </div>

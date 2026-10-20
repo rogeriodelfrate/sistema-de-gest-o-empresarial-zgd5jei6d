@@ -646,7 +646,7 @@ routerAdd(
         })
       }
 
-      // 1. Localizar a fatura no banco de dados (suporta chave exata, busca por substring em numero_provedor com ponto-e-vírgula, id ou número)
+      // 1. Localizar a fatura no banco de dados (suporta chave exata, busca por substring em numero_provedor com ponto-e-vírgula, id, número, ou fatura mãe vinculada)
       let invoice = null
       console.log('[route_nfe_consultar] Buscando fatura para param:', numProvedorParam)
       try {
@@ -662,9 +662,16 @@ routerAdd(
           } catch (e3) {
             console.log('[route_nfe_consultar] Não achou por numero:', e3)
             try {
+              const safeParam = numProvedorParam.replace(/['"\\]/g, '')
               const matchedInvs = $app.findRecordsByFilter(
                 'invoices',
-                "numero_provedor ~ '" + numProvedorParam + "'",
+                "numero_provedor ~ '" +
+                  safeParam +
+                  "' || observacoes ~ '" +
+                  safeParam +
+                  "' || historico_status ~ '" +
+                  safeParam +
+                  "'",
                 '-created',
                 1,
                 0,
@@ -678,6 +685,24 @@ routerAdd(
             }
           }
         }
+      }
+
+      // Se a fatura direta não foi encontrada (por exemplo, a filha foi deletada),
+      // tentar extrair o prefixo da fatura-mãe da referência (ex: REC006_PRD_... -> REC-006 ou REC006)
+      if (!invoice) {
+        try {
+          const m = numProvedorParam.match(/^REC(\d+)/i)
+          if (m && m[1]) {
+            const numFormatted = 'REC-' + m[1].padStart(3, '0')
+            try {
+              invoice = $app.findFirstRecordByData('invoices', 'numero', numFormatted)
+            } catch (_) {
+              try {
+                invoice = $app.findFirstRecordByData('invoices', 'numero', 'REC' + m[1])
+              } catch (_) {}
+            }
+          }
+        } catch (_) {}
       }
 
       if (!invoice) {

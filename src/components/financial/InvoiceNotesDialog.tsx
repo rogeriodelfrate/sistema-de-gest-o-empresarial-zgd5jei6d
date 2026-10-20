@@ -75,7 +75,48 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
   const [customEmail, setCustomEmail] = useState('')
   const [emailModalRef, setEmailModalRef] = useState<NoteAttempt | null>(null)
 
-  // Extrai todas as referências da fatura (numero_provedor + historico_status + observações)
+  // Carregar filhas vinculadas da fatura mãe (se for bipartida)
+  const [childrenInvoices, setChildrenInvoices] = useState<InvoiceModel[]>([])
+
+  useEffect(() => {
+    let isMounted = true
+    if (!open || !invoice) {
+      setChildrenInvoices([])
+      return
+    }
+
+    const loadRelated = async () => {
+      try {
+        const isMae =
+          invoice.nota_divisao === 'mae' ||
+          (invoice.valor_produtos &&
+            invoice.valor_produtos > 0 &&
+            invoice.valor_servicos &&
+            invoice.valor_servicos > 0)
+        const maeId = invoice.fatura_pai || (isMae ? invoice.id : null)
+
+        if (maeId) {
+          const records = await pb.collection('invoices').getFullList<InvoiceModel>({
+            filter: `fatura_pai = "${maeId}" || id = "${maeId}"`,
+            sort: 'numero',
+          })
+          if (isMounted) {
+            setChildrenInvoices(records.filter((r) => r.id !== invoice.id))
+          }
+        }
+      } catch (_) {
+        if (isMounted) setChildrenInvoices([])
+      }
+    }
+
+    loadRelated()
+
+    return () => {
+      isMounted = false
+    }
+  }, [open, invoice])
+
+  // Extrai todas as referências da fatura (numero_provedor + historico_status + observações + filhas)
   const allRefs = useMemo(() => {
     if (!invoice) return []
     const found: string[] = []
@@ -93,7 +134,23 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
       if (part) addRef(part)
     })
 
-    // 2. Histórico de status
+    // 2. Referências vindas das filhas (ou da mãe)
+    childrenInvoices.forEach((child) => {
+      const cnp = child.numero_provedor || ''
+      cnp.split(';').forEach((p) => {
+        const part = p.trim()
+        if (part) addRef(part)
+      })
+      if (Array.isArray(child.historico_status)) {
+        child.historico_status.forEach((h: any) => {
+          const text = `${h.motivo || ''} ${h.observacoes || ''}`
+          const matches = text.match(/REC\w+_(?:PRD|SRV)_[a-zA-Z0-9_-]+/gi)
+          if (matches) matches.forEach(addRef)
+        })
+      }
+    })
+
+    // 3. Histórico de status
     if (Array.isArray(invoice.historico_status)) {
       invoice.historico_status.forEach((h: any) => {
         const text = `${h.motivo || ''} ${h.observacoes || ''}`
@@ -102,7 +159,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
       })
     }
 
-    // 3. Observações
+    // 4. Observações
     const obs = invoice.observacoes || ''
     const obsMatches = obs.match(/REC\w+_(?:PRD|SRV)_[a-zA-Z0-9_-]+/gi)
     if (obsMatches) obsMatches.forEach(addRef)
@@ -113,8 +170,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
     }
 
     return found
-  }, [invoice])
-
+  }, [invoice, childrenInvoices])
   // Ao abrir o modal, consulta o status real de cada referência na Focus NFe
   useEffect(() => {
     if (!open || !invoice || allRefs.length === 0) {
@@ -252,6 +308,36 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
       isMounted = false
     }
   }, [open, invoice, allRefs])
+
+  // Desduplicação inteligente da lista de tentativas exibidas:
+  // Se houver referências duplicadas para o mesmo documento ou autorizadas vs tentativas não concluídas
+  const deduplicatedAttempts = useMemo(() => {
+    // 1. Filtrar referências óbvias duplicadas
+    const mapByTipo = new Map<string, NoteAttempt>()
+    const nonSpecific: NoteAttempt[] = []
+
+    attempts.forEach((att) => {
+      if (att.tipo === 'desconhecido') {
+        nonSpecific.push(att)
+        return
+      }
+      const existing = mapByTipo.get(att.tipo)
+      if (!existing) {
+        mapByTipo.set(att.tipo, att)
+      } else {
+        // Preferir a que está autorizada
+        if (!existing.isAutorizada && att.isAutorizada) {
+          mapByTipo.set(att.tipo, att)
+        } else if (existing.isAutorizada && !att.isAutorizada) {
+          // Manter a existente
+        } else if (att.numeroNota && !existing.numeroNota) {
+          mapByTipo.set(att.tipo, att)
+        }
+      }
+    })
+
+    return [...Array.from(mapByTipo.values()), ...nonSpecific]
+  }, [attempts])
 
   // Ação de Emissão da Metade Pendente do Par Bipartido
   const handleEmitPendingHalf = async (tipo: 'produto' | 'servico') => {
@@ -568,8 +654,12 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
 
             if (!isSplit) return null
 
-            const hasAutSrv = attempts.some((a) => a.tipo === 'servico' && a.isAutorizada)
-            const hasAutPrd = attempts.some((a) => a.tipo === 'produto' && a.isAutorizada)
+            const hasAutSrv = deduplicatedAttempts.some(
+              (a) => a.tipo === 'servico' && a.isAutorizada,
+            )
+            const hasAutPrd = deduplicatedAttempts.some(
+              (a) => a.tipo === 'produto' && a.isAutorizada,
+            )
 
             // Se NFS-e autorizada mas NF-e (produtos) não autorizada
             const needPrd = (invoice.valor_produtos || 0) > 0 && hasAutSrv && !hasAutPrd
@@ -659,12 +749,12 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
 
           {/* Listagem de Tentativas */}
           <div className="space-y-3 py-2">
-            {loading && attempts.length === 0 ? (
+            {loading && deduplicatedAttempts.length === 0 ? (
               <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500">
                 <Loader2 className="h-6 w-6 animate-spin text-teal-600" />
                 <span className="text-xs">Consultando situação na Focus NFe em tempo real...</span>
               </div>
-            ) : attempts.length === 0 ? (
+            ) : deduplicatedAttempts.length === 0 ? (
               <div className="py-8 text-center bg-slate-50 border border-dashed border-slate-200 rounded-lg text-slate-500 text-xs">
                 Nenhuma referência ou tentativa de emissão registrada para esta fatura.
               </div>
@@ -682,7 +772,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {attempts.map((att, idx) => {
+                      {deduplicatedAttempts.map((att, idx) => {
                         const danfeUrl = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(att.ref)}/danfe`
                         const xmlUrl = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(att.ref)}/xml`
                         return (
@@ -839,7 +929,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
           <DialogFooter className="gap-2 sm:justify-between">
             <div className="text-[11px] text-slate-400 flex items-center gap-1">
               <Layers className="h-3.5 w-3.5 text-slate-400" />
-              <span>Total de referências mapeadas: {attempts.length}</span>
+              <span>Total de notas mapeadas: {deduplicatedAttempts.length}</span>
             </div>
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Fechar
