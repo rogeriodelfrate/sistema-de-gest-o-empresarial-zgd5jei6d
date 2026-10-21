@@ -502,6 +502,8 @@ export interface VehicleUsageLogModel extends RecordModel {
   rodizio_popup_ciencia?: boolean
   rodizio_popup_data?: string
   km_manual_motivo?: string
+  localizacao?: string
+  distancia_metros_divergencia?: number
   divergencia_detectada?: boolean
   divergencia_tipo?: 'local' | 'km' | 'local_e_km' | string
   divergencia_km_anterior?: number

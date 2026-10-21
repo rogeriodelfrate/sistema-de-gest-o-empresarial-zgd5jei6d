@@ -14,6 +14,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog'
 import {
@@ -56,6 +57,7 @@ import {
   Filter,
   Eye,
   RotateCcw,
+  Truck,
 } from 'lucide-react'
 import {
   Select as UiSelect,
@@ -2427,21 +2429,33 @@ export function DashboardOperacionalView() {
                           <div
                             className="truncate text-slate-700"
                             title={
+                              log.divergencia_motivo_outro ||
                               log.justificativa_texto ||
                               log.justificativa_chegada ||
+                              log.divergencia_local_informado ||
+                              log.localizacao_texto ||
                               log.localizacao ||
                               ''
                             }
                           >
-                            {log.justificativa_texto ||
+                            {log.divergencia_motivo_outro ||
+                              log.justificativa_texto ||
                               log.justificativa_chegada ||
                               log.observacoes_avarias ||
+                              log.divergencia_local_informado ||
+                              log.localizacao_texto ||
                               log.localizacao ||
                               'Sem observação complementar'}
                           </div>
-                          {log.distancia_metros_divergencia ? (
+                          {log.divergencia_distancia_metros ||
+                          log.distancia_destino_metros ||
+                          log.distancia_metros_divergencia ? (
                             <span className="text-[10px] font-mono text-amber-700">
-                              Distância: {log.distancia_metros_divergencia}m
+                              Distância:{' '}
+                              {log.divergencia_distancia_metros ||
+                                log.distancia_destino_metros ||
+                                log.distancia_metros_divergencia}
+                              m
                             </span>
                           ) : null}
                         </td>
@@ -2539,12 +2553,16 @@ export function DashboardOperacionalView() {
                     </span>
                   </div>
                 )}
-                {selectedDivergenciaDetail.distancia_metros_divergencia !== undefined && (
+                {(selectedDivergenciaDetail.divergencia_distancia_metros !== undefined ||
+                  selectedDivergenciaDetail.distancia_destino_metros !== undefined ||
+                  selectedDivergenciaDetail.distancia_metros_divergencia !== undefined) && (
                   <div className="flex justify-between">
                     <span className="text-slate-500">Distância Detectada:</span>
                     <span className="font-mono font-bold text-amber-700">
-                      {selectedDivergenciaDetail.distancia_metros_divergencia} metros (&gt;500m
-                      tolerância)
+                      {selectedDivergenciaDetail.divergencia_distancia_metros ??
+                        selectedDivergenciaDetail.distancia_destino_metros ??
+                        selectedDivergenciaDetail.distancia_metros_divergencia}{' '}
+                      metros (&gt;500m tolerância)
                     </span>
                   </div>
                 )}

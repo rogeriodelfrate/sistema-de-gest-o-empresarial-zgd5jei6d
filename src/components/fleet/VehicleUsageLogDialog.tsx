@@ -2731,6 +2731,9 @@ export default function VehicleUsageLogDialog({
                   <SelectItem value="FALHA DO APLICATIVO" className="text-xs font-medium">
                     FALHA DO APLICATIVO
                   </SelectItem>
+                  <SelectItem value="ESTACIONAMENTO DISTANTE" className="text-xs font-medium">
+                    ESTACIONAMENTO DISTANTE
+                  </SelectItem>
                   <SelectItem value="Outro: especificar" className="text-xs font-medium">
                     Outro: especificar
                   </SelectItem>
