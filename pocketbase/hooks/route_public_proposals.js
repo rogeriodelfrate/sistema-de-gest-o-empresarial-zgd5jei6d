@@ -1,7 +1,8 @@
 // pb_hooks/route_public_proposals.js
-// Rota pública para visualização e resposta (Aceitar / Recusar) de propostas comerciais
-// Permite que clientes acessem via token único sem autenticação
+// Rota pública para visualização, validação por código OTP e resposta (Aceitar / Recusar) de propostas comerciais
+// Garante validação de identidade e trilha de auditoria completa
 
+// 1. GET: Consultar dados públicos da proposta
 routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
   let token = ''
   try {
@@ -22,7 +23,6 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
   } catch (_) {}
 
   if (!proposal) {
-    // Tentar fallback por ID caso o token passado seja o id da proposta
     try {
       proposal = app.findRecordById('proposals', token)
     } catch (_) {}
@@ -40,6 +40,52 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
       cliente = app.findRecordById('customers', clienteId)
     } catch (_) {}
   }
+
+  // Helper local para mascarar e-mail: jo***@dominio.com
+  const maskEmailAddress = function (email) {
+    if (!email || !email.includes('@')) return email || ''
+    const parts = email.split('@')
+    const user = parts[0]
+    const domain = parts[1]
+    if (user.length <= 2) {
+      return user[0] + '***@' + domain
+    }
+    return user.substring(0, 2) + '***@' + domain
+  }
+
+  // Buscar contatos autorizados do cliente
+  const authorizedEmails = []
+  if (clienteId) {
+    try {
+      const cRec = app.findRecordById('customers', clienteId)
+      if (cRec) {
+        const em1 = (cRec.getString('email') || '').trim().toLowerCase()
+        const em2 = (cRec.getString('nota_email') || '').trim().toLowerCase()
+        if (em1 && em1.includes('@') && authorizedEmails.indexOf(em1) === -1)
+          authorizedEmails.push(em1)
+        if (em2 && em2.includes('@') && authorizedEmails.indexOf(em2) === -1)
+          authorizedEmails.push(em2)
+      }
+    } catch (_) {}
+
+    try {
+      const addrs = app.findRecordsByFilter(
+        'client_addresses',
+        `cliente = "${clienteId}"`,
+        '',
+        50,
+        0,
+      )
+      for (let i = 0; i < addrs.length; i++) {
+        const admEmail = (addrs[i].getString('contato_email') || '').trim().toLowerCase()
+        if (admEmail && admEmail.includes('@') && authorizedEmails.indexOf(admEmail) === -1) {
+          authorizedEmails.push(admEmail)
+        }
+      }
+    } catch (_) {}
+  }
+
+  const maskedAuthorizedEmails = authorizedEmails.map(maskEmailAddress)
 
   // Buscar endereço de execução da proposta (ou do orçamento de origem)
   let enderecoExecucao = null
@@ -155,6 +201,8 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
       status: proposal.getString('status') || 'Rascunho',
       respondido_em: proposal.getString('respondido_em') || null,
       motivo_recusa: proposal.getString('motivo_recusa') || null,
+      aprovador_nome: proposal.getString('aprovador_nome') || null,
+      aprovador_email: proposal.getString('aprovador_email') || null,
       condicoes_pagamento_texto: proposal.getString('condicoes_pagamento_texto'),
       condicoes_garantia_texto: proposal.getString('condicoes_garantia_texto'),
       observacoes_padrao_texto: proposal.getString('observacoes_padrao_texto'),
@@ -208,11 +256,585 @@ routerAdd('GET', '/backend/v1/rd/public/propostas/{token}', (e) => {
           }
         : null,
       items,
+      tem_emails_cadastrados: authorizedEmails.length > 0,
+      emails_autorizados_mascarados: maskedAuthorizedEmails,
     },
   })
 })
 
-// POST: Aceitar ou Recusar proposta
+// 2. POST: Solicitar envio de código OTP de verificação para e-mail
+routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/solicitar-codigo', (e) => {
+  let token = ''
+  try {
+    token = e.request.pathValue('token')
+  } catch (_) {}
+  if (!token) {
+    return e.json(400, { ok: false, message: 'Token não fornecido' })
+  }
+
+  let body = {}
+  try {
+    if (e.requestInfo && e.requestInfo().body) {
+      body = e.requestInfo().body
+    }
+  } catch (_) {}
+  if (!body || Object.keys(body).length === 0) {
+    try {
+      const rawBody = e.request.body
+      if (typeof rawBody === 'string') {
+        body = JSON.parse(rawBody)
+      } else if (rawBody) {
+        body = rawBody
+      }
+    } catch (_) {}
+  }
+
+  const emailInformado = (body.email || '').trim().toLowerCase()
+  const nomeCompleto = (body.nome || '').trim()
+  let clientIp = ''
+  try {
+    clientIp = (e.request && e.request.remoteAddr) || (e.realIP && e.realIP()) || ''
+  } catch (_) {}
+
+  if (!emailInformado || !emailInformado.includes('@') || !emailInformado.includes('.')) {
+    return e.json(400, {
+      ok: false,
+      message: 'Por favor, informe um endereço de e-mail válido.',
+    })
+  }
+
+  const app = typeof $app !== 'undefined' ? $app : e.app
+
+  let proposal = null
+  try {
+    const list = app.findRecordsByFilter('proposals', `public_token = "${token}"`, '-created', 1, 0)
+    if (list && list.length > 0) {
+      proposal = list[0]
+    }
+  } catch (_) {}
+  if (!proposal) {
+    try {
+      proposal = app.findRecordById('proposals', token)
+    } catch (_) {}
+  }
+  if (!proposal) {
+    return e.json(404, { ok: false, message: 'Proposta não encontrada.' })
+  }
+
+  // Helper inline: mascara e-mail
+  const maskEmail = function (email) {
+    if (!email || !email.includes('@')) return email || ''
+    const parts = email.split('@')
+    const user = parts[0]
+    const domain = parts[1]
+    if (user.length <= 2) return user[0] + '***@' + domain
+    return user.substring(0, 2) + '***@' + domain
+  }
+
+  // Helper inline: busca e-mails autorizados do cliente
+  const authorizedEmails = []
+  const clienteId = proposal.getString('cliente')
+  if (clienteId) {
+    try {
+      const cRec = app.findRecordById('customers', clienteId)
+      if (cRec) {
+        const em1 = (cRec.getString('email') || '').trim().toLowerCase()
+        const em2 = (cRec.getString('nota_email') || '').trim().toLowerCase()
+        if (em1 && em1.includes('@') && authorizedEmails.indexOf(em1) === -1)
+          authorizedEmails.push(em1)
+        if (em2 && em2.includes('@') && authorizedEmails.indexOf(em2) === -1)
+          authorizedEmails.push(em2)
+      }
+    } catch (_) {}
+
+    try {
+      const addrs = app.findRecordsByFilter(
+        'client_addresses',
+        `cliente = "${clienteId}"`,
+        '',
+        50,
+        0,
+      )
+      for (let i = 0; i < addrs.length; i++) {
+        const admEmail = (addrs[i].getString('contato_email') || '').trim().toLowerCase()
+        if (admEmail && admEmail.includes('@') && authorizedEmails.indexOf(admEmail) === -1) {
+          authorizedEmails.push(admEmail)
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Helper inline: registrar evento de auditoria
+  const logAudit = function (eventType, description, actorName, actorEmail, extraData) {
+    const nowIso = new Date().toISOString()
+    try {
+      const colTrail = app.findCollectionByNameOrId('proposal_audit_trail')
+      if (colTrail) {
+        const tr = new Record(colTrail)
+        tr.set('proposta', proposal.id)
+        tr.set('tipo_evento', eventType)
+        tr.set('descricao', description)
+        tr.set('nome_ator', actorName || '')
+        tr.set('email_ator', actorEmail || '')
+        tr.set('ip_origem', clientIp || '')
+        tr.set('dados_extras', extraData || {})
+        tr.set('data_hora', nowIso)
+        app.save(tr)
+      }
+    } catch (e1) {
+      console.warn('[route_public_proposals] Erro log audit:', e1)
+    }
+
+    try {
+      let list = proposal.get('trilha_aprovacao') || []
+      if (typeof list === 'string') {
+        try {
+          list = JSON.parse(list)
+        } catch (_) {
+          list = []
+        }
+      }
+      if (!Array.isArray(list)) list = []
+      list.push({
+        tipo_evento: eventType,
+        descricao: description,
+        nome_ator: actorName || '',
+        email_ator: actorEmail || '',
+        ip_origem: clientIp || '',
+        dados_extras: extraData || {},
+        data_hora: nowIso,
+      })
+      proposal.set('trilha_aprovacao', list)
+      app.save(proposal)
+    } catch (e2) {
+      console.warn('[route_public_proposals] Erro update trilha json:', e2)
+    }
+  }
+
+  // Caso 1: O cliente não possui nenhum e-mail cadastrado
+  if (authorizedEmails.length === 0) {
+    logAudit(
+      'tentativa_sem_email_cadastrado',
+      `Tentativa de validação com e-mail ${emailInformado}, porém o cliente não possui e-mail cadastrado na ficha do sistema.`,
+      nomeCompleto,
+      emailInformado,
+      { fallback_orientacao: true },
+    )
+
+    return e.json(403, {
+      ok: false,
+      nao_autorizado: true,
+      sem_emails_cliente: true,
+      message:
+        'Não foi localizado nenhum e-mail de contato cadastrado na ficha deste cliente. Por motivos de segurança, a aprovação online requer autorização cadastrada. Por favor, entre em contato diretamente com a equipe comercial da RD Engenharia e Segurança para atualizar os dados de contato ou formalizar a aprovação.',
+    })
+  }
+
+  // Caso 2: O e-mail informado NÃO pertence aos contatos autorizados do cliente
+  const isAuthorized = authorizedEmails.indexOf(emailInformado) !== -1
+  if (!isAuthorized) {
+    logAudit(
+      'tentativa_nao_autorizada',
+      `Bloqueada tentativa de solicitação de código com e-mail não autorizado: "${emailInformado}".`,
+      nomeCompleto,
+      emailInformado,
+      { emails_permitidos: authorizedEmails.map(maskEmail) },
+    )
+
+    return e.json(403, {
+      ok: false,
+      nao_autorizado: true,
+      message:
+        'O e-mail informado não pertence aos contatos autorizados cadastrados para este cliente. Por favor, utilize o e-mail do titular, do síndico ou de um dos responsáveis cadastrados junto à RD Engenharia e Segurança.',
+      dica_emails: authorizedEmails.map(maskEmail),
+    })
+  }
+
+  // Anti-bruteforce / rate limit: verificar se houve muitas solicitações recentes nos últimos 10 minutos
+  const tenMinutesAgoIso = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+  try {
+    const recentOtps = app.findRecordsByFilter(
+      'proposal_approval_otps',
+      `proposta = "${proposal.id}" && email = "${emailInformado}" && created >= "${tenMinutesAgoIso}"`,
+      '-created',
+      20,
+      0,
+    )
+    if (recentOtps && recentOtps.length >= 5) {
+      return e.json(429, {
+        ok: false,
+        rate_limited: true,
+        message:
+          'Muitas solicitações recentes de código para este e-mail. Por segurança, aguarde alguns minutos antes de solicitar um novo código.',
+      })
+    }
+  } catch (_) {}
+
+  // Gerar código de 6 dígitos numéricos aleatórios
+  const codeInt = Math.floor(100000 + Math.random() * 900000)
+  const codeStr = String(codeInt)
+  const codeHash = $security.sha256(codeStr + '_rd_approval_salt_')
+
+  // Gerar token de sessão temporária
+  const sessionToken = $security.randomString(32)
+  const expiresAtIso = new Date(Date.now() + 15 * 60 * 1000).toISOString() // 15 minutos
+
+  // Gravar registro na coleção proposal_approval_otps
+  try {
+    const colOtps = app.findCollectionByNameOrId('proposal_approval_otps')
+    const otpRec = new Record(colOtps)
+    otpRec.set('proposta', proposal.id)
+    otpRec.set('email', emailInformado)
+    otpRec.set('codigo_hash', codeHash)
+    otpRec.set('sessao_token', sessionToken)
+    otpRec.set('expira_em', expiresAtIso)
+    otpRec.set('tentativas', 0)
+    otpRec.set('verificado', false)
+    otpRec.set('nome_solicitante', nomeCompleto)
+    otpRec.set('ip_origem', clientIp)
+    app.save(otpRec)
+  } catch (otpSaveErr) {
+    console.warn('[route_public_proposals] Erro ao gravar OTP:', otpSaveErr)
+    return e.json(500, {
+      ok: false,
+      message: 'Erro interno ao gerar código de segurança: ' + String(otpSaveErr),
+    })
+  }
+
+  // Enviar e-mail com o código via SMTP configurado
+  const propNumero = proposal.getString('numero') || proposal.id
+  const mailSubject = `Código de Validação: ${codeStr} — Proposta Comercial Nº ${propNumero} (RD Engenharia)`
+  const mailHtml = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; color: #1e293b; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background-color: #ffffff;">
+      <div style="border-bottom: 2px solid #0d9488; padding-bottom: 12px; margin-bottom: 20px;">
+        <h2 style="color: #0f172a; margin: 0; font-size: 18px;">RD ENGENHARIA E SEGURANÇA</h2>
+        <p style="margin: 4px 0 0; font-size: 12px; color: #64748b;">Validação de Identidade para Aprovação de Proposta Comercial</p>
+      </div>
+
+      <p style="font-size: 14px; color: #334155; line-height: 1.5; margin: 0 0 16px;">
+        Olá${nomeCompleto ? ' <strong>' + nomeCompleto + '</strong>' : ''},
+      </p>
+
+      <p style="font-size: 13px; color: #334155; line-height: 1.5; margin: 0 0 16px;">
+        Recebemos sua solicitação para acessar e deliberar sobre a <strong>Proposta Comercial Nº ${propNumero}</strong>. Para garantir a segurança jurídica e confirmar que você é um representante autorizado do cliente, utilize o código de verificação abaixo:
+      </p>
+
+      <div style="background-color: #f0fdfa; border: 2px dashed #0d9488; border-radius: 8px; padding: 18px; text-align: center; margin: 24px 0;">
+        <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: #0d9488; font-weight: bold; margin-bottom: 6px;">
+          Seu Código de Confirmação
+        </div>
+        <div style="font-size: 32px; font-family: monospace; font-weight: 800; letter-spacing: 6px; color: #0f172a;">
+          ${codeStr}
+        </div>
+        <div style="font-size: 11px; color: #64748b; margin-top: 6px;">
+          Válido por 15 minutos. Não compartilhe este código com terceiros.
+        </div>
+      </div>
+
+      <p style="font-size: 12px; color: #64748b; line-height: 1.5;">
+        Se você não solicitou este código ou desconhece esta proposta comercial, por favor desconsidere este e-mail imediatamente.
+      </p>
+
+      <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0 16px;" />
+      <p style="font-size: 11px; color: #94a3b8; margin: 0;">
+        RD Engenharia e Segurança • Sistema de Gestão Empresarial Seguro
+      </p>
+    </div>
+  `
+
+  let mailSent = false
+  let customSmtp = null
+  try {
+    const recSmtp = app.findFirstRecordByData('email_settings', 'singleton_key', 'only')
+    if (recSmtp && recSmtp.getBool('active') && recSmtp.getString('password')) {
+      customSmtp = {
+        host: recSmtp.getString('host') || 'smtp.gmail.com',
+        port: recSmtp.getInt('port') || 587,
+        username: recSmtp.getString('username') || '',
+        password: recSmtp.getString('password') || '',
+        senderName: recSmtp.getString('sender_name') || 'RD ENGENHARIA E SEGURANÇA',
+        senderEmail: recSmtp.getString('sender_email') || recSmtp.getString('username') || '',
+        security: (recSmtp.getString('security') || 'TLS').toUpperCase(),
+      }
+    }
+  } catch (_) {}
+
+  const originalSettings = customSmtp ? app.settings().clone() : null
+  try {
+    if (customSmtp) {
+      const appSet = app.settings()
+      appSet.smtp.enabled = true
+      appSet.smtp.host = customSmtp.host
+      appSet.smtp.port = customSmtp.port
+      appSet.smtp.username = customSmtp.username
+      appSet.smtp.password = customSmtp.password
+      appSet.smtp.authMethod = 'PLAIN'
+      appSet.smtp.tls = customSmtp.security === 'SSL' || customSmtp.port === 465
+      if (customSmtp.senderEmail) appSet.meta.senderAddress = customSmtp.senderEmail
+      if (customSmtp.senderName) appSet.meta.senderName = customSmtp.senderName
+    }
+
+    const mailClient = app.newMailClient()
+    const meta = app.settings().meta || {}
+    const senderAddress =
+      (customSmtp && customSmtp.senderEmail) || meta.senderAddress || 'nao-responder@rd-engseg.com'
+    const senderName =
+      (customSmtp && customSmtp.senderName) || meta.senderName || 'RD ENGENHARIA E SEGURANÇA'
+
+    const message = new MailerMessage({
+      from: {
+        address: senderAddress,
+        name: senderName,
+      },
+      to: [{ address: emailInformado }],
+      subject: mailSubject,
+      html: mailHtml,
+    })
+
+    mailClient.send(message)
+    mailSent = true
+  } catch (sendErr) {
+    console.warn('[route_public_proposals] Falha ao enviar código OTP por e-mail:', sendErr)
+  } finally {
+    if (originalSettings) {
+      app.settings().merge(originalSettings)
+    }
+  }
+
+  // Registrar na trilha auditável
+  logAudit(
+    'codigo_enviado',
+    `Código de verificação de 6 dígitos enviado para ${maskEmail(emailInformado)}${nomeCompleto ? ' (solicitado por ' + nomeCompleto + ')' : ''}.`,
+    nomeCompleto,
+    emailInformado,
+    { email_mascarado: maskEmail(emailInformado), sucesso_envio: mailSent },
+  )
+
+  return e.json(200, {
+    ok: true,
+    message: `Código de verificação enviado com sucesso para ${maskEmail(emailInformado)}!`,
+    sessao_token: sessionToken,
+    email_mascarado: maskEmail(emailInformado),
+    expira_em: expiresAtIso,
+  })
+})
+
+// 3. POST: Validar código OTP de 6 dígitos informado pelo usuário
+routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/validar-codigo', (e) => {
+  let token = ''
+  try {
+    token = e.request.pathValue('token')
+  } catch (_) {}
+  if (!token) {
+    return e.json(400, { ok: false, message: 'Token não fornecido' })
+  }
+
+  let body = {}
+  try {
+    if (e.requestInfo && e.requestInfo().body) {
+      body = e.requestInfo().body
+    }
+  } catch (_) {}
+  if (!body || Object.keys(body).length === 0) {
+    try {
+      const rawBody = e.request.body
+      if (typeof rawBody === 'string') {
+        body = JSON.parse(rawBody)
+      } else if (rawBody) {
+        body = rawBody
+      }
+    } catch (_) {}
+  }
+
+  const sessaoToken = (body.sessao_token || '').trim()
+  const codigoDigitado = (body.codigo || '').trim()
+  const nomeCompleto = (body.nome || '').trim()
+  let clientIp = ''
+  try {
+    clientIp = (e.request && e.request.remoteAddr) || (e.realIP && e.realIP()) || ''
+  } catch (_) {}
+
+  if (!sessaoToken) {
+    return e.json(400, {
+      ok: false,
+      message: 'Sessão de verificação não informada. Solicite um novo código.',
+    })
+  }
+  if (!codigoDigitado || codigoDigitado.length < 6) {
+    return e.json(400, { ok: false, message: 'Informe o código completo de 6 dígitos.' })
+  }
+
+  const app = typeof $app !== 'undefined' ? $app : e.app
+
+  let proposal = null
+  try {
+    const list = app.findRecordsByFilter('proposals', `public_token = "${token}"`, '-created', 1, 0)
+    if (list && list.length > 0) {
+      proposal = list[0]
+    }
+  } catch (_) {}
+  if (!proposal) {
+    try {
+      proposal = app.findRecordById('proposals', token)
+    } catch (_) {}
+  }
+  if (!proposal) {
+    return e.json(404, { ok: false, message: 'Proposta não encontrada.' })
+  }
+
+  // Helper inline: registrar evento de auditoria
+  const logAudit = function (eventType, description, actorName, actorEmail, extraData) {
+    const nowIso = new Date().toISOString()
+    try {
+      const colTrail = app.findCollectionByNameOrId('proposal_audit_trail')
+      if (colTrail) {
+        const tr = new Record(colTrail)
+        tr.set('proposta', proposal.id)
+        tr.set('tipo_evento', eventType)
+        tr.set('descricao', description)
+        tr.set('nome_ator', actorName || '')
+        tr.set('email_ator', actorEmail || '')
+        tr.set('ip_origem', clientIp || '')
+        tr.set('dados_extras', extraData || {})
+        tr.set('data_hora', nowIso)
+        app.save(tr)
+      }
+    } catch (e1) {
+      console.warn('[route_public_proposals] Erro log audit:', e1)
+    }
+
+    try {
+      let list = proposal.get('trilha_aprovacao') || []
+      if (typeof list === 'string') {
+        try {
+          list = JSON.parse(list)
+        } catch (_) {
+          list = []
+        }
+      }
+      if (!Array.isArray(list)) list = []
+      list.push({
+        tipo_evento: eventType,
+        descricao: description,
+        nome_ator: actorName || '',
+        email_ator: actorEmail || '',
+        ip_origem: clientIp || '',
+        dados_extras: extraData || {},
+        data_hora: nowIso,
+      })
+      proposal.set('trilha_aprovacao', list)
+      app.save(proposal)
+    } catch (e2) {
+      console.warn('[route_public_proposals] Erro update trilha json:', e2)
+    }
+  }
+
+  // Buscar registro do OTP pela sessão
+  let otpRec = null
+  try {
+    const list = app.findRecordsByFilter(
+      'proposal_approval_otps',
+      `sessao_token = "${sessaoToken}" && proposta = "${proposal.id}"`,
+      '-created',
+      1,
+      0,
+    )
+    if (list && list.length > 0) {
+      otpRec = list[0]
+    }
+  } catch (_) {}
+
+  if (!otpRec) {
+    return e.json(404, {
+      ok: false,
+      message: 'Sessão de validação expirada ou inválida. Por favor, solicite um novo código.',
+    })
+  }
+
+  // Verificar validade de tempo
+  const expiraEm = otpRec.getString('expira_em')
+  if (expiraEm && new Date() > new Date(expiraEm)) {
+    return e.json(400, {
+      ok: false,
+      expirado: true,
+      message: 'O código informado expirou (validade de 15 minutos). Solicite um novo código.',
+    })
+  }
+
+  // Verificar limite de tentativas (anti-bruteforce: máximo 5 tentativas erradas)
+  const tentativas = otpRec.getInt('tentativas') || 0
+  if (tentativas >= 5) {
+    logAudit(
+      'bloqueio_tentativas_codigo',
+      `Bloqueio temporário por excesso de tentativas de código incorreto para o e-mail ${otpRec.getString('email')}.`,
+      nomeCompleto || otpRec.getString('nome_solicitante'),
+      otpRec.getString('email'),
+      { tentativas: tentativas },
+    )
+
+    return e.json(429, {
+      ok: false,
+      bloqueado: true,
+      message:
+        'Número excessivo de tentativas incorretas. Esta sessão foi bloqueada por segurança. Solicite um novo código.',
+    })
+  }
+
+  const expectedHash = $security.sha256(codigoDigitado + '_rd_approval_salt_')
+  const actualHash = otpRec.getString('codigo_hash')
+
+  if (expectedHash !== actualHash) {
+    otpRec.set('tentativas', tentativas + 1)
+    try {
+      app.save(otpRec)
+    } catch (_) {}
+
+    const restantes = 5 - (tentativas + 1)
+    logAudit(
+      'codigo_incorreto',
+      `Tentativa com código incorreto para o e-mail ${otpRec.getString('email')} (${tentativas + 1}/5).`,
+      nomeCompleto || otpRec.getString('nome_solicitante'),
+      otpRec.getString('email'),
+      { tentativas: tentativas + 1, restantes: restantes },
+    )
+
+    return e.json(400, {
+      ok: false,
+      codigo_invalido: true,
+      tentativas_restantes: restantes,
+      message: `Código incorreto. Você tem mais ${restantes} tentativa(s) antes do bloqueio da sessão.`,
+    })
+  }
+
+  // Código correto!
+  const nowIso = new Date().toISOString()
+  otpRec.set('verificado', true)
+  otpRec.set('verificado_em', nowIso)
+  if (nomeCompleto) otpRec.set('nome_solicitante', nomeCompleto)
+  try {
+    app.save(otpRec)
+  } catch (_) {}
+
+  // Registrar validação bem-sucedida na trilha
+  logAudit(
+    'codigo_validado',
+    `Identidade verificada com sucesso via código de e-mail (${otpRec.getString('email')})${nomeCompleto ? ' por ' + nomeCompleto : ''}.`,
+    nomeCompleto || otpRec.getString('nome_solicitante'),
+    otpRec.getString('email'),
+    { email: otpRec.getString('email') },
+  )
+
+  return e.json(200, {
+    ok: true,
+    validado: true,
+    email: otpRec.getString('email'),
+    nome: nomeCompleto || otpRec.getString('nome_solicitante'),
+    validado_em: nowIso,
+    message: 'Código validado com sucesso! Você já pode deliberar sobre a aprovação da proposta.',
+  })
+})
+
+// 4. POST: Aceitar ou Recusar proposta — AGORA EXIGE VALIDAÇÃO DO CÓDIGO
 routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
   let token = ''
   try {
@@ -241,6 +863,8 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
 
   const acao = body.acao // 'aceitar' | 'recusar'
   const motivo = body.motivo || ''
+  const sessaoToken = (body.sessao_token || '').trim()
+  const nomeAprovador = (body.nome || '').trim()
   let clientIp = ''
   try {
     clientIp = (e.request && e.request.remoteAddr) || (e.realIP && e.realIP()) || ''
@@ -248,6 +872,19 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
 
   if (acao !== 'aceitar' && acao !== 'recusar') {
     return e.json(400, { ok: false, message: 'Ação inválida. Use "aceitar" ou "recusar".' })
+  }
+  if (!nomeAprovador) {
+    return e.json(400, {
+      ok: false,
+      message: 'Por favor, informe o seu nome completo para registro.',
+    })
+  }
+  if (!sessaoToken) {
+    return e.json(403, {
+      ok: false,
+      exige_validacao: true,
+      message: 'A aprovação exige validação de identidade por código de e-mail.',
+    })
   }
 
   const app = typeof $app !== 'undefined' ? $app : e.app
@@ -270,6 +907,79 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     return e.json(404, { ok: false, message: 'Proposta não encontrada.' })
   }
 
+  // Validar se a sessão foi devidamente verificada
+  let otpRec = null
+  try {
+    const list = app.findRecordsByFilter(
+      'proposal_approval_otps',
+      `sessao_token = "${sessaoToken}" && proposta = "${proposal.id}"`,
+      '-created',
+      1,
+      0,
+    )
+    if (list && list.length > 0) {
+      otpRec = list[0]
+    }
+  } catch (_) {}
+
+  if (!otpRec || !otpRec.getBool('verificado')) {
+    return e.json(403, {
+      ok: false,
+      exige_validacao: true,
+      message:
+        'Código de segurança não validado. Conclua a validação por e-mail antes de responder.',
+    })
+  }
+
+  const emailAprovador = otpRec.getString('email')
+
+  // Helper inline: registrar evento de auditoria
+  const logAudit = function (eventType, description, actorName, actorEmail, extraData) {
+    const nowIso = new Date().toISOString()
+    try {
+      const colTrail = app.findCollectionByNameOrId('proposal_audit_trail')
+      if (colTrail) {
+        const tr = new Record(colTrail)
+        tr.set('proposta', proposal.id)
+        tr.set('tipo_evento', eventType)
+        tr.set('descricao', description)
+        tr.set('nome_ator', actorName || '')
+        tr.set('email_ator', actorEmail || '')
+        tr.set('ip_origem', clientIp || '')
+        tr.set('dados_extras', extraData || {})
+        tr.set('data_hora', nowIso)
+        app.save(tr)
+      }
+    } catch (e1) {
+      console.warn('[route_public_proposals] Erro log audit:', e1)
+    }
+
+    try {
+      let list = proposal.get('trilha_aprovacao') || []
+      if (typeof list === 'string') {
+        try {
+          list = JSON.parse(list)
+        } catch (_) {
+          list = []
+        }
+      }
+      if (!Array.isArray(list)) list = []
+      list.push({
+        tipo_evento: eventType,
+        descricao: description,
+        nome_ator: actorName || '',
+        email_ator: actorEmail || '',
+        ip_origem: clientIp || '',
+        dados_extras: extraData || {},
+        data_hora: nowIso,
+      })
+      proposal.set('trilha_aprovacao', list)
+      app.save(proposal)
+    } catch (e2) {
+      console.warn('[route_public_proposals] Erro update trilha json:', e2)
+    }
+  }
+
   const currentStatus = proposal.getString('status')
   if (currentStatus === 'Descartada') {
     return e.json(400, { ok: false, message: 'Esta proposta foi cancelada ou descartada.' })
@@ -283,6 +993,8 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       status: currentStatus,
       message: `A proposta já foi anteriormente respondida como "${currentStatus}".`,
       respondido_em: proposal.getString('respondido_em'),
+      aprovador_nome: proposal.getString('aprovador_nome'),
+      aprovador_email: proposal.getString('aprovador_email'),
     })
   }
 
@@ -311,12 +1023,10 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       const vendedorId = proposal.getString('vendedor')
       const targetUserIds = []
 
-      // 1. Incluir o vendedor responsável se existir
       if (vendedorId && targetUserIds.indexOf(vendedorId) === -1) {
         targetUserIds.push(vendedorId)
       }
 
-      // 2. Localizar usuários Admin e Gestores
       try {
         const adminRoles = app.findRecordsByFilter(
           'user_roles',
@@ -335,7 +1045,6 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         console.warn('[route_public_proposals] Erro ao buscar roles de gestores/admin:', rolesErr)
       }
 
-      // 3. Fallback adicional caso nenhuma role seja retornada: buscar superusers/primeiro user
       if (targetUserIds.length === 0) {
         try {
           const allUsers = app.findRecordsByFilter('users', '', '-created', 5, 0)
@@ -354,15 +1063,16 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         cliente_nome: clienteNomeMsg,
         acao: acao,
         motivo: motivo || '',
+        aprovador_nome: nomeAprovador,
+        aprovador_email: emailAprovador,
       }
 
-      // Disparar uma notificação por usuário destinatário
       for (let t = 0; t < targetUserIds.length; t++) {
         const destId = targetUserIds[t]
         try {
           const nRec = new Record(colNotif)
           nRec.set('destinatario_user', destId)
-          nRec.set('user', destId) // campo user suportado
+          nRec.set('user', destId)
           nRec.set('para_gestores', true)
           nRec.set('tipo', tipoNotif)
           nRec.set('titulo', tituloNotif)
@@ -385,6 +1095,9 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     }
   }
 
+  // ----------------------------------------------------
+  // RECUSAR PROPOSTA
+  // ----------------------------------------------------
   if (acao === 'recusar') {
     proposal.set('status', 'Rejeitada')
     proposal.set('public_response_at', nowIso)
@@ -392,12 +1105,31 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     proposal.set('respondido_em', todayDate)
     proposal.set('motivo_recusa', motivo)
     proposal.set('cliente_ip', clientIp)
+    proposal.set('aprovador_nome', nomeAprovador)
+    proposal.set('aprovador_email', emailAprovador)
+    proposal.set('origem_aprovacao', 'link_publico')
     app.save(proposal)
 
-    // Criar notificações in-app para vendedor e gestores
+    logAudit(
+      'proposta_recusada',
+      `Proposta recusada online por ${nomeAprovador} (${emailAprovador}).${motivo ? ' Motivo: ' + motivo : ''}`,
+      nomeAprovador,
+      emailAprovador,
+      { motivo: motivo, respondido_em: todayDate },
+    )
+
     const numProp = proposal.getString('numero') || proposal.id
     const titRecusa = 'Proposta Recusada: Nº ' + numProp
-    let msgRecusa = 'O cliente ' + clienteNomeMsg + ' recusou a proposta Nº ' + numProp + '.'
+    let msgRecusa =
+      'O cliente ' +
+      clienteNomeMsg +
+      ' recusou a proposta Nº ' +
+      numProp +
+      ' através de ' +
+      nomeAprovador +
+      ' (' +
+      emailAprovador +
+      ').'
     if (motivo && motivo.trim()) {
       msgRecusa += ' Motivo informado: "' + motivo.trim() + '"'
     }
@@ -409,18 +1141,32 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       message: 'Proposta recusada com sucesso. Agradecemos pelo retorno.',
       respondido_em: todayDate,
       public_response_at: nowIso,
+      aprovador_nome: nomeAprovador,
+      aprovador_email: emailAprovador,
     })
   }
 
-  // AÇÃO: ACEITAR
+  // ----------------------------------------------------
+  // ACEITAR PROPOSTA
+  // ----------------------------------------------------
   proposal.set('status', 'Aceita')
   proposal.set('public_response_at', nowIso)
   proposal.set('public_response_origin', clientIp || 'web_public')
   proposal.set('respondido_em', todayDate)
   proposal.set('cliente_ip', clientIp)
+  proposal.set('aprovador_nome', nomeAprovador)
+  proposal.set('aprovador_email', emailAprovador)
+  proposal.set('origem_aprovacao', 'link_publico')
   app.save(proposal)
 
-  // Criar notificações in-app para vendedor e gestores
+  logAudit(
+    'proposta_aprovada',
+    `Proposta formalmente aceita e aprovada online por ${nomeAprovador} (${emailAprovador}).`,
+    nomeAprovador,
+    emailAprovador,
+    { valor: proposal.getFloat('valor'), respondido_em: todayDate },
+  )
+
   const numPropAprov = proposal.getString('numero') || proposal.id
   const titAprov = 'Proposta Aprovada: Nº ' + numPropAprov
   const msgAprov =
@@ -428,7 +1174,11 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     clienteNomeMsg +
     ' aprovou a proposta comercial Nº ' +
     numPropAprov +
-    ' via link público.'
+    ' através de ' +
+    nomeAprovador +
+    ' (' +
+    emailAprovador +
+    ') via link público seguro com validação de código.'
   criarNotificacoesProposta('proposta_aprovada', titAprov, msgAprov)
 
   // Atualizar quote para Aprovado
@@ -444,11 +1194,9 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
   }
 
   // Gerar contas a receber completas no módulo Financeiro (invoices)
-  // seguindo a mesma regra de parcelas e sinal do aceite manual
   let generatedInvoicesCount = 0
   let valorSinal = 0
   let invoiceSinalCriada = null
-  // proposal.getFloat('valor') contém o valor final líquido da proposta gravado no formulário
   const valorTotal = proposal.getFloat('valor') || 0
   const clienteId = proposal.getString('cliente')
   const formaPagamentoTipo =
@@ -458,8 +1206,6 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
 
   try {
     const colInvoices = app.findCollectionByNameOrId('invoices')
-
-    // Verificar idempotência: se já existem faturas vinculadas à proposta
     const existingInvoices = app.findRecordsByFilter(
       'invoices',
       `link_proposta = "${proposal.id}"`,
@@ -469,21 +1215,18 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     )
 
     if (existingInvoices.length === 0 && clienteId && valorTotal > 0) {
-      // Helper para extrair dias
       const parseDays = function (text, fallback) {
         if (!text) return fallback
         const m = String(text).match(/\d+/)
         return m ? parseInt(m[0], 10) : fallback
       }
 
-      // Helper para extrair parcelas
       const parseInstallments = function (text, fallback) {
         if (!text) return fallback
         const m = String(text).match(/\d+/)
         return m ? Math.max(1, parseInt(m[0], 10)) : fallback
       }
 
-      // Helper para somar dias a uma data
       const addDays = function (baseDateStr, days) {
         const d = new Date(baseDateStr)
         d.setDate(d.getDate() + days)
@@ -492,25 +1235,20 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
 
       const installments = []
 
-      // 1. À Vista
       if (formaPagamentoTipo === 'À Vista') {
         installments.push({
           dueDate: todayDate,
           value: valorTotal,
           label: 'Parcela única à vista',
         })
-      }
-      // 2. Faturado _____ dias
-      else if (formaPagamentoTipo.indexOf('Faturado') === 0) {
+      } else if (formaPagamentoTipo.indexOf('Faturado') === 0) {
         const days = parseDays(formaPagamentoDetalhe, 30)
         installments.push({
           dueDate: addDays(todayDate, days),
           value: valorTotal,
           label: 'Faturado para ' + days + ' dias',
         })
-      }
-      // 3. Parcelas _____
-      else if (formaPagamentoTipo.indexOf('Parcelas') === 0) {
+      } else if (formaPagamentoTipo.indexOf('Parcelas') === 0) {
         const n = parseInstallments(formaPagamentoDetalhe, 3)
         const partValue = Math.round((valorTotal / n) * 100) / 100
         let accumulated = 0
@@ -524,9 +1262,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
             label: 'Parcela ' + i + '/' + n,
           })
         }
-      }
-      // 4. 50% Sinal + 50% ao Término
-      else if (formaPagamentoTipo.indexOf('50% Sinal') !== -1) {
+      } else if (formaPagamentoTipo.indexOf('50% Sinal') !== -1) {
         const half1 = Math.round(valorTotal * 0.5 * 100) / 100
         const half2 = Math.round((valorTotal - half1) * 100) / 100
         const prazoDias = parseDays(prazoExecucao, 30)
@@ -540,9 +1276,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
           value: half2,
           label: 'Término da obra (50% - ' + prazoDias + ' dias)',
         })
-      }
-      // 5. Sinal (30% a 50%) + Parcelas (2 a 5)
-      else if (formaPagamentoTipo.indexOf('Sinal') === 0) {
+      } else if (formaPagamentoTipo.indexOf('Sinal') === 0) {
         let percentualSinal = 30
         const matchPercent = formaPagamentoDetalhe.match(/(\d{1,2})\s*%/)
         if (matchPercent) {
@@ -581,9 +1315,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
             label: 'Parcela ' + i + '/' + numParcelas,
           })
         }
-      }
-      // Fallback
-      else {
+      } else {
         installments.push({
           dueDate: todayDate,
           value: valorTotal,
@@ -591,7 +1323,6 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         })
       }
 
-      // Descobrir maior número de fatura existente para continuar sequência REC-XXXX
       let nextSeqNum = 1
       try {
         const lastInvs = app.findRecordsByFilter('invoices', '', '-created', 10, 0)
@@ -619,7 +1350,12 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
           '/' +
           totalInst +
           '). ' +
-          (proposal.getString('descricao') ? 'Assunto: ' + proposal.getString('descricao') : '')
+          (proposal.getString('descricao') ? 'Assunto: ' + proposal.getString('descricao') : '') +
+          ' [Aprovado por: ' +
+          nomeAprovador +
+          ' (' +
+          emailAprovador +
+          ')]'
 
         const inv = new Record(colInvoices)
         inv.set('numero', invoiceNumero)
@@ -642,7 +1378,9 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
             novo_status: 'Emitida',
             motivo:
               'Gerada automaticamente via aceite público da Proposta ' +
-              proposal.getString('numero'),
+              proposal.getString('numero') +
+              ' por ' +
+              nomeAprovador,
           },
         ])
         app.save(inv)
@@ -676,7 +1414,6 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     )
 
     if (existingProjects.length === 0 && colProjects) {
-      // 1. Calcular custo previsto dos materiais a partir dos quote_items
       let custoMateriaisPrevisto = 0
       if (quoteId) {
         try {
@@ -705,7 +1442,6 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         } catch (_) {}
       }
 
-      // 2. Prazo e custo de equipe padrão (R$ 206,67/dia)
       let prazoDias = 1
       if (prazoExecucao) {
         const mPrazo = String(prazoExecucao).match(/\d+/)
@@ -716,7 +1452,6 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
       const totalOrcamentoPrevisto =
         Math.round((custoMateriaisPrevisto + custoMoPrevisto) * 100) / 100
 
-      // 3. Gerar código sequencial do projeto PRJ-XXXX
       let nextPrjNum = 1
       try {
         const lastPrjs = app.findRecordsByFilter('projects', '', '-created', 10, 0)
@@ -747,7 +1482,11 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         'descricao',
         'Projeto gerado automaticamente pelo aceite público da Proposta ' +
           proposal.getString('numero') +
-          '. Prazo estimado: ' +
+          ' por ' +
+          nomeAprovador +
+          ' (' +
+          emailAprovador +
+          '). Prazo estimado: ' +
           prazoDias +
           ' dias.',
       )
@@ -774,7 +1513,11 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
           custoMoPrevisto.toFixed(2) +
           ' por ' +
           prazoDias +
-          ' dias).',
+          ' dias). Aprovado por: ' +
+          nomeAprovador +
+          ' (' +
+          emailAprovador +
+          ').',
       )
 
       app.save(prj)
@@ -789,6 +1532,8 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     status: 'Aceita',
     message: 'Proposta aceita com sucesso!',
     respondido_em: todayDate,
+    aprovador_nome: nomeAprovador,
+    aprovador_email: emailAprovador,
     invoices_geradas: generatedInvoicesCount,
     sinal_gerado: Boolean(invoiceSinalCriada),
     valor_sinal: valorSinal,
@@ -796,3 +1541,148 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     projeto_gerado: Boolean(generatedProjectId),
   })
 })
+
+// 5. GET: Obter a trilha completa de aprovação (autenticada para usuários do sistema)
+routerAdd(
+  'GET',
+  '/backend/v1/propostas/{id}/trilha-aprovacao',
+  (e) => {
+    let proposalId = ''
+    try {
+      proposalId = e.request.pathValue('id')
+    } catch (_) {}
+    if (!proposalId) {
+      return e.json(400, { ok: false, message: 'ID da proposta não informado' })
+    }
+
+    const app = typeof $app !== 'undefined' ? $app : e.app
+
+    let proposal = null
+    try {
+      proposal = app.findRecordById('proposals', proposalId)
+    } catch (_) {}
+
+    if (!proposal) {
+      return e.json(404, { ok: false, message: 'Proposta não encontrada' })
+    }
+
+    // Helper inline mascarar e-mail
+    const maskEmail = function (email) {
+      if (!email || !email.includes('@')) return email || ''
+      const parts = email.split('@')
+      const user = parts[0]
+      const domain = parts[1]
+      if (user.length <= 2) return user[0] + '***@' + domain
+      return user.substring(0, 2) + '***@' + domain
+    }
+
+    // Buscar eventos da trilha auditável
+    let trailRecords = []
+    try {
+      trailRecords = app.findRecordsByFilter(
+        'proposal_audit_trail',
+        `proposta = "${proposal.id}"`,
+        'created',
+        200,
+        0,
+      )
+    } catch (err) {
+      console.warn('[trilha-aprovacao] Erro ao buscar registros de auditoria:', err)
+    }
+
+    // Combinar com o snapshot na proposta e com envios de email históricos
+    let jsonTrail = proposal.get('trilha_aprovacao') || []
+    if (typeof jsonTrail === 'string') {
+      try {
+        jsonTrail = JSON.parse(jsonTrail)
+      } catch (_) {
+        jsonTrail = []
+      }
+    }
+    if (!Array.isArray(jsonTrail)) jsonTrail = []
+
+    let emailHistory = proposal.get('historico_envios_email') || []
+    if (typeof emailHistory === 'string') {
+      try {
+        emailHistory = JSON.parse(emailHistory)
+      } catch (_) {
+        emailHistory = []
+      }
+    }
+    if (!Array.isArray(emailHistory)) emailHistory = []
+
+    const formattedTrail = []
+
+    // 1. Adicionar envios de e-mail / link como eventos da trilha
+    for (let m = 0; m < emailHistory.length; m++) {
+      const eh = emailHistory[m]
+      formattedTrail.push({
+        id: 'email_' + m,
+        tipo_evento: 'envio_email_proposta',
+        descricao: eh.sucesso
+          ? `Proposta enviada por e-mail para ${maskEmail(eh.destinatario || '')}`
+          : `Tentativa de envio por e-mail para ${maskEmail(eh.destinatario || '')} com falha: ${eh.erro || 'Erro'}`,
+        nome_ator: eh.enviado_por || 'Sistema',
+        email_ator: eh.destinatario || '',
+        data_hora: eh.data_envio || proposal.getString('created'),
+        dados_extras: {
+          assunto: eh.assunto,
+          sucesso: eh.sucesso,
+        },
+      })
+    }
+
+    // 2. Adicionar registros da coleção de auditoria
+    for (let t = 0; t < trailRecords.length; t++) {
+      const tr = trailRecords[t]
+      formattedTrail.push({
+        id: tr.id,
+        tipo_evento: tr.getString('tipo_evento'),
+        descricao: tr.getString('descricao'),
+        nome_ator: tr.getString('nome_ator'),
+        email_ator: tr.getString('email_ator'),
+        ip_origem: tr.getString('ip_origem'),
+        dados_extras: tr.get('dados_extras'),
+        data_hora: tr.getString('data_hora') || tr.getString('created'),
+      })
+    }
+
+    // Se a coleção estruturada estiver vazia, usar os eventos do JSON
+    if (trailRecords.length === 0 && jsonTrail.length > 0) {
+      for (let j = 0; j < jsonTrail.length; j++) {
+        const jt = jsonTrail[j]
+        formattedTrail.push({
+          id: 'json_' + j,
+          tipo_evento: jt.tipo_evento || 'evento_geral',
+          descricao: jt.descricao || '',
+          nome_ator: jt.nome_ator || '',
+          email_ator: jt.email_ator || '',
+          ip_origem: jt.ip_origem || '',
+          dados_extras: jt.dados_extras || {},
+          data_hora: jt.data_hora || proposal.getString('created'),
+        })
+      }
+    }
+
+    // Ordenar cronologicamente
+    formattedTrail.sort((a, b) => {
+      const da = new Date(a.data_hora || 0).getTime()
+      const db = new Date(b.data_hora || 0).getTime()
+      return da - db
+    })
+
+    return e.json(200, {
+      ok: true,
+      proposal_id: proposal.id,
+      proposal_numero: proposal.getString('numero'),
+      status: proposal.getString('status'),
+      aprovador_nome: proposal.getString('aprovador_nome') || null,
+      aprovador_email: proposal.getString('aprovador_email') || null,
+      origem_aprovacao: proposal.getString('origem_aprovacao') || null,
+      respondido_em: proposal.getString('respondido_em') || null,
+      motivo_recusa: proposal.getString('motivo_recusa') || null,
+      trail: formattedTrail,
+    })
+  },
+  $apis.requireAuth(),
+)

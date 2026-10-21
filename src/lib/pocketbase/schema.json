@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-21T13:05:38.231Z",
+  "generatedAt": "2026-10-21T16:26:36.945Z",
   "collections": [
     {
       "name": "users",
@@ -1427,6 +1427,24 @@
         {
           "name": "estrutura_equipe_manual",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovador_email",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "origem_aprovacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "trilha_aprovacao",
+          "type": "json",
           "required": false,
           "system": false
         }
@@ -10415,6 +10433,180 @@
         "CREATE INDEX idx_combined_rules_status ON combined_rules (status)",
         "CREATE INDEX idx_combined_rules_ordem ON combined_rules (ordem)",
         "CREATE INDEX `idx_combined_rules_slug` ON `combined_rules` (slug)"
+      ]
+    },
+    {
+      "name": "proposal_approval_otps",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "proposta",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "proposals"
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "codigo_hash",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "sessao_token",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "expira_em",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tentativas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "verificado",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "verificado_em",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nome_solicitante",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ip_origem",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_otps_prop ON proposal_approval_otps (proposta)",
+        "CREATE INDEX idx_otps_token ON proposal_approval_otps (sessao_token)",
+        "CREATE INDEX idx_otps_email ON proposal_approval_otps (email)"
+      ]
+    },
+    {
+      "name": "proposal_audit_trail",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "proposta",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "proposals"
+        },
+        {
+          "name": "tipo_evento",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome_ator",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "email_ator",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ip_origem",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dados_extras",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_hora",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_trail_prop ON proposal_audit_trail (proposta)",
+        "CREATE INDEX idx_trail_tipo ON proposal_audit_trail (tipo_evento)",
+        "CREATE INDEX idx_trail_created ON proposal_audit_trail (created)"
       ]
     }
   ]
