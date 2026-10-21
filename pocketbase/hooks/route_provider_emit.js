@@ -494,9 +494,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         )
         const empUrl = baseUrl + '/v2/empresas/' + encodeURIComponent(cnpjEmitente)
 
-        // Se houver token de conta específico cadastrado (ex: client_id_focus diferente do token de emissão),
-        // podemos tentar com ele; caso contrário ou vazio, usa o authHeader padrão de emissão.
-        const accountToken = (fs.getString('client_id_focus') || '').trim()
+        // Se houver token de conta específico cadastrado (focus_account_token com fallback para client_id_focus),
+        // usamos ele; caso contrário ou vazio, usa o authHeader padrão de emissão (token da empresa).
+        const accountToken = (
+          fs.getString('focus_account_token') ||
+          fs.getString('client_id_focus') ||
+          ''
+        ).trim()
         const empAuthHeader =
           accountToken && accountToken !== token
             ? 'Basic ' + encodeBase64(accountToken + ':')
