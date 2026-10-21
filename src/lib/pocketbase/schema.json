@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-21T19:13:10.729Z",
+  "generatedAt": "2026-10-21T22:47:05.567Z",
   "collections": [
     {
       "name": "users",
@@ -10627,6 +10627,164 @@
         "CREATE INDEX idx_trail_prop ON proposal_audit_trail (proposta)",
         "CREATE INDEX idx_trail_tipo ON proposal_audit_trail (tipo_evento)",
         "CREATE INDEX idx_trail_created ON proposal_audit_trail (created)"
+      ]
+    },
+    {
+      "name": "vehicle_sinistro_procedures",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "usage_log",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "vehicle_usage_logs"
+        },
+        {
+          "name": "veiculo",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "vehicles"
+        },
+        {
+          "name": "situacao_geral",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["Aberta", "Em andamento", "Aguardando seguro", "Finalizada"]
+        },
+        {
+          "name": "responsabilidade",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "Culpa do motorista da empresa",
+            "Culpa de terceiro",
+            "Responsabilidade compartilhada",
+            "Sem culpado determinado",
+            "Outro (especificado nas observações)"
+          ]
+        },
+        {
+          "name": "responsabilidade_detalhe",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numero_bo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_bo",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "seguradora_acionada",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "seguradora_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "numero_sinistro_seguradora",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_acionamento_seguro",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "acoes_checklist_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "indenizacoes_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reparos_veiculos_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes_gestao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "finalizado_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "finalizado_por_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_finalizacao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "trilha_auditoria_json",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_sinistro_proc_log ON vehicle_sinistro_procedures (usage_log)",
+        "CREATE INDEX idx_sinistro_proc_veic ON vehicle_sinistro_procedures (veiculo)",
+        "CREATE INDEX idx_sinistro_proc_sit ON vehicle_sinistro_procedures (situacao_geral)",
+        "CREATE INDEX idx_sinistro_proc_created ON vehicle_sinistro_procedures (created)"
       ]
     }
   ]

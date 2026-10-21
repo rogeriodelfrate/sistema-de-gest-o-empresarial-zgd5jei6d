@@ -521,6 +521,98 @@ export interface VehicleUsageLogModel extends RecordModel {
   }
 }
 
+// -------------------------------------------------------------
+// GESTÃO DE SINISTROS & FICHA DE PROCEDIMENTOS (FROTA)
+// -------------------------------------------------------------
+export type SinistroSituacaoGeral = 'Aberta' | 'Em andamento' | 'Aguardando seguro' | 'Finalizada'
+
+export type SinistroResponsabilidade =
+  | 'Culpa do motorista da empresa'
+  | 'Culpa de terceiro'
+  | 'Responsabilidade compartilhada'
+  | 'Sem culpado determinado'
+  | 'Outro (especificado nas observações)'
+
+export type SinistroAcaoStatus = 'Pendente' | 'Em andamento' | 'Concluída'
+
+export interface SinistroChecklistAcao {
+  id: string
+  descricao: string
+  responsavel: string
+  prazo: string // YYYY-MM-DD
+  status: SinistroAcaoStatus
+  data_conclusao?: string // YYYY-MM-DD ou ISO
+  observacoes?: string
+  obrigatoria?: boolean
+}
+
+export type SinistroIndenizacaoTipo = 'a_pagar' | 'a_receber'
+export type SinistroIndenizacaoStatus = 'Pendente' | 'Parcial' | 'Quitada' | 'Cancelada'
+
+export interface SinistroIndenizacaoItem {
+  id: string
+  tipo: SinistroIndenizacaoTipo // 'a_pagar' (a terceiros) ou 'a_receber' (do seguro/terceiro)
+  descricao: string
+  favorecido_devedor?: string
+  valor: number
+  status: SinistroIndenizacaoStatus
+  data_vencimento?: string
+  data_quitacao?: string
+  observacoes?: string
+}
+
+export type SinistroReparoTipoVeiculo = 'empresa' | 'terceiro'
+export type SinistroReparoStatus = 'aguardando_orcamento' | 'em_reparo' | 'concluido' | 'cancelado'
+
+export interface SinistroReparoVeiculoItem {
+  id: string
+  tipo_veiculo: SinistroReparoTipoVeiculo // veículo da empresa ou de terceiros
+  identificacao: string // Placa / Modelo
+  oficina?: string
+  descricao_reparo: string
+  status: SinistroReparoStatus
+  valor_estimado?: number
+  valor_final?: number
+  data_inicio?: string
+  data_conclusao?: string
+}
+
+export interface SinistroAuditTrailEntry {
+  id: string
+  data_hora: string
+  usuario_id: string
+  usuario_nome: string
+  acao: string
+  detalhes?: string
+}
+
+export interface VehicleSinistroProcedureModel extends RecordModel {
+  usage_log: string
+  veiculo?: string
+  situacao_geral: SinistroSituacaoGeral
+  responsabilidade?: SinistroResponsabilidade
+  responsabilidade_detalhe?: string
+  numero_bo?: string
+  data_bo?: string
+  seguradora_acionada?: boolean
+  seguradora_nome?: string
+  numero_sinistro_seguradora?: string
+  data_acionamento_seguro?: string
+  acoes_checklist_json?: SinistroChecklistAcao[]
+  indenizacoes_json?: SinistroIndenizacaoItem[]
+  reparos_veiculos_json?: SinistroReparoVeiculoItem[]
+  observacoes_gestao?: string
+  finalizado_por?: string
+  finalizado_por_nome?: string
+  data_finalizacao?: string
+  trilha_auditoria_json?: SinistroAuditTrailEntry[]
+  expand?: {
+    usage_log?: VehicleUsageLogModel
+    veiculo?: VehicleModel
+    finalizado_por?: UserModel
+  }
+}
+
 export type VehicleFuelType = 'Gasolina' | 'Etanol' | 'Diesel' | 'GNV' | 'Outro'
 
 export interface VehicleRefuelingModel extends RecordModel {

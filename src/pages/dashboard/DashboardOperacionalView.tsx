@@ -21,6 +21,7 @@ import {
   VehicleModel,
   VehicleUsageLogModel,
   VehicleExpenseModel,
+  VehicleSinistroProcedureModel,
   EmployeeModel,
   ProductModel,
   StockMovementModel,
@@ -29,6 +30,9 @@ import {
   ServiceOrderModel,
 } from '@/types/erp'
 import { listPurchaseOrders } from '@/services/dashboardDataService'
+import { listSinistroProcedures } from '@/services/sinistroProcedureService'
+import { SinistroProcedureModal } from '@/components/fleet/SinistroProcedureModal'
+import { SinistroPendenciasCard } from '@/components/fleet/SinistroPendenciasCard'
 import {
   getVehicleInsuranceStatus,
   listVehicleTimeline,
@@ -95,6 +99,7 @@ export function DashboardOperacionalView() {
   const [timeline, setTimeline] = useState<CombinedTimelineItem[]>([])
   const [usageLogs, setUsageLogs] = useState<VehicleUsageLogModel[]>([])
   const [allDivergenciasLogs, setAllDivergenciasLogs] = useState<VehicleUsageLogModel[]>([])
+  const [sinistroProcedures, setSinistroProcedures] = useState<VehicleSinistroProcedureModel[]>([])
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
   const [stockMovements, setStockMovements] = useState<StockMovementModel[]>([])
@@ -122,6 +127,9 @@ export function DashboardOperacionalView() {
   const [divergenciasModalOpen, setDivergenciasModalOpen] = useState(false)
   const [selectedDivergenciaDetail, setSelectedDivergenciaDetail] =
     useState<VehicleUsageLogModel | null>(null)
+  const [selectedSinistroLogForProcedure, setSelectedSinistroLogForProcedure] =
+    useState<VehicleUsageLogModel | null>(null)
+  const [sinistroModalOpen, setSinistroModalOpen] = useState(false)
 
   // Subfiltro do drill-down de avarias (pendentes vs consertadas)
   const [avariasTab, setAvariasTab] = useState<'pendentes' | 'consertadas' | 'todas'>('pendentes')
@@ -171,6 +179,7 @@ export function DashboardOperacionalView() {
         sos,
         projRes,
         costRes,
+        proceduresRes,
       ] = await Promise.all([
         pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa' }),
         pb
@@ -236,6 +245,7 @@ export function DashboardOperacionalView() {
           .collection('project_cost_entries')
           .getFullList<ProjectCostEntryModel>()
           .catch(() => [] as ProjectCostEntryModel[]),
+        listSinistroProcedures().catch(() => [] as VehicleSinistroProcedureModel[]),
       ])
 
       setVehicles(vehs)
@@ -251,6 +261,7 @@ export function DashboardOperacionalView() {
       setServiceOrders(sos)
       setProjects(projRes)
       setCostEntries(costRes)
+      setSinistroProcedures(proceduresRes)
     } catch (err) {
       console.error('Erro ao carregar Dashboard Operacional:', err)
     } finally {
@@ -398,6 +409,28 @@ export function DashboardOperacionalView() {
     divergenciaFiltroTipo,
     divergenciaVeiculoSelecionadoId,
   ])
+
+  // Lista de logs que são sinistro (usada pelo widget de pendências de sinistro)
+  const sinistroLogsList = useMemo(() => {
+    return allDivergenciasLogs.filter((l) => l.is_sinistro === true || l.tipo_avaria === 'sinistro')
+  }, [allDivergenciasLogs])
+
+  const handleOpenSinistroProcedure = (log: VehicleUsageLogModel) => {
+    setSelectedSinistroLogForProcedure(log)
+    setSinistroModalOpen(true)
+  }
+
+  const handleSinistroProcedureUpdated = (proc: VehicleSinistroProcedureModel) => {
+    setSinistroProcedures((prev) => {
+      const idx = prev.findIndex((p) => p.id === proc.id)
+      if (idx >= 0) {
+        const copy = [...prev]
+        copy[idx] = proc
+        return copy
+      }
+      return [proc, ...prev]
+    })
+  }
 
   // 1. Frota & Avarias reportadas — o card principal conta estritamente avarias PENDENTES
   const frotaStats = useMemo(() => {
@@ -995,6 +1028,15 @@ export function DashboardOperacionalView() {
           )}
         </CardContent>
       </Card>
+
+      {/* NOVO: Relatório de Pendências de Sinistros (Novo Widget do Dashboard Operacional) */}
+      <SinistroPendenciasCard
+        sinistroLogs={sinistroLogsList}
+        procedures={sinistroProcedures}
+        vehicles={vehicles}
+        canManage={canManageConserto}
+        onOpenSinistroProcedure={handleOpenSinistroProcedure}
+      />
 
       {/* NOVO: Relatório de Endereços Fora do Previsto & Sinistros por Viatura */}
       <Card className="border-slate-200 shadow-sm bg-white">
@@ -2460,15 +2502,29 @@ export function DashboardOperacionalView() {
                           ) : null}
                         </td>
                         <td className="px-3 py-2.5 text-center">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 w-6 p-0 text-slate-500 hover:text-indigo-700"
-                            onClick={() => setSelectedDivergenciaDetail(log)}
-                            title="Ver detalhes completos"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                          </Button>
+                          <div className="flex items-center justify-center gap-1">
+                            {isSin && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-6 px-1.5 text-[10px] bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100 font-semibold"
+                                onClick={() => handleOpenSinistroProcedure(log)}
+                                title="Abrir Ficha de Procedimentos do Sinistro"
+                              >
+                                <ShieldAlert className="h-3 w-3 mr-1 text-rose-600" />
+                                Ficha
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 w-6 p-0 text-slate-500 hover:text-indigo-700"
+                              onClick={() => setSelectedDivergenciaDetail(log)}
+                              title="Ver detalhes completos"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     )
@@ -2643,6 +2699,22 @@ export function DashboardOperacionalView() {
                       </div>
                     </div>
                   ) : null}
+
+                  <div className="pt-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        const target = selectedDivergenciaDetail
+                        setSelectedDivergenciaDetail(null)
+                        handleOpenSinistroProcedure(target)
+                      }}
+                      className="w-full bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                    >
+                      <ShieldAlert className="h-4 w-4" />
+                      Abrir Ficha de Procedimentos do Sinistro
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
@@ -2660,6 +2732,16 @@ export function DashboardOperacionalView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Ficha de Procedimentos do Sinistro para Gestores */}
+      <SinistroProcedureModal
+        open={sinistroModalOpen}
+        onOpenChange={setSinistroModalOpen}
+        usageLog={selectedSinistroLogForProcedure}
+        canManage={canManageConserto}
+        currentUser={user ? { id: user.id, name: user.name || user.email } : undefined}
+        onProcedureUpdated={handleSinistroProcedureUpdated}
+      />
 
       {/* Diálogo de Marcar Conserto Realizado a partir do Dashboard */}
       <Dialog open={consertoModalOpen} onOpenChange={setConsertoModalOpen}>

@@ -44,8 +44,10 @@ import {
   deleteVehicleUsageLog,
   deleteVehicleRefueling,
 } from '@/services/vehicleFleetService'
-import { VehicleModel, VehicleAvariaPonto } from '@/types/erp'
+import { VehicleModel, VehicleAvariaPonto, VehicleUsageLogModel } from '@/types/erp'
 import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
+import { SinistroProcedureModal } from '@/components/fleet/SinistroProcedureModal'
+import { ShieldAlert } from 'lucide-react'
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/formatters'
 import {
   KnownLocation,
@@ -135,6 +137,10 @@ export default function VehicleTimelineView({
   // Estado do diálogo de marcar/editar conserto
   const [consertoModalOpen, setConsertoModalOpen] = React.useState(false)
   const [selectedAvariaItem, setSelectedAvariaItem] = React.useState<CombinedTimelineItem | null>(
+    null,
+  )
+  const [sinistroModalOpen, setSinistroModalOpen] = React.useState(false)
+  const [selectedSinistroLog, setSelectedSinistroLog] = React.useState<VehicleUsageLogModel | null>(
     null,
   )
   const [consertoForm, setConsertoForm] = React.useState({
@@ -851,22 +857,41 @@ export default function VehicleTimelineView({
                               </div>
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 {item.tipo_avaria || item.is_sinistro ? (
-                                  <Badge
-                                    variant="outline"
-                                    className={`text-[10px] font-bold ${
-                                      isSinistro
-                                        ? 'bg-rose-700 text-white border-rose-800'
+                                  <div className="flex items-center gap-1.5">
+                                    <Badge
+                                      variant="outline"
+                                      className={`text-[10px] font-bold ${
+                                        isSinistro
+                                          ? 'bg-rose-700 text-white border-rose-800'
+                                          : isExterna
+                                            ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                            : 'bg-indigo-100 text-indigo-900 border-indigo-300'
+                                      }`}
+                                    >
+                                      {isSinistro
+                                        ? '🚨 Sinistro / Acidente'
                                         : isExterna
-                                          ? 'bg-amber-100 text-amber-900 border-amber-300'
-                                          : 'bg-indigo-100 text-indigo-900 border-indigo-300'
-                                    }`}
-                                  >
-                                    {isSinistro
-                                      ? '🚨 Sinistro / Acidente'
-                                      : isExterna
-                                        ? '🚗 Avaria Externa'
-                                        : '💺 Avaria Interna'}
-                                  </Badge>
+                                          ? '🚗 Avaria Externa'
+                                          : '💺 Avaria Interna'}
+                                    </Badge>
+                                    {isSinistro && (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                          setSelectedSinistroLog(
+                                            item as unknown as VehicleUsageLogModel,
+                                          )
+                                          setSinistroModalOpen(true)
+                                        }}
+                                        className="h-6 px-2 text-[10px] bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100 font-bold flex items-center gap-1"
+                                      >
+                                        <ShieldAlert className="h-3 w-3 text-rose-600" />
+                                        Ficha Gestor
+                                      </Button>
+                                    )}
+                                  </div>
                                 ) : (
                                   <Badge
                                     variant="outline"
@@ -1206,6 +1231,18 @@ export default function VehicleTimelineView({
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Ficha de Procedimentos do Sinistro */}
+      <SinistroProcedureModal
+        open={sinistroModalOpen}
+        onOpenChange={setSinistroModalOpen}
+        usageLog={selectedSinistroLog}
+        canManage={canManage}
+        currentUser={currentUserId ? { id: currentUserId, name: '' } : undefined}
+        onProcedureUpdated={() => {
+          onRefresh()
+        }}
+      />
 
       {/* Visualizador de Foto Expandida em Modal */}
       <Dialog open={photoViewerOpen} onOpenChange={setPhotoViewerOpen}>
