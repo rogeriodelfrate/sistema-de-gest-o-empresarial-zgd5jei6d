@@ -47,8 +47,15 @@ import {
 import { VehicleModel, VehicleAvariaPonto, VehicleUsageLogModel } from '@/types/erp'
 import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
 import { SinistroProcedureModal } from '@/components/fleet/SinistroProcedureModal'
-import { ShieldAlert } from 'lucide-react'
+import { ShieldAlert, Paperclip, Download, ExternalLink } from 'lucide-react'
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/formatters'
+import {
+  FleetAvariaAnexo,
+  CATEGORIA_LABELS,
+  resolveAvariaAnexoUrl,
+  listAvariaAnexosByUsageLog,
+  listAvariaAnexosCountByUsageLogs,
+} from '@/services/fleetDamageAttachmentService'
 import {
   KnownLocation,
   fetchAllKnownLocations,
@@ -91,6 +98,15 @@ export default function VehicleTimelineView({
   // Locais conhecidos para cruzamento na timeline
   const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])
 
+  // Contagem de anexos por log de uso
+  const [anexosCounts, setAnexosCounts] = useState<Record<string, number>>({})
+
+  // Modal para detalhar e listar anexos do evento de avaria/sinistro
+  const [anexosModalOpen, setAnexosModalOpen] = useState(false)
+  const [selectedAnexosLog, setSelectedAnexosLog] = useState<CombinedTimelineItem | null>(null)
+  const [loadingAnexos, setLoadingAnexos] = useState(false)
+  const [logAnexosList, setLogAnexosList] = useState<FleetAvariaAnexo[]>([])
+
   useEffect(() => {
     let isMounted = true
     fetchAllKnownLocations().then((locs) => {
@@ -100,6 +116,50 @@ export default function VehicleTimelineView({
       isMounted = false
     }
   }, [])
+
+  // Carregar contagem de anexos para os logs de uso que têm avaria ou sinistro
+  useEffect(() => {
+    let isMounted = true
+    const usageLogIds = timeline
+      .filter(
+        (i) =>
+          i.source === 'usage' && (i.houve_avaria || i.is_sinistro || i.tipo_avaria === 'sinistro'),
+      )
+      .map((i) => i.id)
+
+    if (usageLogIds.length === 0) {
+      setAnexosCounts({})
+      return
+    }
+
+    listAvariaAnexosCountByUsageLogs(usageLogIds)
+      .then((counts) => {
+        if (isMounted) setAnexosCounts(counts)
+      })
+      .catch((err) => {
+        console.warn('Erro ao carregar contagem de anexos na timeline:', err)
+      })
+
+    return () => {
+      isMounted = false
+    }
+  }, [timeline])
+
+  // Abrir modal de listagem de anexos da avaria
+  const handleOpenAnexos = async (item: CombinedTimelineItem) => {
+    setSelectedAnexosLog(item)
+    setAnexosModalOpen(true)
+    setLoadingAnexos(true)
+    try {
+      const anexos = await listAvariaAnexosByUsageLog(item.id)
+      setLogAnexosList(anexos)
+    } catch (err) {
+      console.warn('Erro ao carregar lista de anexos:', err)
+      setLogAnexosList([])
+    } finally {
+      setLoadingAnexos(false)
+    }
+  }
 
   const handleOpenPhoto = (url: string, title: string) => {
     setActivePhotoUrl(url)
@@ -900,6 +960,33 @@ export default function VehicleTimelineView({
                                     Registro Geral
                                   </Badge>
                                 )}
+
+                                {/* Indicador e Botão de Anexos de Avaria / Sinistro (BO, orçamentos, vistorias) */}
+                                {anexosCounts[item.id] > 0 ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleOpenAnexos(item)}
+                                    className="h-6 px-2 text-[10px] bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100 font-semibold flex items-center gap-1"
+                                    title="Ver documentos anexados à ocorrência"
+                                  >
+                                    <Paperclip className="h-3 w-3 text-indigo-700" />
+                                    <span>{anexosCounts[item.id]} anexo(s)</span>
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => handleOpenAnexos(item)}
+                                    className="h-6 px-1.5 text-[10px] text-slate-400 hover:text-indigo-700 hover:bg-indigo-50 flex items-center gap-1"
+                                    title="Ver ou anexar documentos (BO, orçamentos, laudos)"
+                                  >
+                                    <Paperclip className="h-3 w-3" />
+                                    <span>Anexos</span>
+                                  </Button>
+                                )}
                                 {canManage &&
                                   (item.conserto_realizado ? (
                                     <div className="flex items-center gap-1">
@@ -1243,6 +1330,151 @@ export default function VehicleTimelineView({
           onRefresh()
         }}
       />
+
+      {/* Diálogo de Listagem e Download de Anexos da Avaria / Sinistro */}
+      <Dialog open={anexosModalOpen} onOpenChange={setAnexosModalOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Paperclip className="h-4 w-4 text-indigo-700" />
+              Documentos Anexados à Ocorrência
+            </DialogTitle>
+          </DialogHeader>
+
+          {selectedAnexosLog && (
+            <div className="bg-slate-50 p-2.5 rounded border border-slate-200 text-xs space-y-1">
+              <div className="font-semibold text-slate-800 flex items-center justify-between">
+                <span>
+                  Viatura:{' '}
+                  <strong className="font-mono text-blue-900">
+                    {selectedAnexosLog.veiculoPlaca}
+                  </strong>{' '}
+                  ({selectedAnexosLog.veiculoModelo || 'Veículo'})
+                </span>
+                <span className="text-[11px] text-slate-500 font-mono">
+                  {formatDateTime(selectedAnexosLog.data_hora)}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600">
+                Condutor: <strong>{selectedAnexosLog.usuarioNome || 'Não informado'}</strong>
+              </p>
+              {selectedAnexosLog.observacoes_avarias && (
+                <p className="text-[11px] text-slate-500 italic truncate">
+                  "{selectedAnexosLog.observacoes_avarias}"
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-2 py-2 max-h-[360px] overflow-y-auto">
+            {loadingAnexos ? (
+              <div className="text-center py-6 text-xs text-slate-400">
+                Carregando documentos anexados...
+              </div>
+            ) : logAnexosList.length === 0 ? (
+              <div className="text-center py-6 border border-dashed border-slate-200 rounded-lg space-y-2">
+                <Paperclip className="h-8 w-8 text-slate-300 mx-auto" />
+                <p className="text-xs font-semibold text-slate-700">
+                  Nenhum anexo registrado diretamente nesta avaria
+                </p>
+                <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
+                  Documentos como Boletim de Ocorrência (BO), orçamentos de reparo, laudos e
+                  comprovantes podem ser anexados na Ficha do Gestor do Sinistro.
+                </p>
+                {selectedAnexosLog &&
+                  (selectedAnexosLog.tipo_avaria === 'sinistro' ||
+                    selectedAnexosLog.is_sinistro) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setAnexosModalOpen(false)
+                        setSelectedSinistroLog(selectedAnexosLog as unknown as VehicleUsageLogModel)
+                        setSinistroModalOpen(true)
+                      }}
+                      className="text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50 mt-1"
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5 mr-1 text-rose-600" />
+                      Abrir Ficha Gestor de Sinistro
+                    </Button>
+                  )}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+                {logAnexosList.map((anexo) => {
+                  const url = resolveAvariaAnexoUrl(anexo)
+                  const categoriaLabel = CATEGORIA_LABELS[anexo.categoria] || 'Documento'
+                  const tamanhoKb = anexo.tamanho_bytes
+                    ? `${(anexo.tamanho_bytes / 1024).toFixed(1)} KB`
+                    : null
+
+                  return (
+                    <div
+                      key={anexo.id}
+                      className="p-3 bg-white hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div className="p-2 rounded bg-indigo-50 text-indigo-700 shrink-0">
+                          <Paperclip className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 truncate">
+                            {anexo.titulo || anexo.nome_original || 'Documento'}
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-slate-500 mt-0.5">
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] px-1.5 py-0 bg-slate-100 text-slate-700 border-slate-200"
+                            >
+                              {categoriaLabel}
+                            </Badge>
+                            {tamanhoKb && <span>• {tamanhoKb}</span>}
+                            <span>• {formatDateTime(anexo.created)}</span>
+                            {anexo.usuario_nome && <span>• Por {anexo.usuario_nome}</span>}
+                          </div>
+                          {anexo.observacoes && (
+                            <p className="text-[11px] text-slate-600 italic mt-1 line-clamp-2">
+                              "{anexo.observacoes}"
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {url ? (
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            Abrir
+                          </a>
+                        ) : (
+                          <span className="text-[10px] text-slate-400">Sem URL</span>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setAnexosModalOpen(false)}
+              className="text-xs"
+            >
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Visualizador de Foto Expandida em Modal */}
       <Dialog open={photoViewerOpen} onOpenChange={setPhotoViewerOpen}>

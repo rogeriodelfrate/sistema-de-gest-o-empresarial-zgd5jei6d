@@ -22,9 +22,11 @@ import {
   ArrowRight,
   Truck,
   Car,
+  Paperclip,
 } from 'lucide-react'
 import { VehicleUsageLogModel, VehicleSinistroProcedureModel, VehicleModel } from '@/types/erp'
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/formatters'
+import { listAvariaAnexosCountByUsageLogs } from '@/services/fleetDamageAttachmentService'
 
 interface SinistroPendenciasCardProps {
   sinistroLogs: VehicleUsageLogModel[]
@@ -52,6 +54,32 @@ export const SinistroPendenciasCard: React.FC<SinistroPendenciasCardProps> = ({
   })
   const [filtroVeiculo, setFiltroVeiculo] = useState<string>('todos')
   const [filtroSituacao, setFiltroSituacao] = useState<string>('nao_finalizados')
+
+  // Contagem agregada de anexos por sinistro (usage_log)
+  const [anexosCounts, setAnexosCounts] = useState<Record<string, number>>({})
+
+  React.useEffect(() => {
+    let isMounted = true
+    const logIds = sinistroLogs.map((l) => l.id).filter(Boolean)
+    if (logIds.length === 0) {
+      setAnexosCounts({})
+      return
+    }
+
+    listAvariaAnexosCountByUsageLogs(logIds)
+      .then((counts) => {
+        if (isMounted) {
+          setAnexosCounts(counts)
+        }
+      })
+      .catch((err) => {
+        console.warn('Erro ao carregar contagem de anexos de sinistros:', err)
+      })
+
+    return () => {
+      isMounted = false
+    }
+  }, [sinistroLogs])
 
   const hojeStr = new Date().toISOString().split('T')[0]
 

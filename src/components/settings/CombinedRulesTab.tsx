@@ -46,6 +46,7 @@ import {
   getCombinedRules,
   updateCombinedRule,
   createCombinedRule,
+  upsertCombinedRuleBySlug,
 } from '@/services/combinedRulesService'
 import { formatDate } from '@/lib/formatters'
 
@@ -73,9 +74,29 @@ export function CombinedRulesTab() {
   const [formCategoria, setFormCategoria] = useState('')
   const [formOrdem, setFormOrdem] = useState<number>(0)
 
+  // Garantir a regra permanente de anexos de avarias e sinistros de forma automática e idempotente
+  const ensurePermanentRules = async () => {
+    try {
+      await upsertCombinedRuleBySlug('frota-avarias-sinistros-anexos-documentos', {
+        titulo:
+          'Avarias e sinistros comportam anexos de documentos (BO, orçamentos, vistoria, laudos, comprovantes)',
+        descricao:
+          'Avarias e sinistros comportam anexos de documentos (BO, orçamentos de reparo e peças, relatórios de vistoria/perícia, laudos da seguradora e comprovantes de pagamento/indenização) com suporte a PDF, imagens e Word até 20MB por arquivo, visualização na linha do tempo da viatura (diário de bordo) e gestão na Ficha do Sinistro.',
+        status: 'ativo',
+        categoria: 'Frota & Veículos',
+        observacao_pendente:
+          'Indicador de anexos exibido no diário de bordo (VehicleTimelineView) e no Relatório de Pendências de Sinistros (SinistroPendenciasCard), com links diretos para download e visualização segura via PocketBase.',
+        ordem: 21,
+      })
+    } catch (err) {
+      console.warn('Erro ao sincronizar regra permanente de anexos de sinistros:', err)
+    }
+  }
+
   const loadData = async () => {
     setLoading(true)
     try {
+      await ensurePermanentRules()
       const data = await getCombinedRules()
       setRules(data)
     } catch (error) {
