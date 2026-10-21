@@ -822,16 +822,23 @@ export default function VehicleTimelineView({
                           }
                         }
 
+                        const isSinistro =
+                          item.tipo_avaria === 'sinistro' || Boolean(item.is_sinistro)
                         const isExterna =
-                          item.tipo_avaria === 'externa' || (pontosList && pontosList.length > 0)
-                        const isInterna = item.tipo_avaria === 'interna'
+                          !isSinistro &&
+                          (item.tipo_avaria === 'externa' || (pontosList && pontosList.length > 0))
+                        const isInterna = !isSinistro && item.tipo_avaria === 'interna'
 
                         return (
                           <div className="bg-rose-50/70 border border-rose-200 rounded-lg p-3 space-y-2.5">
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                               <div className="flex items-center gap-1.5 text-xs font-bold text-rose-800">
                                 <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
-                                <span>Avaria Relatada no Trajeto</span>
+                                <span>
+                                  {isSinistro
+                                    ? 'Sinistro / Acidente Relatado'
+                                    : 'Avaria Relatada no Trajeto'}
+                                </span>
                                 {item.conserto_realizado ? (
                                   <Badge className="bg-emerald-600 text-white border-0 text-[10px] flex items-center gap-1">
                                     <CheckCircle2 className="h-3 w-3" /> Conserto Concluído
@@ -843,16 +850,22 @@ export default function VehicleTimelineView({
                                 )}
                               </div>
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                {item.tipo_avaria ? (
+                                {item.tipo_avaria || item.is_sinistro ? (
                                   <Badge
                                     variant="outline"
                                     className={`text-[10px] font-bold ${
-                                      isExterna
-                                        ? 'bg-amber-100 text-amber-900 border-amber-300'
-                                        : 'bg-indigo-100 text-indigo-900 border-indigo-300'
+                                      isSinistro
+                                        ? 'bg-rose-700 text-white border-rose-800'
+                                        : isExterna
+                                          ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                          : 'bg-indigo-100 text-indigo-900 border-indigo-300'
                                     }`}
                                   >
-                                    {isExterna ? '🚗 Avaria Externa' : '💺 Avaria Interna'}
+                                    {isSinistro
+                                      ? '🚨 Sinistro / Acidente'
+                                      : isExterna
+                                        ? '🚗 Avaria Externa'
+                                        : '💺 Avaria Interna'}
                                   </Badge>
                                 ) : (
                                   <Badge
@@ -962,13 +975,78 @@ export default function VehicleTimelineView({
                             {item.observacoes_avarias && (
                               <div className="space-y-0.5">
                                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                                  Relato das Observações:
+                                  {isSinistro ? 'Relato do Sinistro:' : 'Relato das Observações:'}
                                 </span>
                                 <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap bg-white/70 p-2 rounded border border-rose-100">
                                   {item.observacoes_avarias}
                                 </p>
                               </div>
                             )}
+
+                            {/* Pessoas envolvidas (no sinistro) */}
+                            {item.avaria_pessoas_envolvidas &&
+                              item.avaria_pessoas_envolvidas.length > 0 && (
+                                <div className="space-y-1 bg-white/80 p-2 rounded border border-rose-200">
+                                  <span className="text-[11px] font-bold text-slate-800 block">
+                                    Pessoas Envolvidas ({item.avaria_pessoas_envolvidas.length}):
+                                  </span>
+                                  <div className="space-y-1">
+                                    {item.avaria_pessoas_envolvidas.map((pes, pI) => (
+                                      <div
+                                        key={pI}
+                                        className="text-xs text-slate-700 flex flex-wrap items-center gap-x-3 gap-y-0.5 bg-slate-50 p-1.5 rounded"
+                                      >
+                                        <span className="font-semibold text-slate-900">
+                                          {pes.nome || `Pessoa #${pI + 1}`}
+                                        </span>
+                                        {pes.documento && (
+                                          <span className="text-[11px] text-slate-600">
+                                            Doc: {pes.documento}
+                                          </span>
+                                        )}
+                                        {pes.cnh && (
+                                          <span className="text-[11px] text-slate-600 font-mono">
+                                            CNH: {pes.cnh}
+                                          </span>
+                                        )}
+                                        {pes.telefone && (
+                                          <span className="text-[11px] text-slate-600">
+                                            Tel: {pes.telefone}
+                                          </span>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                            {/* Veículos envolvidos (no sinistro) */}
+                            {item.avaria_veiculos_envolvidos &&
+                              item.avaria_veiculos_envolvidos.length > 0 && (
+                                <div className="space-y-1 bg-white/80 p-2 rounded border border-rose-200">
+                                  <span className="text-[11px] font-bold text-slate-800 block">
+                                    Veículos Envolvidos (Outra Parte) (
+                                    {item.avaria_veiculos_envolvidos.length}):
+                                  </span>
+                                  <div className="space-y-1">
+                                    {item.avaria_veiculos_envolvidos.map((vei, vI) => (
+                                      <div
+                                        key={vI}
+                                        className="text-xs text-slate-700 flex items-center gap-2 bg-slate-50 p-1.5 rounded"
+                                      >
+                                        <span className="font-semibold text-slate-900">
+                                          {vei.modelo || `Veículo #${vI + 1}`}
+                                        </span>
+                                        {vei.placa && (
+                                          <span className="font-mono font-bold text-blue-900 text-[11px] bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                                            {vei.placa}
+                                          </span>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
 
                             {/* Galeria de Fotos de Avarias */}
                             {item.fotos_avarias && item.fotos_avarias.length > 0 && (

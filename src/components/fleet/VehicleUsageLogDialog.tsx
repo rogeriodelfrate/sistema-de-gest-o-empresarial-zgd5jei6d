@@ -37,10 +37,11 @@ import {
   VehicleUsageLogType,
   VehicleAvariaTipo,
   VehicleAvariaPonto,
-  ServiceOrderModel,
+  VehicleAvariaPessoaEnvolvida,
+  VehicleAvariaVeiculoEnvolvido,
   VehicleDivergenciaMotivoCodigo,
-} from '@/types/erp'
-import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
+  ServiceOrderModel,
+} from '@/types/erp'import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
 import { FleetNavigationActions } from '@/components/fleet/FleetNavigationActions'
 import { NavigationTarget } from '@/lib/fleetNavigation'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -99,6 +100,8 @@ export default function VehicleUsageLogDialog({
   const [destino, setDestino] = useState('')
   const [houveAvaria, setHouveAvaria] = useState<boolean>(false)
   const [tipoAvaria, setTipoAvaria] = useState<VehicleAvariaTipo>('externa')
+  const [pessoasEnvolvidas, setPessoasEnvolvidas] = useState<VehicleAvariaPessoaEnvolvida[]>([])
+  const [veiculosEnvolvidos, setVeiculosEnvolvidos] = useState<VehicleAvariaVeiculoEnvolvido[]>([])
   const [avariasPontos, setAvariasPontos] = useState<VehicleAvariaPonto[]>([])
   const [observacoesAvarias, setObservacoesAvarias] = useState('')
   const [fotosAvarias, setFotosAvarias] = useState<string[]>([]) // dataUrls
@@ -269,6 +272,8 @@ export default function VehicleUsageLogDialog({
       setOsSearchQuery('')
       setHouveAvaria(false)
       setTipoAvaria('externa')
+      setPessoasEnvolvidas([])
+      setVeiculosEnvolvidos([])
       setAvariasPontos([])
       setObservacoesAvarias('')
       setFotosAvarias([])
@@ -396,15 +401,15 @@ export default function VehicleUsageLogDialog({
           )
           setDistanceToLastStop(dist)
 
-          if (dist > 150) {
-            // Distância > ~150 metros: Local diferente do último registro de parada
+          if (dist > 500) {
+            // Distância > ~500 metros: Local diferente do último registro de parada (tolerância de 500m)
             setIsKmManualRequired(true)
             setKmManualMotivo(
-              `Local de início diferente da última parada (${formatDistance(dist)} de distância)`,
+              `Local de início diferente da última parada (${formatDistance(dist)} de distância, tolerância 500m)`,
             )
             setKm('') // força digitação manual
           } else {
-            // Mesmo local (<= 150m): Sugestão automática mantida
+            // Mesmo local ou dentro da tolerância de 500m: Sugestão automática mantida
             setIsKmManualRequired(false)
             setKmManualMotivo('')
           }
@@ -619,6 +624,11 @@ export default function VehicleUsageLogDialog({
         destino: finalDestinoNome || undefined,
         houveAvaria,
         tipoAvaria: houveAvaria ? tipoAvaria : undefined,
+        isSinistro: houveAvaria && tipoAvaria === 'sinistro',
+        avariaPessoasEnvolvidas:
+          houveAvaria && tipoAvaria === 'sinistro' ? pessoasEnvolvidas : [],
+        avariaVeiculosEnvolvidos:
+          houveAvaria && tipoAvaria === 'sinistro' ? veiculosEnvolvidos : [],
         avariasPontos: houveAvaria && tipoAvaria === 'externa' ? avariasPontos : [],
         observacoesAvarias: descricoesFinal || undefined,
         fotosAvariasDataUrls: fotosAvarias,
@@ -859,12 +869,22 @@ export default function VehicleUsageLogDialog({
           })
           return
         }
-      } else {
+      } else if (tipoAvaria === 'interna') {
         // Interna: requer descrição
         if (!observacoesAvarias.trim()) {
           toast({
             title: 'Descreva a avaria interna',
             description: 'Preencha o relato descritivo da avaria interna.',
+            variant: 'destructive',
+          })
+          return
+        }
+      } else if (tipoAvaria === 'sinistro') {
+        // Sinistro / Acidente: requer descrição dos fatos
+        if (!observacoesAvarias.trim()) {
+          toast({
+            title: 'Descreva o sinistro',
+            description: 'Preencha o relato do sinistro/acidente (o que houve, circunstâncias).',
             variant: 'destructive',
           })
           return
@@ -896,7 +916,7 @@ export default function VehicleUsageLogDialog({
         const temDivergenciaKm = kmAtualInformado > kmAnterior
 
         // Divergência de Local:
-        // Se ambos têm coordenadas GPS e a distância for superior a 150m
+        // Se ambos têm coordenadas GPS e a distância for superior à tolerância de 500m
         let temDivergenciaLocal = false
         let distMetros: number | null = null
         let localAnteriorTexto =
@@ -922,7 +942,7 @@ export default function VehicleUsageLogDialog({
             stopRec.latitude,
             stopRec.longitude,
           )
-          if (distMetros > 150) {
+          if (distMetros > 500) {
             temDivergenciaLocal = true
           }
         } else if (geoResult?.withoutGeo && stopRec.latitude) {
@@ -1877,28 +1897,42 @@ export default function VehicleUsageLogDialog({
                       Externa exibe o desenho visto de cima para apontar os locais da lataria/vidro.
                       Interna abre descrição direta.
                     </p>
-                    <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="grid grid-cols-3 gap-2 pt-1">
                       <button
                         type="button"
                         onClick={() => setTipoAvaria('externa')}
-                        className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 border transition-all ${
+                        className={`py-2 px-2 text-center rounded-lg text-[11px] font-bold flex flex-col items-center justify-center gap-1 border transition-all ${
                           tipoAvaria === 'externa'
                             ? 'bg-amber-600 text-white border-amber-700 shadow-xs ring-2 ring-amber-400'
                             : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                         }`}
                       >
-                        🚗 Externa (Lataria / Vidros)
+                        <span>🚗 Externa</span>
+                        <span className="text-[9px] opacity-90 font-normal">Lataria / Vidros</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setTipoAvaria('interna')}
-                        className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 border transition-all ${
+                        className={`py-2 px-2 text-center rounded-lg text-[11px] font-bold flex flex-col items-center justify-center gap-1 border transition-all ${
                           tipoAvaria === 'interna'
                             ? 'bg-amber-600 text-white border-amber-700 shadow-xs ring-2 ring-amber-400'
                             : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                         }`}
                       >
-                        💺 Interna (Cabine / Painel / Estofamento)
+                        <span>💺 Interna</span>
+                        <span className="text-[9px] opacity-90 font-normal">Cabine / Painel</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTipoAvaria('sinistro')}
+                        className={`py-2 px-2 text-center rounded-lg text-[11px] font-bold flex flex-col items-center justify-center gap-1 border transition-all ${
+                          tipoAvaria === 'sinistro'
+                            ? 'bg-rose-700 text-white border-rose-800 shadow-xs ring-2 ring-rose-400'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>🚨 Sinistro</span>
+                        <span className="text-[9px] opacity-90 font-normal">Acidente / Colisão</span>
                       </button>
                     </div>
                   </div>
@@ -1963,6 +1997,273 @@ export default function VehicleUsageLogDialog({
                         className="text-xs"
                         required={houveAvaria && tipoAvaria === 'interna'}
                       />
+                    </div>
+                  )}
+
+                  {/* CASO SINISTRO: Descrição do Sinistro + Pessoas Envolvidas + Veículos Envolvidos */}
+                  {tipoAvaria === 'sinistro' && (
+                    <div className="space-y-3.5 p-3.5 bg-rose-50/70 rounded-xl border border-rose-300 shadow-xs animate-in fade-in">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                        <div>
+                          <Label className="text-xs font-bold text-rose-950 block">
+                            Registro Detalhado de Sinistro / Acidente *
+                          </Label>
+                          <p className="text-[11px] text-rose-800">
+                            Preencha as circunstâncias, pessoas e veículos da outra parte envolvidos.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 bg-white p-3 rounded-lg border border-rose-200">
+                        <Label className="text-xs font-bold text-slate-900 block">
+                          Relato do Sinistro (Circunstâncias e Danos) *
+                        </Label>
+                        <Textarea
+                          rows={3}
+                          value={observacoesAvarias}
+                          onChange={(e) => setObservacoesAvarias(e.target.value)}
+                          placeholder="Ex.: Colisão lateral no cruzamento; sem vítimas; parachoque danificado..."
+                          className="text-xs"
+                          required={houveAvaria && tipoAvaria === 'sinistro'}
+                        />
+                      </div>
+
+                      {/* SEÇÃO DINÂMICA: PESSOAS ENVOLVIDAS */}
+                      <div className="space-y-2 bg-white p-3 rounded-lg border border-rose-200">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <span className="text-xs font-bold text-slate-900 block">
+                              Pessoas Envolvidas ({pessoasEnvolvidas.length})
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              Outros motoristas, passageiros, pedestres ou testemunhas
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setPessoasEnvolvidas((prev) => [
+                                ...prev,
+                                {
+                                  id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                  nome: '',
+                                  documento: '',
+                                  cnh: '',
+                                  telefone: '',
+                                },
+                              ])
+                            }
+                            className="h-7 text-xs border-rose-300 text-rose-800 hover:bg-rose-50"
+                          >
+                            + Adicionar Pessoa
+                          </Button>
+                        </div>
+
+                        {pessoasEnvolvidas.length === 0 ? (
+                          <p className="text-[11px] text-slate-500 italic p-2 bg-slate-50 rounded border border-dashed border-slate-300">
+                            Nenhuma pessoa externa adicionada ainda. Clique em "+ Adicionar Pessoa" se houver outra parte ou testemunha.
+                          </p>
+                        ) : (
+                          <div className="space-y-2.5 pt-1">
+                            {pessoasEnvolvidas.map((pessoa, pIdx) => (
+                              <div
+                                key={pessoa.id || pIdx}
+                                className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2 text-xs relative"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="font-bold text-slate-800 text-[11px]">
+                                    Pessoa #{pIdx + 1}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPessoasEnvolvidas((prev) =>
+                                        prev.filter((_, idx) => idx !== pIdx),
+                                      )
+                                    }
+                                    className="text-rose-600 hover:text-rose-800 text-[11px] font-semibold"
+                                  >
+                                    Remover
+                                  </button>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <div className="space-y-0.5">
+                                    <Label className="text-[10px] text-slate-600">Nome Completo *</Label>
+                                    <Input
+                                      type="text"
+                                      placeholder="Nome da pessoa"
+                                      value={pessoa.nome}
+                                      onChange={(e) => {
+                                        const val = e.target.value
+                                        setPessoasEnvolvidas((prev) =>
+                                          prev.map((item, idx) =>
+                                            idx === pIdx ? { ...item, nome: val } : item,
+                                          ),
+                                        )
+                                      }}
+                                      className="h-8 text-xs bg-white"
+                                    />
+                                  </div>
+                                  <div className="space-y-0.5">
+                                    <Label className="text-[10px] text-slate-600">Documento (RG / CPF) *</Label>
+                                    <Input
+                                      type="text"
+                                      placeholder="Ex.: 12.345.678-9 / CPF"
+                                      value={pessoa.documento}
+                                      onChange={(e) => {
+                                        const val = e.target.value
+                                        setPessoasEnvolvidas((prev) =>
+                                          prev.map((item, idx) =>
+                                            idx === pIdx ? { ...item, documento: val } : item,
+                                          ),
+                                        )
+                                      }}
+                                      className="h-8 text-xs bg-white"
+                                    />
+                                  </div>
+                                  <div className="space-y-0.5">
+                                    <Label className="text-[10px] text-slate-600">Número da CNH</Label>
+                                    <Input
+                                      type="text"
+                                      placeholder="CNH (se condutor)"
+                                      value={pessoa.cnh || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value
+                                        setPessoasEnvolvidas((prev) =>
+                                          prev.map((item, idx) =>
+                                            idx === pIdx ? { ...item, cnh: val } : item,
+                                          ),
+                                        )
+                                      }}
+                                      className="h-8 text-xs bg-white"
+                                    />
+                                  </div>
+                                  <div className="space-y-0.5">
+                                    <Label className="text-[10px] text-slate-600">Telefone de Contato</Label>
+                                    <Input
+                                      type="text"
+                                      placeholder="(11) 99999-9999"
+                                      value={pessoa.telefone || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value
+                                        setPessoasEnvolvidas((prev) =>
+                                          prev.map((item, idx) =>
+                                            idx === pIdx ? { ...item, telefone: val } : item,
+                                          ),
+                                        )
+                                      }}
+                                      className="h-8 text-xs bg-white"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* SEÇÃO DINÂMICA: VEÍCULOS ENVOLVIDOS (DA OUTRA PARTE) */}
+                      <div className="space-y-2 bg-white p-3 rounded-lg border border-rose-200">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <span className="text-xs font-bold text-slate-900 block">
+                              Veículos Envolvidos (Outra Parte) ({veiculosEnvolvidos.length})
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              Modelo e placa do(s) outro(s) veículo(s) envolvido(s)
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setVeiculosEnvolvidos((prev) => [
+                                ...prev,
+                                {
+                                  id: `v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                  modelo: '',
+                                  placa: '',
+                                },
+                              ])
+                            }
+                            className="h-7 text-xs border-rose-300 text-rose-800 hover:bg-rose-50"
+                          >
+                            + Adicionar Veículo
+                          </Button>
+                        </div>
+
+                        {veiculosEnvolvidos.length === 0 ? (
+                          <p className="text-[11px] text-slate-500 italic p-2 bg-slate-50 rounded border border-dashed border-slate-300">
+                            Nenhum outro veículo adicionado ainda. Clique em "+ Adicionar Veículo" para informar o carro da outra parte.
+                          </p>
+                        ) : (
+                          <div className="space-y-2.5 pt-1">
+                            {veiculosEnvolvidos.map((veic, vIdx) => (
+                              <div
+                                key={veic.id || vIdx}
+                                className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2 text-xs relative"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="font-bold text-slate-800 text-[11px]">
+                                    Veículo de Terceiro #{vIdx + 1}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setVeiculosEnvolvidos((prev) =>
+                                        prev.filter((_, idx) => idx !== vIdx),
+                                      )
+                                    }
+                                    className="text-rose-600 hover:text-rose-800 text-[11px] font-semibold"
+                                  >
+                                    Remover
+                                  </button>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <div className="space-y-0.5">
+                                    <Label className="text-[10px] text-slate-600">Modelo / Marca *</Label>
+                                    <Input
+                                      type="text"
+                                      placeholder="Ex.: Fiat Strada Branco"
+                                      value={veic.modelo}
+                                      onChange={(e) => {
+                                        const val = e.target.value
+                                        setVeiculosEnvolvidos((prev) =>
+                                          prev.map((item, idx) =>
+                                            idx === vIdx ? { ...item, modelo: val } : item,
+                                          ),
+                                        )
+                                      }}
+                                      className="h-8 text-xs bg-white"
+                                    />
+                                  </div>
+                                  <div className="space-y-0.5">
+                                    <Label className="text-[10px] text-slate-600">Placa do Veículo *</Label>
+                                    <Input
+                                      type="text"
+                                      placeholder="Ex.: ABC-1234 / ABC1D23"
+                                      value={veic.placa}
+                                      onChange={(e) => {
+                                        const val = e.target.value.toUpperCase()
+                                        setVeiculosEnvolvidos((prev) =>
+                                          prev.map((item, idx) =>
+                                            idx === vIdx ? { ...item, placa: val } : item,
+                                          ),
+                                        )
+                                      }}
+                                      className="h-8 text-xs bg-white font-mono uppercase"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -2206,6 +2507,9 @@ export default function VehicleUsageLogDialog({
                   </SelectItem>
                   <SelectItem value="FALHA DO APLICATIVO" className="text-xs font-medium">
                     FALHA DO APLICATIVO
+                  </SelectItem>
+                  <SelectItem value="ESTACIONAMENTO DISTANTE" className="text-xs font-medium">
+                    ESTACIONAMENTO DISTANTE
                   </SelectItem>
                   <SelectItem value="OUTRO - INDICAR:" className="text-xs font-medium">
                     OUTRO - INDICAR:

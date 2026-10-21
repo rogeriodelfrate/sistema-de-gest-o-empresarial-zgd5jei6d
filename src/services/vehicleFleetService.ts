@@ -7,6 +7,8 @@ import {
   VehicleFuelType,
   VehicleAvariaTipo,
   VehicleAvariaPonto,
+  VehicleAvariaPessoaEnvolvida,
+  VehicleAvariaVeiculoEnvolvido,
   CompanySettingsModel,
 } from '@/types/erp'
 import { sanitizeText } from '@/lib/pocketbase/payload'
@@ -20,6 +22,9 @@ export interface CreateUsageLogInput {
   destino?: string
   houveAvaria?: boolean
   tipoAvaria?: VehicleAvariaTipo
+  isSinistro?: boolean
+  avariaPessoasEnvolvidas?: VehicleAvariaPessoaEnvolvida[]
+  avariaVeiculosEnvolvidos?: VehicleAvariaVeiculoEnvolvido[]
   avariasPontos?: VehicleAvariaPonto[]
   observacoesAvarias?: string
   fotosAvariasFiles?: File[]
@@ -90,6 +95,9 @@ export interface CombinedTimelineItem {
   destino?: string
   houve_avaria?: boolean
   tipo_avaria?: VehicleAvariaTipo
+  is_sinistro?: boolean
+  avaria_pessoas_envolvidas?: VehicleAvariaPessoaEnvolvida[]
+  avaria_veiculos_envolvidos?: VehicleAvariaVeiculoEnvolvido[]
   avarias_pontos_json?: VehicleAvariaPonto[]
   observacoes_avarias?: string
   fotos_avarias?: string[]
@@ -714,10 +722,23 @@ export async function createVehicleUsageLog(
   if (input.tipoAvaria) {
     fd.append('tipo_avaria', input.tipoAvaria)
   }
+  if (input.isSinistro !== undefined) {
+    fd.append('is_sinistro', input.isSinistro ? 'true' : 'false')
+  }
   if (input.avariasPontos && input.avariasPontos.length > 0) {
     fd.append('avarias_pontos_json', JSON.stringify(input.avariasPontos))
   } else if (input.houveAvaria === false) {
     fd.append('avarias_pontos_json', '[]')
+  }
+  if (input.avariaPessoasEnvolvidas && input.avariaPessoasEnvolvidas.length > 0) {
+    fd.append('avaria_pessoas_envolvidas', JSON.stringify(input.avariaPessoasEnvolvidas))
+  } else if (input.houveAvaria === false) {
+    fd.append('avaria_pessoas_envolvidas', '[]')
+  }
+  if (input.avariaVeiculosEnvolvidos && input.avariaVeiculosEnvolvidos.length > 0) {
+    fd.append('avaria_veiculos_envolvidos', JSON.stringify(input.avariaVeiculosEnvolvidos))
+  } else if (input.houveAvaria === false) {
+    fd.append('avaria_veiculos_envolvidos', '[]')
   }
   if (input.observacoesAvarias) {
     fd.append('observacoes_avarias', sanitizeText(input.observacoesAvarias) || '')
@@ -1092,6 +1113,9 @@ export async function listVehicleTimeline(options?: {
       destino: u.destino,
       houve_avaria: u.houve_avaria,
       tipo_avaria: u.tipo_avaria,
+      is_sinistro: u.is_sinistro,
+      avaria_pessoas_envolvidas: u.avaria_pessoas_envolvidas,
+      avaria_veiculos_envolvidos: u.avaria_veiculos_envolvidos,
       avarias_pontos_json: u.avarias_pontos_json,
       observacoes_avarias: u.observacoes_avarias,
       fotos_avarias: u.fotos_avarias,

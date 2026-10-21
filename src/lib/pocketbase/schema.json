@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-21T17:05:12.817Z",
+  "generatedAt": "2026-10-21T18:57:18.350Z",
   "collections": [
     {
       "name": "users",
@@ -7662,6 +7662,8 @@
             "USO PARTICULAR",
             "REMOÇÃO POR GUINCHO",
             "ERRO DE APONTAMENTO",
+            "FALHA DO APLICATIVO",
+            "ESTACIONAMENTO DISTANTE",
             "OUTRO - INDICAR:"
           ]
         },
@@ -7746,6 +7748,24 @@
         {
           "name": "rodizio_popup_data",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "avaria_pessoas_envolvidas",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "avaria_veiculos_envolvidos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "is_sinistro",
+          "type": "bool",
           "required": false,
           "system": false
         }

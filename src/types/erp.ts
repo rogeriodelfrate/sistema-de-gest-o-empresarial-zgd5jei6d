@@ -413,7 +413,21 @@ export interface VehicleModel extends RecordModel {
 
 export type VehicleUsageLogType = 'Início de Trajeto' | 'Chegada a Destino' | 'Fim de Trajeto'
 
-export type VehicleAvariaTipo = 'interna' | 'externa'
+export type VehicleAvariaTipo = 'interna' | 'externa' | 'sinistro'
+
+export interface VehicleAvariaPessoaEnvolvida {
+  id?: string
+  nome: string
+  documento: string // RG ou CPF
+  cnh?: string
+  telefone?: string
+}
+
+export interface VehicleAvariaVeiculoEnvolvido {
+  id?: string
+  modelo: string
+  placa: string
+}
 
 export interface VehicleAvariaPonto {
   id: string
@@ -433,6 +447,7 @@ export type VehicleDivergenciaMotivoCodigo =
   | 'REMOÇÃO POR GUINCHO'
   | 'ERRO DE APONTAMENTO'
   | 'FALHA DO APLICATIVO'
+  | 'ESTACIONAMENTO DISTANTE'
   | 'OUTRO - INDICAR:'
 
 export interface VehicleUsageLogModel extends RecordModel {
@@ -446,6 +461,9 @@ export interface VehicleUsageLogModel extends RecordModel {
   avarias_pontos_json?: VehicleAvariaPonto[]
   observacoes_avarias?: string
   fotos_avarias?: string[]
+  is_sinistro?: boolean
+  avaria_pessoas_envolvidas?: VehicleAvariaPessoaEnvolvida[]
+  avaria_veiculos_envolvidos?: VehicleAvariaVeiculoEnvolvido[]
   conserto_realizado?: boolean
   conserto_data?: string
   conserto_descricao?: string
