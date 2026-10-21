@@ -63,6 +63,7 @@ import { normalizeSearchText } from '@/lib/productSearch'
 import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposalDialog'
 import { parseProposalNumber } from '@/services/proposalNumberService'
 import { discardProposalVersion } from '@/services/proposalVersionService'
+import { ProposalAuditTrailModal } from '@/components/proposals/ProposalAuditTrailModal'
 
 export default function ProposalsList() {
   const [proposals, setProposals] = useState<ProposalModel[]>([])
@@ -80,6 +81,7 @@ export default function ProposalsList() {
   const [discardTarget, setDiscardTarget] = useState<ProposalModel | null>(null)
   const [discarding, setDiscarding] = useState(false)
   const [showDiscarded, setShowDiscarded] = useState(false)
+  const [auditTrailTarget, setAuditTrailTarget] = useState<ProposalModel | null>(null)
 
   const navigate = useNavigate()
   const { user, isAdmin, isGestor, isSupervisor, isConsultor, hasPermission } = useAuth()
@@ -783,37 +785,58 @@ export default function ProposalsList() {
                             Descartada
                           </span>
                         ) : (
-                          <select
-                            value={p.status || 'Rascunho'}
-                            disabled={updatingStatusId === p.id}
-                            onChange={(e) =>
-                              handleUpdateStatus(p, e.target.value as ProposalStatus)
-                            }
-                            className={`text-[11px] font-semibold px-2 py-1 rounded-md border cursor-pointer transition-colors ${
-                              p.status === 'Aceita'
-                                ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
-                                : p.status === 'Em Andamento'
-                                  ? 'bg-sky-100 border-sky-300 text-sky-900'
-                                  : p.status === 'Concluída'
-                                    ? 'bg-indigo-100 border-indigo-300 text-indigo-900'
-                                    : p.status === 'Enviada'
-                                      ? 'bg-amber-100 border-amber-300 text-amber-900'
-                                      : p.status === 'Contrato Gerado'
-                                        ? 'bg-blue-100 border-blue-300 text-blue-900'
-                                        : p.status === 'Rejeitada'
-                                          ? 'bg-rose-100 border-rose-300 text-rose-900'
-                                          : 'bg-slate-100 border-slate-300 text-slate-700'
-                            }`}
-                            title="Alterar status desta versão de forma independente"
-                          >
-                            <option value="Rascunho">Rascunho</option>
-                            <option value="Enviada">Enviada</option>
-                            <option value="Aceita">Aceita</option>
-                            <option value="Em Andamento">Em Andamento</option>
-                            <option value="Concluída">Concluída</option>
-                            <option value="Rejeitada">Rejeitada</option>
-                            <option value="Contrato Gerado">Contrato Gerado</option>
-                          </select>
+                          <div className="flex flex-col items-center gap-1">
+                            <select
+                              value={p.status || 'Rascunho'}
+                              disabled={updatingStatusId === p.id}
+                              onChange={(e) =>
+                                handleUpdateStatus(p, e.target.value as ProposalStatus)
+                              }
+                              className={`text-[11px] font-semibold px-2 py-1 rounded-md border cursor-pointer transition-colors ${
+                                p.status === 'Aceita'
+                                  ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                                  : p.status === 'Em Andamento'
+                                    ? 'bg-sky-100 border-sky-300 text-sky-900'
+                                    : p.status === 'Concluída'
+                                      ? 'bg-indigo-100 border-indigo-300 text-indigo-900'
+                                      : p.status === 'Enviada'
+                                        ? 'bg-amber-100 border-amber-300 text-amber-900'
+                                        : p.status === 'Contrato Gerado'
+                                          ? 'bg-blue-100 border-blue-300 text-blue-900'
+                                          : p.status === 'Rejeitada'
+                                            ? 'bg-rose-100 border-rose-300 text-rose-900'
+                                            : 'bg-slate-100 border-slate-300 text-slate-700'
+                              }`}
+                              title="Alterar status desta versão de forma independente"
+                            >
+                              <option value="Rascunho">Rascunho</option>
+                              <option value="Enviada">Enviada</option>
+                              <option value="Aceita">Aceita</option>
+                              <option value="Em Andamento">Em Andamento</option>
+                              <option value="Concluída">Concluída</option>
+                              <option value="Rejeitada">Rejeitada</option>
+                              <option value="Contrato Gerado">Contrato Gerado</option>
+                            </select>
+
+                            {/* Se tiver aprovador registrado, exibir botão clicável da trilha */}
+                            {p.aprovador_nome && (
+                              <button
+                                type="button"
+                                onClick={() => setAuditTrailTarget(p)}
+                                className="group inline-flex flex-col items-center text-[10px] text-teal-700 hover:text-teal-900 font-semibold"
+                                title={`Ver trilha de auditoria (${p.aprovador_email || 'identidade validada'})`}
+                              >
+                                <span className="underline decoration-dotted truncate max-w-[140px]">
+                                  {p.aprovador_nome}
+                                </span>
+                                {p.origem_aprovacao === 'link_publico_validado' && (
+                                  <span className="text-[9px] text-emerald-700 font-normal">
+                                    ✓ e-mail validado
+                                  </span>
+                                )}
+                              </button>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="px-4 py-3.5 text-right space-x-1">
@@ -1119,6 +1142,18 @@ export default function ProposalsList() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Modal da Trilha de Auditoria da Aprovação */}
+      {auditTrailTarget && (
+        <ProposalAuditTrailModal
+          open={Boolean(auditTrailTarget)}
+          onOpenChange={(open) => !open && setAuditTrailTarget(null)}
+          proposalId={auditTrailTarget.id}
+          proposalNumero={auditTrailTarget.numero}
+          fallbackAprovadorNome={auditTrailTarget.aprovador_nome}
+          fallbackAprovadorEmail={auditTrailTarget.aprovador_email}
+        />
+      )}
 
       {/* DIÁLOGO DE ESCOLHA DO TÉCNICO AO MUDAR PARA EM ANDAMENTO (v0.0.93) */}
       <SelectTechnicianEmAndamentoDialog

@@ -1631,6 +1631,9 @@ export interface ProposalModel extends RecordModel {
   }
   aprovador_id?: string
   aprovador_nome?: string
+  aprovador_email?: string
+  origem_aprovacao?: string
+  trilha_aprovacao?: any[]
   data_decisao_aprovacao?: string
   parecer_aprovacao?: string
   contraproposta_json?: {

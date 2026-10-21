@@ -87,6 +87,7 @@ import {
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
+import { ProposalAuditTrailModal } from '@/components/proposals/ProposalAuditTrailModal'
 import { ProposalConditionsOverrideDialog } from '@/components/proposals/ProposalConditionsOverrideDialog'
 import { listPriceTables, resolveTableForCustomerClassification } from '@/services/pricingService'
 import { calculateExecutionEstimate, formatHorasMinutos } from '@/lib/proposalExecutionEstimator'
@@ -263,6 +264,7 @@ export default function ProposalForm() {
   const [whatsappShareOpen, setWhatsappShareOpen] = useState(false)
   const [emailDialogOpen, setEmailDialogOpen] = useState(false)
   const [discountsDialogOpen, setDiscountsDialogOpen] = useState(false)
+  const [auditTrailOpen, setAuditTrailOpen] = useState(false)
 
   // Ambientes / Sistemas estruturados (funcionalidade completa de Orçamento)
   const [environments, setEnvironments] = useState<FormEnvironment[]>([
@@ -1976,6 +1978,41 @@ export default function ProposalForm() {
                     <SelectItem value="Contrato Gerado">Contrato Gerado</SelectItem>
                   </SelectContent>
                 </Select>
+
+                {/* Exibição do Aprovador da Proposta com Trilha de Auditoria Clicável */}
+                {loadedProposal?.aprovador_nome && (
+                  <div className="mt-1 pt-1 border-t border-slate-100 flex flex-col gap-0.5">
+                    <div className="text-[10px] text-slate-500 flex items-center justify-between">
+                      <span className="font-semibold text-slate-600">
+                        {formData.status === 'Rejeitada' ? 'Recusada por:' : 'Aprovada por:'}
+                      </span>
+                      {loadedProposal.origem_aprovacao === 'link_publico_validado' && (
+                        <span className="text-[9px] px-1 rounded bg-emerald-50 text-emerald-700 font-medium border border-emerald-200">
+                          Validação por E-mail
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAuditTrailOpen(true)}
+                      className="group text-left p-1.5 rounded-md hover:bg-teal-50/80 border border-transparent hover:border-teal-200 transition-colors"
+                      title="Clique para ver a linha do tempo da aprovação"
+                    >
+                      <div className="text-xs font-bold text-teal-800 group-hover:text-teal-900 group-hover:underline flex items-center gap-1">
+                        <span>{loadedProposal.aprovador_nome}</span>
+                        <Clock className="h-3 w-3 text-teal-600 opacity-70 group-hover:opacity-100" />
+                      </div>
+                      {loadedProposal.aprovador_email && (
+                        <div className="text-[10px] text-slate-500 font-mono">
+                          {loadedProposal.aprovador_email}
+                        </div>
+                      )}
+                      <div className="text-[9px] text-teal-600/90 mt-0.5 font-medium flex items-center gap-1">
+                        Ver histórico da aprovação →
+                      </div>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Consultor / Vendedor Responsável (Ajustado Item 3: informativo / titular do cliente) */}
@@ -3707,6 +3744,16 @@ export default function ProposalForm() {
         prazoExecucao={formData.prazo_execucao}
         ocultarValoresServicos={formData.ocultar_valores_servicos}
         enderecoExecucao={selectedEnderecoExecucaoObj}
+      />
+
+      {/* Modal da Trilha de Auditoria da Aprovação */}
+      <ProposalAuditTrailModal
+        open={auditTrailOpen}
+        onOpenChange={setAuditTrailOpen}
+        proposalId={loadedProposal?.id || id}
+        proposalNumero={formData.numero}
+        fallbackAprovadorNome={loadedProposal?.aprovador_nome}
+        fallbackAprovadorEmail={loadedProposal?.aprovador_email}
       />
 
       {/* DIÁLOGO DE ESCOLHA DO TÉCNICO AO MUDAR PARA EM ANDAMENTO (v0.0.93) */}
