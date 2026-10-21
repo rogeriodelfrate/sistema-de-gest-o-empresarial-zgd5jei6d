@@ -55,10 +55,24 @@ export const ContractTerminationModal: React.FC<ContractTerminationModalProps> =
   const [numeroParcelas, setNumeroParcelas] = useState<number>(3)
   const [gerarFinanceiro, setGerarFinanceiro] = useState<boolean>(true)
 
+  // Tipo do contrato e regras de rescisão
+  // Equipamentos (Locação): Multa de 50% do saldo devedor
+  // Serviços (Manutenção, Monitoramento, Portaria Remota, Alocação): SEM multa compensatória, com aviso prévio
+  const isEquipamentos =
+    contract?.tipo_contrato === 'Locação de Equipamentos' || contract?.modalidade === 'Locação'
+  const isPortariaRemota = contract?.tipo_contrato === 'Portaria Remota'
+  const diasAvisoPrevio = isPortariaRemota ? 60 : 30
+
+  // Para serviços: opção de cumprir aviso prévio ou encerrar imediatamente pagando antecipado
+  const [tipoEncerramentoServico, setTipoEncerramentoServico] = useState<'cumprir' | 'imediato'>(
+    'imediato',
+  )
+
   // Cálculos dinâmicos
   const [mesesRestantes, setMesesRestantes] = useState<number>(0)
   const [saldoDevedor, setSaldoDevedor] = useState<number>(0)
   const [multaCalculada, setMultaCalculada] = useState<number>(0)
+  const [valorAvisoPrevio, setValorAvisoPrevio] = useState<number>(0)
 
   // Carregar faturas vinculadas ao contrato para ver o histórico real
   useEffect(() => {
@@ -131,9 +145,22 @@ export const ContractTerminationModal: React.FC<ContractTerminationModalProps> =
     const saldo = rest * valorMensal
     setSaldoDevedor(saldo)
 
-    // 50% de multa prescrita
-    const multa = saldo * 0.5
-    setMultaCalculada(multa)
+    // Se tiver equipamentos (Locação): multa compensatória de 50%
+    // Se for só serviços: sem multa, aviso prévio proporcional (diasAviso / 30 * valorMensal)
+    const isEquip =
+      contract.tipo_contrato === 'Locação de Equipamentos' || contract.modalidade === 'Locação'
+    const isPortaria = contract.tipo_contrato === 'Portaria Remota'
+    const diasAviso = isPortaria ? 60 : 30
+    const calcAviso = (valorMensal * diasAviso) / 30
+
+    setValorAvisoPrevio(calcAviso)
+
+    if (isEquip) {
+      const multa = saldo * 0.5
+      setMultaCalculada(multa)
+    } else {
+      setMultaCalculada(0)
+    }
   }
 
   const handleDataRescisaoChange = (val: string) => {
@@ -143,10 +170,12 @@ export const ContractTerminationModal: React.FC<ContractTerminationModalProps> =
 
   const handleConfirmTermination = async () => {
     if (!contract) return
-    if (multaCalculada <= 0 && saldoDevedor > 0) {
+
+    // Para contratos com equipamentos, a multa deve ser maior que 0 se houver saldo
+    if (isEquipamentos && multaCalculada <= 0 && saldoDevedor > 0) {
       toast({
         title: 'Atenção',
-        description: 'O valor da multa não pode ser zero.',
+        description: 'O valor da multa não pode ser zero para contrato com equipamentos.',
         variant: 'destructive',
       })
       return
@@ -155,8 +184,14 @@ export const ContractTerminationModal: React.FC<ContractTerminationModalProps> =
     try {
       setSubmitting(true)
 
-      const nParc = formaCobranca === 'unica' ? 1 : Math.max(2, numeroParcelas)
-      const valorParcela = Math.round((multaCalculada / nParc) * 100) / 100
+      const valorACobrar = isEquipamentos
+        ? multaCalculada
+        : tipoEncerramentoServico === 'imediato'
+          ? valorAvisoPrevio
+          : 0
+
+      const nParc = !isEquipamentos || formaCobranca === 'unica' ? 1 : Math.max(2, numeroParcelas)
+      const valorParcela = Math.round((valorACobrar / nParc) * 100) / 100
 
       const parcelasDetalhes: Array<{
         numero: number
@@ -167,19 +202,22 @@ export const ContractTerminationModal: React.FC<ContractTerminationModalProps> =
 
       const faturasIdsCriadas: string[] = []
 
-      // Se solicitado, gerar lançamento(s) na coleção invoices seguindo o padrão do sistema
-      if (gerarFinanceiro && multaCalculada > 0) {
+      // Se solicitado e houver valor a cobrar, gerar lançamento(s) na coleção invoices
+      if (gerarFinanceiro && valorACobrar > 0) {
         const baseDate = new Date(dataRescisao)
 
         for (let i = 1; i <= nParc; i++) {
           const vcto = new Date(baseDate)
           vcto.setMonth(vcto.getMonth() + (i - 1))
-          // Manter o dia de referência do contrato ou dia da rescisão
           const diaRef = contract.dia_referencia || 5
           vcto.setDate(Math.min(diaRef, 28))
           const vctoStr = vcto.toISOString().slice(0, 10)
 
           const invNumber = `FAT-REC-${contract.numero.replace(/\D/g, '')}-${i}${nParc > 1 ? `d${nParc}` : ''}-${Date.now().toString().slice(-4)}`
+
+          const obsTexto = isEquipamentos
+            ? `Multa rescisória do Contrato ${contract.numero} (50% do saldo devedor com equipamentos). Parcela ${i}/${nParc}. Motivo: ${motivo || 'Rescisão antecipada'}.`
+            : `Aviso prévio indenizado (${diasAvisoPrevio} dias) do Contrato ${contract.numero} (Serviço sem multa). Encerramento imediato antecipado. Motivo: ${motivo || 'Rescisão imotivada'}.`
 
           const invCreated = await pb.collection('invoices').create({
             numero: invNumber,
@@ -193,7 +231,7 @@ export const ContractTerminationModal: React.FC<ContractTerminationModalProps> =
             margem: 100,
             provedor: 'manual',
             contrato_id: contract.id,
-            observacoes: `Multa rescisória do Contrato ${contract.numero} (50% do saldo devedor). Parcela ${i}/${nParc}. Motivo: ${motivo || 'Rescisão antecipada'}.`,
+            observacoes: obsTexto,
             nota_divisao: 'unica',
             valor_servicos: valorParcela,
             valor_produtos: 0,
@@ -215,11 +253,11 @@ export const ContractTerminationModal: React.FC<ContractTerminationModalProps> =
       // Montar objeto estruturado de rescisão
       const rescisaoDados: ContractRescisaoDados = {
         data_rescisao: dataRescisao,
-        motivo: motivo || 'Rescisão antecipada',
+        motivo: motivo || (isEquipamentos ? 'Rescisão antecipada' : 'Rescisão de serviços'),
         saldo_devedor_total: saldoDevedor,
-        percentual_multa: 50,
-        multa_valor: multaCalculada,
-        forma_cobranca: formaCobranca,
+        percentual_multa: isEquipamentos ? 50 : 0,
+        multa_valor: valorACobrar,
+        forma_cobranca: nParc > 1 ? 'parcelada' : 'unica',
         numero_parcelas: nParc,
         parcelas: parcelasDetalhes,
         faturas_geradas_ids: faturasIdsCriadas,
@@ -227,18 +265,26 @@ export const ContractTerminationModal: React.FC<ContractTerminationModalProps> =
         registrado_por_nome: user?.name || user?.email || 'Usuário do Sistema',
       }
 
-      // Atualizar o contrato para Cancelado ou Encerrado com todos os dados da rescisão
+      const descComplemento = isEquipamentos
+        ? `[RESCINDIDO EM ${formatDate(dataRescisao)}] Multa de 50%: ${formatCurrency(multaCalculada)}. Motivo: ${motivo || 'Sem observações'}.`
+        : `[RESCINDIDO EM ${formatDate(dataRescisao)}] Sem multa (Serviço puro). Aviso prévio de ${diasAvisoPrevio} dias (${tipoEncerramentoServico === 'imediato' ? `Indenizado: ${formatCurrency(valorAvisoPrevio)}` : 'A cumprir'}). Motivo: ${motivo || 'Sem observações'}.`
+
+      // Atualizar o contrato para Cancelado com dados da rescisão
       await pb.collection('contracts').update(contract.id, {
         status: 'Cancelado',
         data_rescisao: dataRescisao,
-        multa_rescisoria_valor: multaCalculada,
+        multa_rescisoria_valor: valorACobrar,
         rescisao_dados: rescisaoDados,
-        descricao: `${contract.descricao ? contract.descricao + '\n' : ''}[RESCINDIDO EM ${formatDate(dataRescisao)}] Multa de 50%: ${formatCurrency(multaCalculada)}. Motivo: ${motivo || 'Sem observações'}.`,
+        descricao: `${contract.descricao ? contract.descricao + '\n' : ''}${descComplemento}`,
       })
 
       toast({
         title: 'Rescisão processada com sucesso!',
-        description: `Multa rescisória de ${formatCurrency(multaCalculada)} registrada (${nParc} parcela${nParc > 1 ? 's' : ''}).`,
+        description: isEquipamentos
+          ? `Multa rescisória de ${formatCurrency(multaCalculada)} registrada.`
+          : tipoEncerramentoServico === 'imediato'
+            ? `Rescisão sem multa com aviso prévio indenizado de ${formatCurrency(valorAvisoPrevio)}.`
+            : `Rescisão sem multa registrada (cumprimento de aviso prévio de ${diasAvisoPrevio} dias).`,
       })
 
       onSuccess?.()
@@ -323,136 +369,232 @@ export const ContractTerminationModal: React.FC<ContractTerminationModalProps> =
               </p>
             </div>
 
-            {/* Painel de Cálculo da Multa (50% do Saldo) */}
-            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
-              <div className="flex items-center justify-between border-b border-amber-200/60 pb-2">
-                <div className="flex items-center gap-2">
-                  <Calculator className="h-5 w-5 text-amber-700" />
-                  <span className="text-xs font-bold uppercase tracking-wider text-amber-900">
-                    Memória de Cálculo da Multa
-                  </span>
-                </div>
-                <span className="text-xs font-semibold px-2 py-0.5 rounded bg-amber-200 text-amber-900">
-                  Regra Contratual: 50%
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
-                <div className="bg-white/80 p-2.5 rounded border border-amber-100">
-                  <span className="text-slate-500 block">Parcelas/Meses Restantes:</span>
-                  <span className="text-base font-bold text-slate-800">
-                    {mesesRestantes} {mesesRestantes === 1 ? 'mês' : 'meses'}
-                  </span>
-                </div>
-
-                <div className="bg-white/80 p-2.5 rounded border border-amber-100">
-                  <span className="text-slate-500 block">Saldo Devedor Total:</span>
-                  <span className="text-base font-bold text-slate-800">
-                    {formatCurrency(saldoDevedor)}
-                  </span>
-                </div>
-
-                <div className="bg-amber-100/90 p-2.5 rounded border border-amber-300">
-                  <span className="text-amber-900 font-medium block">Multa Rescisória (50%):</span>
-                  <span className="text-lg font-black text-amber-950">
-                    {formatCurrency(multaCalculada)}
-                  </span>
-                </div>
-              </div>
-
-              {mesesRestantes === 0 && (
-                <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-100 p-2 rounded">
-                  <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-                  <span>
-                    Todas as parcelas da vigência já foram atingidas ou o contrato está no fim. Não
-                    há saldo devedor vincendo a calcular.
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Opções de Cobrança: Parcela Única ou Parcelamento */}
-            <div className="space-y-3 pt-1">
-              <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                <DollarSign className="h-4 w-4 text-emerald-600" />
-                Condição de Cobrança da Multa
-              </Label>
-
-              <RadioGroup
-                value={formaCobranca}
-                onValueChange={(val: any) => setFormaCobranca(val)}
-                className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-              >
-                <div
-                  className={`border rounded-lg p-3 cursor-pointer transition-all ${
-                    formaCobranca === 'unica'
-                      ? 'border-blue-600 bg-blue-50/50 ring-1 ring-blue-600'
-                      : 'border-slate-200 hover:border-slate-300'
-                  }`}
-                  onClick={() => setFormaCobranca('unica')}
-                >
-                  <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="unica" id="cobranca-unica" />
-                    <Label
-                      htmlFor="cobranca-unica"
-                      className="font-semibold text-xs cursor-pointer"
-                    >
-                      Cobrança em Parcela Única
-                    </Label>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-1 pl-6">
-                    Valor total de {formatCurrency(multaCalculada)} em um único vencimento.
-                  </p>
-                </div>
-
-                <div
-                  className={`border rounded-lg p-3 cursor-pointer transition-all ${
-                    formaCobranca === 'parcelada'
-                      ? 'border-blue-600 bg-blue-50/50 ring-1 ring-blue-600'
-                      : 'border-slate-200 hover:border-slate-300'
-                  }`}
-                  onClick={() => setFormaCobranca('parcelada')}
-                >
-                  <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="parcelada" id="cobranca-parcelada" />
-                    <Label
-                      htmlFor="cobranca-parcelada"
-                      className="font-semibold text-xs cursor-pointer"
-                    >
-                      Parcelamento por Conveniência
-                    </Label>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-1 pl-6">
-                    Dividir a multa em parcelas mensais sucessivas.
-                  </p>
-                </div>
-              </RadioGroup>
-
-              {formaCobranca === 'parcelada' && (
-                <div className="bg-slate-50 p-3 rounded-lg border space-y-2 mt-2">
-                  <div className="flex items-center gap-3">
-                    <Label htmlFor="num-parcelas" className="text-xs font-medium text-slate-700">
-                      Número de Parcelas:
-                    </Label>
-                    <Input
-                      id="num-parcelas"
-                      type="number"
-                      min={2}
-                      max={24}
-                      value={numeroParcelas}
-                      onChange={(e) => setNumeroParcelas(Math.max(2, Number(e.target.value) || 2))}
-                      className="w-24 h-8 text-xs font-bold"
-                    />
-                    <span className="text-xs text-slate-600">
-                      = {numeroParcelas}x de{' '}
-                      <strong className="text-blue-700">
-                        {formatCurrency(multaCalculada / Math.max(1, numeroParcelas))}
-                      </strong>
+            {/* PAINEL DE RESCISÃO: COM EQUIPAMENTOS (MULTA 50%) OU SÓ SERVIÇOS (SEM MULTA + AVISO PRÉVIO) */}
+            {isEquipamentos ? (
+              <>
+                {/* Painel de Cálculo da Multa (50% do Saldo) para Locação / Equipamentos */}
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
+                  <div className="flex items-center justify-between border-b border-amber-200/60 pb-2">
+                    <div className="flex items-center gap-2">
+                      <Calculator className="h-5 w-5 text-amber-700" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-amber-900">
+                        Memória de Cálculo da Multa (Contrato com Equipamentos)
+                      </span>
+                    </div>
+                    <span className="text-xs font-semibold px-2 py-0.5 rounded bg-amber-200 text-amber-900">
+                      Regra Contratual: 50%
                     </span>
                   </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
+                    <div className="bg-white/80 p-2.5 rounded border border-amber-100">
+                      <span className="text-slate-500 block">Parcelas/Meses Restantes:</span>
+                      <span className="text-base font-bold text-slate-800">
+                        {mesesRestantes} {mesesRestantes === 1 ? 'mês' : 'meses'}
+                      </span>
+                    </div>
+
+                    <div className="bg-white/80 p-2.5 rounded border border-amber-100">
+                      <span className="text-slate-500 block">Saldo Devedor Total:</span>
+                      <span className="text-base font-bold text-slate-800">
+                        {formatCurrency(saldoDevedor)}
+                      </span>
+                    </div>
+
+                    <div className="bg-amber-100/90 p-2.5 rounded border border-amber-300">
+                      <span className="text-amber-900 font-medium block">
+                        Multa Rescisória (50%):
+                      </span>
+                      <span className="text-lg font-black text-amber-950">
+                        {formatCurrency(multaCalculada)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {mesesRestantes === 0 && (
+                    <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-100 p-2 rounded">
+                      <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+                      <span>
+                        Todas as parcelas da vigência já foram atingidas ou o contrato está no fim.
+                        Não há saldo devedor vincendo a calcular.
+                      </span>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+
+                {/* Opções de Cobrança: Parcela Única ou Parcelamento */}
+                <div className="space-y-3 pt-1">
+                  <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <DollarSign className="h-4 w-4 text-emerald-600" />
+                    Condição de Cobrança da Multa
+                  </Label>
+
+                  <RadioGroup
+                    value={formaCobranca}
+                    onValueChange={(val: any) => setFormaCobranca(val)}
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                  >
+                    <div
+                      className={`border rounded-lg p-3 cursor-pointer transition-all ${
+                        formaCobranca === 'unica'
+                          ? 'border-blue-600 bg-blue-50/50 ring-1 ring-blue-600'
+                          : 'border-slate-200 hover:border-slate-300'
+                      }`}
+                      onClick={() => setFormaCobranca('unica')}
+                    >
+                      <div className="flex items-center space-x-2">
+                        <RadioGroupItem value="unica" id="cobranca-unica" />
+                        <Label
+                          htmlFor="cobranca-unica"
+                          className="font-semibold text-xs cursor-pointer"
+                        >
+                          Cobrança em Parcela Única
+                        </Label>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1 pl-6">
+                        Valor total de {formatCurrency(multaCalculada)} em um único vencimento.
+                      </p>
+                    </div>
+
+                    <div
+                      className={`border rounded-lg p-3 cursor-pointer transition-all ${
+                        formaCobranca === 'parcelada'
+                          ? 'border-blue-600 bg-blue-50/50 ring-1 ring-blue-600'
+                          : 'border-slate-200 hover:border-slate-300'
+                      }`}
+                      onClick={() => setFormaCobranca('parcelada')}
+                    >
+                      <div className="flex items-center space-x-2">
+                        <RadioGroupItem value="parcelada" id="cobranca-parcelada" />
+                        <Label
+                          htmlFor="cobranca-parcelada"
+                          className="font-semibold text-xs cursor-pointer"
+                        >
+                          Parcelamento por Conveniência
+                        </Label>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1 pl-6">
+                        Dividir a multa em parcelas mensais sucessivas.
+                      </p>
+                    </div>
+                  </RadioGroup>
+
+                  {formaCobranca === 'parcelada' && (
+                    <div className="bg-slate-50 p-3 rounded-lg border space-y-2 mt-2">
+                      <div className="flex items-center gap-3">
+                        <Label
+                          htmlFor="num-parcelas"
+                          className="text-xs font-medium text-slate-700"
+                        >
+                          Número de Parcelas:
+                        </Label>
+                        <Input
+                          id="num-parcelas"
+                          type="number"
+                          min={2}
+                          max={24}
+                          value={numeroParcelas}
+                          onChange={(e) =>
+                            setNumeroParcelas(Math.max(2, Number(e.target.value) || 2))
+                          }
+                          className="w-24 h-8 text-xs font-bold"
+                        />
+                        <span className="text-xs text-slate-600">
+                          = {numeroParcelas}x de{' '}
+                          <strong className="text-blue-700">
+                            {formatCurrency(multaCalculada / Math.max(1, numeroParcelas))}
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              /* CONTRATO SÓ DE SERVIÇOS: SEM MULTA + AVISO PRÉVIO */
+              <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+                <div className="flex items-center justify-between border-b border-blue-200/60 pb-2">
+                  <div className="flex items-center gap-2">
+                    <FileCheck className="h-5 w-5 text-blue-700" />
+                    <span className="text-xs font-bold uppercase tracking-wider text-blue-900">
+                      Regra de Rescisão: Apenas Aviso Prévio (Sem Multa)
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">
+                    Isento de Multa
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Contratos de prestação continuada de serviços ({contract?.tipo_contrato}) não
+                  possuem multa rescisória compensatória. A rescisão exige aviso prévio formal de{' '}
+                  <strong>{diasAvisoPrevio} dias</strong> (
+                  {contract?.tipo_contrato === 'Portaria Remota'
+                    ? '60 dias para Portaria Remota'
+                    : '30 dias para Manutenção e Monitoramento'}
+                  ).
+                </p>
+
+                <div className="space-y-2 pt-1">
+                  <Label className="text-xs font-semibold text-slate-700 block">
+                    Como o cliente deseja proceder com o Aviso Prévio?
+                  </Label>
+
+                  <RadioGroup
+                    value={tipoEncerramentoServico}
+                    onValueChange={(val: any) => setTipoEncerramentoServico(val)}
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                  >
+                    <div
+                      className={`border rounded-lg p-3 cursor-pointer transition-all ${
+                        tipoEncerramentoServico === 'imediato'
+                          ? 'border-blue-600 bg-white ring-1 ring-blue-600'
+                          : 'border-slate-200 bg-white/70 hover:border-slate-300'
+                      }`}
+                      onClick={() => setTipoEncerramentoServico('imediato')}
+                    >
+                      <div className="flex items-center space-x-2">
+                        <RadioGroupItem value="imediato" id="serv-imediato" />
+                        <Label
+                          htmlFor="serv-imediato"
+                          className="font-semibold text-xs cursor-pointer text-slate-900"
+                        >
+                          Encerramento Imediato (Aviso Pago Antecipado)
+                        </Label>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1 pl-6">
+                        O cliente encerra os serviços hoje e quita antecipadamente o valor de{' '}
+                        <strong>{formatCurrency(valorAvisoPrevio)}</strong> ({diasAvisoPrevio}{' '}
+                        dias).
+                      </p>
+                    </div>
+
+                    <div
+                      className={`border rounded-lg p-3 cursor-pointer transition-all ${
+                        tipoEncerramentoServico === 'cumprir'
+                          ? 'border-blue-600 bg-white ring-1 ring-blue-600'
+                          : 'border-slate-200 bg-white/70 hover:border-slate-300'
+                      }`}
+                      onClick={() => setTipoEncerramentoServico('cumprir')}
+                    >
+                      <div className="flex items-center space-x-2">
+                        <RadioGroupItem value="cumprir" id="serv-cumprir" />
+                        <Label
+                          htmlFor="serv-cumprir"
+                          className="font-semibold text-xs cursor-pointer text-slate-900"
+                        >
+                          Cumprir Aviso Prévio Trabalhado
+                        </Label>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1 pl-6">
+                        Os serviços continuam normalmente até o término dos {diasAvisoPrevio} dias,
+                        sendo faturados no ciclo usual.
+                      </p>
+                    </div>
+                  </RadioGroup>
+                </div>
+              </div>
+            )}
 
             {/* Motivo da Rescisão */}
             <div className="space-y-1.5">
@@ -508,16 +650,21 @@ export const ContractTerminationModal: React.FC<ContractTerminationModalProps> =
             size="sm"
             onClick={handleConfirmTermination}
             disabled={submitting || loading}
-            className="bg-amber-600 hover:bg-amber-700 text-white gap-1.5"
+            className={`${isEquipamentos ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'} text-white gap-1.5`}
           >
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" /> Processando Rescisão...
               </>
-            ) : (
+            ) : isEquipamentos ? (
               <>
                 <CheckCircle2 className="h-4 w-4" /> Confirmar Rescisão e Multa de{' '}
                 {formatCurrency(multaCalculada)}
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="h-4 w-4" /> Confirmar Rescisão
+                {tipoEncerramentoServico === 'imediato' && ` (${formatCurrency(valorAvisoPrevio)})`}
               </>
             )}
           </Button>

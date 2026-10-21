@@ -233,16 +233,30 @@ export default function ContractsList() {
                         <FileText className="mr-1 h-3 w-3" /> Minuta PDF
                       </Button>
 
-                      {/* BOTÃO DE CÁLCULO DE MULTA RESCISÓRIA (ITEM 3 DO PEDIDO) */}
+                      {/* BOTÃO DE RESCISÃO: COM MULTA P/ EQUIPAMENTOS OU AVISO PRÉVIO P/ SERVIÇOS */}
                       {c.status !== 'Cancelado' && c.status !== 'Encerrado' && (
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={() => setTerminationContract(c)}
-                          className="h-7 text-xs border-amber-300 text-amber-900 bg-amber-50/70 hover:bg-amber-100"
-                          title="Calcular Multa Rescisória (50% do Saldo Devedor)"
+                          className={`h-7 text-xs ${
+                            c.tipo_contrato === 'Locação de Equipamentos' ||
+                            c.modalidade === 'Locação'
+                              ? 'border-amber-300 text-amber-900 bg-amber-50/70 hover:bg-amber-100'
+                              : 'border-blue-300 text-blue-900 bg-blue-50/70 hover:bg-blue-100'
+                          }`}
+                          title={
+                            c.tipo_contrato === 'Locação de Equipamentos' ||
+                            c.modalidade === 'Locação'
+                              ? 'Calcular Multa Rescisória (50% do Saldo Devedor em equipamentos)'
+                              : 'Rescisão Contratual com Aviso Prévio (Serviço sem multa)'
+                          }
                         >
-                          <Scale className="mr-1 h-3 w-3 text-amber-700" /> Rescisão & Multa
+                          <Scale className="mr-1 h-3 w-3 text-amber-700" />{' '}
+                          {c.tipo_contrato === 'Locação de Equipamentos' ||
+                          c.modalidade === 'Locação'
+                            ? 'Rescisão & Multa'
+                            : 'Rescisão (Aviso Prévio)'}
                         </Button>
                       )}
 

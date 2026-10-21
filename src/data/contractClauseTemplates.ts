@@ -51,7 +51,9 @@ export function getPartesQualificacao(
       .filter(Boolean)
       .join(', ') || 'Endereço não informado'
 
-  const contratadaTexto = `${empNome}, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº ${empCnpj}, ${empIe}, com sede em ${empEnd}, neste ato representada por seu responsável legal e técnico ${empResp}${empCrea ? `, portador do ${empCrea}` : ''}, doravante denominada simplesmente CONTRATADA.`
+  const empTel = company?.telefone || '11 2638-3215'
+  const empEmail = company?.email_contato || 'contato@rd-engseg.com'
+  const contratadaTexto = `${empNome}, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº ${empCnpj}, ${empIe}, com sede em ${empEnd}, telefone ${empTel}, e-mail ${empEmail}, neste ato representada por seu responsável legal e técnico ${empResp}${empCrea ? `, portador do ${empCrea}` : ''}, doravante denominada simplesmente CONTRATADA.`
 
   const contratanteTexto = `${cliNome}, ${cliTipoDoc === 'CPF' ? 'pessoa física' : 'pessoa jurídica de direito privado'}, inscrita no ${cliTipoDoc} sob o nº ${cliDoc}, sediada/residente em ${cliEnd}, doravante denominada simplesmente CONTRATANTE.`
 
@@ -62,6 +64,8 @@ export function getPartesQualificacao(
     empResp,
     cliNome,
     cliDoc,
+    empTel,
+    empEmail,
   }
 }
 
@@ -92,6 +96,17 @@ export function getContractClauses(
   let escopoTexto = ''
   let responsabilidadesTexto = ''
 
+  // Trecho padrão integrando a descrição / serviços inclusos como resumo do projeto e menção à proposta anexa
+  const resumoProjetoDescricao = contract.descricao ? contract.descricao.trim() : ''
+  const sufixoPropostaAnexa =
+    'Os detalhes técnicos, quantitativos de itens, cronograma e especificações operacionais complementares estão descritos na proposta comercial anexa a este instrumento, da qual passa a fazer parte integrante e indissociável.'
+  const comporEscopoComResumo = (baseEscopo: string) => {
+    if (resumoProjetoDescricao) {
+      return `Resumo do Projeto / Serviços Inclusos: ${resumoProjetoDescricao}. ${baseEscopo} ${sufixoPropostaAnexa}`
+    }
+    return `${baseEscopo} ${sufixoPropostaAnexa}`
+  }
+
   switch (tipo) {
     case 'Locação de Equipamentos':
       objetoTexto =
@@ -99,7 +114,9 @@ export function getContractClauses(
         `O presente contrato tem por objeto a cessão onerosa do direito de uso e locação dos equipamentos e sistemas eletrônicos descritos na proposta/especificação técnica em anexo, com garantia integral e assistência técnica corretiva prestada pela CONTRATADA durante todo o período de vigência contratual.`
       escopoTexto =
         customClausulas['escopo'] ||
-        `Compreende o escopo deste instrumento: a disponibilização dos equipamentos de alta performance em perfeito estado de funcionamento; a montagem, fixação, cabeamento e parametrização dos ativos nas instalações indicadas pela CONTRATANTE; suporte técnico para substituição de componentes avariados por desgaste natural ou falha intrínseca de fabricação no prazo máximo de 48 (quarenta e oito) horas úteis após formalização do chamado.`
+        comporEscopoComResumo(
+          `Compreende o escopo deste instrumento: a disponibilização dos equipamentos de alta performance em perfeito estado de funcionamento; a montagem, fixação, cabeamento e parametrização dos ativos nas instalações indicadas pela CONTRATANTE; suporte técnico para substituição de componentes avariados por desgaste natural ou falha intrínseca de fabricação no prazo máximo de 48 (quarenta e oito) horas úteis após formalização do chamado.`,
+        )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
         `São responsabilidades da CONTRATADA: fornecer equipamentos certificados, prestar assistência tempestiva e manter estoque de peças sobressalentes. São responsabilidades da CONTRATANTE: zelar pela integridade física dos equipamentos cedidos, não permitir a intervenção de terceiros não credenciados, assegurar infraestrutura elétrica estável (aterramento e nobreaks) e disponibilizar link de internet compatível para operação remota.`
@@ -111,7 +128,9 @@ export function getContractClauses(
         `O presente contrato tem por objeto a prestação continuada de serviços técnicos de monitoramento eletrônico 24 (vinte e quatro) horas por dia, 7 (sete) dias por semana, de sinais de alarme e visualização remota de imagens de segurança (CFTV) nas instalações da CONTRATANTE.`
       escopoTexto =
         customClausulas['escopo'] ||
-        `O escopo contempla a recepção e tratamento dos sinais de intrusão, pânico, incêndio e corte de linha emitidos pela central local; verificação remota por imagem (videomonitoramento) das ocorrências; acionamento imediato da lista de contatos autorizados da CONTRATANTE e dos órgãos de segurança pública competentes; realização de testes periódicos de conectividade (keep-alive) e relatório de eventos mediante requisição formal.`
+        comporEscopoComResumo(
+          `O escopo contempla a recepção e tratamento dos sinais de intrusão, pânico, incêndio e corte de linha emitidos pela central local; verificação remota por imagem (videomonitoramento) das ocorrências; acionamento imediato da lista de contatos autorizados da CONTRATANTE e dos órgãos de segurança pública competentes; realização de testes periódicos de conectividade (keep-alive) e relatório de eventos mediante requisição formal.`,
+        )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
         `A CONTRATADA obriga-se a manter sua central operacional guarnecida por operadores qualificados, sistemas redundantes de energia e nobreaks. A CONTRATANTE obriga-se a manter link de telecomunicações operante no local monitorado, fornecer lista cadastral atualizada de contatos com autorização para abertura de portas ou desarme e testar mensalmente seus sensores.`
@@ -123,7 +142,9 @@ export function getContractClauses(
         `O presente instrumento tem por objeto a prestação especializada de serviços de Portaria Remota / Portaria Virtual 24 horas, atuando no gerenciamento centralizado e à distância do controle de acesso de pedestres, visitantes, prestadores de serviços e veículos nas dependências da CONTRATANTE.`
       escopoTexto =
         customClausulas['escopo'] ||
-        `O escopo compreende: atendimento de interfonia via central remota integrada; conferência de identidade e autorização expressa prévia com os condôminos/moradores/gestores; liberação de eclusas e portões por comando remoto; monitoramento ininterrupto de imagens das entradas; abertura de chamados prioritários em casos de travamento mecânico ou emergências; gravação em nuvem dos registros de áudio e vídeo de cada atendimento.`
+        comporEscopoComResumo(
+          `O escopo compreende: atendimento de interfonia via central remota integrada; conferência de identidade e autorização expressa prévia com os condôminos/moradores/gestores; liberação de eclusas e portões por comando remoto; monitoramento ininterrupto de imagens das entradas; abertura de chamados prioritários em casos de travamento mecânico ou emergências; gravação em nuvem dos registros de áudio e vídeo de cada atendimento.`,
+        )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
         `A CONTRATADA responde pela diligência e urbanidade de sua equipe na identificação dos transeuntes e acionamento seguro dos acessos. A CONTRATANTE assume a obrigação de aprovar o regimento interno de portaria com seus usuários, cadastrar moradores e prestadores com biometria/tags, e zelar pela integridade física das portas, portões mecânicos e molas das eclusas.`
@@ -135,7 +156,9 @@ export function getContractClauses(
         `O presente contrato tem por objeto a prestação de serviços continuados de manutenção preventiva periódica e manutenção corretiva sob demanda em sistemas eletrônicos de segurança, controle de acesso, interfonia, cabeamento e circuito fechado de televisão (CFTV).`
       escopoTexto =
         customClausulas['escopo'] ||
-        `O escopo da manutenção preventiva abrange visitas programadas periódicas para limpeza técnica de lentes, checagem de fontes de alimentação, aperto de conexões, testes de baterias, atualização de firmwares e medições elétricas. O escopo da manutenção corretiva inclui atendimento ilimitado a chamados de falhas ou paradas dos sistemas contratados, com prazo máximo de atendimento de até 24 (vinte e quatro) horas úteis.`
+        comporEscopoComResumo(
+          `O escopo da manutenção preventiva abrange visitas programadas periódicas para limpeza técnica de lentes, checagem de fontes de alimentação, aperto de conexões, testes de baterias, atualização de firmwares e medições elétricas. O escopo da manutenção corretiva inclui atendimento ilimitado a chamados de falhas ou paradas dos sistemas contratados, com prazo máximo de atendimento de até 24 (vinte e quatro) horas úteis.`,
+        )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
         `A CONTRATADA garante corpo técnico devidamente registrado, com uso integral de EPIs e cumprimento das NRs pertinentes (NR-10 e NR-35). A CONTRATANTE obriga-se a garantir livre acesso às instalações, prover ponto de energia adequado e aprovar previamente o orçamento de peças de reposição que não estejam expressamente inclusas no plano de cobertura contratado.`
@@ -147,7 +170,9 @@ export function getContractClauses(
         `O presente instrumento tem por objeto a prestação de serviços especializados mediante cessão/alocação de profissionais técnicos qualificados pertencentes ao quadro permanente da CONTRATADA, para a execução das atividades operacionais e técnicas solicitadas pela CONTRATANTE.`
       escopoTexto =
         customClausulas['escopo'] ||
-        `O escopo engloba o fornecimento de equipe técnica devidamente treinada, uniformizada, munida de ferramental e EPIs necessários, atuando nos turnos, horários e rotinas operacionais acordados, com supervisão técnica e responsabilidade operacional direta da CONTRATADA.`
+        comporEscopoComResumo(
+          `O escopo engloba o fornecimento de equipe técnica devidamente treinada, uniformizada, munida de ferramental e EPIs necessários, atuando nos turnos, horários e rotinas operacionais acordados, com supervisão técnica e responsabilidade operacional direta da CONTRATADA.`,
+        )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
         `A CONTRATADA assume com exclusividade toda a responsabilidade patronal, trabalhista, previdenciária, securitária e de acidentes de trabalho em relação aos profissionais alocados. A CONTRATANTE obriga-se a fiscalizar o cumprimento das normas sanitárias e de segurança internas de seu estabelecimento, sem jamais exercer poder disciplinar direto sobre os colaboradores da CONTRATADA.`
@@ -159,8 +184,9 @@ export function getContractClauses(
         `O presente contrato tem por objeto a prestação continuada de serviços técnicos e fornecimento de soluções corporativas descritas na proposta comercial de referência, em estrita observância aos padrões de engenharia e segurança.`
       escopoTexto =
         customClausulas['escopo'] ||
-        contract.descricao ||
-        `Compreende a execução das rotinas técnicas, fornecimento de componentes contratados, suporte tempestivo e assistência continuada para assegurar o funcionamento dos sistemas atendidos.`
+        comporEscopoComResumo(
+          `Compreende a execução das rotinas técnicas, fornecimento de componentes contratados, suporte tempestivo e assistência continuada para assegurar o funcionamento dos sistemas atendidos.`,
+        )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
         `As partes obrigam-se reciprocamente a atuar com boa-fé, sigilo e cooperação mútua na execução do presente contrato, respondendo cada qual pelas infrações que der causa.`
@@ -181,12 +207,28 @@ export function getContractClauses(
         : ''
     } ${docFiscalDetalhe} Os valores sofrerão reajuste monetário a cada período ${periodoReajuste.toLowerCase()} com base na variação positiva do índice ${indiceReajuste}. Em caso de mora, incidirá juros de 1% ao mês e multa moratória de 2% sobre o saldo devedor.`
 
-  // Multa rescisória de 50% prescrita expressamente pelo usuário
-  const rescisaoTexto =
-    customClausulas['rescisao'] ||
-    `O presente contrato vigorará a partir de ${dataInicioFmt} até ${dataFimFmt}${
-      contract.modalidade === 'Locação' ? ` com prazo mínimo estipulado de ${mesesLoc} meses` : ''
-    }. Qualquer das partes poderá rescindir o presente contrato mediante aviso prévio por escrito com antecedência mínima de 30 (trinta) dias. Na hipótese de rescisão antecipada imotivada por iniciativa da CONTRATANTE antes do término do prazo de vigência ajustado, fica estipulada multa rescisória compensatória equivalente a 50% (cinquenta por cento) do saldo devedor restante das mensalidades até o término do contrato. O valor da multa rescisória poderá ser cobrado em parcela única ou parcelado mediante conveniência das partes, mantendo-se a exigibilidade até a quitação integral.`
+  // Regra de rescisão:
+  // - Contratos com fornecimento de equipamentos (Locação de Equipamentos ou modalidade Locação): multa de 50% do saldo devedor
+  // - Contratos só de serviços (Manutenção, Monitoramento, Portaria Remota, Alocação): SEM multa rescisória compensatória,
+  //   apenas aviso prévio formal (30 dias para Manutenção/Monitoramento/Alocação; 60 dias para Portaria Remota),
+  //   sendo o valor do aviso prévio pago antecipadamente caso o cliente deseje encerrar imediatamente o contrato.
+  const hasEquipamentos = tipo === 'Locação de Equipamentos' || contract.modalidade === 'Locação'
+  const isPortariaRemota = tipo === 'Portaria Remota'
+  const diasAvisoPrevio = isPortariaRemota ? 60 : 30
+
+  let rescisaoTexto = ''
+  if (customClausulas['rescisao']) {
+    rescisaoTexto = customClausulas['rescisao']
+  } else if (hasEquipamentos) {
+    rescisaoTexto = `O presente contrato vigorará a partir de ${dataInicioFmt} até ${dataFimFmt} com prazo mínimo estipulado de ${mesesLoc} meses. Qualquer das partes poderá rescindir o presente contrato mediante aviso prévio por escrito com antecedência mínima de 30 (trinta) dias. Por envolver fornecimento e imobilização de equipamentos pela CONTRATADA, na hipótese de rescisão antecipada imotivada por iniciativa da CONTRATANTE antes do término do prazo mínimo de vigência ajustado, incidirá multa rescisória compensatória equivalente a 50% (cinquenta por cento) do saldo devedor restante das mensalidades até o término do contrato. O valor da multa rescisória poderá ser quitado em parcela única ou parcelado mediante conveniência mútua das partes, mantendo-se sua plena exigibilidade até a quitação integral.`
+  } else {
+    rescisaoTexto = `O presente contrato vigorará a partir de ${dataInicioFmt} até ${dataFimFmt}. Por se tratar de prestação de serviços continuados sem fornecimento de equipamentos, a rescisão imotivada deste contrato NÃO estará sujeita à aplicação de multa rescisória compensatória, exigindo-se exclusivamente o cumprimento de aviso prévio formal por escrito com antecedência mínima de ${diasAvisoPrevio} (${diasAvisoPrevio === 60 ? 'sessenta' : 'trinta'}) dias. Na hipótese de a CONTRATANTE desejar o encerramento imediato do contrato sem o cumprimento do período do aviso prévio trabalhado, as mensalidades correspondentes ao período de ${diasAvisoPrevio} dias deverão ser quitadas antecipadamente à data do desligamento.`
+  }
+
+  // Cláusula de Término do Contrato de Locação (específica quando envolver locação de equipamentos)
+  const fimLocacaoTexto =
+    customClausulas['fim_locacao'] ||
+    `Ao término do presente contrato de locação, aplicar-se-ão as seguintes disposições: a) No último dia de vigência contratual, a CONTRATADA promoverá a vistoria técnica e a remoção de todos os componentes e equipamentos do sistema cedidos em locação, excetuando-se tão somente o cabeamento e a infraestrutura física já instalados nas dependências da CONTRATANTE; b) Ao final do prazo mínimo estipulado, caso não haja manifestação expressa de nenhuma das partes com antecedência mínima de 30 (trinta) dias, o contrato prorrogar-se-á automaticamente nas mesmas condições vigentes; c) Em alternativa à prorrogação simples, a CONTRATANTE poderá optar por: 1 - Diminuir o valor da mensalidade mantendo os mesmos equipamentos já instalados e preservando a cobertura integral de garantia e assistência técnica; ou 2 - Adquirir definitivamente os equipamentos instalados mediante o pagamento de uma parcela adicional de aquisição ajustada entre as partes, hipótese na qual cessa a garantia de locação, facultando-se à CONTRATANTE firmar, ou não, um novo contrato exclusivo de prestação de manutenção.`
 
   const clausulas: ContractClauseTemplate[] = [
     {
@@ -214,43 +256,52 @@ export function getContractClauses(
       titulo: 'DA VIGÊNCIA E RESCISÃO CONTRATUAL',
       texto: rescisaoTexto,
     },
+    ...(hasEquipamentos
+      ? [
+          {
+            numero: 'CLÁUSULA SEXTA',
+            titulo: 'DO TÉRMINO DA LOCAÇÃO, DESTINAÇÃO DOS ATIVOS E OPÇÕES DE PRORROGAÇÃO',
+            texto: fimLocacaoTexto,
+          },
+        ]
+      : []),
     {
-      numero: 'CLÁUSULA SEXTA',
+      numero: hasEquipamentos ? 'CLÁUSULA SÉTIMA' : 'CLÁUSULA SEXTA',
       titulo: 'DA EXCLUSÃO DE VÍNCULO EMPREGATÍCIO',
       texto:
         customClausulas['vinculo'] ||
         `Fica expressamente estabelecido que este contrato não gera qualquer relação ou vínculo de emprego, subordinação jurídica, societária ou de representação entre a CONTRATANTE e os sócios, empregados, técnicos ou prepostos da CONTRATADA. A CONTRATADA assume integralmente a responsabilidade exclusiva pelo pagamento de salários, encargos trabalhistas, previdenciários e tributários de sua equipe, garantindo a ampla e total indenidade da CONTRATANTE.`,
     },
     {
-      numero: 'CLÁUSULA SÉTIMA',
+      numero: hasEquipamentos ? 'CLÁUSULA OITAVA' : 'CLÁUSULA SÉTIMA',
       titulo: 'DA RESPONSABILIDADE CIVIL E SEGUROS',
       texto:
         customClausulas['responsabilidade_civil'] ||
         `A CONTRATADA responde pelos danos materiais diretos comprovadamente causados por dolo ou culpa grave de seus prepostos às instalações da CONTRATANTE no estrito exercício de suas atribuições técnicas. A responsabilidade da CONTRATADA não alcança lucros cessantes, danos indiretos, furtos perpetrados por ação criminosa com violência desmedida ou falhas decorrentes de intempéries da natureza, desabastecimento de energia pública ou colapso da rede de internet de concessionárias.`,
     },
     {
-      numero: 'CLÁUSULA OITAVA',
+      numero: hasEquipamentos ? 'CLÁUSULA NONA' : 'CLÁUSULA OITAVA',
       titulo: 'DA CONFIDENCIALIDADE E SIGILO',
       texto:
         customClausulas['confidencialidade'] ||
         `As partes comprometem-se a manter sob absoluto sigilo e confidencialidade todas as informações técnicas, senhas, rotas de segurança, mapas de instalação, arquitetura de rede, segredos comerciais e dados operacionais obtidos em razão deste instrumento, não podendo revelá-los a terceiros sem prévia autorização escrita, sob pena de indenização por perdas e danos.`,
     },
     {
-      numero: 'CLÁUSULA NONA',
+      numero: hasEquipamentos ? 'CLÁUSULA DÉCIMA' : 'CLÁUSULA NONA',
       titulo: 'DA PROTEÇÃO DE DADOS PESSOAIS (LGPD)',
       texto:
         customClausulas['lgpd'] ||
         `As partes declaram conhecer e comprometem-se a cumprir integralmente as disposições da Lei Federal nº 13.709/2018 (Lei Geral de Proteção de Dados Pessoais - LGPD). Em caso de tratamento de dados pessoais de condôminos, usuários, visitantes e funcionários, as partes atuarão nos limites estritos da execução do contrato e da segurança legítima dos titulares. A CONTRATADA mantém encarregado pelo tratamento de dados pessoais (DPO) instituído na pessoa de Rogério Delfrate Estevão de Almeida, acessível formalmente pelo canal público de privacidade da empresa.`,
     },
     {
-      numero: 'CLÁUSULA DÉCIMA',
+      numero: hasEquipamentos ? 'CLÁUSULA DÉCIMA PRIMEIRA' : 'CLÁUSULA DÉCIMA',
       titulo: 'DOS CANAIS DE COMUNICAÇÃO E NOTIFICAÇÕES',
       texto:
         customClausulas['comunicacao'] ||
         `Quaisquer comunicações, notificações, avisos ou solicitações de abertura de chamados técnicos deverão ser formalizados por escrito, sendo considerados válidos quando transmitidos via correio eletrônico corporativo, canal oficial de chamados do sistema ou correspondência protocolada nos endereços e e-mails indicados na qualificação inicial das partes.`,
     },
     {
-      numero: 'CLÁUSULA DÉCIMA PRIMEIRA',
+      numero: hasEquipamentos ? 'CLÁUSULA DÉCIMA SEGUNDA' : 'CLÁUSULA DÉCIMA PRIMEIRA',
       titulo: 'DO FORO DE ELEIÇÃO',
       texto:
         customClausulas['foro'] ||

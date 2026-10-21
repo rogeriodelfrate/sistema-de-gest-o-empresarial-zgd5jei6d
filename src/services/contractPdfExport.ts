@@ -2,16 +2,93 @@ import pb from '@/lib/pocketbase/client'
 import { formatCurrency, formatDate, formatCPFCNPJ, formatCEP } from '@/lib/formatters'
 import { ContractModel, CustomerModel, CompanySettingsModel, ClientAddressModel } from '@/types/erp'
 import { resolveCompanyLogoUrl } from '@/lib/companyLogo'
+import { loadCompanyLogoForPdf, LoadedPdfImage } from '@/services/proposalPdfExport'
 import { getPartesQualificacao, getContractClauses } from '@/data/contractClauseTemplates'
 import { CONTRACT_FISCAL_MAP } from '@/data/contractFiscalMapping'
 
+// Mapeamento e sanitização para Windows-1252 (WinAnsiEncoding) preservando todos os acentos pt-BR:
+// á, à, ã, â, é, ê, í, ó, ô, õ, ú, ü, ç, Á, À, Ã, Â, É, Ê, Í, Ó, Ô, Õ, Ú, Ü, Ç, º, ª, §, etc.
 function sanitizePdfText(str: string): string {
   if (!str) return ''
-  return str
-    .replace(/[\\()]/g, '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ')
+  let res = ''
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i]
+    const code = ch.charCodeAt(0)
+
+    // Caracteres reservados de PDF literals
+    if (ch === '(') {
+      res += '\\('
+      continue
+    }
+    if (ch === ')') {
+      res += '\\)'
+      continue
+    }
+    if (ch === '\\') {
+      res += '\\\\'
+      continue
+    }
+
+    // ASCII imprimível (32 a 126)
+    if (code >= 32 && code <= 126) {
+      res += ch
+      continue
+    }
+
+    // Faixa estendida ISO-8859-1 / WinAnsi (160 a 255): cobre á, é, í, ó, ú, ç, ã, õ, â, ê, ô, Á, É, Í, Ó, Ú, Ç, Ã, Õ, Â, Ê, Ô, º, ª, §, etc.
+    if (code >= 160 && code <= 255) {
+      // No stream de PDF codificado como WinAnsiEncoding, bytes 0xA0..0xFF representam exatamente o caractere
+      res += String.fromCharCode(code)
+      continue
+    }
+
+    // Caracteres comuns adicionais do WinAnsiEncoding que residem em outros códigos Unicode:
+    // — (em dash, U+2014) -> \x97
+    // – (en dash, U+2013) -> \x96
+    // “ (aspas duplas esquerda, U+201C) -> \x93
+    // ” (aspas duplas direita, U+201D) -> \x94
+    // ‘ (aspas simples esquerda, U+2018) -> \x91
+    // ’ (aspas simples direita, U+2019) -> \x92
+    // • (bullet, U+2022) -> \x95
+    // … (reticências, U+2026) -> \x85
+    // ™ (trademark, U+2122) -> \x99
+    if (code === 0x2014) {
+      res += String.fromCharCode(0x97)
+      continue
+    }
+    if (code === 0x2013) {
+      res += String.fromCharCode(0x96)
+      continue
+    }
+    if (code === 0x201c) {
+      res += String.fromCharCode(0x93)
+      continue
+    }
+    if (code === 0x201d) {
+      res += String.fromCharCode(0x94)
+      continue
+    }
+    if (code === 0x2018) {
+      res += String.fromCharCode(0x91)
+      continue
+    }
+    if (code === 0x2019) {
+      res += String.fromCharCode(0x92)
+      continue
+    }
+    if (code === 0x2022) {
+      res += String.fromCharCode(0x95)
+      continue
+    }
+    if (code === 0x2026) {
+      res += String.fromCharCode(0x85)
+      continue
+    }
+
+    // Fallback: se for caractere desconhecido (ex: emoji, etc.), substituir por espaço
+    res += ' '
+  }
+  return res
 }
 
 function colorRgb(r: number, g: number, b: number): { fill: string; stroke: string } {
@@ -158,6 +235,7 @@ class PdfPageBuffer {
 class ContractPdfDocumentBuilder {
   private pages: PdfPageBuffer[] = []
   private objects: Array<string | { header: string; stream: Uint8Array }> = []
+  private logoData?: { jpegBytes: Uint8Array; width: number; height: number } | null
 
   private margin = 36
   private pageWidth = 595.28
@@ -185,6 +263,7 @@ class ContractPdfDocumentBuilder {
     logoImage?: { jpegBytes: Uint8Array; width: number; height: number } | null
   }): Uint8Array {
     const { contract, client, company, logoImage } = data
+    this.logoData = logoImage
     const tipo = contract.tipo_contrato || 'Locação de Equipamentos'
     const fiscal = CONTRACT_FISCAL_MAP[tipo] || CONTRACT_FISCAL_MAP['Outro']
 
@@ -219,7 +298,7 @@ class ContractPdfDocumentBuilder {
       PALETTE.amber,
     )
 
-    // Logo
+    // Logo oficial da empresa proporcional no cabeçalho (Item 1 do pedido)
     const logoX = this.margin + 10
     const logoY = headerBottom + 10
     const logoBoxSize = 40
@@ -233,55 +312,68 @@ class ContractPdfDocumentBuilder {
       0.8,
     )
 
-    if (logoImage && logoImage.width > 0) {
-      currentPage.addImage(logoX + 2, logoY + 2, logoBoxSize - 4, logoBoxSize - 4, '/Im1')
+    if (logoImage && logoImage.width > 0 && logoImage.height > 0) {
+      const maxInner = logoBoxSize - 4
+      const aspect = logoImage.width / logoImage.height
+      let drawW = maxInner
+      let drawH = maxInner
+      if (aspect >= 1) {
+        drawH = maxInner / aspect
+      } else {
+        drawW = maxInner * aspect
+      }
+      const drawX = logoX + 2 + (maxInner - drawW) / 2
+      const drawY = logoY + 2 + (maxInner - drawH) / 2
+      currentPage.addImage(drawX, drawY, drawW, drawH, '/Im1')
     } else {
+      // Fallback seguro se a imagem não carregar da rede
       currentPage.addText(logoX + 11, logoY + 14, 'RD', 16, '/F2', PALETTE.navyDark)
     }
 
-    // Título e dados do contrato no cabeçalho
+    // Título e dados do contrato no cabeçalho - ajustado com larguras seguras para não extravasar
+    const textStartX = this.margin + 58
     currentPage.addText(
-      this.margin + 60,
+      textStartX,
       headerTop - 20,
       'INSTRUMENTO PARTICULAR DE CONTRATO',
-      12,
+      11,
       '/F2',
       PALETTE.white,
     )
     currentPage.addText(
-      this.margin + 60,
-      headerTop - 33,
+      textStartX,
+      headerTop - 32,
       tipo.toUpperCase(),
-      9,
+      8.5,
       '/F2',
       PALETTE.amberLight,
     )
     currentPage.addText(
-      this.margin + 60,
-      headerTop - 46,
-      `Contrato nº: ${contract.numero}  ·  Início: ${contract.data_inicio ? formatDate(contract.data_inicio) : 'Imediato'}  ·  Status: ${contract.status || 'Ativo'}`,
-      8,
+      textStartX,
+      headerTop - 44,
+      `Contrato nº: ${contract.numero} · Início: ${contract.data_inicio ? formatDate(contract.data_inicio) : 'Imediato'} · Status: ${contract.status || 'Ativo'}`,
+      7.5,
       '/F1',
       PALETTE.slateBorder,
     )
 
-    // Lado direito: Documento Fiscal Vinculado
+    // Lado direito: Documento Fiscal Vinculado com posição contida dentro da margem
     const tagDocFiscal =
       fiscal.documento_fiscal_tipo === 'nfe' ? 'DOCUMENTO FISCAL: NF-e' : 'DOCUMENTO FISCAL: NFS-e'
     currentPage.addTextRight(
-      this.margin + this.contentWidth - 10,
-      headerTop - 24,
+      this.margin + this.contentWidth - 12,
+      headerTop - 22,
       tagDocFiscal,
-      8.5,
+      8,
       '/F2',
       PALETTE.amber,
     )
     if (contract.lc116_codigo || fiscal.lc116_padrao) {
       currentPage.addTextRight(
-        this.margin + this.contentWidth - 10,
-        headerTop - 36,
+        this.margin + this.contentWidth - 12,
+        headerTop - 34,
         `Item LC 116: ${contract.lc116_codigo || fiscal.lc116_padrao}`,
-        7.5,
+        7,
         '/F1',
         PALETTE.white,
       )
@@ -581,18 +673,71 @@ class ContractPdfDocumentBuilder {
       lines.push(contentObj)
     }
 
+    // Obj 500: Imagem do Logo oficial (se presente)
+    let logoHeaderBytes: Uint8Array | null = null
+    let logoTrailerBytes: Uint8Array | null = null
+    let logoStreamBytes: Uint8Array | null = null
+    let logoOffset = 0
+
+    if (hasImage && this.logoData) {
+      logoOffset = currentOffset
+      offsets[500] = logoOffset
+      const headerText = `500 0 obj\n<< /Type /XObject /Subtype /Image /Width ${this.logoData.width} /Height ${this.logoData.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${this.logoData.jpegBytes.length} >>\nstream\n`
+      const trailerText = '\nendstream\nendobj\n'
+      logoHeaderBytes = encoder.encode(headerText)
+      logoStreamBytes = this.logoData.jpegBytes
+      logoTrailerBytes = encoder.encode(trailerText)
+      currentOffset += logoHeaderBytes.length + logoStreamBytes.length + logoTrailerBytes.length
+    }
+
     // XRef Table
     const xrefOffset = currentOffset
-    const totalObjs = 3 + pageCount * 2
-    let xref = `xref\n0 ${totalObjs + 1}\n0000000000 65535 f \n`
-    for (let i = 1; i <= totalObjs; i++) {
-      const off = offsets[i]
-      xref += `${String(off).padStart(10, '0')} 00000 n \n`
+    const maxObjNum = hasImage ? 500 : 3 + pageCount * 2
+    let xref = `xref\n0 ${maxObjNum + 1}\n0000000000 65535 f \n`
+    for (let i = 1; i <= maxObjNum; i++) {
+      const off = offsets[i] || 0
+      if (off > 0) {
+        xref += `${String(off).padStart(10, '0')} 00000 n \n`
+      } else {
+        xref += `0000000000 65535 f \n`
+      }
     }
-    const trailer = `trailer\n<< /Size ${totalObjs + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
+    const trailer = `trailer\n<< /Size ${maxObjNum + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
 
     lines.push(xref)
     lines.push(trailer)
+
+    // Montar os buffers
+    const baseText = lines.slice(0, 3 + pageCount * 2).join('')
+    const baseBytes = encoder.encode(baseText)
+    const endText = lines.slice(3 + pageCount * 2).join('')
+    const endBytes = encoder.encode(endText)
+
+    if (hasImage && logoHeaderBytes && logoStreamBytes && logoTrailerBytes) {
+      const totalLen =
+        baseBytes.length +
+        logoHeaderBytes.length +
+        logoStreamBytes.length +
+        logoTrailerBytes.length +
+        endBytes.length
+      const finalBuf = new Uint8Array(totalLen)
+      let pos = 0
+
+      finalBuf.set(baseBytes, pos)
+      pos += baseBytes.length
+
+      finalBuf.set(logoHeaderBytes, pos)
+      pos += logoHeaderBytes.length
+
+      finalBuf.set(logoStreamBytes, pos)
+      pos += logoStreamBytes.length
+
+      finalBuf.set(logoTrailerBytes, pos)
+      pos += logoTrailerBytes.length
+
+      finalBuf.set(endBytes, pos)
+      return finalBuf
+    }
 
     const finalPdfStr = lines.join('')
     return encoder.encode(finalPdfStr)
@@ -628,11 +773,20 @@ export async function generateContractPdfBlob(contract: ContractModel): Promise<
     console.warn('[contractPdfExport] Aviso ao buscar complementos:', err)
   }
 
+  // Carregar logo oficial da empresa para o PDF (Item 1 do pedido - regra permanente)
+  let logoImage: LoadedPdfImage | null = null
+  try {
+    logoImage = await loadCompanyLogoForPdf(company?.logo_url)
+  } catch (err) {
+    console.warn('[contractPdfExport] Falha ao carregar logo da empresa:', err)
+  }
+
   const builder = new ContractPdfDocumentBuilder()
   const bytes = builder.build({
     contract,
     client,
     company,
+    logoImage,
   })
 
   return new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' })

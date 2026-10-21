@@ -196,38 +196,30 @@ export default function ContractForm() {
     }))
   }
 
-  // Recalcular locação com a regra do Item 25 e amortização inalterada
-  // Opção: incluir serviços na locação (mensalidade) ou manter apenas como taxa de implantação única
+  // NOVA REGRA DE CÁLCULO DA LOCAÇÃO:
+  // "Pegar sempre os valores de venda (produtos e/ou serviços) e considerar como o custo na locação.
+  // Daí, aplicar o markup e fazer o cálculo da amortização até metade do contrato."
+  // Se incluir serviços na locação: base de custo da locação = valor de venda dos produtos + valor de venda dos serviços;
+  // Se não incluir serviços na locação: base de custo da locação = valor de venda dos produtos, e o valor dos serviços fica como taxa de implantação única.
+  // Amortização: até metade do contrato (meses / 2).
   const handleRecalculateLocacao = (
-    custo: number,
+    baseCustoVenda: number,
     mk: number,
-    serv: number,
+    servVenda: number,
     meses: number,
     incluirServicos: boolean,
   ) => {
-    const res = calculateLocacaoPricing({
-      custoMateriais: custo,
-      markup: mk,
-      valorServicos: serv,
-      mesesContrato: meses,
-    })
-
-    // Se incluir serviços na mensalidade da locação: amortiza materiais + distribui serviços pelo prazo total
-    let mensalidade = res.mensalidadeLocacao
-    if (incluirServicos && meses > 0) {
-      // Valor de venda dos materiais amortizado em meses/2
-      const parcelasAmortizacao = Math.max(1, Math.floor(meses / 2))
-      const mensalidadeMateriais = (custo * mk) / parcelasAmortizacao
-      // Serviços diluídos pelo prazo da locação
-      const mensalidadeServicos = serv / meses
-      mensalidade = mensalidadeMateriais + mensalidadeServicos
-    }
+    const parcelasAmortizacao = Math.max(1, Math.floor(meses / 2))
+    const baseTotal = incluirServicos ? baseCustoVenda + servVenda : baseCustoVenda
+    const valorComMarkup = baseTotal * mk
+    const mensalidade = parcelasAmortizacao > 0 ? valorComMarkup / parcelasAmortizacao : 0
+    const taxaImplantacao = incluirServicos ? 0 : servVenda
 
     setFormData((prev) => ({
       ...prev,
-      custo_materiais: custo,
+      custo_materiais: baseCustoVenda,
       markup: mk,
-      taxa_implantacao: incluirServicos ? 0 : Number(res.taxaImplantacao.toFixed(2)),
+      taxa_implantacao: Number(taxaImplantacao.toFixed(2)),
       meses_locacao: meses,
       valor_mensal: Number(mensalidade.toFixed(2)),
       incluir_servicos_locacao: incluirServicos,
@@ -257,9 +249,8 @@ export default function ContractForm() {
       }
 
       // Buscar orçamento de origem para ler os itens de produto e serviço
-      let custoEstimadoMateriais = 0
-      let valorVendaServicos = 0
       let valorVendaProdutos = 0
+      let valorVendaServicos = 0
 
       if (selectedProp.orcamento_origem) {
         const items = await pb.collection('quote_items').getFullList({
@@ -271,37 +262,26 @@ export default function ContractForm() {
         for (const it of items) {
           const subtotal =
             Number(it.subtotal) || Number(it.quantidade) * Number(it.preco_unitario) || 0
-          const prodExpand = (it as any).expand?.produto
 
           if (it.tipo_item === 'servico') {
             valorVendaServicos += subtotal
           } else {
             valorVendaProdutos += subtotal
-            // Custo estimado de materiais: pegar do cadastro do produto (custo_unitario ou custo_materiais)
-            const custoUnit =
-              Number(prodExpand?.custo_unitario) ||
-              Number(prodExpand?.custo_materiais) ||
-              Number(prodExpand?.ultimo_preco_pago) ||
-              // Se não houver custo no cadastro, inferir pelo markup padrão de 1.5
-              (Number(it.preco_unitario) > 0 ? Number(it.preco_unitario) / 1.5 : 0)
-            custoEstimadoMateriais += custoUnit * (Number(it.quantidade) || 1)
           }
         }
       }
 
-      // Se não encontrou quote_items detalhados, usar valores da proposta
-      if (custoEstimadoMateriais === 0 && valorVendaProdutos > 0) {
-        custoEstimadoMateriais = valorVendaProdutos / 1.5
-      }
-      if (custoEstimadoMateriais === 0 && Number(selectedProp.valor) > 0) {
-        custoEstimadoMateriais = (Number(selectedProp.valor) * 0.7) / 1.5
+      // Se não encontrou quote_items detalhados, estimar pelos totais da proposta
+      if (valorVendaProdutos === 0 && Number(selectedProp.valor) > 0) {
+        valorVendaProdutos = Number(selectedProp.valor) * 0.7
         valorVendaServicos = Number(selectedProp.valor) * 0.3
       }
 
-      custoEstimadoMateriais = Math.round(custoEstimadoMateriais * 100) / 100
+      valorVendaProdutos = Math.round(valorVendaProdutos * 100) / 100
       valorVendaServicos = Math.round(valorVendaServicos * 100) / 100
 
-      setCustoMateriaisCalc(custoEstimadoMateriais)
+      // Conforme a nova regra: pegar sempre o valor de VENDA dos produtos e considerar como o custo da locação
+      setCustoMateriaisCalc(valorVendaProdutos)
       setServicosTaxaCalc(valorVendaServicos)
 
       // Atualizar formulário e recalcular
@@ -309,11 +289,11 @@ export default function ContractForm() {
       const mk = formData.markup || 1.5
       const incServ = formData.incluir_servicos_locacao
 
-      handleRecalculateLocacao(custoEstimadoMateriais, mk, valorVendaServicos, meses, incServ)
+      handleRecalculateLocacao(valorVendaProdutos, mk, valorVendaServicos, meses, incServ)
 
       toast({
         title: 'Dados da Proposta Vinculados!',
-        description: `Custo de materiais: ${formatCurrency(custoEstimadoMateriais)} | Serviços / Implantação: ${formatCurrency(valorVendaServicos)}`,
+        description: `Base de produtos (venda): ${formatCurrency(valorVendaProdutos)} | Serviços (venda): ${formatCurrency(valorVendaServicos)}`,
       })
     } catch (err: any) {
       console.error('[ContractForm] Erro ao carregar itens da proposta:', err)
@@ -881,7 +861,7 @@ export default function ContractForm() {
 
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold text-slate-700">
-                      Custo de Materiais (R$)
+                      Base Venda Produtos (R$)
                     </Label>
                     <Input
                       type="number"
@@ -899,6 +879,7 @@ export default function ContractForm() {
                         )
                       }}
                       className="h-9 text-xs font-bold"
+                      title="Valor de venda dos produtos da proposta considerado como custo na locação"
                     />
                   </div>
 
@@ -926,7 +907,7 @@ export default function ContractForm() {
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold text-slate-700">
                       {formData.incluir_servicos_locacao
-                        ? 'Valor Serviços Diluídos (R$)'
+                        ? 'Base Venda Serviços (R$)'
                         : 'Taxa de Implantação / Serviços (R$)'}
                     </Label>
                     <Input
@@ -945,21 +926,27 @@ export default function ContractForm() {
                         )
                       }}
                       className="h-9 text-xs font-bold"
+                      title="Valor de venda dos serviços da proposta"
                     />
                   </div>
                 </div>
 
                 <div className="p-3 bg-slate-50 border rounded-lg flex flex-col sm:flex-row items-center justify-between gap-3">
                   <div>
-                    <span className="text-slate-500">Valor de Venda Base dos Materiais:</span>{' '}
+                    <span className="text-slate-500">Base com Markup ({markupCalc}x):</span>{' '}
                     <strong className="text-slate-900">
-                      {formatCurrency(custoMateriaisCalc * markupCalc)}
+                      {formatCurrency(
+                        (formData.incluir_servicos_locacao
+                          ? custoMateriaisCalc + servicosTaxaCalc
+                          : custoMateriaisCalc) * markupCalc,
+                      )}
                     </strong>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       Amortização em {Math.floor(formData.meses_locacao / 2)} parcelas mensais
+                      (metade do contrato de {formData.meses_locacao}m)
                       {formData.incluir_servicos_locacao
-                        ? ' + Serviços diluídos na mensalidade'
-                        : ` · Taxa de Implantação única de ${formatCurrency(formData.taxa_implantacao)}`}
+                        ? ' (produtos e serviços somados no custo e amortizados)'
+                        : ` · Serviços como Taxa de Implantação única de ${formatCurrency(formData.taxa_implantacao)}`}
                     </div>
                   </div>
 
