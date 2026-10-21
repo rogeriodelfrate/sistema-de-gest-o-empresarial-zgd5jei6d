@@ -30,7 +30,14 @@ import {
   X,
   Gauge,
   Loader2,
+  Paperclip,
+  FileText,
+  Trash2,
 } from 'lucide-react'
+import {
+  FleetAvariaAnexoCategoria,
+  CATEGORIA_LABELS,
+} from '@/services/fleetDamageAttachmentService'
 import pb from '@/lib/pocketbase/client'
 import {
   VehicleModel,
@@ -106,6 +113,14 @@ export default function VehicleUsageLogDialog({
   const [avariasPontos, setAvariasPontos] = useState<VehicleAvariaPonto[]>([])
   const [observacoesAvarias, setObservacoesAvarias] = useState('')
   const [fotosAvarias, setFotosAvarias] = useState<string[]>([]) // dataUrls
+  const [anexosAvarias, setAnexosAvarias] = useState<
+    Array<{
+      file: File
+      titulo: string
+      categoria: FleetAvariaAnexoCategoria
+    }>
+  >([])
+  const anexosInputRef = useRef<HTMLInputElement | null>(null)
   const [saving, setSaving] = useState(false)
 
   // Estados para item a: Validação de Local de Início vs Última Parada & Km Manual
@@ -278,6 +293,7 @@ export default function VehicleUsageLogDialog({
       setAvariasPontos([])
       setObservacoesAvarias('')
       setFotosAvarias([])
+      setAnexosAvarias([])
       setGeoResult(null)
       setIsKmManualRequired(false)
       setKmManualMotivo('')
@@ -559,6 +575,62 @@ export default function VehicleUsageLogDialog({
     setFotosAvarias((prev) => prev.filter((_, idx) => idx !== index))
   }
 
+  // Anexar documentos (PDF, imagens, laudos, BO, orçamentos, vistorias)
+  const handleAnexosFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (!files || files.length === 0) return
+
+    const defaultCat: FleetAvariaAnexoCategoria =
+      tipoAvaria === 'sinistro' ? 'boletim_ocorrencia' : 'orcamento'
+
+    const novos = Array.from(files).map((f) => {
+      // Tenta inferir categoria pelo nome do arquivo
+      const lower = f.name.toLowerCase()
+      let cat: FleetAvariaAnexoCategoria = defaultCat
+      if (lower.includes('bo') || lower.includes('boletim') || lower.includes('ocorrencia')) {
+        cat = 'boletim_ocorrencia'
+      } else if (lower.includes('orc') || lower.includes('cotacao')) {
+        cat = 'orcamento'
+      } else if (lower.includes('vistoria') || lower.includes('pericia')) {
+        cat = 'vistoria'
+      } else if (lower.includes('laudo')) {
+        cat = 'laudo_pericia'
+      } else if (
+        lower.includes('comprovante') ||
+        lower.includes('pagamento') ||
+        lower.includes('pix')
+      ) {
+        cat = 'comprovante_pagamento'
+      }
+
+      return {
+        file: f,
+        titulo: f.name.replace(/\.[^/.]+$/, ''), // Nome limpo sem extensão como título inicial
+        categoria: cat,
+      }
+    })
+
+    setAnexosAvarias((prev) => [...prev, ...novos])
+    toast({
+      title: `${novos.length} documento(s) anexado(s)`,
+      description: 'Você pode ajustar a etiqueta e o título de cada anexo antes de salvar.',
+    })
+    e.target.value = ''
+  }
+
+  const handleRemoveAnexo = (index: number) => {
+    setAnexosAvarias((prev) => prev.filter((_, idx) => idx !== index))
+  }
+
+  const handleUpdateAnexo = (
+    index: number,
+    patch: Partial<{ titulo: string; categoria: FleetAvariaAnexoCategoria }>,
+  ) => {
+    setAnexosAvarias((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item)),
+    )
+  }
+
   // Executa o salvamento efetivo do log (chamado diretamente ou após confirmação da divergência)
   const executeSaveLog = async (
     divergenciaConfirmation?: {
@@ -632,6 +704,7 @@ export default function VehicleUsageLogDialog({
         avariasPontos: houveAvaria && tipoAvaria === 'externa' ? avariasPontos : [],
         observacoesAvarias: descricoesFinal || undefined,
         fotosAvariasDataUrls: fotosAvarias,
+        anexosAvarias: houveAvaria && anexosAvarias.length > 0 ? anexosAvarias : undefined,
         latitude: finalGeo?.latitude,
         longitude: finalGeo?.longitude,
         localizacaoPrecisao: finalGeo?.accuracy,
@@ -2346,6 +2419,124 @@ export default function VehicleUsageLogDialog({
                             <span className="absolute bottom-1 left-1 px-1 py-0.5 rounded bg-black/60 text-white text-[9px] font-mono">
                               #{index + 1}
                             </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* NOVO: Anexos de Documentos (BO, Orçamentos, Relatórios de Vistoria etc.) */}
+                  <div className="space-y-2.5 p-3 bg-white rounded-xl border border-slate-200">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <Paperclip className="h-3.5 w-3.5 text-indigo-700" />
+                        <Label className="text-xs font-semibold text-slate-800">
+                          Documentos Anexos ({anexosAvarias.length})
+                        </Label>
+                      </div>
+                      <span className="text-[11px] text-slate-500">
+                        BO, orçamentos, vistorias (PDF, imagens)
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => anexosInputRef.current?.click()}
+                        className="h-9 text-xs flex-1 bg-indigo-50/50 border-indigo-200 text-indigo-900 hover:bg-indigo-100/60 font-semibold"
+                      >
+                        <Paperclip className="h-3.5 w-3.5 mr-1.5 text-indigo-700" />
+                        Anexar Arquivos (BO, Orçamento, Vistoria...)
+                      </Button>
+                      <input
+                        ref={anexosInputRef}
+                        type="file"
+                        accept="application/pdf,image/*,.doc,.docx"
+                        multiple
+                        onChange={handleAnexosFileSelect}
+                        className="hidden"
+                      />
+                    </div>
+
+                    {/* Lista de documentos prontos para envio */}
+                    {anexosAvarias.length > 0 && (
+                      <div className="space-y-2 pt-1">
+                        {anexosAvarias.map((anexo, aIdx) => (
+                          <div
+                            key={aIdx}
+                            className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <FileText className="h-4 w-4 text-indigo-600 shrink-0" />
+                                <span
+                                  className="text-xs font-semibold text-slate-900 truncate"
+                                  title={anexo.file.name}
+                                >
+                                  {anexo.file.name}
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                                  ({(anexo.file.size / 1024).toFixed(0)} KB)
+                                </span>
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleRemoveAnexo(aIdx)}
+                                className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                                title="Remover anexo"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                              <div>
+                                <Label className="text-[10px] font-medium text-slate-500 block mb-0.5">
+                                  Tipo / Etiqueta do Documento
+                                </Label>
+                                <select
+                                  value={anexo.categoria}
+                                  onChange={(e) =>
+                                    handleUpdateAnexo(aIdx, {
+                                      categoria: e.target.value as FleetAvariaAnexoCategoria,
+                                    })
+                                  }
+                                  className="w-full h-7 text-xs px-2 rounded border border-slate-300 bg-white font-medium"
+                                >
+                                  <option value="boletim_ocorrencia">
+                                    {CATEGORIA_LABELS.boletim_ocorrencia}
+                                  </option>
+                                  <option value="orcamento">{CATEGORIA_LABELS.orcamento}</option>
+                                  <option value="vistoria">{CATEGORIA_LABELS.vistoria}</option>
+                                  <option value="laudo_pericia">
+                                    {CATEGORIA_LABELS.laudo_pericia}
+                                  </option>
+                                  <option value="comprovante_pagamento">
+                                    {CATEGORIA_LABELS.comprovante_pagamento}
+                                  </option>
+                                  <option value="outro">{CATEGORIA_LABELS.outro}</option>
+                                </select>
+                              </div>
+
+                              <div>
+                                <Label className="text-[10px] font-medium text-slate-500 block mb-0.5">
+                                  Título / Identificação
+                                </Label>
+                                <Input
+                                  type="text"
+                                  value={anexo.titulo}
+                                  onChange={(e) =>
+                                    handleUpdateAnexo(aIdx, { titulo: e.target.value })
+                                  }
+                                  placeholder="Ex: Boletim 19283 / Orçamento ABC"
+                                  className="h-7 text-xs bg-white"
+                                />
+                              </div>
+                            </div>
                           </div>
                         ))}
                       </div>

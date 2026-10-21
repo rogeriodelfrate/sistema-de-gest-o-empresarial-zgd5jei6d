@@ -29,6 +29,11 @@ export interface CreateUsageLogInput {
   observacoesAvarias?: string
   fotosAvariasFiles?: File[]
   fotosAvariasDataUrls?: string[]
+  anexosAvarias?: Array<{
+    file: File
+    titulo?: string
+    categoria?: any
+  }>
   dataHora?: string
   latitude?: number
   longitude?: number
@@ -883,6 +888,22 @@ export async function createVehicleUsageLog(
   const created = await pb.collection('vehicle_usage_logs').create<VehicleUsageLogModel>(fd, {
     expand: 'veiculo,usuario,os_vinculada',
   })
+
+  // Se foram enviados arquivos anexos adicionais (BO, orçamentos, vistorias, laudos)
+  if (input.anexosAvarias && input.anexosAvarias.length > 0) {
+    try {
+      const { uploadMultipleFleetAvariaAnexos } =
+        await import('@/services/fleetDamageAttachmentService')
+      await uploadMultipleFleetAvariaAnexos(input.anexosAvarias, {
+        veiculo: input.veiculoId,
+        usage_log: created.id,
+        vinculo_tipo: input.isSinistro ? 'sinistro_geral' : 'avaria_geral',
+        usuario: input.usuarioId,
+      })
+    } catch (anexoErr) {
+      console.warn('Erro ao salvar anexos da avaria (não-bloqueante):', anexoErr)
+    }
+  }
 
   // Se houve avaria reportada, cria notificação in-app para a gerência/painel de frota
   if (input.houveAvaria) {

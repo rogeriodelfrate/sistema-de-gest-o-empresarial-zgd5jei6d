@@ -533,15 +533,27 @@ export const SinistroPendenciasCard: React.FC<SinistroPendenciasCardProps> = ({
 
                     {/* Botão de Ação: Abrir Ficha */}
                     <td className="px-4 py-3 text-right">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => onOpenSinistroProcedure(item.log)}
-                        className="h-7 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-semibold flex items-center gap-1 ml-auto"
-                      >
-                        <FileText className="h-3 w-3" />
-                        Ficha Gestor
-                      </Button>
+                      <div className="flex items-center justify-end gap-1.5">
+                        {anexosCounts[item.log.id] > 0 && (
+                          <Badge
+                            variant="outline"
+                            className="bg-indigo-50 text-indigo-800 border-indigo-200 text-[10px] flex items-center gap-1 px-1.5 py-0.5"
+                            title={`${anexosCounts[item.log.id]} documento(s) anexado(s) (BO, orçamentos, vistorias)`}
+                          >
+                            <Paperclip className="h-2.5 w-2.5" />
+                            {anexosCounts[item.log.id]}
+                          </Badge>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onOpenSinistroProcedure(item.log)}
+                          className="h-7 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-semibold flex items-center gap-1"
+                        >
+                          <FileText className="h-3 w-3" />
+                          Ficha Gestor
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 )

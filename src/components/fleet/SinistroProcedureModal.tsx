@@ -48,7 +48,19 @@ import {
   Building,
   UserCheck,
   AlertCircle,
+  Paperclip,
+  Download,
+  Upload,
 } from 'lucide-react'
+import {
+  FleetAvariaAnexo,
+  FleetAvariaAnexoCategoria,
+  CATEGORIA_LABELS,
+  listAvariaAnexosBySinistroProcedure,
+  uploadFleetAvariaAnexo,
+  deleteFleetAvariaAnexo,
+  resolveAvariaAnexoUrl,
+} from '@/services/fleetDamageAttachmentService'
 
 interface SinistroProcedureModalProps {
   open: boolean
@@ -96,6 +108,22 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
   // Reparos de veículos
   const [reparos, setReparos] = useState<SinistroReparoVeiculoItem[]>([])
 
+  // Anexos de documentos (BO, orçamentos, vistorias, laudos, comprovantes)
+  const [anexosList, setAnexosList] = useState<FleetAvariaAnexo[]>([])
+  const [loadingAnexos, setLoadingAnexos] = useState<boolean>(false)
+  const [uploadingAnexo, setUploadingAnexo] = useState<boolean>(false)
+  const [novoAnexoModalOpen, setNovoAnexoModalOpen] = useState<boolean>(false)
+  const [novoAnexoCategoria, setNovoAnexoCategoria] =
+    useState<FleetAvariaAnexoCategoria>('boletim_ocorrencia')
+  const [novoAnexoTitulo, setNovoAnexoTitulo] = useState<string>('')
+  const [novoAnexoObservacao, setNovoAnexoObservacao] = useState<string>('')
+  const [novoAnexoVinculoTipo, setNovoAnexoVinculoTipo] = useState<
+    'sinistro_geral' | 'sinistro_checklist' | 'sinistro_reparo' | 'sinistro_indenizacao'
+  >('sinistro_geral')
+  const [novoAnexoVinculoItemId, setNovoAnexoVinculoItemId] = useState<string>('')
+  const [novoAnexoFile, setNovoAnexoFile] = useState<File | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
   // Modal de visualização de fotos
   const [activePhotoUrl, setActivePhotoUrl] = useState<string | null>(null)
 
@@ -130,6 +158,9 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
         setChecklist(Array.isArray(proc.acoes_checklist_json) ? proc.acoes_checklist_json : [])
         setIndenizacoes(Array.isArray(proc.indenizacoes_json) ? proc.indenizacoes_json : [])
         setReparos(Array.isArray(proc.reparos_veiculos_json) ? proc.reparos_veiculos_json : [])
+
+        // Carregar lista de anexos
+        loadAnexos(proc.id, usageLog.id)
       })
       .catch((err) => {
         console.error('Erro ao carregar ficha de procedimento:', err)
@@ -147,6 +178,98 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
       isMounted = false
     }
   }, [open, usageLog?.id])
+
+  const loadAnexos = async (procId: string, uLogId: string) => {
+    setLoadingAnexos(true)
+    try {
+      const list = await listAvariaAnexosBySinistroProcedure(procId, uLogId)
+      setAnexosList(list)
+    } catch (err) {
+      console.warn('Erro ao carregar anexos:', err)
+    } finally {
+      setLoadingAnexos(false)
+    }
+  }
+
+  const handleOpenAddAnexoModal = (
+    vinculoTipo:
+      | 'sinistro_geral'
+      | 'sinistro_checklist'
+      | 'sinistro_reparo'
+      | 'sinistro_indenizacao' = 'sinistro_geral',
+    vinculoItemId: string = '',
+    categoriaSugerida: FleetAvariaAnexoCategoria = 'outro',
+  ) => {
+    setNovoAnexoVinculoTipo(vinculoTipo)
+    setNovoAnexoVinculoItemId(vinculoItemId)
+    setNovoAnexoCategoria(categoriaSugerida)
+    setNovoAnexoTitulo('')
+    setNovoAnexoObservacao('')
+    setNovoAnexoFile(null)
+    setNovoAnexoModalOpen(true)
+  }
+
+  const handleConfirmUploadAnexo = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!novoAnexoFile) {
+      toast({
+        title: 'Selecione um arquivo',
+        description: 'Escolha um arquivo (PDF, imagem ou documento) para anexar.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setUploadingAnexo(true)
+    try {
+      await uploadFleetAvariaAnexo({
+        veiculo: usageLog?.veiculo,
+        usage_log: usageLog?.id,
+        sinistro_procedure: procedure?.id,
+        vinculo_tipo: novoAnexoVinculoTipo,
+        vinculo_item_id: novoAnexoVinculoItemId || undefined,
+        categoria: novoAnexoCategoria,
+        titulo: novoAnexoTitulo.trim() || novoAnexoFile.name,
+        file: novoAnexoFile,
+        usuario: currentUser?.id,
+        usuario_nome: currentUser?.name || 'Gestor',
+        observacoes: novoAnexoObservacao.trim() || undefined,
+      })
+
+      toast({
+        title: 'Arquivo anexado com sucesso!',
+        description: `"${novoAnexoTitulo || novoAnexoFile.name}" foi salvo na ficha do sinistro.`,
+      })
+      setNovoAnexoModalOpen(false)
+      if (procedure?.id && usageLog?.id) {
+        await loadAnexos(procedure.id, usageLog.id)
+      }
+    } catch (err: any) {
+      console.error('Erro ao anexar arquivo:', err)
+      toast({
+        title: 'Erro ao anexar arquivo',
+        description: err?.message || 'Falha no upload do documento.',
+        variant: 'destructive',
+      })
+    } finally {
+      setUploadingAnexo(false)
+    }
+  }
+
+  const handleDeleteAnexo = async (anexoId: string) => {
+    if (!confirm('Deseja realmente remover este arquivo anexo?')) return
+    try {
+      await deleteFleetAvariaAnexo(anexoId)
+      setAnexosList((prev) => prev.filter((a) => a.id !== anexoId))
+      toast({ title: 'Anexo removido' })
+    } catch (err) {
+      toast({
+        title: 'Erro ao remover anexo',
+        description: 'Não foi possível excluir o arquivo.',
+        variant: 'destructive',
+      })
+    }
+  }
 
   // Cálculos de totais e status
   const resumoFinanceiro = useMemo(() => {
@@ -506,9 +629,13 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
                     <DollarSign className="h-3.5 w-3.5 mr-1.5" />
                     Indenizações ({indenizacoes.length})
                   </TabsTrigger>
+                  <TabsTrigger value="anexos" className="text-xs">
+                    <Paperclip className="h-3.5 w-3.5 mr-1.5" />
+                    Anexos & Documentos ({anexosList.length})
+                  </TabsTrigger>
                   <TabsTrigger value="evidencias" className="text-xs">
                     <Eye className="h-3.5 w-3.5 mr-1.5" />
-                    Relato & Envolvidos
+                    Relato & Fotos
                   </TabsTrigger>
                   <TabsTrigger value="auditoria" className="text-xs">
                     <History className="h-3.5 w-3.5 mr-1.5" />
@@ -1483,6 +1610,167 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
                   </div>
                 </TabsContent>
 
+                {/* NOVO ABA: ANEXOS & DOCUMENTOS DO SINISTRO */}
+                <TabsContent value="anexos" className="space-y-3">
+                  <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Paperclip className="h-4 w-4 text-indigo-700" />
+                          <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                            Documentos & Arquivos Anexos ({anexosList.length})
+                          </h4>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Boletim de ocorrência, orçamentos, relatórios de vistoria, laudos
+                          periciais e comprovantes de quitação.
+                        </p>
+                      </div>
+
+                      {canManage && (
+                        <Button
+                          size="sm"
+                          type="button"
+                          onClick={() =>
+                            handleOpenAddAnexoModal('sinistro_geral', '', 'boletim_ocorrencia')
+                          }
+                          className="h-8 text-xs bg-indigo-700 hover:bg-indigo-800 text-white font-semibold flex items-center gap-1.5"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Anexar Novo Arquivo
+                        </Button>
+                      )}
+                    </div>
+
+                    {loadingAnexos ? (
+                      <div className="py-8 text-center text-slate-400 text-xs">
+                        Carregando arquivos anexos...
+                      </div>
+                    ) : anexosList.length > 0 ? (
+                      <div className="space-y-2">
+                        {anexosList.map((anexo) => {
+                          const fileUrl = resolveAvariaAnexoUrl(anexo)
+                          const isPdf =
+                            anexo.arquivo.toLowerCase().endsWith('.pdf') ||
+                            anexo.nome_original?.toLowerCase().endsWith('.pdf')
+                          const isImg = /\.(jpg|jpeg|png|webp|gif)$/i.test(
+                            anexo.arquivo || anexo.nome_original || '',
+                          )
+
+                          return (
+                            <div
+                              key={anexo.id}
+                              className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                            >
+                              <div className="flex items-start gap-3 min-w-0 flex-1">
+                                <div className="p-2 rounded-lg bg-indigo-100 text-indigo-700 shrink-0 mt-0.5">
+                                  <FileText className="h-4 w-4" />
+                                </div>
+                                <div className="space-y-1 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-xs font-bold text-slate-900 truncate">
+                                      {anexo.titulo || anexo.nome_original || 'Documento Anexo'}
+                                    </span>
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] font-semibold bg-indigo-50 text-indigo-800 border-indigo-200"
+                                    >
+                                      {CATEGORIA_LABELS[anexo.categoria] || anexo.categoria}
+                                    </Badge>
+                                    {anexo.vinculo_tipo &&
+                                      anexo.vinculo_tipo !== 'sinistro_geral' && (
+                                        <Badge
+                                          variant="outline"
+                                          className="text-[9px] font-mono bg-slate-100 text-slate-600"
+                                        >
+                                          {anexo.vinculo_tipo.replace('sinistro_', '')}
+                                        </Badge>
+                                      )}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                                    {anexo.nome_original && (
+                                      <span className="truncate max-w-[220px]">
+                                        Arquivo: {anexo.nome_original}
+                                      </span>
+                                    )}
+                                    {anexo.tamanho_bytes && (
+                                      <span>({(anexo.tamanho_bytes / 1024).toFixed(0)} KB)</span>
+                                    )}
+                                    {anexo.usuario_nome && (
+                                      <span>
+                                        Anexado por: <strong>{anexo.usuario_nome}</strong>
+                                      </span>
+                                    )}
+                                    {anexo.created && (
+                                      <span>em {formatDateTime(anexo.created)}</span>
+                                    )}
+                                  </div>
+
+                                  {anexo.observacoes && (
+                                    <p className="text-[11px] text-slate-600 italic bg-white p-1 rounded border border-slate-100">
+                                      {anexo.observacoes}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
+                                {fileUrl && (
+                                  <a
+                                    href={fileUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold shadow-xs"
+                                  >
+                                    {isImg ? (
+                                      <Eye className="h-3.5 w-3.5 text-blue-600" />
+                                    ) : (
+                                      <Download className="h-3.5 w-3.5 text-slate-600" />
+                                    )}
+                                    Abrir / Baixar
+                                  </a>
+                                )}
+
+                                {canManage && (
+                                  <Button
+                                    size="sm"
+                                    type="button"
+                                    variant="ghost"
+                                    onClick={() => handleDeleteAnexo(anexo.id)}
+                                    className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                                    title="Remover anexo"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <div className="text-center py-8 text-slate-400 text-xs space-y-2">
+                        <Paperclip className="h-8 w-8 mx-auto text-slate-300" />
+                        <p>Nenhum documento ou relatório anexado a este sinistro ainda.</p>
+                        {canManage && (
+                          <Button
+                            size="sm"
+                            type="button"
+                            variant="outline"
+                            onClick={() =>
+                              handleOpenAddAnexoModal('sinistro_geral', '', 'boletim_ocorrencia')
+                            }
+                            className="text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                          >
+                            <Plus className="h-3 w-3 mr-1" /> Anexar Boletim de Ocorrência /
+                            Orçamento
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </TabsContent>
+
                 {/* ABA 6: TRILHA DE AUDITORIA */}
                 <TabsContent value="auditoria" className="space-y-3">
                   <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm space-y-3">
@@ -1576,6 +1864,136 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
               />
             )}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal para Anexar Novo Arquivo à Ficha do Sinistro */}
+      <Dialog open={novoAnexoModalOpen} onOpenChange={setNovoAnexoModalOpen}>
+        <DialogContent className="max-w-md p-4 bg-white rounded-xl">
+          <DialogHeader className="pb-2 border-b border-slate-100">
+            <div className="flex items-center gap-2">
+              <Paperclip className="h-4 w-4 text-indigo-700" />
+              <DialogTitle className="text-sm font-bold text-slate-900">
+                Anexar Arquivo ao Sinistro
+              </DialogTitle>
+            </div>
+            <DialogDescription className="text-xs text-slate-500">
+              Adicione o BO, orçamento de oficina, relatório pericial ou comprovante.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleConfirmUploadAnexo} className="space-y-3 pt-2">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">
+                Tipo / Etiqueta do Documento *
+              </Label>
+              <select
+                value={novoAnexoCategoria}
+                onChange={(e) => setNovoAnexoCategoria(e.target.value as FleetAvariaAnexoCategoria)}
+                className="w-full h-8 text-xs px-2 rounded-md border border-slate-300 bg-white font-medium"
+              >
+                <option value="boletim_ocorrencia">{CATEGORIA_LABELS.boletim_ocorrencia}</option>
+                <option value="orcamento">{CATEGORIA_LABELS.orcamento}</option>
+                <option value="vistoria">{CATEGORIA_LABELS.vistoria}</option>
+                <option value="laudo_pericia">{CATEGORIA_LABELS.laudo_pericia}</option>
+                <option value="comprovante_pagamento">
+                  {CATEGORIA_LABELS.comprovante_pagamento}
+                </option>
+                <option value="outro">{CATEGORIA_LABELS.outro}</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">
+                Título / Identificação do Arquivo
+              </Label>
+              <Input
+                type="text"
+                value={novoAnexoTitulo}
+                onChange={(e) => setNovoAnexoTitulo(e.target.value)}
+                placeholder="Ex: Boletim de Ocorrência 2026/0912 / Orçamento Peças ABC"
+                className="h-8 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">
+                Selecione o Arquivo (PDF, Imagem, Word) *
+              </Label>
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className="p-3 border-2 border-dashed border-indigo-200 rounded-lg bg-indigo-50/40 hover:bg-indigo-50 cursor-pointer text-center space-y-1 transition-colors"
+              >
+                <Upload className="h-5 w-5 mx-auto text-indigo-600" />
+                {novoAnexoFile ? (
+                  <div>
+                    <p className="text-xs font-bold text-indigo-950 truncate max-w-[280px] mx-auto">
+                      {novoAnexoFile.name}
+                    </p>
+                    <p className="text-[11px] text-slate-500 font-mono">
+                      {(novoAnexoFile.size / 1024).toFixed(0)} KB • Clique para trocar
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="text-xs font-semibold text-indigo-900">
+                      Clique para escolher o arquivo
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      PDF, JPG, PNG, WEBP, DOCX (até 20MB)
+                    </p>
+                  </div>
+                )}
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/pdf,image/*,.doc,.docx"
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  if (f) {
+                    setNovoAnexoFile(f)
+                    if (!novoAnexoTitulo) {
+                      setNovoAnexoTitulo(f.name.replace(/\.[^/.]+$/, ''))
+                    }
+                  }
+                }}
+                className="hidden"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold text-slate-700">Observações Opcionais</Label>
+              <Input
+                type="text"
+                value={novoAnexoObservacao}
+                onChange={(e) => setNovoAnexoObservacao(e.target.value)}
+                placeholder="Ex: Fornecido pela oficina conveniada"
+                className="h-8 text-xs"
+              />
+            </div>
+
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={uploadingAnexo}
+                onClick={() => setNovoAnexoModalOpen(false)}
+                className="text-xs h-8"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={uploadingAnexo || !novoAnexoFile}
+                className="bg-indigo-700 hover:bg-indigo-800 text-white text-xs h-8 font-semibold"
+              >
+                {uploadingAnexo ? 'Enviando...' : 'Confirmar Anexo'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </>
