@@ -41,7 +41,8 @@ import {
   VehicleAvariaVeiculoEnvolvido,
   VehicleDivergenciaMotivoCodigo,
   ServiceOrderModel,
-} from '@/types/erp'import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
+} from '@/types/erp'
+import VehicleDamageDiagram from '@/components/fleet/VehicleDamageDiagram'
 import { FleetNavigationActions } from '@/components/fleet/FleetNavigationActions'
 import { NavigationTarget } from '@/lib/fleetNavigation'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -625,8 +626,7 @@ export default function VehicleUsageLogDialog({
         houveAvaria,
         tipoAvaria: houveAvaria ? tipoAvaria : undefined,
         isSinistro: houveAvaria && tipoAvaria === 'sinistro',
-        avariaPessoasEnvolvidas:
-          houveAvaria && tipoAvaria === 'sinistro' ? pessoasEnvolvidas : [],
+        avariaPessoasEnvolvidas: houveAvaria && tipoAvaria === 'sinistro' ? pessoasEnvolvidas : [],
         avariaVeiculosEnvolvidos:
           houveAvaria && tipoAvaria === 'sinistro' ? veiculosEnvolvidos : [],
         avariasPontos: houveAvaria && tipoAvaria === 'externa' ? avariasPontos : [],
@@ -1272,7 +1272,7 @@ export default function VehicleUsageLogDialog({
                   </div>
                   <p className="text-[11px] text-amber-800">
                     {kmManualMotivo ||
-                      'O ponto de início está distante da última parada registrada deste veículo (> 150m) ou não há histórico anterior.'}
+                      'O ponto de início está distante da última parada registrada deste veículo (> 500m) ou não há histórico anterior.'}
                   </p>
                   <p className="text-[10px] text-amber-700 italic">
                     {lastKm === 0
@@ -1932,7 +1932,9 @@ export default function VehicleUsageLogDialog({
                         }`}
                       >
                         <span>🚨 Sinistro</span>
-                        <span className="text-[9px] opacity-90 font-normal">Acidente / Colisão</span>
+                        <span className="text-[9px] opacity-90 font-normal">
+                          Acidente / Colisão
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -2010,7 +2012,8 @@ export default function VehicleUsageLogDialog({
                             Registro Detalhado de Sinistro / Acidente *
                           </Label>
                           <p className="text-[11px] text-rose-800">
-                            Preencha as circunstâncias, pessoas e veículos da outra parte envolvidos.
+                            Preencha as circunstâncias, pessoas e veículos da outra parte
+                            envolvidos.
                           </p>
                         </div>
                       </div>
@@ -2064,7 +2067,8 @@ export default function VehicleUsageLogDialog({
 
                         {pessoasEnvolvidas.length === 0 ? (
                           <p className="text-[11px] text-slate-500 italic p-2 bg-slate-50 rounded border border-dashed border-slate-300">
-                            Nenhuma pessoa externa adicionada ainda. Clique em "+ Adicionar Pessoa" se houver outra parte ou testemunha.
+                            Nenhuma pessoa externa adicionada ainda. Clique em "+ Adicionar Pessoa"
+                            se houver outra parte ou testemunha.
                           </p>
                         ) : (
                           <div className="space-y-2.5 pt-1">
@@ -2091,7 +2095,9 @@ export default function VehicleUsageLogDialog({
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                   <div className="space-y-0.5">
-                                    <Label className="text-[10px] text-slate-600">Nome Completo *</Label>
+                                    <Label className="text-[10px] text-slate-600">
+                                      Nome Completo *
+                                    </Label>
                                     <Input
                                       type="text"
                                       placeholder="Nome da pessoa"
@@ -2108,7 +2114,9 @@ export default function VehicleUsageLogDialog({
                                     />
                                   </div>
                                   <div className="space-y-0.5">
-                                    <Label className="text-[10px] text-slate-600">Documento (RG / CPF) *</Label>
+                                    <Label className="text-[10px] text-slate-600">
+                                      Documento (RG / CPF) *
+                                    </Label>
                                     <Input
                                       type="text"
                                       placeholder="Ex.: 12.345.678-9 / CPF"
@@ -2125,7 +2133,9 @@ export default function VehicleUsageLogDialog({
                                     />
                                   </div>
                                   <div className="space-y-0.5">
-                                    <Label className="text-[10px] text-slate-600">Número da CNH</Label>
+                                    <Label className="text-[10px] text-slate-600">
+                                      Número da CNH
+                                    </Label>
                                     <Input
                                       type="text"
                                       placeholder="CNH (se condutor)"
@@ -2142,7 +2152,9 @@ export default function VehicleUsageLogDialog({
                                     />
                                   </div>
                                   <div className="space-y-0.5">
-                                    <Label className="text-[10px] text-slate-600">Telefone de Contato</Label>
+                                    <Label className="text-[10px] text-slate-600">
+                                      Telefone de Contato
+                                    </Label>
                                     <Input
                                       type="text"
                                       placeholder="(11) 99999-9999"
@@ -2198,7 +2210,8 @@ export default function VehicleUsageLogDialog({
 
                         {veiculosEnvolvidos.length === 0 ? (
                           <p className="text-[11px] text-slate-500 italic p-2 bg-slate-50 rounded border border-dashed border-slate-300">
-                            Nenhum outro veículo adicionado ainda. Clique em "+ Adicionar Veículo" para informar o carro da outra parte.
+                            Nenhum outro veículo adicionado ainda. Clique em "+ Adicionar Veículo"
+                            para informar o carro da outra parte.
                           </p>
                         ) : (
                           <div className="space-y-2.5 pt-1">
@@ -2225,7 +2238,9 @@ export default function VehicleUsageLogDialog({
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                   <div className="space-y-0.5">
-                                    <Label className="text-[10px] text-slate-600">Modelo / Marca *</Label>
+                                    <Label className="text-[10px] text-slate-600">
+                                      Modelo / Marca *
+                                    </Label>
                                     <Input
                                       type="text"
                                       placeholder="Ex.: Fiat Strada Branco"
@@ -2242,7 +2257,9 @@ export default function VehicleUsageLogDialog({
                                     />
                                   </div>
                                   <div className="space-y-0.5">
-                                    <Label className="text-[10px] text-slate-600">Placa do Veículo *</Label>
+                                    <Label className="text-[10px] text-slate-600">
+                                      Placa do Veículo *
+                                    </Label>
                                     <Input
                                       type="text"
                                       placeholder="Ex.: ABC-1234 / ABC1D23"

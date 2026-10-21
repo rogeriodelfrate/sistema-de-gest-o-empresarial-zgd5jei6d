@@ -52,7 +52,18 @@ import {
   Layers,
   ChevronRight,
   Briefcase,
+  MapPin,
+  Filter,
+  Eye,
+  RotateCcw,
 } from 'lucide-react'
+import {
+  Select as UiSelect,
+  SelectContent as UiSelectContent,
+  SelectItem as UiSelectItem,
+  SelectTrigger as UiSelectTrigger,
+  SelectValue as UiSelectValue,
+} from '@/components/ui/select'
 import { ProjectModel, ProjectCostEntryModel } from '@/types/erp'
 import {
   DashboardDrilldownModal,
@@ -81,6 +92,7 @@ export function DashboardOperacionalView() {
   const [expenses, setExpenses] = useState<VehicleExpenseModel[]>([])
   const [timeline, setTimeline] = useState<CombinedTimelineItem[]>([])
   const [usageLogs, setUsageLogs] = useState<VehicleUsageLogModel[]>([])
+  const [allDivergenciasLogs, setAllDivergenciasLogs] = useState<VehicleUsageLogModel[]>([])
   const [employees, setEmployees] = useState<EmployeeModel[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
   const [stockMovements, setStockMovements] = useState<StockMovementModel[]>([])
@@ -90,6 +102,24 @@ export function DashboardOperacionalView() {
   const [projects, setProjects] = useState<ProjectModel[]>([])
   const [costEntries, setCostEntries] = useState<ProjectCostEntryModel[]>([])
   const [loading, setLoading] = useState(true)
+
+  // Filtro por período do relatório "Endereços Fora do Previsto"
+  const [divergenciaDataInicio, setDivergenciaDataInicio] = useState<string>(() => {
+    const d = new Date()
+    d.setDate(d.getDate() - 30)
+    return d.toISOString().split('T')[0]
+  })
+  const [divergenciaDataFim, setDivergenciaDataFim] = useState<string>(() => {
+    return new Date().toISOString().split('T')[0]
+  })
+  const [divergenciaFiltroTipo, setDivergenciaFiltroTipo] = useState<
+    'todos' | 'divergencia' | 'sinistro'
+  >('todos')
+  const [divergenciaVeiculoSelecionadoId, setDivergenciaVeiculoSelecionadoId] =
+    useState<string>('todos')
+  const [divergenciasModalOpen, setDivergenciasModalOpen] = useState(false)
+  const [selectedDivergenciaDetail, setSelectedDivergenciaDetail] =
+    useState<VehicleUsageLogModel | null>(null)
 
   // Subfiltro do drill-down de avarias (pendentes vs consertadas)
   const [avariasTab, setAvariasTab] = useState<'pendentes' | 'consertadas' | 'todas'>('pendentes')
@@ -125,66 +155,92 @@ export function DashboardOperacionalView() {
   const loadAll = async () => {
     try {
       setLoading(true)
-      const [vehs, expRes, timeRes, logs, emps, prods, movs, pos, props, sos, projRes, costRes] =
-        await Promise.all([
-          pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa' }),
-          pb
-            .collection('vehicle_expenses')
-            .getFullList<VehicleExpenseModel>({
-              sort: '-data',
-              expand: 'veiculo',
-            })
-            .catch(() => [] as VehicleExpenseModel[]),
-          listVehicleTimeline().catch(() => [] as CombinedTimelineItem[]),
-          pb
-            .collection('vehicle_usage_logs')
-            .getFullList<VehicleUsageLogModel>({
-              filter: 'houve_avaria = true',
-              sort: '-created',
-              expand: 'veiculo,usuario',
-            })
-            .catch((err) => {
-              console.error('Erro ao buscar vehicle_usage_logs de avarias:', err)
-              return [] as VehicleUsageLogModel[]
-            }),
-          pb.collection('employees').getFullList<EmployeeModel>({
-            sort: 'nome',
-            filter: 'status != "Desligado"',
-          }),
-          pb.collection('products').getFullList<ProductModel>({
-            sort: 'nome',
-            filter: 'tipo = "Produto"',
-          }),
-          pb.collection('stock_movements').getFullList<StockMovementModel>({
+      const [
+        vehs,
+        expRes,
+        timeRes,
+        logs,
+        divergenciasRes,
+        emps,
+        prods,
+        movs,
+        pos,
+        props,
+        sos,
+        projRes,
+        costRes,
+      ] = await Promise.all([
+        pb.collection('vehicles').getFullList<VehicleModel>({ sort: 'placa' }),
+        pb
+          .collection('vehicle_expenses')
+          .getFullList<VehicleExpenseModel>({
             sort: '-data',
+            expand: 'veiculo',
+          })
+          .catch(() => [] as VehicleExpenseModel[]),
+        listVehicleTimeline().catch(() => [] as CombinedTimelineItem[]),
+        pb
+          .collection('vehicle_usage_logs')
+          .getFullList<VehicleUsageLogModel>({
+            filter: 'houve_avaria = true',
+            sort: '-created',
+            expand: 'veiculo,usuario',
+          })
+          .catch((err) => {
+            console.error('Erro ao buscar vehicle_usage_logs de avarias:', err)
+            return [] as VehicleUsageLogModel[]
           }),
-          listPurchaseOrders(),
-          pb.collection('proposals').getFullList<ProposalModel>({
-            filter: 'status = "Aprovado" || status = "Convertido"',
+        pb
+          .collection('vehicle_usage_logs')
+          .getFullList<VehicleUsageLogModel>({
+            filter:
+              'divergencia_detectada = true || divergencia_motivo_codigo != "" || justificativa_chegada != "" || is_sinistro = true || tipo_avaria = "sinistro"',
+            sort: '-data_hora,-created',
+            expand: 'veiculo,usuario,os_vinculada',
+          })
+          .catch((err) => {
+            console.error('Erro ao buscar vehicle_usage_logs de divergências:', err)
+            return [] as VehicleUsageLogModel[]
+          }),
+        pb.collection('employees').getFullList<EmployeeModel>({
+          sort: 'nome',
+          filter: 'status != "Desligado"',
+        }),
+        pb.collection('products').getFullList<ProductModel>({
+          sort: 'nome',
+          filter: 'tipo = "Produto"',
+        }),
+        pb.collection('stock_movements').getFullList<StockMovementModel>({
+          sort: '-data',
+        }),
+        listPurchaseOrders(),
+        pb.collection('proposals').getFullList<ProposalModel>({
+          filter: 'status = "Aprovado" || status = "Convertido"',
+          sort: '-created',
+          expand: 'cliente',
+        }),
+        pb.collection('service_orders').getFullList<ServiceOrderModel>({
+          sort: '-data_inicio_prevista',
+          expand: 'cliente,responsavel',
+        }),
+        pb
+          .collection('projects')
+          .getFullList<ProjectModel>({
             sort: '-created',
             expand: 'cliente',
-          }),
-          pb.collection('service_orders').getFullList<ServiceOrderModel>({
-            sort: '-data_inicio_prevista',
-            expand: 'cliente,responsavel',
-          }),
-          pb
-            .collection('projects')
-            .getFullList<ProjectModel>({
-              sort: '-created',
-              expand: 'cliente',
-            })
-            .catch(() => [] as ProjectModel[]),
-          pb
-            .collection('project_cost_entries')
-            .getFullList<ProjectCostEntryModel>()
-            .catch(() => [] as ProjectCostEntryModel[]),
-        ])
+          })
+          .catch(() => [] as ProjectModel[]),
+        pb
+          .collection('project_cost_entries')
+          .getFullList<ProjectCostEntryModel>()
+          .catch(() => [] as ProjectCostEntryModel[]),
+      ])
 
       setVehicles(vehs)
       setExpenses(expRes)
       setTimeline(timeRes)
       setUsageLogs(logs)
+      setAllDivergenciasLogs(divergenciasRes)
       setEmployees(emps)
       setProducts(prods)
       setStockMovements(movs)
@@ -213,6 +269,133 @@ export function DashboardOperacionalView() {
     () => usageLogs.filter((log) => log.conserto_realizado === true),
     [usageLogs],
   )
+
+  // Relatório consolidado de Endereços Fora do Previsto e Sinistros por Viatura
+  const divergenciasPeriodoStats = useMemo(() => {
+    // Filtro por data
+    const logsFiltrados = allDivergenciasLogs.filter((log) => {
+      const dataStr = (log.data_hora || log.created || '').split('T')[0]
+      if (divergenciaDataInicio && dataStr < divergenciaDataInicio) return false
+      if (divergenciaDataFim && dataStr > divergenciaDataFim) return false
+
+      const isSin = Boolean(log.is_sinistro) || log.tipo_avaria === 'sinistro'
+      const isDiv =
+        Boolean(log.divergencia_detectada) ||
+        Boolean(log.divergencia_motivo_codigo) ||
+        Boolean(log.justificativa_chegada)
+
+      if (divergenciaFiltroTipo === 'divergencia' && !isDiv) return false
+      if (divergenciaFiltroTipo === 'sinistro' && !isSin) return false
+
+      if (
+        divergenciaVeiculoSelecionadoId !== 'todos' &&
+        log.veiculo !== divergenciaVeiculoSelecionadoId
+      ) {
+        return false
+      }
+
+      return true
+    })
+
+    // Agrupamento por viatura
+    const porViaturaMap = new Map<
+      string,
+      {
+        veiculoId: string
+        placa: string
+        marcaModelo: string
+        totalOcorrencias: number
+        inicioDivergente: number
+        chegadaDivergente: number
+        sinistros: number
+        estacionamentoDistante: number
+        logs: VehicleUsageLogModel[]
+      }
+    >()
+
+    logsFiltrados.forEach((log) => {
+      const vId = log.veiculo || 'sem_veiculo'
+      const placa = log.expand?.veiculo?.placa || 'Sem Placa'
+      const marcaModelo =
+        log.expand?.veiculo?.marca_modelo || (log.expand?.veiculo as any)?.modelo || 'Veículo'
+
+      if (!porViaturaMap.has(vId)) {
+        porViaturaMap.set(vId, {
+          veiculoId: vId,
+          placa,
+          marcaModelo,
+          totalOcorrencias: 0,
+          inicioDivergente: 0,
+          chegadaDivergente: 0,
+          sinistros: 0,
+          estacionamentoDistante: 0,
+          logs: [],
+        })
+      }
+
+      const entry = porViaturaMap.get(vId)!
+      entry.totalOcorrencias += 1
+      entry.logs.push(log)
+
+      if (log.is_sinistro || log.tipo_avaria === 'sinistro') {
+        entry.sinistros += 1
+      }
+      if (
+        log.tipo_registro === 'Início de Trajeto' &&
+        (log.divergencia_detectada || log.divergencia_motivo_codigo)
+      ) {
+        entry.inicioDivergente += 1
+      }
+      if (log.tipo_registro === 'Chegada a Destino' && log.justificativa_chegada) {
+        entry.chegadaDivergente += 1
+      }
+      if (
+        log.divergencia_motivo_codigo === 'ESTACIONAMENTO DISTANTE' ||
+        (log.justificativa_texto &&
+          log.justificativa_texto.toLowerCase().includes('estacionamento'))
+      ) {
+        entry.estacionamentoDistante += 1
+      }
+    })
+
+    const viaturasAgrupadas = Array.from(porViaturaMap.values()).sort(
+      (a, b) => b.totalOcorrencias - a.totalOcorrencias,
+    )
+
+    const totalGeral = logsFiltrados.length
+    const totalSinistros = logsFiltrados.filter(
+      (l) => l.is_sinistro || l.tipo_avaria === 'sinistro',
+    ).length
+    const totalInicio = logsFiltrados.filter(
+      (l) =>
+        l.tipo_registro === 'Início de Trajeto' &&
+        (l.divergencia_detectada || l.divergencia_motivo_codigo),
+    ).length
+    const totalChegada = logsFiltrados.filter(
+      (l) => l.tipo_registro === 'Chegada a Destino' && l.justificativa_chegada,
+    ).length
+    const totalEstacionamento = logsFiltrados.filter(
+      (l) =>
+        l.divergencia_motivo_codigo === 'ESTACIONAMENTO DISTANTE' ||
+        (l.justificativa_texto && l.justificativa_texto.toLowerCase().includes('estacionamento')),
+    ).length
+
+    return {
+      logsFiltrados,
+      viaturasAgrupadas,
+      totalGeral,
+      totalSinistros,
+      totalInicio,
+      totalChegada,
+      totalEstacionamento,
+    }
+  }, [
+    allDivergenciasLogs,
+    divergenciaDataInicio,
+    divergenciaDataFim,
+    divergenciaFiltroTipo,
+    divergenciaVeiculoSelecionadoId,
+  ])
 
   // 1. Frota & Avarias reportadas — o card principal conta estritamente avarias PENDENTES
   const frotaStats = useMemo(() => {
@@ -808,6 +991,272 @@ export function DashboardOperacionalView() {
               Nenhuma avaria pendente de reparo ou tratamento reportada pela equipe.
             </div>
           )}
+        </CardContent>
+      </Card>
+
+      {/* NOVO: Relatório de Endereços Fora do Previsto & Sinistros por Viatura */}
+      <Card className="border-slate-200 shadow-sm bg-white">
+        <CardHeader className="pb-3 border-b border-slate-100">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-lg bg-indigo-100 text-indigo-800">
+                <MapPin className="h-5 w-5" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  Endereços Fora do Previsto & Sinistros por Viatura
+                  <Badge
+                    variant="outline"
+                    className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs font-semibold"
+                  >
+                    {divergenciasPeriodoStats.totalGeral} registro(s)
+                  </Badge>
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500">
+                  Auditoria de localização divergente (&gt;500m na saída ou chegada) e ocorrências
+                  de sinistro com terceiros
+                </CardDescription>
+              </div>
+            </div>
+
+            {/* Filtros rápidos: Período, Tipo e Viatura */}
+            <div className="flex flex-wrap items-center gap-2 pt-1 lg:pt-0">
+              <div className="flex items-center gap-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md px-2 py-1">
+                <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                <span className="text-slate-500 font-medium text-[11px]">De:</span>
+                <input
+                  type="date"
+                  value={divergenciaDataInicio}
+                  onChange={(e) => setDivergenciaDataInicio(e.target.value)}
+                  className="bg-transparent text-slate-800 font-mono text-xs focus:outline-none"
+                />
+                <span className="text-slate-500 font-medium text-[11px]">Até:</span>
+                <input
+                  type="date"
+                  value={divergenciaDataFim}
+                  onChange={(e) => setDivergenciaDataFim(e.target.value)}
+                  className="bg-transparent text-slate-800 font-mono text-xs focus:outline-none"
+                />
+              </div>
+
+              <UiSelect
+                value={divergenciaFiltroTipo}
+                onValueChange={(val: any) => setDivergenciaFiltroTipo(val)}
+              >
+                <UiSelectTrigger className="h-8 text-xs w-[140px] bg-slate-50 border-slate-200">
+                  <UiSelectValue placeholder="Tipo" />
+                </UiSelectTrigger>
+                <UiSelectContent>
+                  <UiSelectItem value="todos">Todos os Tipos</UiSelectItem>
+                  <UiSelectItem value="divergencia">Só Divergências</UiSelectItem>
+                  <UiSelectItem value="sinistro">Só Sinistros</UiSelectItem>
+                </UiSelectContent>
+              </UiSelect>
+
+              <UiSelect
+                value={divergenciaVeiculoSelecionadoId}
+                onValueChange={setDivergenciaVeiculoSelecionadoId}
+              >
+                <UiSelectTrigger className="h-8 text-xs w-[160px] bg-slate-50 border-slate-200">
+                  <UiSelectValue placeholder="Viatura" />
+                </UiSelectTrigger>
+                <UiSelectContent>
+                  <UiSelectItem value="todos">Todas as Viaturas</UiSelectItem>
+                  {vehicles.map((v) => (
+                    <UiSelectItem key={v.id} value={v.id}>
+                      {v.placa} - {v.marca_modelo || (v as any).modelo || 'Veículo'}
+                    </UiSelectItem>
+                  ))}
+                </UiSelectContent>
+              </UiSelect>
+
+              {(divergenciaFiltroTipo !== 'todos' ||
+                divergenciaVeiculoSelecionadoId !== 'todos') && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 px-2 text-xs text-slate-500 hover:text-slate-800"
+                  onClick={() => {
+                    setDivergenciaFiltroTipo('todos')
+                    setDivergenciaVeiculoSelecionadoId('todos')
+                  }}
+                  title="Limpar filtros"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </Button>
+              )}
+
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs border-indigo-300 text-indigo-800 hover:bg-indigo-50 flex items-center gap-1.5"
+                onClick={() => setDivergenciasModalOpen(true)}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Ver Tabela Completa
+              </Button>
+            </div>
+          </div>
+
+          {/* Cards de Resumo no Cabeçalho */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-3">
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 flex flex-col">
+              <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                Total Registros
+              </span>
+              <span className="text-xl font-bold text-slate-900 font-mono">
+                {divergenciasPeriodoStats.totalGeral}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200/60 flex flex-col">
+              <span className="text-[10px] font-semibold text-amber-800 uppercase tracking-wider">
+                Início Fora (&gt;500m)
+              </span>
+              <span className="text-xl font-bold text-amber-900 font-mono">
+                {divergenciasPeriodoStats.totalInicio}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-lg bg-blue-50/70 border border-blue-200/60 flex flex-col">
+              <span className="text-[10px] font-semibold text-blue-800 uppercase tracking-wider">
+                Chegada c/ Divergência
+              </span>
+              <span className="text-xl font-bold text-blue-900 font-mono">
+                {divergenciasPeriodoStats.totalChegada}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-lg bg-sky-50/70 border border-sky-200/60 flex flex-col">
+              <span className="text-[10px] font-semibold text-sky-800 uppercase tracking-wider">
+                Estacionamento Distante
+              </span>
+              <span className="text-xl font-bold text-sky-900 font-mono">
+                {divergenciasPeriodoStats.totalEstacionamento}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200/60 flex flex-col">
+              <span className="text-[10px] font-semibold text-rose-800 uppercase tracking-wider">
+                Sinistros / Acidentes
+              </span>
+              <span className="text-xl font-bold text-rose-900 font-mono">
+                {divergenciasPeriodoStats.totalSinistros}
+              </span>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="p-0">
+          <div className="overflow-x-auto max-h-[320px]">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 sticky top-0">
+                <tr>
+                  <th className="px-4 py-2.5">Viatura / Modelo</th>
+                  <th className="px-4 py-2.5 text-center">Início Fora (&gt;500m)</th>
+                  <th className="px-4 py-2.5 text-center">Chegada Divergente</th>
+                  <th className="px-4 py-2.5 text-center">Estacionamento Dist.</th>
+                  <th className="px-4 py-2.5 text-center">Sinistros</th>
+                  <th className="px-4 py-2.5 text-center">Total Ocorrências</th>
+                  <th className="px-4 py-2.5 text-right">Ação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {divergenciasPeriodoStats.viaturasAgrupadas.map((v) => (
+                  <tr key={v.veiculoId} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-slate-900 font-mono flex items-center gap-1.5">
+                        <Truck className="h-3.5 w-3.5 text-slate-500" />
+                        {v.placa}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
+                        {v.marcaModelo}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <Badge
+                        variant="outline"
+                        className={`font-mono text-[11px] ${
+                          v.inicioDivergente > 0
+                            ? 'bg-amber-50 text-amber-800 border-amber-300 font-bold'
+                            : 'text-slate-400 border-slate-200'
+                        }`}
+                      >
+                        {v.inicioDivergente}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <Badge
+                        variant="outline"
+                        className={`font-mono text-[11px] ${
+                          v.chegadaDivergente > 0
+                            ? 'bg-blue-50 text-blue-800 border-blue-300 font-bold'
+                            : 'text-slate-400 border-slate-200'
+                        }`}
+                      >
+                        {v.chegadaDivergente}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <Badge
+                        variant="outline"
+                        className={`font-mono text-[11px] ${
+                          v.estacionamentoDistante > 0
+                            ? 'bg-sky-50 text-sky-800 border-sky-300 font-bold'
+                            : 'text-slate-400 border-slate-200'
+                        }`}
+                      >
+                        {v.estacionamentoDistante}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <Badge
+                        variant="outline"
+                        className={`font-mono text-[11px] ${
+                          v.sinistros > 0
+                            ? 'bg-rose-50 text-rose-800 border-rose-300 font-bold'
+                            : 'text-slate-400 border-slate-200'
+                        }`}
+                      >
+                        {v.sinistros}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <span className="font-bold font-mono text-slate-900 text-xs">
+                        {v.totalOcorrencias}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                        onClick={() => {
+                          setDivergenciaVeiculoSelecionadoId(v.veiculoId)
+                          setDivergenciasModalOpen(true)
+                        }}
+                      >
+                        Ver Detalhes
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+
+                {divergenciasPeriodoStats.viaturasAgrupadas.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                      <div className="flex flex-col items-center justify-center gap-1.5">
+                        <CheckCircle2 className="h-6 w-6 text-emerald-500" />
+                        <span className="text-slate-700 font-medium text-xs">
+                          Nenhum registro fora do previsto ou sinistro encontrado no período
+                          filtrado.
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          Tolerância de 500m respeitada em todos os inícios de trajeto.
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </CardContent>
       </Card>
 
@@ -1832,6 +2281,367 @@ export function DashboardOperacionalView() {
           href: '/propostas',
         }}
       />
+
+      {/* NOVO: Modal / Tabela Completa de Endereços Fora do Previsto & Sinistros */}
+      <Dialog open={divergenciasModalOpen} onOpenChange={setDivergenciasModalOpen}>
+        <DialogContent className="max-w-4xl max-h-[85vh] flex flex-col p-0">
+          <DialogHeader className="p-4 pb-2 border-b border-slate-100">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="p-2 rounded-lg bg-indigo-100 text-indigo-800">
+                  <MapPin className="h-5 w-5" />
+                </div>
+                <div>
+                  <DialogTitle className="text-base font-bold text-slate-900">
+                    Relatório de Endereços Fora do Previsto & Sinistros
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-slate-500">
+                    Ocorrências de divergência de trajeto (&gt;500m de tolerância), estacionamentos
+                    distantes e sinistros com terceiros
+                  </DialogDescription>
+                </div>
+              </div>
+              <Badge
+                variant="outline"
+                className="font-mono text-xs bg-indigo-50 text-indigo-700 border-indigo-200"
+              >
+                {divergenciasPeriodoStats.logsFiltrados.length} evento(s)
+              </Badge>
+            </div>
+          </DialogHeader>
+
+          {/* Subfiltro dentro do modal */}
+          <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-slate-500 font-medium">Filtrar Viatura:</span>
+              <UiSelect
+                value={divergenciaVeiculoSelecionadoId}
+                onValueChange={setDivergenciaVeiculoSelecionadoId}
+              >
+                <UiSelectTrigger className="h-7 text-xs w-[180px] bg-white border-slate-300">
+                  <UiSelectValue placeholder="Todas as viaturas" />
+                </UiSelectTrigger>
+                <UiSelectContent>
+                  <UiSelectItem value="todos">Todas as viaturas</UiSelectItem>
+                  {vehicles.map((v) => (
+                    <UiSelectItem key={v.id} value={v.id}>
+                      {v.placa} - {v.marca_modelo || (v as any).modelo || 'Veículo'}
+                    </UiSelectItem>
+                  ))}
+                </UiSelectContent>
+              </UiSelect>
+
+              <UiSelect
+                value={divergenciaFiltroTipo}
+                onValueChange={(val: any) => setDivergenciaFiltroTipo(val)}
+              >
+                <UiSelectTrigger className="h-7 text-xs w-[140px] bg-white border-slate-300">
+                  <UiSelectValue placeholder="Tipo" />
+                </UiSelectTrigger>
+                <UiSelectContent>
+                  <UiSelectItem value="todos">Todos</UiSelectItem>
+                  <UiSelectItem value="divergencia">Só Divergências</UiSelectItem>
+                  <UiSelectItem value="sinistro">Só Sinistros</UiSelectItem>
+                </UiSelectContent>
+              </UiSelect>
+            </div>
+
+            <div className="text-[11px] text-slate-500">
+              Período:{' '}
+              <span className="font-mono font-semibold">{divergenciaDataInicio || 'Início'}</span>{' '}
+              até <span className="font-mono font-semibold">{divergenciaDataFim || 'Hoje'}</span>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4">
+            <div className="border border-slate-200 rounded-lg overflow-hidden">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 sticky top-0">
+                  <tr>
+                    <th className="px-3 py-2.5">Data / Hora</th>
+                    <th className="px-3 py-2.5">Viatura</th>
+                    <th className="px-3 py-2.5">Condutor</th>
+                    <th className="px-3 py-2.5">Tipo Evento</th>
+                    <th className="px-3 py-2.5">Motivo Informado</th>
+                    <th className="px-3 py-2.5">Localização / Justificativa</th>
+                    <th className="px-3 py-2.5 text-center">Ação</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {divergenciasPeriodoStats.logsFiltrados.map((log) => {
+                    const isSin = Boolean(log.is_sinistro) || log.tipo_avaria === 'sinistro'
+                    const condutor =
+                      log.expand?.usuario?.name || (log.expand?.usuario as any)?.nome || 'Condutor'
+                    const placa = log.expand?.veiculo?.placa || 'Sem Placa'
+
+                    let motivoBadge = log.divergencia_motivo_codigo || 'Divergência de Local'
+                    if (isSin) {
+                      motivoBadge = 'SINISTRO / ACIDENTE'
+                    }
+
+                    return (
+                      <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-3 py-2.5 font-mono text-slate-700 whitespace-nowrap">
+                          {formatDateTime(log.data_hora || log.created)}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className="font-bold font-mono text-slate-900 block">{placa}</span>
+                          <span className="text-[10px] text-slate-400">
+                            {log.expand?.veiculo?.marca_modelo || ''}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-800 font-medium whitespace-nowrap">
+                          {condutor}
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          {isSin ? (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] bg-rose-50 text-rose-800 border-rose-300 font-bold"
+                            >
+                              Sinistro
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] bg-amber-50 text-amber-800 border-amber-300"
+                            >
+                              {log.tipo_registro}
+                            </Badge>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span
+                            className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                              isSin
+                                ? 'bg-rose-100 text-rose-800'
+                                : log.divergencia_motivo_codigo === 'ESTACIONAMENTO DISTANTE'
+                                  ? 'bg-sky-100 text-sky-800'
+                                  : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            {motivoBadge}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 max-w-[220px]">
+                          <div
+                            className="truncate text-slate-700"
+                            title={
+                              log.justificativa_texto ||
+                              log.justificativa_chegada ||
+                              log.localizacao ||
+                              ''
+                            }
+                          >
+                            {log.justificativa_texto ||
+                              log.justificativa_chegada ||
+                              log.observacoes_avarias ||
+                              log.localizacao ||
+                              'Sem observação complementar'}
+                          </div>
+                          {log.distancia_metros_divergencia ? (
+                            <span className="text-[10px] font-mono text-amber-700">
+                              Distância: {log.distancia_metros_divergencia}m
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 w-6 p-0 text-slate-500 hover:text-indigo-700"
+                            onClick={() => setSelectedDivergenciaDetail(log)}
+                            title="Ver detalhes completos"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </Button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+
+                  {divergenciasPeriodoStats.logsFiltrados.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-400">
+                        Nenhum registro com os filtros selecionados.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <DialogFooter className="p-3 bg-slate-50 border-t border-slate-200">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDivergenciasModalOpen(false)}
+            >
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Detalhe Individual da Ocorrência / Sinistro */}
+      <Dialog
+        open={Boolean(selectedDivergenciaDetail)}
+        onOpenChange={(open) => !open && setSelectedDivergenciaDetail(null)}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <MapPin className="h-5 w-5 text-indigo-600" />
+              Detalhes da Ocorrência Operacional
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Dados completos de telemetria, condutor e declarações registradas
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedDivergenciaDetail && (
+            <div className="space-y-3 py-2 text-xs">
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Viatura:</span>
+                  <span className="font-bold font-mono text-slate-900">
+                    {selectedDivergenciaDetail.expand?.veiculo?.placa || 'Sem Placa'} —{' '}
+                    {selectedDivergenciaDetail.expand?.veiculo?.marca_modelo || ''}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Condutor:</span>
+                  <span className="font-semibold text-slate-800">
+                    {selectedDivergenciaDetail.expand?.usuario?.name || 'Não identificado'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Data e Hora:</span>
+                  <span className="font-mono text-slate-700">
+                    {formatDateTime(
+                      selectedDivergenciaDetail.data_hora || selectedDivergenciaDetail.created,
+                    )}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Tipo do Registro:</span>
+                  <span className="font-semibold text-slate-800">
+                    {selectedDivergenciaDetail.tipo_registro}
+                  </span>
+                </div>
+                {selectedDivergenciaDetail.km !== undefined && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Hodômetro Informado:</span>
+                    <span className="font-mono font-bold text-slate-900">
+                      {selectedDivergenciaDetail.km} km
+                    </span>
+                  </div>
+                )}
+                {selectedDivergenciaDetail.distancia_metros_divergencia !== undefined && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Distância Detectada:</span>
+                    <span className="font-mono font-bold text-amber-700">
+                      {selectedDivergenciaDetail.distancia_metros_divergencia} metros (&gt;500m
+                      tolerância)
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Seção Motivo & Justificativa */}
+              <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-lg space-y-1">
+                <div className="font-bold text-amber-900 flex items-center justify-between">
+                  <span>Motivo Informado:</span>
+                  <span className="text-[11px] px-2 py-0.5 rounded bg-amber-200 text-amber-900">
+                    {selectedDivergenciaDetail.divergencia_motivo_codigo || 'Divergência'}
+                  </span>
+                </div>
+                {(selectedDivergenciaDetail.justificativa_texto ||
+                  selectedDivergenciaDetail.justificativa_chegada) && (
+                  <p className="text-slate-700 text-xs mt-1 italic border-l-2 border-amber-400 pl-2">
+                    "
+                    {selectedDivergenciaDetail.justificativa_texto ||
+                      selectedDivergenciaDetail.justificativa_chegada}
+                    "
+                  </p>
+                )}
+              </div>
+
+              {/* Seção Sinistro (Pessoas e Veículos) */}
+              {(selectedDivergenciaDetail.is_sinistro ||
+                selectedDivergenciaDetail.tipo_avaria === 'sinistro') && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg space-y-2">
+                  <div className="font-bold text-rose-900 flex items-center gap-1.5">
+                    <ShieldAlert className="h-4 w-4 text-rose-600" />
+                    Ocorrência de Sinistro / Acidente com Terceiros
+                  </div>
+
+                  {Array.isArray(selectedDivergenciaDetail.avaria_pessoas_envolvidas) &&
+                  selectedDivergenciaDetail.avaria_pessoas_envolvidas.length > 0 ? (
+                    <div>
+                      <span className="text-[11px] font-semibold text-rose-800 block mb-1">
+                        Pessoas Envolvidas (
+                        {selectedDivergenciaDetail.avaria_pessoas_envolvidas.length}):
+                      </span>
+                      <div className="space-y-1">
+                        {selectedDivergenciaDetail.avaria_pessoas_envolvidas.map((p, idx) => (
+                          <div
+                            key={idx}
+                            className="p-1.5 bg-white rounded border border-rose-100 text-[11px]"
+                          >
+                            <span className="font-semibold text-slate-800">{p.nome}</span>
+                            {p.documento && (
+                              <span className="text-slate-500 ml-2">Doc: {p.documento}</span>
+                            )}
+                            {p.cnh && <span className="text-slate-500 ml-2">CNH: {p.cnh}</span>}
+                            {p.telefone && (
+                              <span className="text-slate-500 ml-2">Tel: {p.telefone}</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {Array.isArray(selectedDivergenciaDetail.avaria_veiculos_envolvidos) &&
+                  selectedDivergenciaDetail.avaria_veiculos_envolvidos.length > 0 ? (
+                    <div>
+                      <span className="text-[11px] font-semibold text-rose-800 block mb-1">
+                        Veículos Envolvidos (
+                        {selectedDivergenciaDetail.avaria_veiculos_envolvidos.length}):
+                      </span>
+                      <div className="space-y-1">
+                        {selectedDivergenciaDetail.avaria_veiculos_envolvidos.map((v, idx) => (
+                          <div
+                            key={idx}
+                            className="p-1.5 bg-white rounded border border-rose-100 text-[11px] flex justify-between"
+                          >
+                            <span className="text-slate-800">{v.modelo}</span>
+                            <span className="font-bold font-mono text-slate-900">{v.placa}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSelectedDivergenciaDetail(null)}
+            >
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Diálogo de Marcar Conserto Realizado a partir do Dashboard */}
       <Dialog open={consertoModalOpen} onOpenChange={setConsertoModalOpen}>
