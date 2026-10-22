@@ -226,12 +226,17 @@ routerAdd(
 
         if (
           lower.includes('535') ||
+          lower.includes('534') ||
+          lower.includes('5.7.8') ||
           lower.includes('authentication failed') ||
           lower.includes('bad credentials') ||
           lower.includes('username and password not accepted') ||
-          lower.includes('invalid credentials')
+          lower.includes('invalid credentials') ||
+          lower.includes('smtpinvalidcredentials') ||
+          lower.includes('ev0.6.7.00') ||
+          lower.includes('gmailerror')
         ) {
-          return 'Autenticação SMTP recusada pelo Google Workspace (Erro 535). O Gmail não aceita mais a senha comum da conta: gere uma nova "Senha de App" de 16 caracteres em myaccount.google.com/apppasswords e atualize em Configurações > E-mail (SMTP).'
+          return 'Autenticação SMTP recusada pelo Google Workspace (Erro 535 / Credenciais Inválidas). A Senha de App informada expirou ou foi revogada. Acesse https://myaccount.google.com/apppasswords, gere uma nova Senha de App de 16 caracteres (sem espaços), cole no campo "Senha de App" em Configurações > E-mail e clique em Salvar.'
         }
 
         if (
@@ -283,11 +288,12 @@ routerAdd(
           emailRec.getString('username') &&
           emailRec.getString('password')
         ) {
+          const rawPassword = emailRec.getString('password') || ''
           customSmtp = {
             host: (emailRec.getString('host') || '').trim(),
             port: emailRec.getInt('port') || 587,
             username: (emailRec.getString('username') || '').trim(),
-            password: emailRec.getString('password') || '',
+            password: rawPassword.replace(/\s+/g, ''),
             security: (emailRec.getString('security') || 'TLS').toUpperCase(),
             senderName: (emailRec.getString('sender_name') || '').trim(),
             senderEmail: (emailRec.getString('sender_email') || '').trim(),
@@ -341,6 +347,23 @@ routerAdd(
           mailError = String(sendErr)
           friendlyError = diagnoseSmtpError(mailError)
           console.warn('[assistant/send-proposal-email] Falha ao enviar via mailClient:', sendErr)
+
+          // REGRA DE INTEGRIDADE: Se o envio falhou (autenticação recusada ou erro de SMTP),
+          // atualiza IMEDIATAMENTE email_settings para que o banner em Configurações > E-mail
+          // NUNCA continue mostrando um falso "Sucesso" anterior!
+          if (emailRec) {
+            try {
+              emailRec.set('last_test_at', new Date().toISOString())
+              emailRec.set('last_test_status', 'falha')
+              emailRec.set('last_test_message', friendlyError || mailError)
+              $app.save(emailRec)
+            } catch (errSync) {
+              console.warn(
+                '[send-proposal-email] Erro ao atualizar status de falha em email_settings:',
+                errSync,
+              )
+            }
+          }
         } finally {
           if (originalSettings) {
             $app.settings().merge(originalSettings)
@@ -348,12 +371,22 @@ routerAdd(
         }
       }
 
-      // Registrar no histórico de envios de e-mail da proposta
+      // Registrar no histórico de envios de e-mail da proposta com parsing tolerante a arrays de bytes e strings
       let historyList = []
       try {
-        historyList = proposal.get('historico_envios_email') || []
-        if (typeof historyList === 'string') {
-          historyList = JSON.parse(historyList)
+        const rawHist = proposal.get('historico_envios_email')
+        if (Array.isArray(rawHist)) {
+          if (rawHist.length > 0 && typeof rawHist[0] === 'number') {
+            const decoded = String.fromCharCode.apply(
+              null,
+              rawHist.filter((b) => b > 0),
+            )
+            historyList = JSON.parse(decoded)
+          } else {
+            historyList = rawHist
+          }
+        } else if (typeof rawHist === 'string' && rawHist.trim()) {
+          historyList = JSON.parse(rawHist)
         }
       } catch (_) {
         historyList = []
@@ -375,7 +408,7 @@ routerAdd(
         sucesso: mailSent,
         erro: mailSent ? null : friendlyError || mailError || 'Falha no envio',
       })
-      proposal.set('historico_envios_email', JSON.stringify(historyList))
+      proposal.set('historico_envios_email', historyList)
 
       // REGRA PERMANENTE: o status da proposta NUNCA muda para "Enviada" se o envio falhou!
       // Só avança para "Enviada" se o disparo de e-mail teve sucesso comprovado.

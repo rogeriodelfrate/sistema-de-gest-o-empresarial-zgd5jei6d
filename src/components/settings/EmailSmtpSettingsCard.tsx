@@ -427,8 +427,17 @@ export function EmailSmtpSettingsCard({ isAdminOrGestor }: EmailSmtpSettingsCard
                   {/* Senha de App */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <Label className="text-xs font-semibold text-slate-700">
-                        Senha de App (16 caracteres) *
+                      <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                        <span>Senha de App (16 caracteres) *</span>
+                        <a
+                          href="https://myaccount.google.com/apppasswords"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[10px] text-teal-700 hover:underline font-normal inline-flex items-center gap-0.5 ml-1"
+                        >
+                          (gerar no Google)
+                          <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
                       </Label>
                       {hasStoredPassword && (
                         <span className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1">
@@ -462,8 +471,16 @@ export function EmailSmtpSettingsCard({ isAdminOrGestor }: EmailSmtpSettingsCard
                       </button>
                     </div>
                     <p className="text-[10px] text-slate-500">
-                      Não utilize a senha comum de login da conta, e sim uma{' '}
-                      <strong>Senha de App</strong> dedicada.
+                      Não utilize a senha comum da conta Google: acesse{' '}
+                      <a
+                        href="https://myaccount.google.com/apppasswords"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-teal-700 font-medium underline"
+                      >
+                        myaccount.google.com/apppasswords
+                      </a>
+                      , gere uma Senha de App de 16 caracteres (sem espaços) e salve.
                     </p>
                   </div>
                 </div>

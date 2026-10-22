@@ -144,13 +144,18 @@ routerAdd(
 
       if (
         lower.includes('535') ||
+        lower.includes('534') ||
+        lower.includes('5.7.8') ||
         lower.includes('authentication failed') ||
         lower.includes('bad credentials') ||
         lower.includes('username and password not accepted') ||
         lower.includes('invalid credentials') ||
+        lower.includes('smtpinvalidcredentials') ||
+        lower.includes('ev0.6.7.00') ||
+        lower.includes('gmailerror') ||
         lower.includes('password')
       ) {
-        return 'Autenticação recusada pelo Gmail/Google Workspace (Erro 535). O Gmail não aceita mais a senha comum da conta: gere uma nova "Senha de App" de 16 caracteres em myaccount.google.com/apppasswords, cole no campo Senha de App e salve.'
+        return 'Autenticação SMTP recusada pelo Google Workspace (Erro 535 / Credenciais Inválidas). O Gmail não aceita mais a senha comum da conta: gere uma nova "Senha de App" de 16 caracteres em myaccount.google.com/apppasswords (sem espaços), cole no campo Senha de App e salve.'
       }
 
       if (
@@ -160,7 +165,7 @@ routerAdd(
         lower.includes('no route to host') ||
         lower.includes('network is unreachable')
       ) {
-        return 'Conexão recusada ou tempo esgotado com o servidor SMTP: verifique o host (ex: smtp.gmail.com) e a porta (587 para TLS ou 465 para SSL).'
+        return 'Conexão recusada ou tempo esgotado com o servidor SMTP (smtp.gmail.com). Verifique a porta (587 para TLS ou 465 para SSL) em Configurações > E-mail.'
       }
 
       if (
@@ -169,7 +174,7 @@ routerAdd(
         lower.includes('ssl') ||
         lower.includes('handshake')
       ) {
-        return 'Falha na negociação de segurança TLS/SSL: verifique a combinação de porta e segurança (porta 587 requer TLS; porta 465 requer SSL Direto).'
+        return 'Falha na negociação de segurança TLS/SSL com o Google SMTP: verifique a combinação de porta e segurança (porta 587 requer TLS; porta 465 requer SSL Direto).'
       }
 
       if (
@@ -224,7 +229,7 @@ routerAdd(
         (body.username !== undefined ? body.username : rec.getString('username')) || ''
       ).trim()
 
-      let password = rec.getString('password') || ''
+      let password = (rec.getString('password') || '').replace(/\s+/g, '')
       if (typeof body.password === 'string' && body.password.trim().length > 0) {
         password = body.password.replace(/\s+/g, '')
       }

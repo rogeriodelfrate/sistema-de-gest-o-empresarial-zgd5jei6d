@@ -386,10 +386,21 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/solicitar-codigo', (e
     }
 
     try {
-      let list = proposal.get('trilha_aprovacao') || []
-      if (typeof list === 'string') {
+      let list = []
+      const rawTrilha = proposal.get('trilha_aprovacao')
+      if (Array.isArray(rawTrilha)) {
+        if (rawTrilha.length > 0 && typeof rawTrilha[0] === 'number') {
+          const decoded = String.fromCharCode.apply(
+            null,
+            rawTrilha.filter((b) => b > 0),
+          )
+          list = JSON.parse(decoded)
+        } else {
+          list = rawTrilha
+        }
+      } else if (typeof rawTrilha === 'string' && rawTrilha.trim()) {
         try {
-          list = JSON.parse(list)
+          list = JSON.parse(rawTrilha)
         } catch (_) {
           list = []
         }
@@ -704,10 +715,21 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/validar-codigo', (e) 
     }
 
     try {
-      let list = proposal.get('trilha_aprovacao') || []
-      if (typeof list === 'string') {
+      let list = []
+      const rawTrilha = proposal.get('trilha_aprovacao')
+      if (Array.isArray(rawTrilha)) {
+        if (rawTrilha.length > 0 && typeof rawTrilha[0] === 'number') {
+          const decoded = String.fromCharCode.apply(
+            null,
+            rawTrilha.filter((b) => b > 0),
+          )
+          list = JSON.parse(decoded)
+        } else {
+          list = rawTrilha
+        }
+      } else if (typeof rawTrilha === 'string' && rawTrilha.trim()) {
         try {
-          list = JSON.parse(list)
+          list = JSON.parse(rawTrilha)
         } catch (_) {
           list = []
         }
@@ -955,10 +977,21 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     }
 
     try {
-      let list = proposal.get('trilha_aprovacao') || []
-      if (typeof list === 'string') {
+      let list = []
+      const rawTrilha = proposal.get('trilha_aprovacao')
+      if (Array.isArray(rawTrilha)) {
+        if (rawTrilha.length > 0 && typeof rawTrilha[0] === 'number') {
+          const decoded = String.fromCharCode.apply(
+            null,
+            rawTrilha.filter((b) => b > 0),
+          )
+          list = JSON.parse(decoded)
+        } else {
+          list = rawTrilha
+        }
+      } else if (typeof rawTrilha === 'string' && rawTrilha.trim()) {
         try {
-          list = JSON.parse(list)
+          list = JSON.parse(rawTrilha)
         } catch (_) {
           list = []
         }
@@ -1601,13 +1634,24 @@ routerAdd(
     }
     if (!Array.isArray(jsonTrail)) jsonTrail = []
 
-    let emailHistory = proposal.get('historico_envios_email') || []
-    if (typeof emailHistory === 'string') {
-      try {
-        emailHistory = JSON.parse(emailHistory)
-      } catch (_) {
-        emailHistory = []
+    let emailHistory = []
+    try {
+      const rawHist = proposal.get('historico_envios_email')
+      if (Array.isArray(rawHist)) {
+        if (rawHist.length > 0 && typeof rawHist[0] === 'number') {
+          const decoded = String.fromCharCode.apply(
+            null,
+            rawHist.filter((b) => b > 0),
+          )
+          emailHistory = JSON.parse(decoded)
+        } else {
+          emailHistory = rawHist
+        }
+      } else if (typeof rawHist === 'string' && rawHist.trim()) {
+        emailHistory = JSON.parse(rawHist)
       }
+    } catch (_) {
+      emailHistory = []
     }
     if (!Array.isArray(emailHistory)) emailHistory = []
 

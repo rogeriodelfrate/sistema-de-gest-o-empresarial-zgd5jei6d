@@ -334,7 +334,7 @@ export function ProposalEmailDialog({
                   <p className="text-[11px] leading-relaxed text-rose-900 dark:text-rose-300">
                     {lastErrorDetails}
                   </p>
-                  <div className="pt-1 flex items-center gap-3">
+                  <div className="pt-1 flex flex-wrap items-center gap-3">
                     <a
                       href="/configuracoes"
                       target="_blank"
@@ -342,6 +342,15 @@ export function ProposalEmailDialog({
                       className="text-[11px] font-semibold text-rose-700 dark:text-rose-400 underline hover:text-rose-900 inline-flex items-center gap-1"
                     >
                       <span>Abrir Configurações &gt; E-mail (SMTP)</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <a
+                      href="https://myaccount.google.com/apppasswords"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 underline hover:text-amber-900 inline-flex items-center gap-1"
+                    >
+                      <span>Gerar Senha de App no Google</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>
