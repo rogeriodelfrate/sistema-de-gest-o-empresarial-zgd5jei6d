@@ -1402,6 +1402,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return '/ordens-servico'
     }
 
+    // Regra acordada de ergonomia mobile:
+    // No celular (< 1024px), a primeira tela após o login / ao entrar no sistema é o menu de tela cheia (/inicio)
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      return '/inicio'
+    }
+
     if (hasPermission('dashboard', 'consultar')) return '/dashboard'
     if (hasPermission('ordens_servico', 'consultar')) return '/ordens-servico'
     if (hasPermission('clientes', 'consultar')) return '/clientes'

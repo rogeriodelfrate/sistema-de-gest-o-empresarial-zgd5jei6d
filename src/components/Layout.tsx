@@ -156,12 +156,7 @@ export default function Layout() {
   const [companyName, setCompanyName] = useState<string>('RD ENGENHARIA')
   const [tipoOperacao, setTipoOperacao] = useState<CompanyTipoOperacao>('Ambos')
   const isFirstPathEffect = useRef(true)
-  const [mobileOpen, setMobileOpen] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return window.innerWidth < 1024
-    }
-    return false
-  })
+  const [mobileOpen, setMobileOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState<{
     customers: { id: string; nome_razao: string; documento: string }[]
@@ -348,14 +343,16 @@ export default function Layout() {
               <Link
                 key={item.path}
                 to={item.path}
-                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-slate-800 text-amber-400 border-l-4 border-amber-500 pl-2.5 shadow-sm'
+                    ? 'bg-slate-800 text-amber-400 font-bold border-l-4 border-amber-500 pl-3 shadow-xs'
                     : isHighlight
-                      ? 'text-sky-300 bg-sky-950/40 hover:bg-slate-800/80 hover:text-white border border-sky-500/20'
-                      : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'
+                      ? 'text-sky-300 bg-sky-950/40 hover:bg-slate-800 text-slate-200'
+                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                 }`}
               >
+                {' '}
                 <span className="flex items-center gap-3 truncate">
                   <Icon
                     className={`h-4.5 w-4.5 shrink-0 ${isActive ? 'text-amber-400' : isHighlight ? 'text-sky-400' : 'text-slate-400'}`}
@@ -743,21 +740,29 @@ export default function Layout() {
             </Button>
 
             {/* Logo oficial da empresa em miniatura à esquerda do nome (Regra permanente: logo oficial) */}
-            <div className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg bg-white p-0.5 border border-slate-200 shadow-2xs flex items-center justify-center shrink-0 overflow-hidden">
+            <Link
+              to="/inicio"
+              className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg bg-white p-0.5 border border-slate-200 shadow-2xs flex items-center justify-center shrink-0 overflow-hidden lg:pointer-events-none"
+              title="Ir para o Menu Principal no celular"
+            >
               <img
                 src={companyLogo}
                 alt="RD Gestão"
                 className="max-h-full max-w-full object-contain"
                 onError={handleCompanyLogoError}
               />
-            </div>
+            </Link>
 
             {/* Nome do sistema e contexto: no mobile mostra 'RD Gestão' com o título da tela */}
             <div className="flex flex-col overflow-hidden">
               <div className="flex items-center gap-1.5">
-                <span className="text-sm font-black tracking-tight text-slate-900 leading-tight">
+                <Link
+                  to="/inicio"
+                  className="text-sm font-black tracking-tight text-slate-900 leading-tight hover:text-teal-700 transition-colors lg:pointer-events-none"
+                  title="Ir para o Menu Principal no celular"
+                >
                   RD Gestão
-                </span>
+                </Link>
                 <span className="hidden sm:inline text-slate-300">|</span>
                 <span className="hidden sm:inline text-xs font-semibold text-slate-600 truncate">
                   {pageTitle}
@@ -766,6 +771,17 @@ export default function Layout() {
               <span className="text-[10px] text-teal-700 font-medium truncate sm:hidden leading-tight">
                 {pageTitle}
               </span>
+            </div>
+
+            {/* Botão de retorno ao Menu Principal em tela cheia no Mobile (< 1024px) */}
+            <div className="lg:hidden ml-1">
+              <Link
+                to="/inicio"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 shadow-2xs transition-colors shrink-0"
+                title="Voltar ao Menu Principal em tela cheia"
+              >
+                <span>Menu</span>
+              </Link>
             </div>
           </div>
 

@@ -55,11 +55,21 @@ import NotFound from '@/pages/NotFound'
 // Conclusões & Áudio
 import ConclusoesAudioPage from '@/pages/conclusoes/ConclusoesAudioPage'
 import { AssistantPage } from './pages/assistant/AssistantPage'
+import MobileMenuPage from '@/pages/MobileMenuPage'
 
 // Componente de redirecionamento para o ponto de entrada correto conforme nível de acesso/permissões
 const RootRedirect: React.FC = () => {
   const { getFirstAllowedPath } = useAuth()
   return <Navigate to={getFirstAllowedPath()} replace />
+}
+
+// Componente de guarda para a rota /inicio no celular: se tela for desktop (>= 1024px), vai para /dashboard
+const MobileMenuRoute: React.FC = () => {
+  const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024
+  if (isDesktop) {
+    return <Navigate to="/dashboard" replace />
+  }
+  return <MobileMenuPage />
 }
 
 // Novos Módulos RD
@@ -102,6 +112,10 @@ export default function App() {
 
           {/* Protected Business ERP Routes */}
           <Route element={<ProtectedRoute />}>
+            {/* Tela de Menu Inicial em Tela Cheia no Mobile */}
+            <Route path="/inicio" element={<MobileMenuRoute />} />
+            <Route path="/menu" element={<MobileMenuRoute />} />
+
             <Route element={<Layout />}>
               <Route path="/" element={<RootRedirect />} />
               <Route
