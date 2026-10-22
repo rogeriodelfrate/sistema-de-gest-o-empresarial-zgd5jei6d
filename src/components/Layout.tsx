@@ -155,7 +155,13 @@ export default function Layout() {
   const [companyLogo, setCompanyLogo] = useState<string>(rdLogoUrl)
   const [companyName, setCompanyName] = useState<string>('RD ENGENHARIA')
   const [tipoOperacao, setTipoOperacao] = useState<CompanyTipoOperacao>('Ambos')
-  const [mobileOpen, setMobileOpen] = useState(false)
+  const isFirstPathEffect = useRef(true)
+  const [mobileOpen, setMobileOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return window.innerWidth < 1024
+    }
+    return false
+  })
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState<{
     customers: { id: string; nome_razao: string; documento: string }[]
@@ -189,8 +195,12 @@ export default function Layout() {
     fetchCompanyLogo()
   }, [])
 
-  // Fechar gaveta móvel ao navegar
+  // Fechar gaveta móvel ao navegar (preserva gaveta aberta na montagem inicial no mobile)
   useEffect(() => {
+    if (isFirstPathEffect.current) {
+      isFirstPathEffect.current = false
+      return
+    }
     setMobileOpen(false)
   }, [location.pathname])
 
@@ -501,8 +511,8 @@ export default function Layout() {
             onClick={() => setMobileOpen(false)}
           />
 
-          {/* Drawer content */}
-          <div className="fixed inset-y-0 left-0 w-72 bg-[#0F172A] text-slate-200 flex flex-col shadow-2xl z-50">
+          {/* Drawer content - meia tela no mobile (68vw max-w-[290px]), gaveta fechável por backdrop/X */}
+          <div className="fixed inset-y-0 left-0 w-[68vw] max-w-[290px] sm:w-72 bg-[#0F172A] text-slate-200 flex flex-col shadow-2xl z-50">
             <div className="flex h-16 items-center justify-between px-6 border-b border-slate-800">
               <div className="flex items-center gap-3">
                 <div className="h-9 w-9 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 border border-slate-700 overflow-hidden">
@@ -720,29 +730,43 @@ export default function Layout() {
         />
 
         {/* TOPBAR */}
-        <header className="sticky top-0 z-20 flex h-16 w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 lg:px-8 backdrop-blur">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-20 flex h-16 w-full items-center justify-between border-b border-slate-200 bg-white/95 px-3 sm:px-4 lg:px-8 backdrop-blur">
+          <div className="flex items-center gap-2 sm:gap-3">
             <Button
               variant="ghost"
               size="icon"
-              className="lg:hidden text-slate-700 hover:bg-slate-100"
+              className="lg:hidden text-slate-700 hover:bg-slate-100 h-9 w-9 shrink-0"
               onClick={() => setMobileOpen(true)}
+              title="Abrir menu lateral"
             >
               <Menu className="h-5 w-5" />
             </Button>
-            <div className="hidden sm:flex items-center gap-2 mr-1">
-              <div className="h-8 w-8 rounded-lg bg-white p-0.5 border border-slate-200 shadow-2xs flex items-center justify-center shrink-0 overflow-hidden">
-                <img
-                  src={companyLogo}
-                  alt="RD Engenharia & Segurança"
-                  className="max-h-full max-w-full object-contain"
-                  onError={handleCompanyLogoError}
-                />
-              </div>
+
+            {/* Logo oficial da empresa em miniatura à esquerda do nome (Regra permanente: logo oficial) */}
+            <div className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg bg-white p-0.5 border border-slate-200 shadow-2xs flex items-center justify-center shrink-0 overflow-hidden">
+              <img
+                src={companyLogo}
+                alt="RD Gestão"
+                className="max-h-full max-w-full object-contain"
+                onError={handleCompanyLogoError}
+              />
             </div>
-            <h1 className="text-lg lg:text-xl font-bold tracking-tight text-slate-900">
-              {pageTitle}
-            </h1>
+
+            {/* Nome do sistema e contexto: no mobile mostra 'RD Gestão' com o título da tela */}
+            <div className="flex flex-col overflow-hidden">
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-black tracking-tight text-slate-900 leading-tight">
+                  RD Gestão
+                </span>
+                <span className="hidden sm:inline text-slate-300">|</span>
+                <span className="hidden sm:inline text-xs font-semibold text-slate-600 truncate">
+                  {pageTitle}
+                </span>
+              </div>
+              <span className="text-[10px] text-teal-700 font-medium truncate sm:hidden leading-tight">
+                {pageTitle}
+              </span>
+            </div>
           </div>
 
           {/* Global Search Bar (hidden on small screens) */}

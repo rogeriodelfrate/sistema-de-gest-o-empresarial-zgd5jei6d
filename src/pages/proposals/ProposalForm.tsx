@@ -2307,10 +2307,13 @@ export default function ProposalForm() {
                                     </div>
                                   </div>
 
-                                  {/* No Mobile: Stepper de Quantidade + Preço Unitário + Subtotal + Excluir */}
-                                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 sm:border-0 sm:pt-0 sm:col-span-7">
-                                    {/* Quantidade via Stepper Móvel Ergonômico (- / +) */}
-                                    <div className="shrink-0">
+                                  {/* No Mobile: Stepper/Input de Quantidade + Preço Unitário Editável + Subtotal Editável/Calculado + Excluir */}
+                                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-2 sm:pt-0 border-t border-slate-100 sm:border-0 sm:col-span-7">
+                                    {/* Quantidade via Stepper Móvel Ergonômico (- / + com input direto) */}
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
+                                        Qtd:
+                                      </span>
                                       <MobileQuantityStepper
                                         value={it.quantidade}
                                         min={0.01}
@@ -2324,25 +2327,69 @@ export default function ProposalForm() {
                                       />
                                     </div>
 
-                                    {/* Preço Unitário */}
-                                    <div className="w-24 sm:w-auto sm:flex-1">
-                                      <Input
-                                        type="number"
-                                        step="0.01"
-                                        value={it.preco}
-                                        onChange={(e) =>
-                                          updateItem(envIdx, sysIdx, itIdx, {
-                                            preco: parseFloat(e.target.value) || 0,
-                                          })
-                                        }
-                                        placeholder="R$ Preço"
-                                        className="h-10 sm:h-8 text-xs bg-white text-right font-mono"
-                                      />
+                                    {/* Preço Unitário editável com rótulo tátil no mobile */}
+                                    <div className="flex items-center gap-1.5 flex-1 min-w-[120px] sm:min-w-0">
+                                      <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
+                                        Unit:
+                                      </span>
+                                      <div className="relative flex-1">
+                                        <span className="absolute left-2 top-2.5 sm:top-2 text-[10px] text-slate-400 font-mono select-none">
+                                          R$
+                                        </span>
+                                        <Input
+                                          type="number"
+                                          inputMode="decimal"
+                                          step="0.01"
+                                          min="0"
+                                          value={isNaN(it.preco) || it.preco === 0 ? '' : it.preco}
+                                          onChange={(e) => {
+                                            const val =
+                                              e.target.value === '' ? 0 : parseFloat(e.target.value)
+                                            updateItem(envIdx, sysIdx, itIdx, {
+                                              preco: isNaN(val) ? 0 : val,
+                                            })
+                                          }}
+                                          placeholder="0,00"
+                                          title="Preço unitário editável"
+                                          className="h-10 sm:h-8 pl-6 pr-2 text-xs bg-white text-right font-mono font-semibold"
+                                        />
+                                      </div>
                                     </div>
 
-                                    {/* Subtotal da Linha */}
-                                    <div className="text-right font-mono font-bold text-slate-900 text-xs sm:text-xs shrink-0 sm:w-20">
-                                      {formatCurrency(it.subtotal)}
+                                    {/* Subtotal da Linha: Editável diretamente no celular e desktop (recalcula preço unitário se ajustado diretamente) */}
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
+                                        Total:
+                                      </span>
+                                      <div className="relative w-24 sm:w-20">
+                                        <Input
+                                          type="number"
+                                          inputMode="decimal"
+                                          step="0.01"
+                                          min="0"
+                                          value={
+                                            isNaN(it.subtotal) || it.subtotal === 0
+                                              ? ''
+                                              : it.subtotal
+                                          }
+                                          onChange={(e) => {
+                                            const newSub =
+                                              e.target.value === '' ? 0 : parseFloat(e.target.value)
+                                            const safeSub = isNaN(newSub) ? 0 : Math.max(0, newSub)
+                                            const qty = it.quantidade > 0 ? it.quantidade : 1
+                                            // Atualiza subtotal e recalcula o preço unitário correspondente
+                                            const recalculatedPreco =
+                                              Math.round((safeSub / qty) * 100) / 100
+                                            updateItem(envIdx, sysIdx, itIdx, {
+                                              preco: recalculatedPreco,
+                                              subtotal: safeSub,
+                                            })
+                                          }}
+                                          placeholder="0,00"
+                                          title="Subtotal editável do item (atualiza o preço unitário proporcional)"
+                                          className="h-10 sm:h-8 px-2 text-xs bg-white text-right font-mono font-bold text-slate-900 border-slate-300"
+                                        />
+                                      </div>
                                     </div>
 
                                     {/* Botão de Excluir */}
@@ -2352,10 +2399,10 @@ export default function ProposalForm() {
                                         variant="ghost"
                                         size="icon"
                                         onClick={() => removeItem(envIdx, sysIdx, itIdx)}
-                                        className="h-10 w-10 sm:h-7 sm:w-7 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                                        className="h-10 w-10 sm:h-8 sm:w-8 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
                                         title="Remover item"
                                       >
-                                        <Trash2 className="h-4 w-4 sm:h-3 sm:w-3" />
+                                        <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                       </Button>
                                     </div>
                                   </div>

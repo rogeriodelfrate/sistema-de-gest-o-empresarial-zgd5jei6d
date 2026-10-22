@@ -113,7 +113,7 @@ export function MobileQuantityStepper({
   return (
     <div
       className={cn(
-        'inline-flex items-center rounded-lg border border-slate-300 bg-slate-50/80 p-0.5 shadow-2xs',
+        'inline-flex items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs',
         disabled && 'opacity-60 cursor-not-allowed',
         className,
       )}
@@ -123,27 +123,36 @@ export function MobileQuantityStepper({
         disabled={disabled || value <= min}
         onClick={handleDecrement}
         aria-label="Diminuir quantidade"
-        className="h-10 w-10 sm:h-7 sm:w-7 rounded-md bg-white hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-white text-slate-700 flex items-center justify-center border border-slate-200 active:scale-95 transition-all shrink-0"
+        className="h-10 w-9 sm:h-7 sm:w-7 rounded-md bg-slate-50 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-slate-50 text-slate-700 flex items-center justify-center border border-slate-200 active:scale-95 transition-all shrink-0"
       >
         <Minus className="h-4 w-4 sm:h-3 sm:w-3" />
       </button>
 
-      <div className="flex items-center justify-center px-2 min-w-[48px] sm:min-w-[40px]">
+      <div className="flex items-center justify-center px-1.5 min-w-[52px] sm:min-w-[42px]">
         <input
           type="number"
+          inputMode="decimal"
           min={min}
           max={max}
           step="any"
           disabled={disabled}
-          value={isNaN(value) ? '' : value}
+          value={isNaN(value) || value === 0 ? '' : value}
+          placeholder="0"
           onChange={(e) => {
-            const parsed = parseFloat(e.target.value)
+            const raw = e.target.value
+            if (raw === '') {
+              onChange(0)
+              return
+            }
+            const parsed = parseFloat(raw)
             onChange(isNaN(parsed) ? 0 : parsed)
           }}
           className="w-12 sm:w-10 text-center font-mono font-bold text-sm sm:text-xs bg-transparent border-none focus:outline-hidden text-slate-900 p-0"
         />
         {unitLabel && (
-          <span className="text-[10px] text-slate-500 font-medium ml-0.5">{unitLabel}</span>
+          <span className="text-[10px] text-slate-500 font-medium ml-0.5 select-none">
+            {unitLabel}
+          </span>
         )}
       </div>
 
@@ -152,7 +161,7 @@ export function MobileQuantityStepper({
         disabled={disabled || value >= max}
         onClick={handleIncrement}
         aria-label="Aumentar quantidade"
-        className="h-10 w-10 sm:h-7 sm:w-7 rounded-md bg-white hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-white text-slate-700 flex items-center justify-center border border-slate-200 active:scale-95 transition-all shrink-0"
+        className="h-10 w-9 sm:h-7 sm:w-7 rounded-md bg-slate-50 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-slate-50 text-slate-700 flex items-center justify-center border border-slate-200 active:scale-95 transition-all shrink-0"
       >
         <Plus className="h-4 w-4 sm:h-3 sm:w-3" />
       </button>
