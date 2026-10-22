@@ -444,15 +444,28 @@ export async function sendProposalEmailFromAssistant(params: {
       },
     })
 
+    const isOk = Boolean(res?.ok && res?.sent !== false)
     return {
-      ok: !!res.ok,
-      message: res.message || (res.ok ? 'E-mail enviado com sucesso!' : res.error),
+      ok: isOk,
+      message:
+        res.message ||
+        (isOk ? 'E-mail enviado com sucesso!' : res.error || 'Falha no envio de e-mail via SMTP.'),
       data: res,
     }
   } catch (err: any) {
+    // Trata resposta de erro HTTP retornada pelo pb.send (status 400/500 traz data/response)
+    const serverMessage =
+      err?.response?.message ||
+      err?.data?.message ||
+      err?.response?.error ||
+      err?.data?.error ||
+      err?.message ||
+      String(err)
+
     return {
       ok: false,
-      message: 'Erro ao solicitar envio de e-mail da proposta: ' + (err?.message || String(err)),
+      message: serverMessage,
+      data: err?.response || err?.data,
     }
   }
 }

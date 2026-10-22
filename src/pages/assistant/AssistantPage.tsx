@@ -666,8 +666,8 @@ Você pode abrir a proposta para complementar itens, enviar agora por WhatsApp o
             id: 'mail_' + Date.now(),
             role: 'assistant',
             content: res.ok
-              ? `📧 **E-mail Transacional Disparado!**\n${res.message}\nLink de visualização do cliente: [Acessar Proposta](${res.data?.public_url || `/proposta/${targetProposal.public_token}`})`
-              : `⚠️ Falha no envio de e-mail: ${res.message}`,
+              ? `📧 **E-mail Transacional Disparado!**\n${res.message}\nLink de visualização do cliente: [Acessar Proposta](${res.data?.public_url || `/proposta/${targetProposal.public_token}`})\n\nO status da proposta foi atualizado para **"Enviada"**.`
+              : `⚠️ **Falha no Envio de E-mail via SMTP:**\n${res.message}\n\n*Nota de Segurança:* O status da proposta **NÃO** foi alterado para Enviada. Acesse **Configurações > E-mail (SMTP)** para verificar suas credenciais do Google Workspace (Senha de App de 16 dígitos).`,
             actionPreview: {
               type: 'email_sent',
               data: res.data,
@@ -676,7 +676,7 @@ Você pode abrir a proposta para complementar itens, enviar agora por WhatsApp o
           },
         ])
         toast({
-          title: res.ok ? 'E-mail enviado!' : 'Aviso no envio',
+          title: res.ok ? 'E-mail enviado!' : 'Falha no envio SMTP',
           description: res.message,
           variant: res.ok ? 'default' : 'destructive',
         })

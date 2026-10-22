@@ -52,6 +52,7 @@ export function ProposalEmailDialog({
   const [generatingPdf, setGeneratingPdf] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [emailHistory, setEmailHistory] = useState<ProposalEmailHistoryItem[]>([])
+  const [lastErrorDetails, setLastErrorDetails] = useState<string | null>(null)
 
   // Preencher dados ao abrir o diálogo
   useEffect(() => {
@@ -64,6 +65,7 @@ export function ProposalEmailDialog({
       )
       setUpdateStatus(proposal.status === 'Rascunho')
       setShowHistory(false)
+      setLastErrorDetails(null)
 
       // Carregar histórico atualizado da proposta
       let hist: ProposalEmailHistoryItem[] = []
@@ -135,6 +137,8 @@ export function ProposalEmailDialog({
 
     try {
       setSending(true)
+      setLastErrorDetails(null)
+
       const res = await sendProposalEmailFromAssistant({
         proposalId: proposal.id,
         recipientEmail: trimmedEmail,
@@ -159,19 +163,29 @@ export function ProposalEmailDialog({
         }
         onOpenChange(false)
       } else {
+        const errorMsg =
+          res.message ||
+          'Não foi possível enviar o e-mail. Verifique a configuração SMTP em Configurações.'
+        setLastErrorDetails(errorMsg)
+
+        // Atualizar lista local de histórico com a tentativa registrada
+        if (res.data?.historico_envios) {
+          setEmailHistory(res.data.historico_envios)
+        }
+
         toast({
           title: 'Falha no envio de e-mail',
-          description:
-            res.message ||
-            'Não foi possível enviar o e-mail. Verifique a configuração SMTP em Configurações.',
+          description: errorMsg,
           variant: 'destructive',
         })
       }
     } catch (err: any) {
+      const errorMsg =
+        err?.message || 'Ocorreu um erro inesperado ao conectar ao servidor de e-mail.'
+      setLastErrorDetails(errorMsg)
       toast({
         title: 'Erro ao enviar e-mail',
-        description:
-          err?.message || 'Ocorreu um erro inesperado ao conectar ao servidor de e-mail.',
+        description: errorMsg,
         variant: 'destructive',
       })
     } finally {
@@ -309,6 +323,30 @@ export function ProposalEmailDialog({
                   className="text-xs resize-none"
                 />
               </div>
+
+              {/* Aviso em caso de falha recente de SMTP com orientação prática */}
+              {lastErrorDetails && (
+                <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-900 rounded-lg text-xs space-y-2 text-rose-950 dark:text-rose-200">
+                  <div className="flex items-start gap-2 font-semibold">
+                    <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                    <span>Diagnóstico de Envio:</span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-rose-900 dark:text-rose-300">
+                    {lastErrorDetails}
+                  </p>
+                  <div className="pt-1 flex items-center gap-3">
+                    <a
+                      href="/configuracoes"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] font-semibold text-rose-700 dark:text-rose-400 underline hover:text-rose-900 inline-flex items-center gap-1"
+                    >
+                      <span>Abrir Configurações &gt; E-mail (SMTP)</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+              )}
 
               {/* Card explicativo com link da proposta */}
               <div className="p-3 bg-slate-50 dark:bg-slate-900 border rounded-lg text-xs space-y-2">

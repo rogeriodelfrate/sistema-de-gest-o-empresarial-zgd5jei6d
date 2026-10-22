@@ -147,9 +147,10 @@ routerAdd(
         lower.includes('authentication failed') ||
         lower.includes('bad credentials') ||
         lower.includes('username and password not accepted') ||
-        lower.includes('invalid credentials')
+        lower.includes('invalid credentials') ||
+        lower.includes('password')
       ) {
-        return 'Autenticação falhou: usuário ou senha de app incorretos. No Google Workspace, certifique-se de usar uma Senha de App (16 caracteres sem espaços), não a senha normal da sua conta Google.'
+        return 'Autenticação recusada pelo Gmail/Google Workspace (Erro 535). O Gmail não aceita mais a senha comum da conta: gere uma nova "Senha de App" de 16 caracteres em myaccount.google.com/apppasswords, cole no campo Senha de App e salve.'
       }
 
       if (
@@ -159,7 +160,7 @@ routerAdd(
         lower.includes('no route to host') ||
         lower.includes('network is unreachable')
       ) {
-        return 'Conexão recusada ou timeout com o servidor SMTP: verifique o host (ex: smtp.gmail.com), a porta (587 ou 465) e o tipo de segurança.'
+        return 'Conexão recusada ou tempo esgotado com o servidor SMTP: verifique o host (ex: smtp.gmail.com) e a porta (587 para TLS ou 465 para SSL).'
       }
 
       if (
@@ -168,7 +169,7 @@ routerAdd(
         lower.includes('ssl') ||
         lower.includes('handshake')
       ) {
-        return 'Falha na negociação de segurança TLS/SSL: verifique a combinação de porta e segurança (porta 587 requer TLS/STARTTLS; porta 465 requer SSL).'
+        return 'Falha na negociação de segurança TLS/SSL: verifique a combinação de porta e segurança (porta 587 requer TLS; porta 465 requer SSL Direto).'
       }
 
       if (
@@ -177,13 +178,21 @@ routerAdd(
         lower.includes('relay')
       ) {
         return (
-          'Servidor SMTP recusou o envio: remetente ou destinatário não permitido pelo provedor (' +
+          'Servidor SMTP recusou o envio: o endereço de remetente ou destinatário foi rejeitado pelo Google Workspace (' +
           str +
-          ').'
+          '). Certifique-se de que o remetente pertence ao domínio verificado da sua conta.'
         )
       }
 
-      return 'Falha no envio de e-mail: ' + str
+      if (
+        lower.includes('quota') ||
+        lower.includes('limit exceeded') ||
+        lower.includes('too many')
+      ) {
+        return 'Limite diário de disparos SMTP do Google Workspace atingido para este remetente. Aguarde a renovação da cota diária.'
+      }
+
+      return 'Falha no envio de e-mail via servidor SMTP: ' + str
     }
 
     try {

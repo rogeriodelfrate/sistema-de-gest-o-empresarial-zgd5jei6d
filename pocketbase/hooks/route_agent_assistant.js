@@ -217,11 +217,66 @@ routerAdd(
 
       let mailSent = false
       let mailError = ''
+      let friendlyError = ''
+
+      // Helper para diagnosticar e traduzir erros de SMTP com instruções práticas
+      const diagnoseSmtpError = (rawErr) => {
+        const str = String(rawErr || '')
+        const lower = str.toLowerCase()
+
+        if (
+          lower.includes('535') ||
+          lower.includes('authentication failed') ||
+          lower.includes('bad credentials') ||
+          lower.includes('username and password not accepted') ||
+          lower.includes('invalid credentials')
+        ) {
+          return 'Autenticação SMTP recusada pelo Google Workspace (Erro 535). O Gmail não aceita mais a senha comum da conta: gere uma nova "Senha de App" de 16 caracteres em myaccount.google.com/apppasswords e atualize em Configurações > E-mail (SMTP).'
+        }
+
+        if (
+          lower.includes('connection refused') ||
+          lower.includes('dial tcp') ||
+          lower.includes('i/o timeout') ||
+          lower.includes('no route to host') ||
+          lower.includes('network is unreachable')
+        ) {
+          return 'Conexão recusada ou tempo esgotado com o servidor SMTP (smtp.gmail.com). Verifique a porta (587 para TLS ou 465 para SSL) em Configurações > E-mail.'
+        }
+
+        if (
+          lower.includes('certificate') ||
+          lower.includes('tls') ||
+          lower.includes('ssl') ||
+          lower.includes('handshake')
+        ) {
+          return 'Falha na negociação de segurança TLS/SSL com o Google SMTP. Verifique a combinação de porta e segurança em Configurações > E-mail (porta 587 requer TLS; porta 465 requer SSL).'
+        }
+
+        if (
+          lower.includes('550') ||
+          lower.includes('mailbox unavailable') ||
+          lower.includes('relay')
+        ) {
+          return `O servidor SMTP recusou o envio para o endereço "${targetEmail}". Verifique se o e-mail do destinatário existe ou se o domínio possui restrições de relay.`
+        }
+
+        if (
+          lower.includes('quota') ||
+          lower.includes('limit exceeded') ||
+          lower.includes('too many')
+        ) {
+          return 'Limite de envios diários do Google Workspace atingido para a conta remetente. Aguarde a renovação da cota do Google ou use outra conta remetente.'
+        }
+
+        return `Falha no envio via servidor SMTP: ${str}`
+      }
 
       // Verifica se existe configuração SMTP personalizada e ativa
       let customSmtp = null
+      let emailRec = null
       try {
-        const emailRec = $app.findFirstRecordByData('email_settings', 'singleton_key', 'only')
+        emailRec = $app.findFirstRecordByData('email_settings', 'singleton_key', 'only')
         if (
           emailRec &&
           emailRec.getString('host') &&
@@ -236,14 +291,24 @@ routerAdd(
             security: (emailRec.getString('security') || 'TLS').toUpperCase(),
             senderName: (emailRec.getString('sender_name') || '').trim(),
             senderEmail: (emailRec.getString('sender_email') || '').trim(),
+            active: emailRec.getBool('active'),
           }
         }
       } catch (_) {}
 
-      const originalSettings = customSmtp ? $app.settings().clone() : null
+      // Validação prévia da configuração SMTP
+      if (!customSmtp) {
+        mailError = 'SMTP não configurado no sistema.'
+        friendlyError =
+          'Servidor SMTP corporativo não configurado. Acesse Configurações > E-mail (SMTP) para configurar as credenciais do Google Workspace com a Senha de App de 16 caracteres.'
+      } else if (!customSmtp.active) {
+        mailError = 'Serviço SMTP desativado.'
+        friendlyError =
+          'O envio de e-mails via SMTP próprio está desativado no sistema. Acesse Configurações > E-mail (SMTP), ative a chave "Serviço ativo" e salve.'
+      } else {
+        const originalSettings = $app.settings().clone()
 
-      try {
-        if (customSmtp) {
+        try {
           const appSet = $app.settings()
           appSet.smtp.enabled = true
           appSet.smtp.host = customSmtp.host
@@ -254,34 +319,32 @@ routerAdd(
           appSet.smtp.tls = customSmtp.security === 'SSL' || customSmtp.port === 465
           if (customSmtp.senderEmail) appSet.meta.senderAddress = customSmtp.senderEmail
           if (customSmtp.senderName) appSet.meta.senderName = customSmtp.senderName
-        }
 
-        const mailClient = $app.newMailClient()
-        const meta = $app.settings().meta || {}
-        const senderAddress =
-          (customSmtp && customSmtp.senderEmail) ||
-          meta.senderAddress ||
-          'nao-responder@rd-engseg.com'
-        const senderName = (customSmtp && customSmtp.senderName) || meta.senderName || companyName
+          const mailClient = $app.newMailClient()
+          const meta = $app.settings().meta || {}
+          const senderAddress = customSmtp.senderEmail || meta.senderAddress || customSmtp.username
+          const senderName = customSmtp.senderName || meta.senderName || companyName
 
-        const message = new MailerMessage({
-          from: {
-            address: senderAddress,
-            name: senderName,
-          },
-          to: [{ address: targetEmail }],
-          subject: subject,
-          html: htmlContent,
-        })
+          const message = new MailerMessage({
+            from: {
+              address: senderAddress,
+              name: senderName,
+            },
+            to: [{ address: targetEmail }],
+            subject: subject,
+            html: htmlContent,
+          })
 
-        mailClient.send(message)
-        mailSent = true
-      } catch (sendErr) {
-        mailError = String(sendErr)
-        console.warn('[assistant/send-proposal-email] Falha ao enviar via mailClient:', sendErr)
-      } finally {
-        if (originalSettings) {
-          $app.settings().merge(originalSettings)
+          mailClient.send(message)
+          mailSent = true
+        } catch (sendErr) {
+          mailError = String(sendErr)
+          friendlyError = diagnoseSmtpError(mailError)
+          console.warn('[assistant/send-proposal-email] Falha ao enviar via mailClient:', sendErr)
+        } finally {
+          if (originalSettings) {
+            $app.settings().merge(originalSettings)
+          }
         }
       }
 
@@ -310,11 +373,12 @@ routerAdd(
         assunto: subject,
         enviado_por: senderUserName,
         sucesso: mailSent,
-        erro: mailError || null,
+        erro: mailSent ? null : friendlyError || mailError || 'Falha no envio',
       })
       proposal.set('historico_envios_email', JSON.stringify(historyList))
 
-      // Se solicitado e envio teve sucesso, também atualiza o status da proposta para "Enviada"
+      // REGRA PERMANENTE: o status da proposta NUNCA muda para "Enviada" se o envio falhou!
+      // Só avança para "Enviada" se o disparo de e-mail teve sucesso comprovado.
       if (mailSent && body.update_status && proposal.getString('status') === 'Rascunho') {
         proposal.set('status', 'Enviada')
       }
@@ -325,17 +389,30 @@ routerAdd(
         console.warn('[send-proposal-email] Erro ao salvar histórico da proposta:', saveErr)
       }
 
+      // Se o envio falhou, retorna HTTP 400 com diagnóstico claro e específico
+      if (!mailSent) {
+        return e.json(400, {
+          ok: false,
+          sent: false,
+          recipient: targetEmail,
+          public_url: publicUrl,
+          error: friendlyError || mailError,
+          raw_error: mailError || null,
+          proposal_status: proposal.getString('status'),
+          historico_envios: historyList,
+          message: friendlyError || `Falha no envio via SMTP: ${mailError}`,
+        })
+      }
+
       return e.json(200, {
-        ok: mailSent,
-        sent: mailSent,
+        ok: true,
+        sent: true,
         recipient: targetEmail,
         public_url: publicUrl,
-        error: mailError || null,
+        error: null,
         proposal_status: proposal.getString('status'),
         historico_envios: historyList,
-        message: mailSent
-          ? `E-mail enviado com sucesso para ${targetEmail} com o link de aprovação da Proposta ${proposalNum}!`
-          : `O link público foi gerado (${publicUrl}), mas o envio de e-mail encontrou instabilidade: ${mailError}.`,
+        message: `E-mail enviado com sucesso para ${targetEmail} com o link de aprovação da Proposta ${proposalNum}!`,
       })
     } catch (err) {
       return e.json(500, { ok: false, error: 'Erro ao processar envio de e-mail: ' + String(err) })
