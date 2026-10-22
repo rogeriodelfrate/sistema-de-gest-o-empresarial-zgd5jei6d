@@ -41,6 +41,7 @@ export function EmailSmtpSettingsCard({ isAdminOrGestor }: EmailSmtpSettingsCard
 
   // Form state
   const [active, setActive] = useState(false)
+  const [activeLoaded, setActiveLoaded] = useState(false)
   const [host, setHost] = useState('smtp.gmail.com')
   const [port, setPort] = useState(587)
   const [username, setUsername] = useState('')
@@ -72,6 +73,7 @@ export function EmailSmtpSettingsCard({ isAdminOrGestor }: EmailSmtpSettingsCard
       const data: SmtpStatusResponse = await getSmtpSettings()
       if (data) {
         setActive(Boolean(data.active))
+        setActiveLoaded(true)
         setHost(data.host || 'smtp.gmail.com')
         setPort(data.port || 587)
         setUsername(data.username || '')
@@ -139,7 +141,7 @@ export function EmailSmtpSettingsCard({ isAdminOrGestor }: EmailSmtpSettingsCard
         sender_email: senderEmail.trim() || username.trim(),
         notification_emails: notificationEmails.trim(),
         security,
-        active,
+        active: Boolean(active),
       }
 
       // Se o usuário digitou uma nova senha, envia

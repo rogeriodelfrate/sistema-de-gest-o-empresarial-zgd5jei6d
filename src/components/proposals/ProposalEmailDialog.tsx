@@ -53,6 +53,11 @@ export function ProposalEmailDialog({
   const [showHistory, setShowHistory] = useState(false)
   const [emailHistory, setEmailHistory] = useState<ProposalEmailHistoryItem[]>([])
   const [lastErrorDetails, setLastErrorDetails] = useState<string | null>(null)
+  const [smtpWarningBanner, setSmtpWarningBanner] = useState<{
+    inactive: boolean
+    lastSuccessAt?: string
+    message: string
+  } | null>(null)
 
   // Preencher dados ao abrir o diálogo
   useEffect(() => {
@@ -66,6 +71,41 @@ export function ProposalEmailDialog({
       setUpdateStatus(proposal.status === 'Rascunho')
       setShowHistory(false)
       setLastErrorDetails(null)
+      setSmtpWarningBanner(null)
+
+      // Verificar status prévio do SMTP para avisar proativamente antes do envio
+      pb.send<any>('/backend/v1/settings/smtp', { method: 'GET' })
+        .then((cfg) => {
+          if (cfg && cfg.configured && !cfg.active) {
+            let info = 'O envio via SMTP próprio está desativado.'
+            if (cfg.last_test_status === 'sucesso' && cfg.last_test_at) {
+              try {
+                const dt = new Date(cfg.last_test_at)
+                const formatted = dt.toLocaleString('pt-BR', {
+                  timeZone: 'America/Sao_Paulo',
+                  day: '2-digit',
+                  month: '2-digit',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+                info = `O teste do seu SMTP foi aprovado com sucesso em ${formatted}. Para liberar o envio de propostas, acesse Configurações > E-mail (SMTP), ative a chave "Serviço ativo" e salve.`
+              } catch (_) {
+                info =
+                  'O teste do seu SMTP foi aprovado com sucesso. Para liberar o envio de propostas, acesse Configurações > E-mail (SMTP), ative a chave "Serviço ativo" e salve.'
+              }
+            } else {
+              info =
+                'O envio de e-mails via SMTP próprio está desativado. Acesse Configurações > E-mail (SMTP), ative a chave "Serviço ativo" e salve.'
+            }
+            setSmtpWarningBanner({
+              inactive: true,
+              lastSuccessAt: cfg.last_test_at,
+              message: info,
+            })
+          }
+        })
+        .catch(() => {})
 
       // Carregar histórico atualizado da proposta
       let hist: ProposalEmailHistoryItem[] = []
@@ -323,6 +363,30 @@ export function ProposalEmailDialog({
                   className="text-xs resize-none"
                 />
               </div>
+
+              {/* Aviso prévio caso o SMTP esteja inativo mas já validado no teste */}
+              {!lastErrorDetails && smtpWarningBanner && (
+                <div className="p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-lg text-xs space-y-2 text-amber-950 dark:text-amber-200">
+                  <div className="flex items-start gap-2 font-semibold">
+                    <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <span>Atenção: Serviço SMTP Desativado</span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-amber-900 dark:text-amber-300">
+                    {smtpWarningBanner.message}
+                  </p>
+                  <div className="pt-1 flex flex-wrap items-center gap-3">
+                    <a
+                      href="/configuracoes"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] font-semibold text-teal-800 dark:text-teal-400 underline hover:text-teal-950 inline-flex items-center gap-1"
+                    >
+                      <span>Abrir Configurações &gt; E-mail (SMTP)</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+              )}
 
               {/* Aviso em caso de falha recente de SMTP com orientação prática */}
               {lastErrorDetails && (

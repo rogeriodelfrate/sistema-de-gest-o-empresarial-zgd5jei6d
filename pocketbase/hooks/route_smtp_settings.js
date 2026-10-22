@@ -103,7 +103,11 @@ routerAdd(
         }
       }
 
-      if (body.active !== undefined) {
+      // SALVAGUARDA DE PERSISTÊNCIA DO FLAG ACTIVE:
+      // O flag 'active' só deve ser alterado se for expressamente fornecido no payload.
+      // Se body.active for boolean explícito, atualiza. Se vier undefined ou null,
+      // NUNCA reseta o flag existente no banco.
+      if (body.active !== undefined && body.active !== null) {
         rec.set('active', Boolean(body.active))
       }
 
@@ -222,6 +226,9 @@ routerAdd(
         })
       }
 
+      // SALVAGUARDA DE PRESERVAÇÃO: O teste NUNCA deve alterar ou resetar o flag 'active'.
+      const currentActiveFlag = rec.getBool('active')
+
       // Permite testar com dados enviados no body (ex: nova senha antes de salvar) ou salva
       const host = ((body.host !== undefined ? body.host : rec.getString('host')) || '').trim()
       const port = (body.port !== undefined ? parseInt(body.port, 10) : rec.getInt('port')) || 587
@@ -332,8 +339,10 @@ routerAdd(
         $app.settings().merge(originalSettings)
       }
 
-      // Registra o resultado do teste na collection
+      // Registra o resultado do teste na collection GARANTINDO que o flag 'active'
+      // permaneça estritamente inalterado e preservado.
       try {
+        rec.set('active', currentActiveFlag)
         rec.set('last_test_at', nowIso)
         rec.set('last_test_status', testSuccess ? 'sucesso' : 'falha')
         rec.set(

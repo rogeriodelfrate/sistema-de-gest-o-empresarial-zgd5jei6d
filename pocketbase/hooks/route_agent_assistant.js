@@ -309,8 +309,29 @@ routerAdd(
           'Servidor SMTP corporativo não configurado. Acesse Configurações > E-mail (SMTP) para configurar as credenciais do Google Workspace com a Senha de App de 16 caracteres.'
       } else if (!customSmtp.active) {
         mailError = 'Serviço SMTP desativado.'
-        friendlyError =
-          'O envio de e-mails via SMTP próprio está desativado no sistema. Acesse Configurações > E-mail (SMTP), ative a chave "Serviço ativo" e salve.'
+        const lastSuccessAt =
+          emailRec && emailRec.getString('last_test_status') === 'sucesso'
+            ? emailRec.getString('last_test_at')
+            : ''
+        let extraInfo = ''
+        if (lastSuccessAt) {
+          try {
+            const dt = new Date(lastSuccessAt)
+            const formatted = dt.toLocaleString('pt-BR', {
+              timeZone: 'America/Sao_Paulo',
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+            extraInfo = ` (Seu servidor SMTP foi testado e validado com sucesso em ${formatted} — basta ligar a chave para liberar o envio imediato).`
+          } catch (_) {
+            extraInfo =
+              ' (Seu servidor SMTP foi testado e validado com sucesso recentemente — basta ligar a chave para liberar o envio imediato).'
+          }
+        }
+        friendlyError = `O envio de e-mails via SMTP próprio está desativado no sistema. Acesse Configurações > E-mail (SMTP), ative a chave "Serviço ativo" e salve.${extraInfo}`
       } else {
         const originalSettings = $app.settings().clone()
 
