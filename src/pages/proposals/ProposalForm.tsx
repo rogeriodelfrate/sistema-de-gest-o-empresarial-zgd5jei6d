@@ -99,6 +99,11 @@ import { ClientAddressSelector } from '@/components/customers/ClientAddressSelec
 import { sortByNome } from '@/lib/sortUtils'
 import { CompanyTipoOperacao, PriceTableModel, StatusAprovacaoCondicoes } from '@/types/erp'
 import { responderContraproposta } from '@/services/pricingService'
+import {
+  MobileStickyBottomBar,
+  MobileQuantityStepper,
+  MOBILE_PAGE_CONTAINER_CLASS,
+} from '@/components/mobile/MobileErgonomics'
 
 interface FormItem {
   id?: string
@@ -1851,26 +1856,28 @@ export default function ProposalForm() {
             <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold text-slate-700">Número da Proposta</Label>
-                  <span className="text-[10px] text-slate-500 font-mono font-semibold bg-slate-100 px-1.5 py-0.2 rounded">
+                  <Label className="text-xs sm:text-xs font-semibold text-slate-700">
+                    Número da Proposta
+                  </Label>
+                  <span className="text-[11px] sm:text-[10px] text-slate-500 font-mono font-semibold bg-slate-100 px-2 py-0.5 sm:px-1.5 sm:py-0.2 rounded">
                     ver {formData.versao || '1.0'}
                   </span>
                 </div>
                 <Input
                   value={formData.numero}
                   onChange={(e) => handleProposalNumberChange(e.target.value)}
-                  className={`h-9 text-xs font-mono font-bold ${
+                  className={`h-12 sm:h-9 text-sm sm:text-xs font-mono font-bold ${
                     numberConflict ? 'border-rose-500 bg-rose-50/50 text-rose-900' : ''
                   }`}
                   placeholder="001/26"
                 />
                 {numberConflict ? (
-                  <p className="text-[10px] text-rose-600 flex items-center gap-1 font-medium">
-                    <AlertCircle className="h-3 w-3 shrink-0" />
+                  <p className="text-[11px] sm:text-[10px] text-rose-600 flex items-center gap-1 font-medium">
+                    <AlertCircle className="h-3.5 w-3.5 sm:h-3 sm:w-3 shrink-0" />
                     Número já em uso por outra proposta.
                   </p>
                 ) : (
-                  <p className="text-[10px] text-slate-400">
+                  <p className="text-[11px] sm:text-[10px] text-slate-400">
                     Formato NNN/AA (sequencial anual com reset a cada virada de ano). Editável com
                     checagem de duplicidade.
                   </p>
@@ -1878,7 +1885,7 @@ export default function ProposalForm() {
               </div>
 
               <div className="sm:col-span-2 space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
+                <Label className="text-xs sm:text-xs font-semibold text-slate-700">
                   Cliente Destinatário *
                 </Label>
                 <CustomerCombobox
@@ -1910,8 +1917,8 @@ export default function ProposalForm() {
               </div>
 
               {/* AOS CUIDADOS DE */}
-              <div className="sm:col-span-3 space-y-1.5 bg-slate-50 p-3 rounded-lg border border-slate-200">
-                <Label className="text-xs font-bold text-slate-800">
+              <div className="sm:col-span-3 space-y-1.5 bg-slate-50 p-3.5 sm:p-3 rounded-xl sm:rounded-lg border border-slate-200">
+                <Label className="text-xs sm:text-xs font-bold text-slate-800">
                   Aos cuidados de (Nome do Contato)
                 </Label>
                 <Input
@@ -1920,52 +1927,56 @@ export default function ProposalForm() {
                     setFormData({ ...formData, contato_aos_cuidados: e.target.value })
                   }
                   placeholder="Ex: Eduardo de Vasconcelos Correia Annunciato"
-                  className="h-9 text-xs bg-white font-medium"
+                  className="h-12 sm:h-9 text-sm sm:text-xs bg-white font-medium"
                 />
-                <p className="text-[10px] text-slate-500">
+                <p className="text-[11px] sm:text-[10px] text-slate-500">
                   No documento impresso constará apenas: <strong>Aos cuidados de: [Nome]</strong>.
                 </p>
               </div>
 
               <div className="sm:col-span-3 space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
+                <Label className="text-xs sm:text-xs font-semibold text-slate-700">
                   Assunto / Título da Proposta
                 </Label>
                 <Input
                   value={formData.descricao}
                   onChange={(e) => setFormData({ ...formData, descricao: e.target.value })}
                   placeholder="Ex: Ampliação do sistema de CFTV (rev6)"
-                  className="h-9 text-xs font-semibold"
+                  className="h-12 sm:h-9 text-sm sm:text-xs font-semibold"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Data de Emissão</Label>
+                <Label className="text-xs sm:text-xs font-semibold text-slate-700">
+                  Data de Emissão
+                </Label>
                 <Input
                   type="date"
                   value={formData.data}
                   onChange={(e) => setFormData({ ...formData, data: e.target.value })}
-                  className="h-9 text-xs"
+                  className="h-12 sm:h-9 text-sm sm:text-xs"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Validade da Proposta</Label>
+                <Label className="text-xs sm:text-xs font-semibold text-slate-700">
+                  Validade da Proposta
+                </Label>
                 <Input
                   type="date"
                   value={formData.validade}
                   onChange={(e) => setFormData({ ...formData, validade: e.target.value })}
-                  className="h-9 text-xs"
+                  className="h-12 sm:h-9 text-sm sm:text-xs"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">Status</Label>
+                <Label className="text-xs sm:text-xs font-semibold text-slate-700">Status</Label>
                 <Select
                   value={formData.status}
                   onValueChange={(val: any) => setFormData({ ...formData, status: val })}
                 >
-                  <SelectTrigger className="h-9 text-xs">
+                  <SelectTrigger className="h-12 sm:h-9 text-sm sm:text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -2018,7 +2029,7 @@ export default function ProposalForm() {
               {/* Consultor / Vendedor Responsável (Ajustado Item 3: informativo / titular do cliente) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold text-slate-700">
+                  <Label className="text-xs sm:text-xs font-semibold text-slate-700">
                     Consultor / Vendedor que Atendeu
                   </Label>
                   {selectedCustomer?.vendedor_responsavel && (
@@ -2038,7 +2049,7 @@ export default function ProposalForm() {
                     setFormData({ ...formData, vendedor: val === 'none' ? '' : val })
                   }
                 >
-                  <SelectTrigger className="h-9 text-xs">
+                  <SelectTrigger className="h-12 sm:h-9 text-sm sm:text-xs">
                     <SelectValue placeholder="Vendedor que elaborou a venda..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -2058,7 +2069,6 @@ export default function ProposalForm() {
               </div>
             </CardContent>
           </Card>
-
           {/* BLOCO 2: DESCRIÇÃO DO PROJETO / INFORMAÇÕES BÁSICAS / OBSERVAÇÕES */}
           <Card className="border-slate-200 shadow-sm">
             <CardHeader className="pb-3 border-b border-slate-100">
@@ -2082,7 +2092,6 @@ export default function ProposalForm() {
               />
             </CardContent>
           </Card>
-
           {/* BLOCO 3: AMBIENTES, SISTEMAS E PRODUTOS/SERVIÇOS (TABELAS DE VALORES) */}
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -2149,14 +2158,14 @@ export default function ProposalForm() {
                       value={env.nome}
                       onChange={(e) => updateEnvironmentName(envIdx, e.target.value)}
                       placeholder="Ex: Portaria / Guarita, Garagem, Perímetro..."
-                      className="h-8 text-xs font-bold bg-white max-w-xs text-slate-900"
+                      className="h-11 sm:h-8 text-sm sm:text-xs font-bold bg-white w-full sm:max-w-xs text-slate-900"
                     />
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
                     {/* Seletor de Sistema dentro do Ambiente */}
                     <Select onValueChange={(val) => addSystemToEnv(envIdx, val)}>
-                      <SelectTrigger className="h-8 text-xs w-48 bg-white border-blue-300 text-blue-950 font-semibold shadow-2xs">
+                      <SelectTrigger className="h-11 sm:h-8 text-xs flex-1 sm:flex-initial sm:w-48 bg-white border-blue-300 text-blue-950 font-semibold shadow-2xs">
                         <SelectValue placeholder="+ Adicionar Sistema..." />
                       </SelectTrigger>
                       <SelectContent>
@@ -2238,24 +2247,25 @@ export default function ProposalForm() {
                               </div>
                             </div>
 
-                            <div className="p-3 space-y-2">
+                            <div className="p-2 sm:p-3 space-y-2">
                               {sys.items.map((it, itIdx) => (
                                 <div
                                   key={itIdx}
-                                  className="grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded border border-slate-100"
+                                  className="bg-slate-50 p-2.5 sm:p-2 rounded-lg border border-slate-200/80 space-y-2 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center text-xs"
                                 >
-                                  <div className="col-span-12 sm:col-span-5 flex items-center gap-2">
+                                  {/* Linha Principal: Foto + Descrição + Tipo Badge */}
+                                  <div className="sm:col-span-5 flex items-center gap-2">
                                     {it.foto_url ? (
                                       <SafeProductImage
                                         src={it.foto_url}
                                         alt={it.nome}
-                                        className="h-7 w-7 rounded border border-slate-200 object-cover shrink-0"
-                                        fallbackClassName="h-7 w-7 rounded bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0"
+                                        className="h-9 w-9 sm:h-7 sm:w-7 rounded-md border border-slate-200 object-cover shrink-0"
+                                        fallbackClassName="h-9 w-9 sm:h-7 sm:w-7 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0"
                                         iconSize="sm"
                                       />
                                     ) : (
                                       <div
-                                        className={`h-7 w-7 rounded flex items-center justify-center shrink-0 border text-[10px] ${
+                                        className={`h-9 w-9 sm:h-7 sm:w-7 rounded-md flex items-center justify-center shrink-0 border text-[10px] ${
                                           it.tipo === 'servico'
                                             ? 'bg-purple-50 border-purple-200 text-purple-700'
                                             : 'bg-teal-50 border-teal-200 text-teal-700'
@@ -2267,9 +2277,9 @@ export default function ProposalForm() {
                                         }
                                       >
                                         {it.tipo === 'servico' ? (
-                                          <Wrench className="h-3.5 w-3.5" />
+                                          <Wrench className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                         ) : (
-                                          <Package className="h-3.5 w-3.5" />
+                                          <Package className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                         )}
                                       </div>
                                     )}
@@ -2282,11 +2292,11 @@ export default function ProposalForm() {
                                           })
                                         }
                                         placeholder="Descrição do item..."
-                                        className="h-8 text-xs bg-white font-medium flex-1"
+                                        className="h-10 sm:h-8 text-xs bg-white font-medium flex-1"
                                       />
                                       <Badge
                                         variant="outline"
-                                        className={`text-[9px] px-1 py-0 h-5 font-semibold shrink-0 uppercase border ${
+                                        className={`text-[9px] px-1.5 py-0.5 h-6 sm:h-5 font-semibold shrink-0 uppercase border ${
                                           it.tipo === 'servico'
                                             ? 'border-purple-300 text-purple-800 bg-purple-50'
                                             : 'border-teal-300 text-teal-800 bg-teal-50'
@@ -2297,51 +2307,57 @@ export default function ProposalForm() {
                                     </div>
                                   </div>
 
-                                  <div className="col-span-3 sm:col-span-2">
-                                    <Input
-                                      type="number"
-                                      min="0.1"
-                                      step="any"
-                                      value={it.quantidade}
-                                      onChange={(e) =>
-                                        updateItem(envIdx, sysIdx, itIdx, {
-                                          quantidade: parseFloat(e.target.value) || 0,
-                                        })
-                                      }
-                                      placeholder="Qtd"
-                                      className="h-8 text-xs bg-white text-center font-mono"
-                                    />
-                                  </div>
+                                  {/* No Mobile: Stepper de Quantidade + Preço Unitário + Subtotal + Excluir */}
+                                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 sm:border-0 sm:pt-0 sm:col-span-7">
+                                    {/* Quantidade via Stepper Móvel Ergonômico (- / +) */}
+                                    <div className="shrink-0">
+                                      <MobileQuantityStepper
+                                        value={it.quantidade}
+                                        min={0.01}
+                                        step={1}
+                                        unitLabel={it.unidade}
+                                        onChange={(newQty) =>
+                                          updateItem(envIdx, sysIdx, itIdx, {
+                                            quantidade: newQty,
+                                          })
+                                        }
+                                      />
+                                    </div>
 
-                                  <div className="col-span-3 sm:col-span-2">
-                                    <Input
-                                      type="number"
-                                      step="0.01"
-                                      value={it.preco}
-                                      onChange={(e) =>
-                                        updateItem(envIdx, sysIdx, itIdx, {
-                                          preco: parseFloat(e.target.value) || 0,
-                                        })
-                                      }
-                                      placeholder="Preço R$"
-                                      className="h-8 text-xs bg-white text-right font-mono"
-                                    />
-                                  </div>
+                                    {/* Preço Unitário */}
+                                    <div className="w-24 sm:w-auto sm:flex-1">
+                                      <Input
+                                        type="number"
+                                        step="0.01"
+                                        value={it.preco}
+                                        onChange={(e) =>
+                                          updateItem(envIdx, sysIdx, itIdx, {
+                                            preco: parseFloat(e.target.value) || 0,
+                                          })
+                                        }
+                                        placeholder="R$ Preço"
+                                        className="h-10 sm:h-8 text-xs bg-white text-right font-mono"
+                                      />
+                                    </div>
 
-                                  <div className="col-span-4 sm:col-span-2 text-right font-mono font-bold text-slate-900">
-                                    {formatCurrency(it.subtotal)}
-                                  </div>
+                                    {/* Subtotal da Linha */}
+                                    <div className="text-right font-mono font-bold text-slate-900 text-xs sm:text-xs shrink-0 sm:w-20">
+                                      {formatCurrency(it.subtotal)}
+                                    </div>
 
-                                  <div className="col-span-2 sm:col-span-1 text-right">
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      onClick={() => removeItem(envIdx, sysIdx, itIdx)}
-                                      className="h-7 w-7 text-slate-400 hover:text-rose-600"
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                    </Button>
+                                    {/* Botão de Excluir */}
+                                    <div className="text-right shrink-0">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        onClick={() => removeItem(envIdx, sysIdx, itIdx)}
+                                        className="h-10 w-10 sm:h-7 sm:w-7 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                                        title="Remover item"
+                                      >
+                                        <Trash2 className="h-4 w-4 sm:h-3 sm:w-3" />
+                                      </Button>
+                                    </div>
                                   </div>
                                 </div>
                               ))}
@@ -2469,7 +2485,6 @@ export default function ProposalForm() {
               </Card>
             ))}
           </div>
-
           {/* BLOCO 4: TEMPO ESTIMADO DE EXECUÇÃO & CRONOGRAMA */}
           <Card className="border-slate-200 shadow-sm">
             <CardHeader className="pb-3 border-b border-slate-100">
@@ -2658,36 +2673,35 @@ export default function ProposalForm() {
               {/* Prazo de Execução & Cronograma */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center pt-2 border-t border-slate-100">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-slate-700">
+                  <Label className="text-xs sm:text-xs font-semibold text-slate-700">
                     Prazo de Execução (Dias / Texto)
                   </Label>
                   <Input
                     value={formData.prazo_execucao}
                     onChange={(e) => setFormData({ ...formData, prazo_execucao: e.target.value })}
                     placeholder="Ex: 30 dias corridos após a aprovação"
-                    className="h-9 text-xs font-medium"
+                    className="h-12 sm:h-9 text-sm sm:text-xs font-medium"
                   />
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-[11px] sm:text-[10px] text-slate-500">
                     Se preenchido, renderiza no documento oficial e PDF junto com a estimativa.
                   </p>
                 </div>
 
-                <div className="space-y-1.5 bg-amber-50/70 border border-amber-200 p-3 rounded-md">
-                  <Label className="text-xs font-semibold text-amber-950 block">
+                <div className="space-y-1.5 bg-amber-50/70 border border-amber-200 p-3.5 sm:p-3 rounded-xl sm:rounded-md">
+                  <Label className="text-xs sm:text-xs font-semibold text-amber-950 block">
                     Previsão de Início (Texto Fixo Oficial)
                   </Label>
-                  <div className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-amber-500 inline-block" />
+                  <div className="text-sm sm:text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 sm:h-2 sm:w-2 rounded-full bg-amber-500 inline-block" />
                     Início: A combinar
                   </div>
-                  <p className="text-[10px] text-amber-800/80">
+                  <p className="text-[11px] sm:text-[10px] text-amber-800/80">
                     Este texto é exibido automaticamente ao lado do prazo no documento oficial.
                   </p>
                 </div>
               </div>
             </CardContent>
           </Card>
-
           {/* BLOCO 5: CONDIÇÕES COMERCIAIS (MEIOS E FORMAS DE PAGAMENTO) */}
           <Card className="border-slate-200 shadow-sm">
             <CardHeader className="pb-3 border-b border-slate-100">
@@ -2757,7 +2771,7 @@ export default function ProposalForm() {
                         })
                       }
                     >
-                      <SelectTrigger className="h-9 text-xs">
+                      <SelectTrigger className="h-12 sm:h-9 text-sm sm:text-xs">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -3160,7 +3174,6 @@ export default function ProposalForm() {
               </div>
             </CardContent>
           </Card>
-
           {/* BLOCO 6: GARANTIA */}
           <Card className="border-slate-200 shadow-sm">
             <CardHeader className="pb-3 border-b border-slate-100">
@@ -3176,10 +3189,10 @@ export default function ProposalForm() {
                   setFormData({ ...formData, condicoes_garantia_texto: e.target.value })
                 }
                 placeholder="Deixe em branco para usar o padrão oficial (12 meses para equipamentos e 90 dias serviços)"
-                className="h-9 text-xs"
+                className="h-12 sm:h-9 text-sm sm:text-xs"
               />
             </CardContent>
-          </Card>
+          </Card>{' '}
         </div>
 
         {/* Coluna Lateral: Resumo de Valores e Ações (1 coluna) */}
@@ -3770,6 +3783,28 @@ export default function ProposalForm() {
           navigate('/propostas-contratos')
         }}
       />
+
+      {/* BOTÃO FIXO NO RODAPÉ NO MOBILE ("Salvar Proposta" sempre visível com altura generosa 48px) */}
+      <MobileStickyBottomBar>
+        <Button
+          type="button"
+          disabled={saving || numberConflict}
+          onClick={() => initiateSave()}
+          className="w-full h-12 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-md rounded-xl flex items-center justify-center gap-2"
+        >
+          {saving ? (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin" />
+              <span>Salvando Proposta...</span>
+            </>
+          ) : (
+            <>
+              <Save className="h-5 w-5" />
+              <span>Salvar Proposta</span>
+            </>
+          )}
+        </Button>
+      </MobileStickyBottomBar>
     </div>
   )
 }

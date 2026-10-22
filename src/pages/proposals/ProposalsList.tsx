@@ -64,6 +64,11 @@ import { DuplicateProposalDialog } from '@/components/proposals/DuplicateProposa
 import { parseProposalNumber } from '@/services/proposalNumberService'
 import { discardProposalVersion } from '@/services/proposalVersionService'
 import { ProposalAuditTrailModal } from '@/components/proposals/ProposalAuditTrailModal'
+import {
+  MobileStickyBottomBar,
+  MOBILE_PAGE_CONTAINER_CLASS,
+  MOBILE_CARD_CLASS,
+} from '@/components/mobile/MobileErgonomics'
 
 export default function ProposalsList() {
   const [proposals, setProposals] = useState<ProposalModel[]>([])
@@ -431,27 +436,33 @@ export default function ProposalsList() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className={MOBILE_PAGE_CONTAINER_CLASS}>
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900">Propostas Comerciais</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+            Propostas Comerciais
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             Módulo unificado de Propostas e Orçamentos com ambientes, itens, serviços e condições
             comerciais.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link to="/propostas-contratos/contratos">
-            <Button size="sm" variant="outline" className="text-xs border-slate-300">
+          <Link to="/propostas-contratos/contratos" className="w-full sm:w-auto">
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs sm:text-xs h-10 sm:h-9 border-slate-300 w-full sm:w-auto"
+            >
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Ver Contratos Ativos
             </Button>
           </Link>
           {hasPermission('propostas', 'create') && (
-            <Link to="/propostas-contratos/novo">
+            <Link to="/propostas-contratos/novo" className="hidden lg:inline-flex">
               <Button
                 size="sm"
-                className="bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs shadow-xs"
+                className="bg-slate-900 hover:bg-slate-800 text-white font-medium text-xs shadow-xs h-9"
               >
                 <Plus className="mr-1.5 h-3.5 w-3.5" /> Nova Proposta
               </Button>
@@ -460,17 +471,17 @@ export default function ProposalsList() {
         </div>
       </div>
 
-      {/* Filter Bar */}
+      {/* Filter Bar: Alvos de toque grandes no mobile, alinhamento compacto no desktop */}
       <Card className="border-slate-200 shadow-sm bg-white">
-        <CardContent className="p-4 space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+        <CardContent className="p-3 sm:p-4 space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3 items-center">
             {/* 1. Botão com Caixa de Seleção / Dropdown para Filtrar por Status */}
             <div className="md:col-span-4 flex items-center gap-1.5">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="outline"
-                    className={`h-9 w-full justify-between text-xs font-medium border transition-colors ${
+                    className={`h-11 sm:h-9 w-full justify-between text-xs font-medium border transition-colors ${
                       statusFilter !== 'all'
                         ? 'border-teal-500 bg-teal-50/60 text-teal-900 shadow-2xs'
                         : 'border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -478,7 +489,7 @@ export default function ProposalsList() {
                   >
                     <div className="flex items-center gap-2 truncate">
                       <Filter
-                        className={`h-3.5 w-3.5 shrink-0 ${
+                        className={`h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0 ${
                           statusFilter !== 'all' ? 'text-teal-700' : 'text-slate-400'
                         }`}
                       />
@@ -496,7 +507,7 @@ export default function ProposalsList() {
                         </span>
                       )}
                     </div>
-                    <ChevronDown className="h-3.5 w-3.5 text-slate-400 ml-1 shrink-0" />
+                    <ChevronDown className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-slate-400 ml-1 shrink-0" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-56 p-1">
@@ -526,7 +537,7 @@ export default function ProposalsList() {
                       <DropdownMenuItem
                         key={st}
                         onClick={() => setStatusFilter(st)}
-                        className="text-xs cursor-pointer flex items-center justify-between py-1.5"
+                        className="text-xs cursor-pointer flex items-center justify-between py-2 sm:py-1.5"
                       >
                         <div className="flex items-center gap-2">
                           <span
@@ -555,22 +566,22 @@ export default function ProposalsList() {
                   variant="ghost"
                   size="icon"
                   onClick={() => setStatusFilter('all')}
-                  className="h-9 w-9 shrink-0 text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  className="h-11 w-11 sm:h-9 sm:w-9 shrink-0 text-slate-400 hover:text-slate-700 hover:bg-slate-100"
                   title="Limpar filtro de status"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </Button>
               )}
             </div>
 
             {/* 2. Campo para Filtrar pelo Nome do Cliente */}
             <div className="md:col-span-4 relative">
-              <User className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
+              <User className="absolute left-3 top-3.5 sm:top-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
               <Input
                 placeholder="Filtrar por nome do cliente..."
                 value={customerSearch}
                 onChange={(e) => setCustomerSearch(e.target.value)}
-                className={`pl-9 text-xs h-9 pr-8 transition-colors ${
+                className={`pl-9 text-xs sm:text-xs h-11 sm:h-9 pr-9 transition-colors ${
                   customerSearch.trim() ? 'border-teal-500 bg-teal-50/30' : 'border-slate-200'
                 }`}
               />
@@ -578,7 +589,7 @@ export default function ProposalsList() {
                 <button
                   type="button"
                   onClick={() => setCustomerSearch('')}
-                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                  className="absolute right-3 top-3.5 sm:top-2.5 text-slate-400 hover:text-slate-600"
                   title="Limpar busca de cliente"
                 >
                   <X className="h-4 w-4" />
@@ -588,12 +599,12 @@ export default function ProposalsList() {
 
             {/* 3. Busca Geral (número ou descrição) */}
             <div className="md:col-span-4 relative">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
+              <Search className="absolute left-3 top-3.5 sm:top-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
               <Input
                 placeholder="Buscar por número ou descrição..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className={`pl-9 text-xs h-9 pr-8 transition-colors ${
+                className={`pl-9 text-xs sm:text-xs h-11 sm:h-9 pr-9 transition-colors ${
                   search.trim() ? 'border-teal-500 bg-teal-50/30' : 'border-slate-200'
                 }`}
               />
@@ -601,7 +612,7 @@ export default function ProposalsList() {
                 <button
                   type="button"
                   onClick={() => setSearch('')}
-                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                  className="absolute right-3 top-3.5 sm:top-2.5 text-slate-400 hover:text-slate-600"
                   title="Limpar busca geral"
                 >
                   <X className="h-4 w-4" />
@@ -611,7 +622,7 @@ export default function ProposalsList() {
           </div>
 
           {/* Chips de filtros ativos e resumo de contagem */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-xs text-slate-500">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-slate-400 font-medium">Filtros ativos:</span>
               {statusFilter === 'all' && !customerSearch.trim() && !search.trim() && (
@@ -620,7 +631,7 @@ export default function ProposalsList() {
 
               {statusFilter !== 'all' && (
                 <span
-                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 sm:py-0.5 rounded-full text-[11px] font-semibold border ${
                     STATUS_CONFIG[statusFilter]?.badgeClasses ||
                     'bg-slate-100 border-slate-300 text-slate-700'
                   }`}
@@ -634,7 +645,7 @@ export default function ProposalsList() {
                   <button
                     type="button"
                     onClick={() => setStatusFilter('all')}
-                    className="hover:opacity-75 focus:outline-hidden"
+                    className="hover:opacity-75 focus:outline-hidden ml-0.5"
                     title="Remover filtro de status"
                   >
                     <X className="h-3 w-3" />
@@ -643,12 +654,12 @@ export default function ProposalsList() {
               )}
 
               {customerSearch.trim() && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-teal-50 border border-teal-200 text-teal-800">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 sm:py-0.5 rounded-full text-[11px] font-medium bg-teal-50 border border-teal-200 text-teal-800">
                   <span>Cliente: &ldquo;{customerSearch.trim()}&rdquo;</span>
                   <button
                     type="button"
                     onClick={() => setCustomerSearch('')}
-                    className="hover:opacity-75 focus:outline-hidden"
+                    className="hover:opacity-75 focus:outline-hidden ml-0.5"
                     title="Remover filtro de cliente"
                   >
                     <X className="h-3 w-3" />
@@ -657,12 +668,12 @@ export default function ProposalsList() {
               )}
 
               {search.trim() && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 border border-slate-200 text-slate-700">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 sm:py-0.5 rounded-full text-[11px] font-medium bg-slate-100 border border-slate-200 text-slate-700">
                   <span>Busca: &ldquo;{search.trim()}&rdquo;</span>
                   <button
                     type="button"
                     onClick={() => setSearch('')}
-                    className="hover:opacity-75 focus:outline-hidden"
+                    className="hover:opacity-75 focus:outline-hidden ml-0.5"
                     title="Remover busca geral"
                   >
                     <X className="h-3 w-3" />
@@ -675,20 +686,20 @@ export default function ProposalsList() {
                   variant="ghost"
                   size="sm"
                   onClick={handleClearFilters}
-                  className="h-5 px-1.5 text-[10px] text-slate-500 hover:text-rose-600 hover:bg-rose-50"
+                  className="h-6 px-2 text-[11px] sm:text-[10px] text-slate-500 hover:text-rose-600 hover:bg-rose-50"
                 >
                   Limpar todos
                 </Button>
               )}
             </div>
 
-            <div className="flex items-center gap-3 text-[11px] font-medium text-slate-600">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-500 hover:text-slate-800">
+            <div className="flex items-center justify-between sm:justify-end gap-3 text-[11px] font-medium text-slate-600 pt-1 sm:pt-0">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-600 hover:text-slate-900 py-1">
                 <input
                   type="checkbox"
                   checked={showDiscarded}
                   onChange={(e) => setShowDiscarded(e.target.checked)}
-                  className="rounded border-slate-300 text-teal-600 focus:ring-teal-500 h-3.5 w-3.5"
+                  className="rounded border-slate-300 text-teal-600 focus:ring-teal-500 h-4 w-4 sm:h-3.5 sm:w-3.5"
                 />
                 <span>Mostrar descartadas</span>
               </label>
@@ -706,8 +717,340 @@ export default function ProposalsList() {
         </CardContent>
       </Card>
 
-      {/* Table */}
-      <Card className="border-slate-200 shadow-sm">
+      {/* ========================================================================= */}
+      {/* 1. VISÃO MOBILE (<1024px): CARDS VERTICAIS EM COLUNA ÚNICA               */}
+      {/* Elimina 100% da rolagem lateral em telas móveis e oferece alvos 44-48px   */}
+      {/* ========================================================================= */}
+      <div className="lg:hidden space-y-3">
+        {filtered.map((p) => {
+          const num = p.numero || ''
+          const isNewest = newestVersionIdByNumber[num] === p.id
+          const siblings = proposalsByNumber[num] || []
+          const hasMultipleVersions = siblings.length > 1
+          const activeCount = activeCountByNumber[num] || 0
+          const isDiscarded = p.status === 'Descartada'
+          const canDiscard = !isDiscarded && activeCount > 1
+          const isPendenteAprovacao =
+            p.status_aprovacao_condicoes === 'pendente' ||
+            p.status_aprovacao_condicoes === 'contraproposta' ||
+            p.status_aprovacao_condicoes === 'negociacao'
+
+          return (
+            <Card
+              key={`mobile-${p.id}`}
+              className={`${MOBILE_CARD_CLASS} ${
+                isDiscarded ? 'bg-slate-50/70 opacity-60 border-dashed' : ''
+              }`}
+            >
+              <CardContent className="p-0 space-y-3">
+                {/* Linha 1: Número / Versão + Badges + Data */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-mono text-base font-extrabold text-teal-950">
+                      {formatProposalNumberDisplay(p.numero)}
+                    </span>
+                    <span
+                      className={`text-[11px] font-sans font-bold px-2 py-0.5 rounded border ${
+                        isNewest
+                          ? 'bg-teal-100 border-teal-300 text-teal-950'
+                          : 'bg-slate-100 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      ver {p.versao || '1.0'}
+                    </span>
+                    {isNewest && hasMultipleVersions && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] px-1.5 py-0 border-teal-400 bg-teal-50 text-teal-900 font-bold"
+                      >
+                        Mais recente
+                      </Badge>
+                    )}
+                    {isDiscarded && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] px-1.5 py-0 border-rose-300 bg-rose-50 text-rose-700 font-bold"
+                      >
+                        Descartada
+                      </Badge>
+                    )}
+                  </div>
+                  <span className="text-xs text-slate-500 font-medium shrink-0 pt-0.5">
+                    {formatDate(p.data)}
+                  </span>
+                </div>
+
+                {/* Linha 2: Cliente */}
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Cliente
+                  </span>
+                  <div className="text-sm font-bold text-slate-900 leading-snug break-words">
+                    {p.expand?.cliente?.nome_razao || '-'}
+                  </div>
+                </div>
+
+                {/* Linha 3: Descrição */}
+                {p.descricao && (
+                  <div className="text-xs text-slate-600 line-clamp-2 leading-relaxed bg-slate-50 p-2 rounded-md border border-slate-100">
+                    {p.descricao}
+                  </div>
+                )}
+
+                {/* Linha 4: Valor em Destaque Grande + Seletor/Badge de Status */}
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                      Valor
+                    </span>
+                    <div className="text-xl font-black font-mono text-slate-900 tracking-tight">
+                      {formatCurrency(p.valor)}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-end gap-1">
+                    {isDiscarded ? (
+                      <span className="text-xs font-semibold px-2.5 py-1.5 rounded-md bg-slate-100 border border-slate-300 text-slate-400 line-through">
+                        Descartada
+                      </span>
+                    ) : (
+                      <select
+                        value={p.status || 'Rascunho'}
+                        disabled={updatingStatusId === p.id}
+                        onChange={(e) => handleUpdateStatus(p, e.target.value as ProposalStatus)}
+                        className={`text-xs font-bold px-3 py-2 rounded-lg border cursor-pointer min-h-[44px] transition-colors shadow-2xs ${
+                          p.status === 'Aceita'
+                            ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                            : p.status === 'Em Andamento'
+                              ? 'bg-sky-100 border-sky-300 text-sky-900'
+                              : p.status === 'Concluída'
+                                ? 'bg-indigo-100 border-indigo-300 text-indigo-900'
+                                : p.status === 'Enviada'
+                                  ? 'bg-amber-100 border-amber-300 text-amber-900'
+                                  : p.status === 'Contrato Gerado'
+                                    ? 'bg-blue-100 border-blue-300 text-blue-900'
+                                    : p.status === 'Rejeitada'
+                                      ? 'bg-rose-100 border-rose-300 text-rose-900'
+                                      : 'bg-slate-100 border-slate-300 text-slate-700'
+                        }`}
+                        title="Alterar status desta versão"
+                      >
+                        <option value="Rascunho">Rascunho</option>
+                        <option value="Enviada">Enviada</option>
+                        <option value="Aceita">Aceita</option>
+                        <option value="Em Andamento">Em Andamento</option>
+                        <option value="Concluída">Concluída</option>
+                        <option value="Rejeitada">Rejeitada</option>
+                        <option value="Contrato Gerado">Contrato Gerado</option>
+                      </select>
+                    )}
+
+                    {/* Aprovação validada (v0.0.327): Nome do aprovador abaixo do status */}
+                    {p.aprovador_nome && (
+                      <button
+                        type="button"
+                        onClick={() => setAuditTrailTarget(p)}
+                        className="group inline-flex flex-col items-end text-[11px] text-teal-700 font-semibold pt-0.5"
+                        title={`Ver trilha de auditoria (${p.aprovador_email || 'identidade validada'})`}
+                      >
+                        <span className="underline decoration-dotted truncate max-w-[180px]">
+                          {p.aprovador_nome}
+                        </span>
+                        {p.origem_aprovacao === 'link_publico_validado' && (
+                          <span className="text-[10px] text-emerald-700 font-normal">
+                            ✓ e-mail validado
+                          </span>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Linha 5: Barra de Ações com Alvos Grandes (mín. 44px) */}
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {!isDiscarded && (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isPendenteAprovacao}
+                          onClick={async () => {
+                            if (isPendenteAprovacao) return
+                            let targetProposal = p
+                            if (!p.public_token) {
+                              const generatedToken =
+                                typeof crypto !== 'undefined' && crypto.randomUUID
+                                  ? crypto.randomUUID().replace(/-/g, '')
+                                  : Math.random().toString(36).substring(2) +
+                                    Date.now().toString(36)
+                              try {
+                                targetProposal = await pb
+                                  .collection('proposals')
+                                  .update<ProposalModel>(p.id, {
+                                    public_token: generatedToken,
+                                  })
+                              } catch (err) {
+                                console.warn('Erro ao atualizar public_token:', err)
+                              }
+                            }
+                            setEmailShareTarget(targetProposal)
+                          }}
+                          className={`h-11 px-3 text-xs font-semibold gap-1.5 text-teal-700 border-teal-200 bg-teal-50/50 hover:bg-teal-100 ${
+                            isPendenteAprovacao ? 'opacity-40 cursor-not-allowed' : ''
+                          }`}
+                          title="Enviar por E-mail"
+                        >
+                          <Mail className="h-4 w-4 text-teal-600" />
+                          <span>E-mail</span>
+                        </Button>
+
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={isPendenteAprovacao}
+                          onClick={async () => {
+                            if (isPendenteAprovacao) return
+                            let targetProposal = p
+                            if (!p.public_token) {
+                              const generatedToken =
+                                typeof crypto !== 'undefined' && crypto.randomUUID
+                                  ? crypto.randomUUID().replace(/-/g, '')
+                                  : Math.random().toString(36).substring(2) +
+                                    Date.now().toString(36)
+                              try {
+                                targetProposal = await pb
+                                  .collection('proposals')
+                                  .update<ProposalModel>(p.id, {
+                                    public_token: generatedToken,
+                                  })
+                              } catch (err) {
+                                console.warn('Erro ao atualizar public_token:', err)
+                              }
+                            }
+                            setWhatsappShareTarget(targetProposal)
+                          }}
+                          className={`h-11 px-3 text-xs font-semibold gap-1.5 text-emerald-700 border-emerald-200 bg-emerald-50/50 hover:bg-emerald-100 ${
+                            isPendenteAprovacao ? 'opacity-40 cursor-not-allowed' : ''
+                          }`}
+                          title="Compartilhar WhatsApp"
+                        >
+                          <Share2 className="h-4 w-4 text-emerald-600" />
+                          <span>WhatsApp</span>
+                        </Button>
+                      </>
+                    )}
+
+                    {hasPermission('propostas_contratos', 'editar') && (
+                      <Link to={`/propostas-contratos/${p.id}/editar`}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-11 px-3 text-xs font-semibold gap-1.5 text-slate-700 border-slate-300 bg-white hover:bg-slate-50"
+                          title="Editar proposta"
+                        >
+                          <Edit2 className="h-4 w-4 text-slate-600" />
+                          <span>Editar</span>
+                        </Button>
+                      </Link>
+                    )}
+                  </div>
+
+                  {/* Ações secundárias / overflow no menu ⋮ */}
+                  <div className="flex items-center gap-1">
+                    {!isDiscarded && hasPermission('propostas_contratos', 'incluir') && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setDuplicateTarget(p)}
+                        className="h-11 w-11 text-slate-500 hover:text-teal-700 hover:bg-slate-100"
+                        title="Duplicar proposta"
+                      >
+                        <Copy className="h-4 w-4" />
+                      </Button>
+                    )}
+
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-11 w-11 text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                          title="Mais opções"
+                        >
+                          <MoreVertical className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-52 p-1.5 space-y-1">
+                        {!isDiscarded && canCreateInvoice && (
+                          <DropdownMenuItem
+                            onClick={() => handleGerarFatura(p)}
+                            disabled={checkingInvoiceId === p.id}
+                            className="text-xs py-2.5 cursor-pointer flex items-center gap-2.5 text-teal-800 font-semibold"
+                          >
+                            <Receipt className="h-4 w-4 text-teal-700" />
+                            <span>
+                              {checkingInvoiceId === p.id ? 'Verificando...' : 'Gerar Fatura'}
+                            </span>
+                          </DropdownMenuItem>
+                        )}
+                        {canDiscard && hasPermission('propostas_contratos', 'editar') && (
+                          <DropdownMenuItem
+                            onClick={() => setDiscardTarget(p)}
+                            className="text-xs py-2.5 cursor-pointer flex items-center gap-2.5 text-amber-800 font-semibold"
+                          >
+                            <ArchiveX className="h-4 w-4 text-amber-600" />
+                            <span>Descartar Variação</span>
+                          </DropdownMenuItem>
+                        )}
+                        {hasPermission('propostas_contratos', 'excluir') && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() => setDeleteId(p.id)}
+                              className="text-xs py-2.5 cursor-pointer flex items-center gap-2.5 text-rose-600 font-semibold"
+                            >
+                              <Trash2 className="h-4 w-4 text-rose-600" />
+                              <span>Excluir Permanentemente</span>
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )
+        })}
+
+        {!loading && filtered.length === 0 && (
+          <Card className="border-dashed border-slate-300 p-8 text-center bg-slate-50/50">
+            <FileText className="h-10 w-10 text-slate-300 mx-auto mb-2" />
+            <h4 className="text-sm font-semibold text-slate-800">Nenhuma proposta encontrada</h4>
+            <p className="text-xs text-slate-500 mt-1">
+              {hasActiveFilters
+                ? 'Nenhuma proposta corresponde aos filtros aplicados.'
+                : 'Nenhuma proposta cadastrada ainda.'}
+            </p>
+            {hasActiveFilters && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleClearFilters}
+                className="mt-3 text-xs border-slate-300"
+              >
+                Limpar filtros
+              </Button>
+            )}
+          </Card>
+        )}
+      </div>
+
+      {/* ========================================================================= */}
+      {/* 2. VISÃO DESKTOP (≥1024px): TABELA ATUAL RIGOROSAMENTE INTACTA           */}
+      {/* ========================================================================= */}
+      <Card className="border-slate-200 shadow-sm hidden lg:block">
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
@@ -1033,6 +1376,20 @@ export default function ProposalsList() {
           </div>
         </CardContent>
       </Card>
+
+      {/* BOTÃO FIXO NO RODAPÉ NO MOBILE ("Nova Proposta" como ação principal, sempre visível ao rolar) */}
+      {hasPermission('propostas', 'create') && (
+        <MobileStickyBottomBar>
+          <Link to="/propostas-contratos/novo" className="w-full block">
+            <Button
+              size="lg"
+              className="w-full h-12 bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-md rounded-xl flex items-center justify-center gap-2"
+            >
+              <Plus className="h-5 w-5" /> Nova Proposta
+            </Button>
+          </Link>
+        </MobileStickyBottomBar>
+      )}
 
       {/* WhatsApp Share Dialog */}
       {whatsappShareTarget && (

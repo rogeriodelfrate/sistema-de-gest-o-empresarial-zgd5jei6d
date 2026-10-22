@@ -74,7 +74,7 @@ export function CombinedRulesTab() {
   const [formCategoria, setFormCategoria] = useState('')
   const [formOrdem, setFormOrdem] = useState<number>(0)
 
-  // Garantir a regra permanente de anexos de avarias e sinistros de forma automática e idempotente
+  // Garantir as regras permanentes de forma automática e idempotente
   const ensurePermanentRules = async () => {
     try {
       await upsertCombinedRuleBySlug('frota-avarias-sinistros-anexos-documentos', {
@@ -88,8 +88,19 @@ export function CombinedRulesTab() {
           'Indicador de anexos exibido no diário de bordo (VehicleTimelineView) e no Relatório de Pendências de Sinistros (SinistroPendenciasCard), com links diretos para download e visualização segura via PocketBase.',
         ordem: 21,
       })
+      await upsertCombinedRuleBySlug('redesenho-mobile-ergonomia-propostas', {
+        titulo:
+          'Redesenho mobile: mudança de ergonomia apenas — estrutura, formato da proposta impressa e telas desktop preservados',
+        descricao:
+          'Ajuste de ergonomia mobile-first no celular (PWA): substituição de tabelas largas por cards verticais em coluna única com alvos de toque grandes (mínimo 44-48px), inputs/selects com altura confortável, steppers e botão de ação principal fixo no rodapé. A estrutura e formato atuais do sistema permanecem exatamente como estão, telas de desktop (≥1024px) permanecem intactas, a proposta impressa/PDF não é alterada e campos fiscais/NCM não poluem a visualização comercial mobile de itens.',
+        status: 'ativo',
+        categoria: 'Ergonomia & Mobile',
+        observacao_pendente:
+          'Aplicado no módulo de Propostas & Orçamentos (listagem e formulário de elaboração) com componentes utilitários reutilizáveis documentados no código para futura extensão aos demais módulos (clientes, OS, estoque, frota).',
+        ordem: 22,
+      })
     } catch (err) {
-      console.warn('Erro ao sincronizar regra permanente de anexos de sinistros:', err)
+      console.warn('Erro ao sincronizar regras permanentes:', err)
     }
   }
 
