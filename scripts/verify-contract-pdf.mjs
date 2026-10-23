@@ -1018,7 +1018,9 @@ async function runVerification() {
 
     const scenClausulas = getContractClauses(scenario.contract, sampleClient, sampleCompany)
     const scenPartes = getPartesQualificacao(scenario.contract, sampleClient, sampleCompany)
-    const inputClausulasText = scenClausulas.map((c) => `${c.numero} ${c.titulo} ${c.texto}`).join('\n')
+    const inputClausulasText = scenClausulas
+      .map((c) => `${c.numero} ${c.titulo} ${c.texto}`)
+      .join('\n')
     const inputPartesText = `${scenPartes.contratada}\n${scenPartes.contratante}`
     const combinedInputText = `${inputPartesText}\n${inputClausulasText}`
 

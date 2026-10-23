@@ -194,9 +194,11 @@ export function PricingSettingsTab() {
       setRbt12Calculado(rbtRes.rbt12)
       setRbt12MesesDetalhe(rbtRes.faturamentoMeses)
 
-      // Se o mês vigente estiver desatualizado em relação ao mês atual, disparar recálculo on-demand
+      // Se o mês vigente estiver desatualizado em relação ao mês atual e houver faturamento real (RBT12 > 0),
+      // disparar sincronização automática da virada de mês com feedback visível ao usuário.
+      // Sem base de receita (rbt12 <= 0), não sobrescreve edições manuais com a 1ª faixa.
       const mesAtual = new Date().toISOString().slice(0, 7)
-      if (pricingData.simples_mes_vigente !== mesAtual && rbtRes.rbt12 >= 0) {
+      if (pricingData.simples_mes_vigente !== mesAtual && rbtRes.rbt12 > 0) {
         const prodEff = calculateSimplesEffectiveRate(
           rbtRes.rbt12,
           pricingData.simples_faixas_produtos || DEFAULT_SIMPLES_FAIXAS_PRODUTOS,
@@ -205,7 +207,6 @@ export function PricingSettingsTab() {
           rbtRes.rbt12,
           pricingData.simples_faixas_servicos || DEFAULT_SIMPLES_FAIXAS_SERVICOS,
         )
-        // Executa atualização automática do mês vigente silenciosamente
         updateSimplesTaxInPricingSettings(
           {
             aliquotaProdutos: prodEff.aliquotaEfetiva,
@@ -216,7 +217,21 @@ export function PricingSettingsTab() {
             origem: 'on_demand_view',
           },
           pricingData,
-        ).catch((err) => console.warn('Aviso ao sincronizar alíquota do mês:', err))
+        )
+          .then((res) => {
+            setSettings(res.settings)
+            if (res.settings.componentes_produtos) {
+              setComponentesProdutos(res.settings.componentes_produtos)
+            }
+            if (res.settings.componentes_servicos) {
+              setComponentesServicos(res.settings.componentes_servicos)
+            }
+            toast({
+              title: 'Alíquota do Simples sincronizada',
+              description: `Alíquota do Simples sincronizada para o mês ${mesAtual}: produtos ${prodEff.aliquotaEfetiva}%, serviços ${servEff.aliquotaEfetiva}%`,
+            })
+          })
+          .catch((err) => console.warn('Aviso ao sincronizar alíquota do mês:', err))
       }
     } catch (err: any) {
       console.error('Erro ao carregar dados de precificação:', err)

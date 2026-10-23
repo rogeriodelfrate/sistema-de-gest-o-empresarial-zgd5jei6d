@@ -1132,6 +1132,27 @@ export async function savePricingSettings(
   if (settings.simples_faixas_servicos !== undefined) {
     payload.simples_faixas_servicos = settings.simples_faixas_servicos
   }
+  if (settings.simples_rbt12_atual !== undefined) {
+    payload.simples_rbt12_atual = Number(settings.simples_rbt12_atual) || 0
+  }
+  if (settings.simples_faixa_aplicada_produtos !== undefined) {
+    payload.simples_faixa_aplicada_produtos = settings.simples_faixa_aplicada_produtos
+  }
+  if (settings.simples_faixa_aplicada_servicos !== undefined) {
+    payload.simples_faixa_aplicada_servicos = settings.simples_faixa_aplicada_servicos
+  }
+  if (settings.simples_aliquota_produtos !== undefined) {
+    payload.simples_aliquota_produtos = Number(settings.simples_aliquota_produtos) || 0
+  }
+  if (settings.simples_aliquota_servicos !== undefined) {
+    payload.simples_aliquota_servicos = Number(settings.simples_aliquota_servicos) || 0
+  }
+  if (settings.simples_ultimo_calculo !== undefined) {
+    payload.simples_ultimo_calculo = settings.simples_ultimo_calculo
+  }
+  if (settings.simples_mes_vigente !== undefined) {
+    payload.simples_mes_vigente = settings.simples_mes_vigente
+  }
   if (existingId && existingId !== 'default') {
     return await pb.collection('pricing_settings').update<PricingSettingsModel>(existingId, payload)
   }
