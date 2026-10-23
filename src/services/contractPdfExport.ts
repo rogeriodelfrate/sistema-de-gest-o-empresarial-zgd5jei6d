@@ -1,33 +1,43 @@
+import { PDFDocument, StandardFonts, rgb, PDFFont, PDFPage, PDFImage } from 'pdf-lib'
 import pb from '@/lib/pocketbase/client'
-import { formatCurrency, formatDate, formatCPFCNPJ, formatCEP } from '@/lib/formatters'
-import { ContractModel, CustomerModel, CompanySettingsModel, ClientAddressModel } from '@/types/erp'
+import { formatCPFCNPJ, formatDate, formatCEP } from '@/lib/formatters'
+import { ContractModel, CustomerModel, CompanySettingsModel } from '@/types/erp'
 import { resolveCompanyLogoUrl } from '@/lib/companyLogo'
-import { loadCompanyLogoForPdf, LoadedPdfImage } from '@/services/proposalPdfExport'
+import { loadCompanyLogoForPdf } from '@/services/proposalPdfExport'
 import { getPartesQualificacao, getContractClauses } from '@/data/contractClauseTemplates'
 import { CONTRACT_FISCAL_MAP } from '@/data/contractFiscalMapping'
 
-// Mapeamento e sanitização para Windows-1252 (WinAnsiEncoding) preservando todos os acentos pt-BR:
-// á, à, ã, â, é, ê, í, ó, ô, õ, ú, ü, ç, Á, À, Ã, Â, É, Ê, Í, Ó, Ô, Õ, Ú, Ü, Ç, º, ª, §, etc.
-function sanitizePdfText(str: string): string {
-  if (!str) return ''
-  let res = ''
-  for (let i = 0; i < str.length; i++) {
-    const ch = str[i]
-    const code = ch.charCodeAt(0)
+// Cores da identidade visual RD Engenharia & Segurança
+const COLORS = {
+  navyDark: rgb(15 / 255, 23 / 255, 42 / 255), // #0f172a
+  navyPrimary: rgb(30 / 255, 58 / 255, 138 / 255), // #1e3a8a
+  navyMid: rgb(29 / 255, 78 / 255, 216 / 255), // #1d4ed8
+  amber: rgb(245 / 255, 158 / 255, 11 / 255), // #f59e0b
+  amberLight: rgb(251 / 255, 191 / 255, 36 / 255), // #fbbf24
+  slateDark: rgb(15 / 255, 23 / 255, 42 / 255),
+  slateMuted: rgb(100 / 255, 116 / 255, 139 / 255),
+  slateLight: rgb(248 / 255, 250 / 255, 252 / 255),
+  slateBorder: rgb(203 / 255, 213 / 255, 225 / 255),
+  white: rgb(1, 1, 1),
+}
 
-    // Caracteres reservados de PDF literals
-    if (ch === '(') {
-      res += '\\('
-      continue
-    }
-    if (ch === ')') {
-      res += '\\)'
-      continue
-    }
-    if (ch === '\\') {
-      res += '\\\\'
-      continue
-    }
+/**
+ * Sanitiza e normaliza o texto para WinAnsiEncoding do StandardFonts do pdf-lib.
+ * WinAnsi suporta todos os caracteres acentuados do português (á, à, ã, â, é, ê, í, ó, ô, õ, ú, ü, ç,
+ * Á, À, Ã, Â, É, Ê, Í, Ó, Ô, Õ, Ú, Ü, Ç, º, ª, §, ¿, ¡, —, –, “, ”, ‘, ’, •, …, etc.).
+ * Esta função garante normalização NFC para que acentos não fiquem em caracteres combinados isolados,
+ * mapeia caracteres tipográficos para o equivalente WinAnsi e previne que caracteres fora do WinAnsi
+ * disparem exceções.
+ */
+export function sanitizeWinAnsiText(str: string): string {
+  if (!str) return ''
+  // Normaliza primeiro para NFC (ex: 'c' + cedilha combinada -> 'ç')
+  const normalized = str.normalize('NFC')
+  let res = ''
+
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i]
+    const code = ch.charCodeAt(0)
 
     // ASCII imprimível (32 a 126)
     if (code >= 32 && code <= 126) {
@@ -35,90 +45,103 @@ function sanitizePdfText(str: string): string {
       continue
     }
 
-    // Faixa estendida ISO-8859-1 / WinAnsi (160 a 255): cobre á, é, í, ó, ú, ç, ã, õ, â, ê, ô, Á, É, Í, Ó, Ú, Ç, Ã, Õ, Â, Ê, Ô, º, ª, §, etc.
+    // Quebra de linha e tabulação
+    if (code === 10 || code === 13 || code === 9) {
+      res += ch
+      continue
+    }
+
+    // Faixa estendida Latin-1 (160 a 255) suportada em WinAnsi:
+    // cobre á, à, ã, â, é, ê, í, ó, ô, õ, ú, ü, ç, Á, À, Ã, Â, É, Ê, Í, Ó, Ô, Õ, Ú, Ü, Ç, º, ª, §, etc.
     if (code >= 160 && code <= 255) {
-      // No stream de PDF codificado como WinAnsiEncoding, bytes 0xA0..0xFF representam exatamente o caractere
-      res += String.fromCharCode(code)
+      res += ch
       continue
     }
 
-    // Caracteres comuns adicionais do WinAnsiEncoding que residem em outros códigos Unicode:
-    // — (em dash, U+2014) -> \x97
-    // – (en dash, U+2013) -> \x96
-    // “ (aspas duplas esquerda, U+201C) -> \x93
-    // ” (aspas duplas direita, U+201D) -> \x94
-    // ‘ (aspas simples esquerda, U+2018) -> \x91
-    // ’ (aspas simples direita, U+2019) -> \x92
-    // • (bullet, U+2022) -> \x95
-    // … (reticências, U+2026) -> \x85
-    // ™ (trademark, U+2122) -> \x99
-    if (code === 0x2014) {
-      res += String.fromCharCode(0x97)
-      continue
-    }
-    if (code === 0x2013) {
-      res += String.fromCharCode(0x96)
-      continue
-    }
-    if (code === 0x201c) {
-      res += String.fromCharCode(0x93)
-      continue
-    }
-    if (code === 0x201d) {
-      res += String.fromCharCode(0x94)
-      continue
-    }
-    if (code === 0x2018) {
-      res += String.fromCharCode(0x91)
-      continue
-    }
-    if (code === 0x2019) {
-      res += String.fromCharCode(0x92)
-      continue
-    }
-    if (code === 0x2022) {
-      res += String.fromCharCode(0x95)
-      continue
-    }
-    if (code === 0x2026) {
-      res += String.fromCharCode(0x85)
+    // Caracteres tipográficos do WinAnsi mapeados pelo pdf-lib:
+    // — (em dash, U+2014)
+    // – (en dash, U+2013)
+    // “ (aspas duplas esquerda, U+201C)
+    // ” (aspas duplas direita, U+201D)
+    // ‘ (aspas simples esquerda, U+2018)
+    // ’ (aspas simples direita, U+2019)
+    // • (bullet, U+2022)
+    // … (reticências, U+2026)
+    // ™ (trademark, U+2122)
+    // € (euro, U+20AC)
+    // ‰ (per mille, U+2030)
+    // ‹ (single left angle, U+2039)
+    // › (single right angle, U+203A)
+    // † (dagger, U+2020)
+    // ‡ (double dagger, U+2021)
+    // œ (oe ligature, U+0153)
+    // Œ (OE ligature, U+0152)
+    // š (s caron, U+0161)
+    // Š (S caron, U+0160)
+    // ž (z caron, U+017E)
+    // Ž (Z caron, U+017D)
+    // Ÿ (Y dieresis, U+0178)
+    // ˆ (circumflex accent, U+02C6)
+    // ˜ (tilde, U+02DC)
+    if (
+      code === 0x2014 ||
+      code === 0x2013 ||
+      code === 0x201c ||
+      code === 0x201d ||
+      code === 0x2018 ||
+      code === 0x2019 ||
+      code === 0x2022 ||
+      code === 0x2026 ||
+      code === 0x2122 ||
+      code === 0x20ac ||
+      code === 0x2030 ||
+      code === 0x2039 ||
+      code === 0x203a ||
+      code === 0x2020 ||
+      code === 0x2021 ||
+      code === 0x0153 ||
+      code === 0x0152 ||
+      code === 0x0161 ||
+      code === 0x0160 ||
+      code === 0x017e ||
+      code === 0x017d ||
+      code === 0x0178 ||
+      code === 0x02c6 ||
+      code === 0x02dc
+    ) {
+      res += ch
       continue
     }
 
-    // Fallback: se for caractere desconhecido (ex: emoji, etc.), substituir por espaço
+    // Caracteres comuns adicionais fora de WinAnsi -> mapear com segurança para ASCII / WinAnsi
+    if (ch === '\u2010' || ch === '\u2011' || ch === '\u2212') {
+      res += '-'
+      continue
+    }
+    if (ch === '\u00A0') {
+      res += ' '
+      continue
+    }
+
+    // Fallback: se for caractere não suportado por WinAnsi (ex: emojis, ideogramas)
+    // Substitui por espaço sem estourar erro
     res += ' '
   }
+
   return res
 }
 
-function colorRgb(r: number, g: number, b: number): { fill: string; stroke: string } {
-  const rf = (r / 255).toFixed(3)
-  const gf = (g / 255).toFixed(3)
-  const bf = (b / 255).toFixed(3)
-  return {
-    fill: `${rf} ${gf} ${bf} rg`,
-    stroke: `${rf} ${gf} ${bf} RG`,
-  }
-}
-
-const PALETTE = {
-  navyDark: { r: 15, g: 23, b: 42 }, // #0f172a
-  navyPrimary: { r: 30, g: 58, b: 138 }, // #1e3a8a
-  navyMid: { r: 29, g: 78, b: 216 }, // #1d4ed8
-  amber: { r: 245, g: 158, b: 11 }, // #f59e0b
-  amberLight: { r: 251, g: 191, b: 36 }, // #fbbf24
-  slateDark: { r: 15, g: 23, b: 42 },
-  slateMuted: { r: 100, g: 116, b: 139 },
-  slateLight: { r: 248, g: 250, b: 252 },
-  slateBorder: { r: 203, g: 213, b: 225 },
-  white: { r: 255, g: 255, b: 255 },
-  tealDark: { r: 17, g: 94, b: 89 }, // #115e59
-  tealLight: { r: 240, g: 253, b: 250 },
-}
-
-function wrapText(text: string, maxCharsPerLine: number): string[] {
+/**
+ * Quebra o texto em linhas de acordo com a largura real calculada pela fonte do pdf-lib.
+ */
+export function wrapTextByFont(
+  text: string,
+  maxWidth: number,
+  font: PDFFont,
+  fontSize: number,
+): string[] {
   if (!text) return []
-  const clean = sanitizePdfText(text).trim()
+  const clean = sanitizeWinAnsiText(text).trim()
   if (!clean) return []
 
   const paragraphs = clean.split(/\r?\n/)
@@ -132,11 +155,15 @@ function wrapText(text: string, maxCharsPerLine: number): string[] {
     for (const w of words) {
       if (!current) {
         current = w
-      } else if (current.length + 1 + w.length <= maxCharsPerLine) {
-        current += ` ${w}`
       } else {
-        result.push(current)
-        current = w
+        const testLine = `${current} ${w}`
+        const width = font.widthOfTextAtSize(testLine, fontSize)
+        if (width <= maxWidth) {
+          current = testLine
+        } else {
+          result.push(current)
+          current = w
+        }
       }
     }
     if (current) {
@@ -147,131 +174,61 @@ function wrapText(text: string, maxCharsPerLine: number): string[] {
   return result
 }
 
-class PdfPageBuffer {
-  public operations: string[] = []
-  public width = 595.28 // A4
-  public height = 841.89
-
-  addOp(op: string) {
-    this.operations.push(op)
-  }
-
-  addImage(x: number, y: number, w: number, h: number, imageRef = '/Im1') {
-    this.operations.push('q')
-    this.operations.push(`${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm`)
-    this.operations.push(`${imageRef} Do`)
-    this.operations.push('Q')
-  }
-
-  addText(
-    x: number,
-    y: number,
-    text: string,
-    size = 9,
-    font: '/F1' | '/F2' = '/F1',
-    color = PALETTE.slateDark,
-  ) {
-    const sanitized = sanitizePdfText(text)
-    const { fill } = colorRgb(color.r, color.g, color.b)
-    this.operations.push('BT')
-    this.operations.push(`${font} ${size} Tf`)
-    this.operations.push(fill)
-    this.operations.push(`1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm`)
-    this.operations.push(`(${sanitized}) Tj`)
-    this.operations.push('ET')
-  }
-
-  addTextRight(
-    xRight: number,
-    y: number,
-    text: string,
-    size = 9,
-    font: '/F1' | '/F2' = '/F1',
-    color = PALETTE.slateDark,
-    charWidthFactor = 0.52,
-  ) {
-    const sanitized = sanitizePdfText(text)
-    const estWidth = sanitized.length * size * charWidthFactor
-    const x = Math.max(0, xRight - estWidth)
-    this.addText(x, y, text, size, font, color)
-  }
-
-  addRect(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    fillColor?: { r: number; g: number; b: number },
-    strokeColor?: { r: number; g: number; b: number },
-    lineWidth = 0.5,
-  ) {
-    this.operations.push(`${lineWidth.toFixed(2)} w`)
-    if (fillColor) {
-      this.operations.push(colorRgb(fillColor.r, fillColor.g, fillColor.b).fill)
-    }
-    if (strokeColor) {
-      this.operations.push(colorRgb(strokeColor.r, strokeColor.g, strokeColor.b).stroke)
-    }
-    const op = fillColor && strokeColor ? 'B' : fillColor ? 'f' : 'S'
-    this.operations.push(`${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re ${op}`)
-  }
-
-  addLine(
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    strokeColor = PALETTE.slateBorder,
-    lineWidth = 0.5,
-  ) {
-    this.operations.push(`${lineWidth.toFixed(2)} w`)
-    this.operations.push(colorRgb(strokeColor.r, strokeColor.g, strokeColor.b).stroke)
-    this.operations.push(
-      `${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`,
-    )
-  }
+export interface ContractPdfBuilderOptions {
+  contract: ContractModel
+  client?: CustomerModel | null
+  company?: CompanySettingsModel | null
+  logoImage?: { jpegBytes: Uint8Array; width: number; height: number } | null
 }
 
-class ContractPdfDocumentBuilder {
-  private pages: PdfPageBuffer[] = []
-  private objects: Array<string | { header: string; stream: Uint8Array }> = []
-  private logoData?: { jpegBytes: Uint8Array; width: number; height: number } | null
+/**
+ * Construtor profissional do PDF do Contrato utilizando pdf-lib.
+ * Gera documento com XRef válida padrão, acentuação completa em português e layout idêntico à v0.0.324.
+ */
+export class ContractPdfDocumentBuilder {
+  private pdfDoc!: PDFDocument
+  private fontRegular!: PDFFont
+  private fontBold!: PDFFont
 
-  private margin = 36
-  private pageWidth = 595.28
-  private pageHeight = 841.89
-  private contentWidth = 595.28 - 36 * 2
+  private margin = 36 // 0.5 polegada = 36 pt
+  private pageWidth = 595.28 // A4 width
+  private pageHeight = 841.89 // A4 height
+  private contentWidth = 595.28 - 36 * 2 // 523.28 pt
 
   private footerHeightNormal = 38
-  private footerHeightLast = 70
 
-  private addObject(content: string | { header: string; stream: Uint8Array }): number {
-    this.objects.push(content)
-    return this.objects.length
-  }
+  public async build(options: ContractPdfBuilderOptions): Promise<Uint8Array> {
+    const { contract, client, company, logoImage } = options
 
-  private createNewPage(): PdfPageBuffer {
-    const page = new PdfPageBuffer()
-    this.pages.push(page)
-    return page
-  }
+    this.pdfDoc = await PDFDocument.create()
+    this.fontRegular = await this.pdfDoc.embedFont(StandardFonts.Helvetica)
+    this.fontBold = await this.pdfDoc.embedFont(StandardFonts.HelveticaBold)
 
-  public build(data: {
-    contract: ContractModel
-    client?: CustomerModel | null
-    company?: CompanySettingsModel | null
-    logoImage?: { jpegBytes: Uint8Array; width: number; height: number } | null
-  }): Uint8Array {
-    const { contract, client, company, logoImage } = data
-    this.logoData = logoImage
+    // Embed da imagem do logo se disponível
+    let embeddedLogo: PDFImage | null = null
+    if (logoImage && logoImage.jpegBytes && logoImage.jpegBytes.length > 0) {
+      try {
+        embeddedLogo = await this.pdfDoc.embedJpg(logoImage.jpegBytes)
+      } catch (err) {
+        console.warn('[ContractPdfDocumentBuilder] Falha ao embutir logo JPG no pdf-lib:', err)
+      }
+    }
+
     const tipo = contract.tipo_contrato || 'Locação de Equipamentos'
     const fiscal = CONTRACT_FISCAL_MAP[tipo] || CONTRACT_FISCAL_MAP['Outro']
 
     const partes = getPartesQualificacao(contract, client, company)
     const clausulas = getContractClauses(contract, client, company)
 
-    let currentPage = this.createNewPage()
-    let curY = this.pageHeight - this.margin
+    const pages: PDFPage[] = []
+
+    const createNewPage = (): { page: PDFPage; startY: number } => {
+      const page = this.pdfDoc.addPage([this.pageWidth, this.pageHeight])
+      pages.push(page)
+      return { page, startY: this.pageHeight - this.margin }
+    }
+
+    let { page: currentPage, startY: curY } = createNewPage()
 
     // =========================================================================
     // PÁGINA 1: CABEÇALHO FORMAL COM IDENTIDADE RD (AZUL MARINHO + ÂMBAR)
@@ -280,39 +237,41 @@ class ContractPdfDocumentBuilder {
     const headerTop = curY
     const headerBottom = headerTop - headerHeight
 
-    currentPage.addRect(
-      this.margin,
-      headerBottom,
-      this.contentWidth,
-      headerHeight,
-      PALETTE.navyDark,
-      PALETTE.navyDark,
-    )
+    // Fundo azul marinho
+    currentPage.drawRectangle({
+      x: this.margin,
+      y: headerBottom,
+      width: this.contentWidth,
+      height: headerHeight,
+      color: COLORS.navyDark,
+    })
 
-    currentPage.addRect(
-      this.margin,
-      headerTop - 3.5,
-      this.contentWidth,
-      3.5,
-      PALETTE.amber,
-      PALETTE.amber,
-    )
+    // Friso superior âmbar
+    currentPage.drawRectangle({
+      x: this.margin,
+      y: headerTop - 3.5,
+      width: this.contentWidth,
+      height: 3.5,
+      color: COLORS.amber,
+    })
 
-    // Logo oficial da empresa proporcional no cabeçalho (Item 1 do pedido)
+    // Logo oficial da empresa proporcional no cabeçalho (Item 1 do pedido - regra permanente)
     const logoX = this.margin + 10
     const logoY = headerBottom + 10
     const logoBoxSize = 40
-    currentPage.addRect(
-      logoX,
-      logoY,
-      logoBoxSize,
-      logoBoxSize,
-      PALETTE.white,
-      PALETTE.slateBorder,
-      0.8,
-    )
 
-    if (logoImage && logoImage.width > 0 && logoImage.height > 0) {
+    // Caixa branca para acomodar a logo
+    currentPage.drawRectangle({
+      x: logoX,
+      y: logoY,
+      width: logoBoxSize,
+      height: logoBoxSize,
+      color: COLORS.white,
+      borderColor: COLORS.slateBorder,
+      borderWidth: 0.8,
+    })
+
+    if (embeddedLogo && logoImage && logoImage.width > 0 && logoImage.height > 0) {
       const maxInner = logoBoxSize - 4
       const aspect = logoImage.width / logoImage.height
       let drawW = maxInner
@@ -324,59 +283,76 @@ class ContractPdfDocumentBuilder {
       }
       const drawX = logoX + 2 + (maxInner - drawW) / 2
       const drawY = logoY + 2 + (maxInner - drawH) / 2
-      currentPage.addImage(drawX, drawY, drawW, drawH, '/Im1')
+
+      currentPage.drawImage(embeddedLogo, {
+        x: drawX,
+        y: drawY,
+        width: drawW,
+        height: drawH,
+      })
     } else {
-      // Fallback seguro se a imagem não carregar da rede
-      currentPage.addText(logoX + 11, logoY + 14, 'RD', 16, '/F2', PALETTE.navyDark)
+      // Fallback seguro institucional
+      currentPage.drawText('RD', {
+        x: logoX + 10,
+        y: logoY + 13,
+        size: 16,
+        font: this.fontBold,
+        color: COLORS.navyDark,
+      })
     }
 
-    // Título e dados do contrato no cabeçalho - ajustado com larguras seguras para não extravasar
+    // Título e dados do contrato no cabeçalho
     const textStartX = this.margin + 58
-    currentPage.addText(
-      textStartX,
-      headerTop - 20,
-      'INSTRUMENTO PARTICULAR DE CONTRATO',
-      11,
-      '/F2',
-      PALETTE.white,
-    )
-    currentPage.addText(
-      textStartX,
-      headerTop - 32,
-      tipo.toUpperCase(),
-      8.5,
-      '/F2',
-      PALETTE.amberLight,
-    )
-    currentPage.addText(
-      textStartX,
-      headerTop - 44,
-      `Contrato nº: ${contract.numero} · Início: ${contract.data_inicio ? formatDate(contract.data_inicio) : 'Imediato'} · Status: ${contract.status || 'Ativo'}`,
-      7.5,
-      '/F1',
-      PALETTE.slateBorder,
-    )
+    currentPage.drawText(sanitizeWinAnsiText('INSTRUMENTO PARTICULAR DE CONTRATO'), {
+      x: textStartX,
+      y: headerTop - 20,
+      size: 11,
+      font: this.fontBold,
+      color: COLORS.white,
+    })
 
-    // Lado direito: Documento Fiscal Vinculado com posição contida dentro da margem
+    currentPage.drawText(sanitizeWinAnsiText(tipo.toUpperCase()), {
+      x: textStartX,
+      y: headerTop - 32,
+      size: 8.5,
+      font: this.fontBold,
+      color: COLORS.amberLight,
+    })
+
+    const headerSub = `Contrato nº: ${contract.numero} · Início: ${
+      contract.data_inicio ? formatDate(contract.data_inicio) : 'Imediato'
+    } · Status: ${contract.status || 'Ativo'}`
+    currentPage.drawText(sanitizeWinAnsiText(headerSub), {
+      x: textStartX,
+      y: headerTop - 44,
+      size: 7.5,
+      font: this.fontRegular,
+      color: COLORS.slateBorder,
+    })
+
+    // Lado direito: Documento Fiscal Vinculado (NF-e ou NFS-e)
     const tagDocFiscal =
       fiscal.documento_fiscal_tipo === 'nfe' ? 'DOCUMENTO FISCAL: NF-e' : 'DOCUMENTO FISCAL: NFS-e'
-    currentPage.addTextRight(
-      this.margin + this.contentWidth - 12,
-      headerTop - 22,
-      tagDocFiscal,
-      8,
-      '/F2',
-      PALETTE.amber,
-    )
+    const tagWidth = this.fontBold.widthOfTextAtSize(tagDocFiscal, 8)
+    const rightMarginX = this.margin + this.contentWidth - 12
+    currentPage.drawText(sanitizeWinAnsiText(tagDocFiscal), {
+      x: Math.max(0, rightMarginX - tagWidth),
+      y: headerTop - 22,
+      size: 8,
+      font: this.fontBold,
+      color: COLORS.amber,
+    })
+
     if (contract.lc116_codigo || fiscal.lc116_padrao) {
-      currentPage.addTextRight(
-        this.margin + this.contentWidth - 12,
-        headerTop - 34,
-        `Item LC 116: ${contract.lc116_codigo || fiscal.lc116_padrao}`,
-        7,
-        '/F1',
-        PALETTE.white,
-      )
+      const lcStr = `Item LC 116: ${contract.lc116_codigo || fiscal.lc116_padrao}`
+      const lcWidth = this.fontRegular.widthOfTextAtSize(lcStr, 7)
+      currentPage.drawText(sanitizeWinAnsiText(lcStr), {
+        x: Math.max(0, rightMarginX - lcWidth),
+        y: headerTop - 34,
+        size: 7,
+        font: this.fontRegular,
+        color: COLORS.white,
+      })
     }
 
     curY = headerBottom - 16
@@ -384,52 +360,93 @@ class ContractPdfDocumentBuilder {
     // =========================================================================
     // QUALIFICAÇÃO DAS PARTES
     // =========================================================================
-    currentPage.addRect(
-      this.margin,
-      curY - 14,
-      this.contentWidth,
-      18,
-      PALETTE.slateLight,
-      PALETTE.slateBorder,
-      0.6,
-    )
-    currentPage.addText(
-      this.margin + 8,
-      curY - 10,
-      'QUALIFICAÇÃO DAS PARTES CONTRATANTES',
-      8.5,
-      '/F2',
-      PALETTE.navyDark,
-    )
+    currentPage.drawRectangle({
+      x: this.margin,
+      y: curY - 14,
+      width: this.contentWidth,
+      height: 18,
+      color: COLORS.slateLight,
+      borderColor: COLORS.slateBorder,
+      borderWidth: 0.6,
+    })
+
+    currentPage.drawText(sanitizeWinAnsiText('QUALIFICAÇÃO DAS PARTES CONTRATANTES'), {
+      x: this.margin + 8,
+      y: curY - 10,
+      size: 8.5,
+      font: this.fontBold,
+      color: COLORS.navyDark,
+    })
     curY -= 22
 
     // CONTRATADA
-    currentPage.addText(this.margin, curY, 'CONTRATADA:', 8.5, '/F2', PALETTE.navyPrimary)
+    currentPage.drawText(sanitizeWinAnsiText('CONTRATADA:'), {
+      x: this.margin,
+      y: curY,
+      size: 8.5,
+      font: this.fontBold,
+      color: COLORS.navyPrimary,
+    })
     curY -= 11
-    const contratadaLines = wrapText(partes.contratada, 102)
+
+    const contratadaLines = wrapTextByFont(
+      partes.contratada,
+      this.contentWidth,
+      this.fontRegular,
+      8,
+    )
     for (const line of contratadaLines) {
-      currentPage.addText(this.margin, curY, line, 8, '/F1', PALETTE.slateDark)
+      currentPage.drawText(sanitizeWinAnsiText(line), {
+        x: this.margin,
+        y: curY,
+        size: 8,
+        font: this.fontRegular,
+        color: COLORS.slateDark,
+      })
       curY -= 10
     }
     curY -= 4
 
     // CONTRATANTE
-    currentPage.addText(this.margin, curY, 'CONTRATANTE:', 8.5, '/F2', PALETTE.navyPrimary)
+    currentPage.drawText(sanitizeWinAnsiText('CONTRATANTE:'), {
+      x: this.margin,
+      y: curY,
+      size: 8.5,
+      font: this.fontBold,
+      color: COLORS.navyPrimary,
+    })
     curY -= 11
-    const contratanteLines = wrapText(partes.contratante, 102)
+
+    const contratanteLines = wrapTextByFont(
+      partes.contratante,
+      this.contentWidth,
+      this.fontRegular,
+      8,
+    )
     for (const line of contratanteLines) {
-      currentPage.addText(this.margin, curY, line, 8, '/F1', PALETTE.slateDark)
+      currentPage.drawText(sanitizeWinAnsiText(line), {
+        x: this.margin,
+        y: curY,
+        size: 8,
+        font: this.fontRegular,
+        color: COLORS.slateDark,
+      })
       curY -= 10
     }
     curY -= 8
 
     // Texto preambular
-    const preambuloLines = wrapText(
-      'As partes acima qualificadas têm, entre si, justo e acordado o presente Contrato de Prestação de Serviços e/ou Locação, que se regerá pelas disposições do Código Civil Brasileiro, legislação fiscal pertinente e pelas cláusulas e condições seguintes:',
-      102,
-    )
+    const preambuloStr =
+      'As partes acima qualificadas têm, entre si, justo e acordado o presente Contrato de Prestação de Serviços e/ou Locação, que se regerá pelas disposições do Código Civil Brasileiro, legislação fiscal pertinente e pelas cláusulas e condições seguintes:'
+    const preambuloLines = wrapTextByFont(preambuloStr, this.contentWidth, this.fontRegular, 8)
     for (const line of preambuloLines) {
-      currentPage.addText(this.margin, curY, line, 8, '/F1', PALETTE.slateMuted)
+      currentPage.drawText(sanitizeWinAnsiText(line), {
+        x: this.margin,
+        y: curY,
+        size: 8,
+        font: this.fontRegular,
+        color: COLORS.slateMuted,
+      })
       curY -= 10
     }
     curY -= 8
@@ -437,42 +454,48 @@ class ContractPdfDocumentBuilder {
     // Helper de quebra de página
     const checkBreakPage = (neededHeight: number) => {
       if (curY - neededHeight < this.margin + this.footerHeightNormal) {
-        currentPage = this.createNewPage()
+        const newPageRes = createNewPage()
+        currentPage = newPageRes.page
         curY = this.pageHeight - this.margin - 10
 
         // Cabeçalho resumido para páginas de continuação
-        currentPage.addRect(
-          this.margin,
-          curY - 18,
-          this.contentWidth,
-          20,
-          PALETTE.navyDark,
-          PALETTE.navyDark,
+        currentPage.drawRectangle({
+          x: this.margin,
+          y: curY - 18,
+          width: this.contentWidth,
+          height: 20,
+          color: COLORS.navyDark,
+        })
+
+        currentPage.drawRectangle({
+          x: this.margin,
+          y: curY,
+          width: this.contentWidth,
+          height: 2,
+          color: COLORS.amber,
+        })
+
+        currentPage.drawText(
+          sanitizeWinAnsiText(`CONTRATO ${contract.numero} · ${tipo.toUpperCase()} (CONTINUAÇÃO)`),
+          {
+            x: this.margin + 8,
+            y: curY - 13,
+            size: 8,
+            font: this.fontBold,
+            color: COLORS.white,
+          },
         )
-        currentPage.addRect(
-          this.margin,
-          curY + 2 - 2,
-          this.contentWidth,
-          2,
-          PALETTE.amber,
-          PALETTE.amber,
-        )
-        currentPage.addText(
-          this.margin + 8,
-          curY - 13,
-          `CONTRATO ${contract.numero} · ${tipo.toUpperCase()} (CONTINUAÇÃO)`,
-          8,
-          '/F2',
-          PALETTE.white,
-        )
-        currentPage.addTextRight(
-          this.margin + this.contentWidth - 8,
-          curY - 13,
-          partes.cliNome,
-          8,
-          '/F1',
-          PALETTE.amberLight,
-        )
+
+        const cliTitle = sanitizeWinAnsiText(partes.cliNome)
+        const cliWidth = this.fontRegular.widthOfTextAtSize(cliTitle, 8)
+        currentPage.drawText(cliTitle, {
+          x: Math.max(0, this.margin + this.contentWidth - 8 - cliWidth),
+          y: curY - 13,
+          size: 8,
+          font: this.fontRegular,
+          color: COLORS.amberLight,
+        })
+
         curY -= 30
       }
     }
@@ -481,35 +504,41 @@ class ContractPdfDocumentBuilder {
     // IMPRESSÃO DE TODAS AS CLÁUSULAS FORMAIS
     // =========================================================================
     for (const c of clausulas) {
-      const wrapped = wrapText(c.texto, 100)
+      const wrapped = wrapTextByFont(c.texto, this.contentWidth - 8, this.fontRegular, 8)
       const clauseHeight = 16 + wrapped.length * 10 + 6
 
       checkBreakPage(clauseHeight)
 
       // Barra do título da cláusula
-      currentPage.addRect(
-        this.margin,
-        curY - 12,
-        this.contentWidth,
-        15,
-        PALETTE.slateLight,
-        PALETTE.slateBorder,
-        0.5,
-      )
-      currentPage.addText(
-        this.margin + 6,
-        curY - 9,
-        `${c.numero} - ${c.titulo}`,
-        8,
-        '/F2',
-        PALETTE.navyDark,
-      )
+      currentPage.drawRectangle({
+        x: this.margin,
+        y: curY - 12,
+        width: this.contentWidth,
+        height: 15,
+        color: COLORS.slateLight,
+        borderColor: COLORS.slateBorder,
+        borderWidth: 0.5,
+      })
+
+      currentPage.drawText(sanitizeWinAnsiText(`${c.numero} - ${c.titulo}`), {
+        x: this.margin + 6,
+        y: curY - 9,
+        size: 8,
+        font: this.fontBold,
+        color: COLORS.navyDark,
+      })
       curY -= 19
 
       // Texto da cláusula
       for (const line of wrapped) {
         checkBreakPage(12)
-        currentPage.addText(this.margin + 4, curY, line, 8, '/F1', PALETTE.slateDark)
+        currentPage.drawText(sanitizeWinAnsiText(line), {
+          x: this.margin + 4,
+          y: curY,
+          size: 8,
+          font: this.fontRegular,
+          color: COLORS.slateDark,
+        })
         curY -= 9.5
       }
       curY -= 4
@@ -521,14 +550,16 @@ class ContractPdfDocumentBuilder {
     checkBreakPage(110)
 
     curY -= 8
-    currentPage.addText(
-      this.margin,
-      curY,
-      `São Paulo / SP, ${formatDate(contract.data_inicio || new Date().toISOString())}.`,
-      8.5,
-      '/F1',
-      PALETTE.slateDark,
-    )
+    const dataLocalStr = `São Paulo / SP, ${formatDate(
+      contract.data_inicio || new Date().toISOString(),
+    )}.`
+    currentPage.drawText(sanitizeWinAnsiText(dataLocalStr), {
+      x: this.margin,
+      y: curY,
+      size: 8.5,
+      font: this.fontRegular,
+      color: COLORS.slateDark,
+    })
     curY -= 35
 
     const colWidth = (this.contentWidth - 40) / 2
@@ -536,211 +567,108 @@ class ContractPdfDocumentBuilder {
     const col2X = this.margin + colWidth + 40
 
     // Linha CONTRATADA
-    currentPage.addLine(col1X, curY, col1X + colWidth, curY, PALETTE.slateDark, 0.8)
-    currentPage.addText(col1X + 5, curY - 11, partes.empNome, 7.5, '/F2', PALETTE.navyDark)
-    currentPage.addText(
-      col1X + 5,
-      curY - 21,
-      `Resp. Técnico: ${partes.empResp}`,
-      7,
-      '/F1',
-      PALETTE.slateMuted,
-    )
-    currentPage.addText(
-      col1X + 5,
-      curY - 29,
-      company?.cnpj ? `CNPJ: ${formatCPFCNPJ(company.cnpj)}` : 'CONTRATADA',
-      7,
-      '/F1',
-      PALETTE.slateMuted,
+    currentPage.drawLine({
+      start: { x: col1X, y: curY },
+      end: { x: col1X + colWidth, y: curY },
+      color: COLORS.slateDark,
+      thickness: 0.8,
+    })
+
+    currentPage.drawText(sanitizeWinAnsiText(partes.empNome), {
+      x: col1X + 5,
+      y: curY - 11,
+      size: 7.5,
+      font: this.fontBold,
+      color: COLORS.navyDark,
+    })
+    currentPage.drawText(sanitizeWinAnsiText(`Resp. Técnico: ${partes.empResp}`), {
+      x: col1X + 5,
+      y: curY - 21,
+      size: 7,
+      font: this.fontRegular,
+      color: COLORS.slateMuted,
+    })
+    currentPage.drawText(
+      sanitizeWinAnsiText(company?.cnpj ? `CNPJ: ${formatCPFCNPJ(company.cnpj)}` : 'CONTRATADA'),
+      {
+        x: col1X + 5,
+        y: curY - 29,
+        size: 7,
+        font: this.fontRegular,
+        color: COLORS.slateMuted,
+      },
     )
 
     // Linha CONTRATANTE
-    currentPage.addLine(col2X, curY, col2X + colWidth, curY, PALETTE.slateDark, 0.8)
-    currentPage.addText(col2X + 5, curY - 11, partes.cliNome, 7.5, '/F2', PALETTE.navyDark)
-    currentPage.addText(
-      col2X + 5,
-      curY - 21,
-      `Documento: ${partes.cliDoc}`,
-      7,
-      '/F1',
-      PALETTE.slateMuted,
-    )
-    currentPage.addText(
-      col2X + 5,
-      curY - 29,
-      'CONTRATANTE / REPRESENTANTE LEGAL',
-      7,
-      '/F1',
-      PALETTE.slateMuted,
-    )
+    currentPage.drawLine({
+      start: { x: col2X, y: curY },
+      end: { x: col2X + colWidth, y: curY },
+      color: COLORS.slateDark,
+      thickness: 0.8,
+    })
+
+    currentPage.drawText(sanitizeWinAnsiText(partes.cliNome), {
+      x: col2X + 5,
+      y: curY - 11,
+      size: 7.5,
+      font: this.fontBold,
+      color: COLORS.navyDark,
+    })
+    currentPage.drawText(sanitizeWinAnsiText(`Documento: ${partes.cliDoc}`), {
+      x: col2X + 5,
+      y: curY - 21,
+      size: 7,
+      font: this.fontRegular,
+      color: COLORS.slateMuted,
+    })
+    currentPage.drawText(sanitizeWinAnsiText('CONTRATANTE / REPRESENTANTE LEGAL'), {
+      x: col2X + 5,
+      y: curY - 29,
+      size: 7,
+      font: this.fontRegular,
+      color: COLORS.slateMuted,
+    })
 
     // =========================================================================
     // RODAPÉ EM TODAS AS PÁGINAS (COM PAGINAÇÃO CONTINUA N/TOTAL)
     // =========================================================================
-    const totalPages = this.pages.length
+    const totalPages = pages.length
     for (let i = 0; i < totalPages; i++) {
-      const p = this.pages[i]
+      const p = pages[i]
       const footerY = this.margin + 12
 
-      p.addLine(
-        this.margin,
-        footerY + 12,
-        this.margin + this.contentWidth,
-        footerY + 12,
-        PALETTE.slateBorder,
-        0.5,
-      )
+      p.drawLine({
+        start: { x: this.margin, y: footerY + 12 },
+        end: { x: this.margin + this.contentWidth, y: footerY + 12 },
+        color: COLORS.slateBorder,
+        thickness: 0.5,
+      })
 
       // Texto institucional da RD no rodapé
       const rodapeInfo = `${company?.nome || 'RD Engenharia e Segurança'} · CNPJ ${
         company?.cnpj ? formatCPFCNPJ(company.cnpj) : ''
       } · ${company?.endereco || 'São Paulo - SP'} · Foro de São Paulo/SP`
-      p.addText(this.margin, footerY + 2, rodapeInfo, 6.5, '/F1', PALETTE.slateMuted)
 
-      p.addTextRight(
-        this.margin + this.contentWidth,
-        footerY + 2,
-        `Página ${i + 1} de ${totalPages}`,
-        7,
-        '/F2',
-        PALETTE.navyDark,
-      )
+      p.drawText(sanitizeWinAnsiText(rodapeInfo), {
+        x: this.margin,
+        y: footerY + 2,
+        size: 6.5,
+        font: this.fontRegular,
+        color: COLORS.slateMuted,
+      })
+
+      const pagStr = `Página ${i + 1} de ${totalPages}`
+      const pagWidth = this.fontBold.widthOfTextAtSize(pagStr, 7)
+      p.drawText(sanitizeWinAnsiText(pagStr), {
+        x: this.margin + this.contentWidth - pagWidth,
+        y: footerY + 2,
+        size: 7,
+        font: this.fontBold,
+        color: COLORS.navyDark,
+      })
     }
 
-    // =========================================================================
-    // SERIALIZAÇÃO BINÁRIA EM PDF 1.4
-    // =========================================================================
-    return this.serializePdf(totalPages, Boolean(logoImage))
-  }
-
-  private serializePdf(pageCount: number, hasImage: boolean): Uint8Array {
-    const lines: string[] = []
-    lines.push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n')
-
-    const offsets: number[] = [0]
-    let currentOffset = 0
-
-    const encoder = new TextEncoder()
-    const getByteLen = (s: string) => encoder.encode(s).length
-    currentOffset = getByteLen(lines[0])
-
-    // Obj 1: Catalog
-    const obj1 = '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'
-    offsets.push(currentOffset)
-    currentOffset += getByteLen(obj1)
-    lines.push(obj1)
-
-    // Obj 2: Pages list
-    const pageObjIds: number[] = []
-    for (let i = 0; i < pageCount; i++) {
-      pageObjIds.push(4 + i * 2)
-    }
-    const kidsStr = pageObjIds.map((id) => `${id} 0 R`).join(' ')
-    const obj2 = `2 0 obj\n<< /Type /Pages /Kids [ ${kidsStr} ] /Count ${pageCount} >>\nendobj\n`
-    offsets.push(currentOffset)
-    currentOffset += getByteLen(obj2)
-    lines.push(obj2)
-
-    // Obj 3: Shared Resources
-    let xobjectStr = ''
-    if (hasImage) {
-      xobjectStr = ' /XObject << /Im1 500 0 R >>'
-    }
-    const obj3 = `3 0 obj\n<< /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >> >>${xobjectStr} /ProcSet [ /PDF /Text /ImageC ] >>\nendobj\n`
-    offsets.push(currentOffset)
-    currentOffset += getByteLen(obj3)
-    lines.push(obj3)
-
-    // Pages + Content Streams
-    for (let i = 0; i < pageCount; i++) {
-      const pageId = 4 + i * 2
-      const contentId = pageId + 1
-      const page = this.pages[i]
-
-      // Page Object
-      const pageObj = `${pageId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 ${page.width} ${page.height} ] /Contents ${contentId} 0 R /Resources 3 0 R >>\nendobj\n`
-      offsets.push(currentOffset)
-      currentOffset += getByteLen(pageObj)
-      lines.push(pageObj)
-
-      // Content Stream
-      const streamText = page.operations.join('\n') + '\n'
-      const streamBytes = encoder.encode(streamText)
-      const contentObj = `${contentId} 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n${streamText}endstream\nendobj\n`
-      offsets.push(currentOffset)
-      currentOffset += getByteLen(contentObj)
-      lines.push(contentObj)
-    }
-
-    // Obj 500: Imagem do Logo oficial (se presente)
-    let logoHeaderBytes: Uint8Array | null = null
-    let logoTrailerBytes: Uint8Array | null = null
-    let logoStreamBytes: Uint8Array | null = null
-    let logoOffset = 0
-
-    if (hasImage && this.logoData) {
-      logoOffset = currentOffset
-      offsets[500] = logoOffset
-      const headerText = `500 0 obj\n<< /Type /XObject /Subtype /Image /Width ${this.logoData.width} /Height ${this.logoData.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${this.logoData.jpegBytes.length} >>\nstream\n`
-      const trailerText = '\nendstream\nendobj\n'
-      logoHeaderBytes = encoder.encode(headerText)
-      logoStreamBytes = this.logoData.jpegBytes
-      logoTrailerBytes = encoder.encode(trailerText)
-      currentOffset += logoHeaderBytes.length + logoStreamBytes.length + logoTrailerBytes.length
-    }
-
-    // XRef Table
-    const xrefOffset = currentOffset
-    const maxObjNum = hasImage ? 500 : 3 + pageCount * 2
-    let xref = `xref\n0 ${maxObjNum + 1}\n0000000000 65535 f \n`
-    for (let i = 1; i <= maxObjNum; i++) {
-      const off = offsets[i] || 0
-      if (off > 0) {
-        xref += `${String(off).padStart(10, '0')} 00000 n \n`
-      } else {
-        xref += `0000000000 65535 f \n`
-      }
-    }
-    const trailer = `trailer\n<< /Size ${maxObjNum + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
-
-    lines.push(xref)
-    lines.push(trailer)
-
-    // Montar os buffers
-    const baseText = lines.slice(0, 3 + pageCount * 2).join('')
-    const baseBytes = encoder.encode(baseText)
-    const endText = lines.slice(3 + pageCount * 2).join('')
-    const endBytes = encoder.encode(endText)
-
-    if (hasImage && logoHeaderBytes && logoStreamBytes && logoTrailerBytes) {
-      const totalLen =
-        baseBytes.length +
-        logoHeaderBytes.length +
-        logoStreamBytes.length +
-        logoTrailerBytes.length +
-        endBytes.length
-      const finalBuf = new Uint8Array(totalLen)
-      let pos = 0
-
-      finalBuf.set(baseBytes, pos)
-      pos += baseBytes.length
-
-      finalBuf.set(logoHeaderBytes, pos)
-      pos += logoHeaderBytes.length
-
-      finalBuf.set(logoStreamBytes, pos)
-      pos += logoStreamBytes.length
-
-      finalBuf.set(logoTrailerBytes, pos)
-      pos += logoTrailerBytes.length
-
-      finalBuf.set(endBytes, pos)
-      return finalBuf
-    }
-
-    const finalPdfStr = lines.join('')
-    return encoder.encode(finalPdfStr)
+    return await this.pdfDoc.save()
   }
 }
 
@@ -774,7 +702,7 @@ export async function generateContractPdfBlob(contract: ContractModel): Promise<
   }
 
   // Carregar logo oficial da empresa para o PDF (Item 1 do pedido - regra permanente)
-  let logoImage: LoadedPdfImage | null = null
+  let logoImage: { jpegBytes: Uint8Array; width: number; height: number } | null = null
   try {
     logoImage = await loadCompanyLogoForPdf(company?.logo_url)
   } catch (err) {
@@ -782,7 +710,7 @@ export async function generateContractPdfBlob(contract: ContractModel): Promise<
   }
 
   const builder = new ContractPdfDocumentBuilder()
-  const bytes = builder.build({
+  const bytes = await builder.build({
     contract,
     client,
     company,
