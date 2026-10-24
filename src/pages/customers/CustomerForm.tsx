@@ -1137,7 +1137,9 @@ export default function CustomerForm() {
                   </div>
 
                   <div className="md:col-span-2 space-y-1.5">
-                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Logradouro / Rua</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">
+                      Logradouro / Rua
+                    </Label>
                     <Input
                       value={formData.logradouro}
                       onChange={(e) => setFormData({ ...formData, logradouro: e.target.value })}
@@ -1147,7 +1149,9 @@ export default function CustomerForm() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Número</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">
+                      Número
+                    </Label>
                     <Input
                       value={formData.numero}
                       onChange={(e) => setFormData({ ...formData, numero: e.target.value })}
@@ -1157,7 +1161,9 @@ export default function CustomerForm() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Complemento</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">
+                      Complemento
+                    </Label>
                     <Input
                       value={formData.complemento}
                       onChange={(e) => setFormData({ ...formData, complemento: e.target.value })}
@@ -1167,7 +1173,9 @@ export default function CustomerForm() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Bairro</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">
+                      Bairro
+                    </Label>
                     <Input
                       value={formData.bairro}
                       onChange={(e) => setFormData({ ...formData, bairro: e.target.value })}
@@ -1177,7 +1185,9 @@ export default function CustomerForm() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Cidade</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">
+                      Cidade
+                    </Label>
                     <Input
                       value={formData.cidade}
                       onChange={(e) => setFormData({ ...formData, cidade: e.target.value })}
@@ -1187,7 +1197,9 @@ export default function CustomerForm() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Estado (UF)</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">
+                      Estado (UF)
+                    </Label>
                     <Select
                       value={formData.uf}
                       onValueChange={(val) => setFormData({ ...formData, uf: val })}
@@ -1553,7 +1565,9 @@ export default function CustomerForm() {
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">Número</Label>
+                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">
+                              Número
+                            </Label>
                             <Input
                               value={unidade.numero || ''}
                               onChange={(e) => {
@@ -1585,7 +1599,9 @@ export default function CustomerForm() {
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">Bairro</Label>
+                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">
+                              Bairro
+                            </Label>
                             <Input
                               value={unidade.bairro || ''}
                               onChange={(e) => {
@@ -1600,7 +1616,9 @@ export default function CustomerForm() {
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">Cidade</Label>
+                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">
+                              Cidade
+                            </Label>
                             <Input
                               value={unidade.cidade || ''}
                               onChange={(e) => {
@@ -1665,7 +1683,9 @@ export default function CustomerForm() {
                               onChange={(e) => {
                                 const val = formatPhone(e.target.value)
                                 setUnidadesExtras((prev) =>
-                                  prev.map((u, i) => (i === idx ? { ...u, contato_telefone: val } : u)),
+                                  prev.map((u, i) =>
+                                    i === idx ? { ...u, contato_telefone: val } : u,
+                                  ),
                                 )
                               }}
                               placeholder="(00) 90000-0000"
@@ -1767,7 +1787,9 @@ export default function CustomerForm() {
                                     const val =
                                       e.target.value !== '' ? parseFloat(e.target.value) : undefined
                                     setUnidadesExtras((prev) =>
-                                      prev.map((u, i) => (i === idx ? { ...u, longitude: val } : u)),
+                                      prev.map((u, i) =>
+                                        i === idx ? { ...u, longitude: val } : u,
+                                      ),
                                     )
                                   }}
                                   placeholder="Ex: -46.655981"
@@ -1800,7 +1822,6 @@ export default function CustomerForm() {
                     ))
                   )}
                 </div>
-              )}                </div>
               )}
             </CardContent>
           </Card>
