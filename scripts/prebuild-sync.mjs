@@ -97,6 +97,12 @@ function syncAppVersion() {
     console.log(`[prebuild-sync] public/sw-${version}.js gerado com sucesso`)
   }
 
+  // 1.1 Se dist/version.json existir, atualizar também
+  const distVersionJsonPath = path.join(rootDir, 'dist/version.json')
+  if (fs.existsSync(distVersionJsonPath)) {
+    fs.writeFileSync(distVersionJsonPath, JSON.stringify(versionData, null, 2) + '\n', 'utf8')
+  }
+
   // 2. Sincronizar src/lib/pwa-register.ts (APP_VERSION e BUILD_INFO.buildDate)
   const pwaRegisterPath = path.join(rootDir, 'src/lib/pwa-register.ts')
   if (fs.existsSync(pwaRegisterPath)) {

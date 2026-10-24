@@ -2,7 +2,7 @@
  * Registro seguro e simplificado do Service Worker no navegador com detecção
  * e recarregamento automático de nova versão de build
  */
-export const APP_VERSION = '0.0.353'
+export const APP_VERSION = '0.0.354'
 
 /**
  * Metadados do build para exibição técnica, auditoria e conferência de versão
@@ -234,8 +234,23 @@ async function purgeOldCaches(): Promise<void> {
 export async function registerVersionedSW(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null
 
-  // URL canônica sem query params de versão para garantir registration estável
+  // URL canônica estável sem query params para permitir diff nativo pelo browser,
+  // mas garantindo busca fresca do servidor sem cache HTTP
   const canonicalUrl = '/sw.js'
+
+  // Garante que o sw.js seja sempre buscado do servidor (cache: 'no-store')
+  // antes ou durante o registro para nunca registrar um sw.js velho do cache
+  try {
+    await fetch(`/sw.js?_t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache',
+      },
+    }).catch(() => {})
+  } catch {
+    // ignore
+  }
 
   try {
     const reg = await navigator.serviceWorker.register(canonicalUrl, {
@@ -243,6 +258,8 @@ export async function registerVersionedSW(): Promise<ServiceWorkerRegistration |
       updateViaCache: 'none',
     })
     console.log(`[PWA] Service Worker registrado com sucesso (${canonicalUrl})`)
+    // Dispara update explícito imediato para garantir que a versão mais fresca seja carregada
+    reg.update().catch(() => {})
     return reg
   } catch (primaryErr) {
     console.warn(
@@ -250,10 +267,14 @@ export async function registerVersionedSW(): Promise<ServiceWorkerRegistration |
       primaryErr,
     )
     try {
-      const fallbackReg = await navigator.serviceWorker.register(`/sw.js?v=${APP_VERSION}`, {
-        scope: '/',
-        updateViaCache: 'none',
-      })
+      const fallbackReg = await navigator.serviceWorker.register(
+        `/sw.js?v=${APP_VERSION}&_t=${Date.now()}`,
+        {
+          scope: '/',
+          updateViaCache: 'none',
+        },
+      )
+      fallbackReg.update().catch(() => {})
       return fallbackReg
     } catch (fallbackErr) {
       console.error('[PWA] Falha geral ao registrar Service Worker:', fallbackErr)
@@ -512,9 +533,28 @@ export async function checkAndApplyUpdateAutomatically(): Promise<boolean> {
     const clientVersion = APP_VERSION.trim()
     const semverDiff = compareSemver(serverVersion, clientVersion)
 
-    console.log(
-      `[PWA VersionCheck] Checagem de versão: detectada no servidor v${serverVersion} vs em execução v${clientVersion} (fonte: ${remote.source || 'remota'}, comp: ${semverDiff})`,
-    )
+    // Log no console sempre que APP_VERSION em execução diferir da versão detectada no servidor
+    if (serverVersion !== clientVersion) {
+      console.warn(
+        `[PWA VersionCheck] DIVERGÊNCIA DE VERSÃO DETECTADA: APP_VERSION em execução v${clientVersion} difere da versão do servidor v${serverVersion} (fonte: ${remote.source || 'remota'}, diff: ${semverDiff})`,
+      )
+    } else {
+      console.log(
+        `[PWA VersionCheck] Versões alinhadas: em execução v${clientVersion} === servidor v${serverVersion} (fonte: ${remote.source || 'remota'})`,
+      )
+    }
+
+    // Garante registration.update() explícito caso tenhamos serviceWorker
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) => {
+          for (const reg of registrations) {
+            reg.update().catch(() => {})
+          }
+        })
+        .catch(() => {})
+    }
 
     // Só atualiza se a versão remota for estritamente mais recente que a local
     if (semverDiff <= 0) {
@@ -769,7 +809,7 @@ export function registerServiceWorker() {
             }
           })
 
-          // Item 3: Verificação periódica em intervalo curto (60s) e ao focar/retornar ao app
+          // Item 3: Verificação periódica em intervalo curto (60s), carga inicial e ao focar/retornar ao app
           const triggerPeriodicUpdate = () => {
             console.log(
               `[PWA] Verificando atualizações periódicas (60s / evento) — bundle local v${APP_VERSION}...`,
@@ -777,6 +817,9 @@ export function registerServiceWorker() {
             registration.update().catch(() => {})
             checkAndApplyUpdateAutomatically().catch(() => {})
           }
+
+          // registration.update() explícito na carga inicial do app
+          registration.update().catch(() => {})
 
           // Verificação imediata logo na carga / registro
           setTimeout(triggerPeriodicUpdate, 800)
@@ -858,14 +901,20 @@ export function registerServiceWorker() {
  * 4. window.location.reload() (ou window.location.replace com timestamp).
  * Usado pelo botão "Recarregar/Atualizar app" no diálogo Sobre o Sistema e tela Conclusões & Áudio.
  */
+/**
+ * Força a atualização irrestrita do aplicativo (caminho de escape manual definitivo):
+ * (a) Desregistra TODOS os Service Workers (navigator.serviceWorker.getRegistrations() -> unregister() em cada);
+ * (b) Apaga TODOS os caches do CacheStorage (caches.keys() -> caches.delete(key) em cada);
+ * (c) Recarrega forçando busca do servidor com parâmetro de cache-busting (nocache=Date.now()).
+ */
 export async function forceAppUpdate(): Promise<void> {
   if (typeof window === 'undefined') return
 
-  console.log(
-    '[PWA] Iniciando forceAppUpdate completo (registration.update -> SKIP_WAITING -> purge caches -> reload)...',
+  console.warn(
+    '[PWA] Iniciando forceAppUpdate de escape definitivo: unregister de TODOS os SWs, purge de TODOS os caches e reload forçado...',
   )
 
-  // Limpa qualquer trava de reload de sessão anterior para permitir que a nova versão se instale
+  // 1. Limpa travas de reload de sessão
   try {
     if (window.sessionStorage) {
       const keysToRemove: string[] = []
@@ -881,103 +930,83 @@ export async function forceAppUpdate(): Promise<void> {
     console.warn('[PWA] Erro ao limpar sessionStorage guard:', e)
   }
 
-  // (a) Chamar registration.update() no SW e aguardar novo SW ser instalado/ativado
+  // (a) Desregistra TODOS os Service Workers
   if ('serviceWorker' in navigator) {
     try {
-      const registrations = await navigator.serviceWorker.getRegistrations()
-      for (const reg of registrations) {
-        try {
-          await reg.update().catch(() => {})
-
-          if (reg.waiting) {
-            console.log('[PWA] Enviando SKIP_WAITING para worker em espera...')
-            reg.waiting.postMessage({ type: 'SKIP_WAITING' })
-          }
-
-          if (reg.installing) {
-            const instWorker = reg.installing
-            instWorker.addEventListener('statechange', () => {
-              if (instWorker.state === 'installed') {
-                try {
-                  instWorker.postMessage({ type: 'SKIP_WAITING' })
-                } catch {
-                  // ignore
-                }
-              }
-            })
-            try {
-              instWorker.postMessage({ type: 'SKIP_WAITING' })
-            } catch {
-              // ignore
-            }
-          }
-
-          if (reg.active) {
-            reg.active.postMessage({ type: 'SKIP_WAITING' })
-            reg.active.postMessage({ type: 'PURGE_ALL_CACHES' })
-          }
-        } catch (swErr) {
-          console.warn('[PWA] Erro ao acionar SW durante forceAppUpdate:', swErr)
-        }
-      }
-    } catch (err) {
-      console.warn('[PWA] Falha ao consultar registros de Service Worker:', err)
-    }
-  }
-
-  // (b) Limpar TODOS os caches (caches.keys() -> delete em todos)
-  try {
-    if ('caches' in window) {
-      const keys = await window.caches.keys()
+      const registrations = await Promise.race([
+        navigator.serviceWorker.getRegistrations(),
+        new Promise<readonly ServiceWorkerRegistration[]>((resolve) =>
+          setTimeout(() => resolve([]), 2000),
+        ),
+      ])
+      console.log(
+        `[PWA forceAppUpdate] Desregistrando ${registrations.length} service worker(s)...`,
+      )
       await Promise.all(
-        keys.map((k) => {
-          console.log('[PWA] Purgando cache no forceAppUpdate:', k)
-          return window.caches
-            .delete(k)
-            .catch((e) => console.warn('[PWA] Erro ao deletar cache:', k, e))
+        registrations.map(async (reg) => {
+          try {
+            if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' })
+            if (reg.active) {
+              reg.active.postMessage({ type: 'SKIP_WAITING' })
+              reg.active.postMessage({ type: 'PURGE_ALL_CACHES' })
+            }
+            const ok = await reg.unregister()
+            console.log('[PWA forceAppUpdate] SW unregister result:', ok)
+          } catch (err) {
+            console.warn('[PWA forceAppUpdate] Falha pontual ao desregistrar SW:', err)
+          }
         }),
       )
-      console.log('[PWA] Todos os caches do CacheStorage foram deletados com sucesso.')
+    } catch (err) {
+      console.warn('[PWA forceAppUpdate] Falha geral ao desregistrar Service Workers:', err)
     }
-  } catch (cacheErr) {
-    console.warn('[PWA] Erro ao purgar caches durante forceAppUpdate:', cacheErr)
   }
 
-  // (c) Aguardar o novo SW assumir (controllerchange) com timeout seguro antes do reload
-  const targetUrl =
-    window.location.pathname +
-    (window.location.search
-      ? window.location.search + '&_force_upd=' + Date.now()
-      : '?_force_upd=' + Date.now()) +
-    window.location.hash
+  // (b) Apaga TODOS os caches do CacheStorage
+  try {
+    if ('caches' in window) {
+      const keys = await Promise.race([
+        window.caches.keys(),
+        new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 2000)),
+      ])
+      console.log(`[PWA forceAppUpdate] Apagando ${keys.length} cache(s) do CacheStorage...`)
+      await Promise.all(
+        keys.map(async (key) => {
+          try {
+            const deleted = await window.caches.delete(key)
+            console.log(`[PWA forceAppUpdate] Cache '${key}' deletado:`, deleted)
+          } catch (e) {
+            console.warn(`[PWA forceAppUpdate] Erro ao deletar cache '${key}':`, e)
+          }
+        }),
+      )
+    }
+  } catch (cacheErr) {
+    console.warn('[PWA forceAppUpdate] Erro ao purgar caches:', cacheErr)
+  }
 
-  console.log('[PWA] Aguardando ativação do novo worker e recarregando para:', targetUrl)
+  // (c) Recarrega forçando busca do servidor — burlar cache HTTP via replace com nocache
+  const nocacheParam = 'nocache=' + Date.now()
+  const currentSearch = window.location.search
+  let targetSearch = ''
+  if (!currentSearch) {
+    targetSearch = '?' + nocacheParam
+  } else {
+    // Remove parâmetro nocache anterior se houver e adiciona o novo
+    const cleanSearch = currentSearch.replace(/[?&]nocache=\d+/g, '').replace(/^[?&]/, '')
+    targetSearch = '?' + (cleanSearch ? cleanSearch + '&' : '') + nocacheParam
+  }
 
-  const doReload = () => {
+  const targetUrl = window.location.pathname + targetSearch + window.location.hash
+  console.warn('[PWA forceAppUpdate] Recarregando forçado para:', targetUrl)
+
+  try {
+    window.location.replace(targetUrl)
+  } catch {
     try {
-      window.location.replace(targetUrl)
+      window.location.href = targetUrl
     } catch {
       window.location.reload()
     }
   }
-
-  let reloaded = false
-  const onController = () => {
-    if (reloaded) return
-    reloaded = true
-    console.log('[PWA] Controllerchange recebido durante forceAppUpdate — recarregando!')
-    doReload()
-  }
-
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('controllerchange', onController, { once: true })
-  }
-
-  // Fallback garantido após 600ms caso controllerchange não dispare (ex: SW já era o único ou browser bloqueou)
-  setTimeout(() => {
-    if (!reloaded) {
-      reloaded = true
-      doReload()
-    }
-  }, 600)
 }

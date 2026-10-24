@@ -37,10 +37,11 @@ import { CompanySettingsModel, CompanyTipoOperacao } from '@/types/erp'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { RefreshCw } from 'lucide-react'
 import { AboutDialog } from '@/components/AboutDialog'
 import { PwaInstallDialog } from '@/components/pwa/PwaInstallDialog'
 import { usePwaInstall } from '@/hooks/use-pwa-install'
-import { BUILD_INFO } from '@/lib/pwa-register'
+import { BUILD_INFO, forceAppUpdate } from '@/lib/pwa-register'
 
 interface NavItem {
   label: string
@@ -478,6 +479,28 @@ export default function MobileMenuPage() {
             </div>
             <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-1 rounded font-mono border border-teal-500/30">
               v{BUILD_INFO.version}
+            </span>
+          </button>
+
+          {/* Botão Forçar atualização do sistema (Caminho de escape manual definitivo) */}
+          <button
+            type="button"
+            onClick={() => forceAppUpdate()}
+            className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-800 text-slate-200 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="h-10 w-10 rounded-lg bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
+                <RefreshCw className="h-5 w-5" />
+              </div>
+              <div className="flex flex-col">
+                <span className="text-sm font-bold text-white">Forçar atualização do sistema</span>
+                <span className="text-[11px] text-slate-400">
+                  Limpa caches e busca a versão mais recente do servidor
+                </span>
+              </div>
+            </div>
+            <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-1 rounded font-mono border border-teal-500/30">
+              Escape
             </span>
           </button>
         </div>
