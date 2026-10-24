@@ -121,6 +121,17 @@ export function CombinedRulesTab() {
           'Aplicado no módulo de Ordens de Serviço (OS) nas telas ServiceOrdersList e ServiceOrderForm, mantendo todos os fluxos de fotos ao vivo/galeria, assinaturas na tela, apontamentos, negociação de orçamentos e faturamento intactos.',
         ordem: 24,
       })
+      await upsertCombinedRuleBySlug('gps-chegada-trajeto-e-ponto-leitura-fresca', {
+        titulo:
+          'GPS: chegada de trajeto e ponto usam leitura fresca; leitura imprecisa é recusada/avisada com botão Reobter localização',
+        descricao:
+          'Correção de falso positivo de divergência GPS na chegada de trajeto e apontamento de ponto: o sistema nunca reaproveita posição em cache da sessão, exigindo leitura fresca com precisão ≤ 50m (coleta contínua de até 10-15s para estabilização de satélites). Caso a leitura permaneça imprecisa (> 50m), é exibido aviso claro de precisão insuficiente e um botão grande (48px+) para reobter a localização sem limpar campos digitados, permitindo registrar apenas com leitura válida ou confirmação explícita do usuário. A checagem de 500m na saída e o modal de 5 motivos com campo OUTRO livre permanecem inalterados, com isenção total para veículo Particular.',
+        status: 'ativo',
+        categoria: 'Frota & Veículos',
+        observacao_pendente:
+          'Implementado no geolocationService (getFreshPosition), VehicleUsageLogDialog e timeClockService, eliminando divergências falsas causadas por cache de GPS do navegador/PWA.',
+        ordem: 25,
+      })
     } catch (err) {
       console.warn('Erro ao sincronizar regras permanentes:', err)
     }

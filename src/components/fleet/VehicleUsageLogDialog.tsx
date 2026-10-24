@@ -33,6 +33,7 @@ import {
   Paperclip,
   FileText,
   Trash2,
+  RefreshCw,
 } from 'lucide-react'
 import {
   FleetAvariaAnexoCategoria,
@@ -62,6 +63,7 @@ import {
 import { formatDateTime } from '@/lib/formatters'
 import {
   captureCurrentCoordinates,
+  getFreshPosition,
   calculateHaversineDistance,
   formatDistance,
   geocodeAddress,
@@ -189,6 +191,8 @@ export default function VehicleUsageLogDialog({
   const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])
   const [geoResult, setGeoResult] = useState<GeoLocationResult | null>(null)
   const [isCapturingGps, setIsCapturingGps] = useState(false)
+  const [isGpsImprecise, setIsGpsImprecise] = useState(false)
+  const [chegadaIgnorarImprecisaoGps, setChegadaIgnorarImprecisaoGps] = useState(false)
 
   // Camera modal & file input
   const [cameraModalOpen, setCameraModalOpen] = useState(false)
@@ -328,27 +332,46 @@ export default function VehicleUsageLogDialog({
         evaluateLocationAndRodizio(initialVehicle, defaultType, null)
       }
 
-      // Captura o GPS silenciosamente em background para dar feedback visual imediato ao técnico
-      setIsCapturingGps(true)
-      captureCurrentCoordinates()
-        .then((res) => {
-          setGeoResult(res)
-          if (initialVehicle) {
-            evaluateLocationAndRodizio(initialVehicle, defaultType, res)
-          }
-        })
-        .catch(() => {
-          const fallbackGeo = { withoutGeo: true, error: 'Falha ao obter GPS' }
-          setGeoResult(fallbackGeo)
-          if (initialVehicle) {
-            evaluateLocationAndRodizio(initialVehicle, defaultType, fallbackGeo)
-          }
-        })
-        .finally(() => {
-          setIsCapturingGps(false)
-        })
+      // Captura o GPS em background: para Chegada a Destino ou Fim de Trajeto, busca posição FRESCA precisa (getFreshPosition)
+      // sem reaproveitar cache da sessão nem coordenada desatualizada de saída
+      handleObterLocalizacaoFresca(initialVehicle, defaultType)
     }
   }, [open, defaultType, selectedVehicleId, vehicles, activeSession])
+
+  // Obtém localização fresca e precisa com tentativa contínua até 10-15s
+  const handleObterLocalizacaoFresca = async (
+    targetVehicleId?: string,
+    currentTipo: VehicleUsageLogType = tipoRegistro,
+  ) => {
+    setIsCapturingGps(true)
+    setIsGpsImprecise(false)
+    try {
+      const res = await getFreshPosition({
+        maxAccuracy: 50,
+        timeoutMs: 12000,
+        maxAttempts: 5,
+      })
+      setGeoResult(res)
+      setIsGpsImprecise(Boolean(res.isImprecise || (res.accuracy != null && res.accuracy > 50)))
+      const vId = targetVehicleId || veiculoId
+      if (vId) {
+        evaluateLocationAndRodizio(vId, currentTipo, res)
+      }
+    } catch {
+      const fallbackGeo: GeoLocationResult = {
+        withoutGeo: true,
+        error: 'Falha ao obter GPS fresco',
+      }
+      setGeoResult(fallbackGeo)
+      setIsGpsImprecise(true)
+      const vId = targetVehicleId || veiculoId
+      if (vId) {
+        evaluateLocationAndRodizio(vId, currentTipo, fallbackGeo)
+      }
+    } finally {
+      setIsCapturingGps(false)
+    }
+  }
 
   const fetchLastKm = async (vId: string) => {
     setLoadingLastKm(true)
@@ -857,6 +880,24 @@ export default function VehicleUsageLogDialog({
 
     if (isRodizioEmRisco && !rodizioPopupAccepted) {
       setRodizioPopupModalOpen(true)
+      return
+    }
+
+    // CHECAGEM DE QUALIDADE DE GPS NA CHEGADA / FIM:
+    // Se leitura for imprecisa (>50m) ou sem GPS e o usuário NÃO confirmou expressamente registrar mesmo assim,
+    // bloqueia e orienta a reobter ou confirmar ciência explícita
+    if (
+      (tipoRegistro === 'Chegada a Destino' || tipoRegistro === 'Fim de Trajeto') &&
+      (isGpsImprecise ||
+        geoResult?.withoutGeo ||
+        (geoResult?.accuracy != null && geoResult.accuracy > 50)) &&
+      !chegadaIgnorarImprecisaoGps
+    ) {
+      toast({
+        title: 'Localização imprecisa',
+        description: `Precisão do GPS está em ±${Math.round(geoResult?.accuracy || 0)}m ou indisponível. Toque no botão grande "Reobter localização" ou marque a confirmação para registrar mesmo assim.`,
+        variant: 'destructive',
+      })
       return
     }
 
@@ -1679,7 +1720,7 @@ export default function VehicleUsageLogDialog({
             </div>
 
             {/* Feedback Visual Imediato de Geolocalização (Cruzamento em Tempo Real) */}
-            <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
+            <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                   <Navigation className="h-3.5 w-3.5 text-blue-800" />
@@ -1687,26 +1728,11 @@ export default function VehicleUsageLogDialog({
                 </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsCapturingGps(true)
-                    captureCurrentCoordinates()
-                      .then((res) => {
-                        setGeoResult(res)
-                        if (veiculoId) evaluateLocationAndRodizio(veiculoId, tipoRegistro, res)
-                      })
-                      .catch((err) => {
-                        toast({
-                          title: 'Falha na captura do GPS',
-                          description:
-                            'Não foi possível obter coordenadas via satélite/mapa. Você ainda pode registrar selecionando justificativa de FALHA DO APLICATIVO.',
-                          variant: 'destructive',
-                        })
-                      })
-                      .finally(() => setIsCapturingGps(false))
-                  }}
-                  className="text-[11px] text-blue-700 hover:text-blue-900 underline font-medium"
+                  onClick={() => handleObterLocalizacaoFresca()}
+                  disabled={isCapturingGps}
+                  className="text-[11px] text-blue-700 hover:text-blue-900 underline font-medium disabled:opacity-50"
                 >
-                  Recapturar GPS
+                  {isCapturingGps ? 'Buscando sinal fresco...' : 'Recapturar GPS'}
                 </button>
               </div>
 
@@ -1722,16 +1748,121 @@ export default function VehicleUsageLogDialog({
                 />
               </div>
 
+              {/* AVISO CLARO DE LOCALIZAÇÃO IMPRECISA OU INSUFICIENTE (accuracy > 50m ou sem GPS) */}
+              {(isGpsImprecise || (geoResult?.accuracy != null && geoResult.accuracy > 50)) &&
+                !geoResult?.withoutGeo && (
+                  <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs space-y-2">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <p className="font-bold text-amber-900">
+                          Localização imprecisa — accuracy {Math.round(geoResult?.accuracy || 0)}m
+                        </p>
+                        <p className="text-[11px] text-amber-800 leading-snug">
+                          Para evitar divergência falsa na chegada de trajeto, o sistema exige
+                          precisão ≤ 50m. Aguarde o sinal de satélite estabilizar e clique em{' '}
+                          <strong>Reobter localização</strong>.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* BOTÃO GRANDE (48px+) para reobter leitura fresca sem limpar campos */}
+                    <Button
+                      type="button"
+                      onClick={() => handleObterLocalizacaoFresca()}
+                      disabled={isCapturingGps}
+                      className="w-full min-h-[48px] h-12 text-sm font-bold bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center gap-2 rounded-xl shadow-xs"
+                    >
+                      {isCapturingGps ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Obtendo posição fresca (coletando satélites)...
+                        </>
+                      ) : (
+                        <>
+                          <RefreshCw className="h-4 w-4" />
+                          Reobter localização (leitura fresca)
+                        </>
+                      )}
+                    </Button>
+
+                    {/* Confirmação explícita para registrar mesmo com leitura imprecisa */}
+                    {(tipoRegistro === 'Chegada a Destino' ||
+                      tipoRegistro === 'Fim de Trajeto') && (
+                      <div className="pt-2 border-t border-amber-200 flex items-start gap-2">
+                        <Checkbox
+                          id="ignorar-imprecisao-gps"
+                          checked={chegadaIgnorarImprecisaoGps}
+                          onCheckedChange={(checked) =>
+                            setChegadaIgnorarImprecisaoGps(Boolean(checked))
+                          }
+                          className="data-[state=checked]:bg-amber-600 border-amber-400 mt-0.5"
+                        />
+                        <Label
+                          htmlFor="ignorar-imprecisao-gps"
+                          className="text-[11px] font-semibold text-amber-950 cursor-pointer leading-tight"
+                        >
+                          Estou em local fechado/sem sinal e confirmo explicitamente registrar a
+                          chegada com a precisão atual (±{Math.round(geoResult?.accuracy || 0)}m).
+                        </Label>
+                      </div>
+                    )}
+                  </div>
+                )}
+
               {geoResult?.withoutGeo && (
-                <div className="p-2 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-[11px] space-y-1">
-                  <p className="font-semibold flex items-center gap-1 text-amber-800">
-                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                    Sinal de GPS/Mapa Indisponível no Momento
-                  </p>
-                  <p className="text-[10px] text-amber-700 leading-snug">
-                    O registro não será travado. Caso seja exigida justificativa de divergência ou
-                    parada, selecione <strong>"FALHA DO APLICATIVO"</strong>.
-                  </p>
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold text-amber-800">
+                        Sinal de GPS/Mapa Indisponível no Momento
+                      </p>
+                      <p className="text-[10px] text-amber-700 leading-snug">
+                        Não foi possível obter coordenadas via satélite/mapa.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* BOTÃO GRANDE (48px+) para tentar novamente */}
+                  <Button
+                    type="button"
+                    onClick={() => handleObterLocalizacaoFresca()}
+                    disabled={isCapturingGps}
+                    className="w-full min-h-[48px] h-12 text-sm font-bold bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center gap-2 rounded-xl shadow-xs"
+                  >
+                    {isCapturingGps ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Tentando conexão GPS...
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="h-4 w-4" />
+                        Reobter localização
+                      </>
+                    )}
+                  </Button>
+
+                  {(tipoRegistro === 'Chegada a Destino' || tipoRegistro === 'Fim de Trajeto') && (
+                    <div className="pt-2 border-t border-amber-200 flex items-start gap-2">
+                      <Checkbox
+                        id="ignorar-sem-gps"
+                        checked={chegadaIgnorarImprecisaoGps}
+                        onCheckedChange={(checked) =>
+                          setChegadaIgnorarImprecisaoGps(Boolean(checked))
+                        }
+                        className="data-[state=checked]:bg-amber-600 border-amber-400 mt-0.5"
+                      />
+                      <Label
+                        htmlFor="ignorar-sem-gps"
+                        className="text-[11px] font-semibold text-amber-950 cursor-pointer leading-tight"
+                      >
+                        Confirmo registrar a chegada sem sinal de GPS (justificativa de FALHA DO
+                        APLICATIVO se requerida).
+                      </Label>
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -344,48 +344,158 @@ export interface GeoLocationResult {
   addressText?: string
   withoutGeo: boolean
   error?: string
+  isImprecise?: boolean
+}
+
+export interface FreshPositionOptions {
+  /**
+   * Limite máximo de precisão em metros para aceitar como boa leitura (padrão: 50m).
+   */
+  maxAccuracy?: number
+  /**
+   * Tempo total de coleta em ms (padrão: 12000ms = 12s).
+   */
+  timeoutMs?: number
+  /**
+   * Número máximo de tentativas de leitura (padrão: 5).
+   */
+  maxAttempts?: number
+}
+
+export interface FreshPositionResult extends GeoLocationResult {
+  attemptsCount: number
+  elapsedMs: number
 }
 
 /**
- * Captura a geolocalização do aparelho com timeout seguro
+ * Obtém posição GPS FRESCA e PRECISA:
+ * - NUNCA retorna posição em cache da sessão (maximumAge: 0);
+ * - Aceita imediatamente leitura com accuracy <= maxAccuracy (padrão 50m);
+ * - Se vier imprecisa (> maxAccuracy), continua coletando novas leituras por até ~10-15s (timeoutMs);
+ * - Retorna a leitura de melhor accuracy obtida;
+ * - Se expirar sem leitura com accuracy <= maxAccuracy, retorna explicitamente com erro/isImprecise=true
+ *   e a melhor leitura com a accuracy real dela (nunca inventa coordenada confiável).
  */
-export async function captureCurrentCoordinates(): Promise<GeoLocationResult> {
+export async function getFreshPosition(
+  options: FreshPositionOptions = {},
+): Promise<FreshPositionResult> {
+  const { maxAccuracy = 50, timeoutMs = 12000, maxAttempts = 5 } = options
+
+  const startTime = Date.now()
+
   if (typeof window === 'undefined' || !navigator.geolocation) {
-    return { withoutGeo: true, error: 'Geolocalização não suportada no navegador' }
+    return {
+      withoutGeo: true,
+      error: 'Geolocalização não suportada no navegador',
+      attemptsCount: 0,
+      elapsedMs: 0,
+    }
   }
 
-  return new Promise<GeoLocationResult>((resolve) => {
-    const timer = setTimeout(() => {
-      resolve({ withoutGeo: true, error: 'Tempo limite esgotado ao buscar GPS' })
-    }, 8000)
+  let bestReading: {
+    latitude: number
+    longitude: number
+    accuracy: number
+  } | null = null
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        clearTimeout(timer)
-        const lat = pos.coords.latitude
-        const lon = pos.coords.longitude
-        resolve({
+  let attempts = 0
+  let lastErrorMsg = ''
+
+  // Tentativa individual via navigator.geolocation.getCurrentPosition com maximumAge: 0 estrito
+  const requestSinglePosition = (perAttemptTimeout: number): Promise<GeolocationPosition> => {
+    return new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        timeout: perAttemptTimeout,
+        maximumAge: 0, // NUNCA usar cache
+      })
+    })
+  }
+
+  while (Date.now() - startTime < timeoutMs && attempts < maxAttempts) {
+    attempts++
+    const remainingTime = Math.max(1000, timeoutMs - (Date.now() - startTime))
+    const attemptTimeout = Math.min(4000, remainingTime)
+
+    try {
+      const pos = await requestSinglePosition(attemptTimeout)
+      const lat = pos.coords.latitude
+      const lon = pos.coords.longitude
+      const acc = pos.coords.accuracy
+
+      if (bestReading === null || acc < bestReading.accuracy) {
+        bestReading = { latitude: lat, longitude: lon, accuracy: acc }
+      }
+
+      // Leitura boa obtida (<= maxAccuracy) -> retorna imediatamente
+      if (acc <= maxAccuracy) {
+        return {
           latitude: lat,
           longitude: lon,
-          accuracy: pos.coords.accuracy,
+          accuracy: acc,
           withoutGeo: false,
-          addressText: `Lat: ${lat.toFixed(6)}, Lon: ${lon.toFixed(6)} (Precisão: ±${Math.round(pos.coords.accuracy)}m)`,
-        })
-      },
-      (err) => {
-        clearTimeout(timer)
-        let msg = 'Permissão negada ou indisponível'
-        if (err.code === err.TIMEOUT) msg = 'Tempo limite de GPS esgotado'
-        if (err.code === err.POSITION_UNAVAILABLE) msg = 'Sinal de GPS indisponível'
-        resolve({ withoutGeo: true, error: msg })
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 7000,
-        maximumAge: 10000,
-      },
-    )
-  })
+          isImprecise: false,
+          addressText: `Lat: ${lat.toFixed(6)}, Lon: ${lon.toFixed(6)} (Precisão: ±${Math.round(acc)}m)`,
+          attemptsCount: attempts,
+          elapsedMs: Date.now() - startTime,
+        }
+      }
+
+      // Se accuracy > maxAccuracy, aguarda breve intervalo antes da próxima tentativa
+      // para dar tempo do hardware GPS do celular sintonizar satélites adicionais
+      if (Date.now() - startTime < timeoutMs && attempts < maxAttempts) {
+        await new Promise((res) => setTimeout(res, 800))
+      }
+    } catch (err: any) {
+      if (err?.code === err?.PERMISSION_DENIED) {
+        lastErrorMsg = 'Permissão de localização negada pelo usuário'
+        break // Sem permissão, não adianta tentar novamente
+      } else if (err?.code === err?.TIMEOUT) {
+        lastErrorMsg = 'Tempo limite esgotado ao buscar sinal GPS'
+      } else if (err?.code === err?.POSITION_UNAVAILABLE) {
+        lastErrorMsg = 'Sinal de GPS indisponível no momento'
+      } else {
+        lastErrorMsg = err?.message || 'Falha ao obter sinal de GPS'
+      }
+    }
+  }
+
+  const elapsed = Date.now() - startTime
+
+  // Se coletou alguma leitura, mas nenhuma atingiu accuracy <= maxAccuracy:
+  if (bestReading) {
+    const isGood = bestReading.accuracy <= maxAccuracy
+    const accRounded = Math.round(bestReading.accuracy)
+    return {
+      latitude: bestReading.latitude,
+      longitude: bestReading.longitude,
+      accuracy: bestReading.accuracy,
+      withoutGeo: false,
+      isImprecise: !isGood,
+      error: !isGood
+        ? `Localização imprecisa — precisão ±${accRounded}m (exigido ≤ ${maxAccuracy}m)`
+        : undefined,
+      addressText: `Lat: ${bestReading.latitude.toFixed(6)}, Lon: ${bestReading.longitude.toFixed(6)} (Precisão: ±${accRounded}m)`,
+      attemptsCount: attempts,
+      elapsedMs: elapsed,
+    }
+  }
+
+  // Nenhuma leitura coletada
+  return {
+    withoutGeo: true,
+    error: lastErrorMsg || 'Tempo limite esgotado sem leitura de GPS válida',
+    attemptsCount: attempts,
+    elapsedMs: elapsed,
+  }
+}
+
+/**
+ * Captura a geolocalização do aparelho usando leitura fresca (getFreshPosition)
+ * mantendo compatibilidade total com o retorno GeoLocationResult.
+ */
+export async function captureCurrentCoordinates(): Promise<GeoLocationResult> {
+  return await getFreshPosition()
 }
 
 export interface CreateTimeClockParams {

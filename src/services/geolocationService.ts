@@ -46,7 +46,13 @@ export interface ProximityMatch {
  * Re-exporta a captura de coordenadas GPS padronizada do timeClockService
  * para conveniência e compatibilidade dos módulos de frota e geolocalização.
  */
-export { captureCurrentCoordinates, type GeoLocationResult } from './timeClockService'
+export {
+  captureCurrentCoordinates,
+  getFreshPosition,
+  type GeoLocationResult,
+  type FreshPositionOptions,
+  type FreshPositionResult,
+} from './timeClockService'
 
 /**
  * Raio da Terra em metros para a fórmula de Haversine
