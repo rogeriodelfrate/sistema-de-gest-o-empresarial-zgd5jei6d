@@ -78,6 +78,7 @@ import {
   Layers,
   Info,
   MapPin,
+  ChevronDown,
 } from 'lucide-react'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
@@ -92,6 +93,13 @@ import {
   signatureToPngFile,
   resolveServiceOrderFileUrl,
 } from '@/services/serviceOrderFiles'
+import {
+  MobileStickyBottomBar,
+  MOBILE_PAGE_CONTAINER_CLASS,
+  MOBILE_INPUT_CLASS,
+  MOBILE_BUTTON_TOUCH_CLASS,
+  MobileQuantityStepper,
+} from '@/components/mobile/MobileErgonomics'
 
 interface OSItem {
   id?: string
@@ -1587,28 +1595,28 @@ export default function ServiceOrderForm() {
   }
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-20">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className={MOBILE_PAGE_CONTAINER_CLASS}>
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
           <Link to="/ordens-servico">
-            <Button variant="ghost" size="icon" className="h-9 w-9 text-slate-600">
+            <Button variant="ghost" size="icon" className="h-9 w-9">
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-xl font-bold tracking-tight text-slate-900">
-                {isEditing ? `Editar OS ${numero}` : 'Nova Ordem de Serviço'}
+                {isEditing ? `Ordem de Serviço ${numero}` : 'Nova Ordem de Serviço'}
               </h2>
-              {status && (
+              {isEditing && (
                 <Badge
                   variant="outline"
                   className={
                     status === 'Concluida'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
                       : status === 'Em Andamento'
-                        ? 'bg-blue-50 text-blue-700 border-blue-300'
+                        ? 'bg-amber-50 text-amber-800 border-amber-300'
                         : 'bg-slate-50 text-slate-700 border-slate-300'
                   }
                 >
@@ -1629,16 +1637,16 @@ export default function ServiceOrderForm() {
             onClick={() => setDocPreviewOpen(true)}
             variant="outline"
             size="sm"
-            className="text-xs border-blue-900/30 text-blue-950 bg-blue-50/60 hover:bg-blue-100"
+            className="text-xs border-blue-900/30 text-blue-950 bg-blue-50/60 hover:bg-blue-100 min-h-[44px] sm:min-h-9"
           >
-            <Eye className="mr-1.5 h-3.5 w-3.5 text-blue-900" /> Ver Documento / PDF
+            <Eye className="mr-1.5 h-4 w-4 text-blue-900" /> Ver Documento / PDF
           </Button>
           <Button
             type="button"
             onClick={() => handleSubmit()}
             disabled={loading}
             size="sm"
-            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold"
+            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold hidden lg:inline-flex"
           >
             {loading ? (
               <>
@@ -1669,7 +1677,7 @@ export default function ServiceOrderForm() {
               <Input
                 value={numero}
                 onChange={(e) => setNumero(e.target.value)}
-                className="h-9 text-xs font-mono font-bold"
+                className={`${MOBILE_INPUT_CLASS} font-mono font-bold`}
               />
             </div>
 
@@ -1715,7 +1723,9 @@ export default function ServiceOrderForm() {
                       value={enderecoExecucao}
                       onValueChange={(val) => setEnderecoExecucao(val)}
                     >
-                      <SelectTrigger className="h-9 text-xs bg-white font-medium border-teal-300 focus:border-teal-500">
+                      <SelectTrigger
+                        className={`${MOBILE_INPUT_CLASS} bg-white font-medium border-teal-300 focus:border-teal-500`}
+                      >
                         <SelectValue placeholder="Selecione a unidade / obra onde o serviço acontece..." />
                       </SelectTrigger>
                       <SelectContent>
@@ -1747,7 +1757,7 @@ export default function ServiceOrderForm() {
                       if (!selAddr) return null
                       const formatted = formatAddressDisplay(selAddr)
                       return (
-                        <div className="text-[11px] text-slate-600 bg-white p-2 rounded border border-slate-200 flex flex-wrap items-center justify-between gap-1">
+                        <div className="text-[11px] text-slate-600 bg-white p-2.5 rounded border border-slate-200 flex flex-wrap items-center justify-between gap-1">
                           <div>
                             <span className="font-semibold text-slate-800">
                               {selAddr.nome_unidade}:{' '}
@@ -1776,10 +1786,9 @@ export default function ServiceOrderForm() {
                 onChange={(e) => setDescricao(e.target.value)}
                 placeholder="Ex: Instalação e teste de painel de controle e câmeras na sede do cliente"
                 required
-                className="h-9 text-xs"
+                className={MOBILE_INPUT_CLASS}
               />
             </div>
-
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-semibold text-slate-700">Técnico Responsável</Label>
@@ -1903,7 +1912,7 @@ export default function ServiceOrderForm() {
                         }
                       }}
                     >
-                      <SelectTrigger className="h-9 text-xs flex-1">
+                      <SelectTrigger className={`${MOBILE_INPUT_CLASS} flex-1`}>
                         <SelectValue placeholder="Selecione o técnico responsável..." />
                       </SelectTrigger>
                       <SelectContent>
@@ -1922,7 +1931,7 @@ export default function ServiceOrderForm() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-9 text-[11px] border-slate-300 shrink-0"
+                    className="min-h-[44px] sm:min-h-9 h-auto text-[11px] border-slate-300 shrink-0 font-medium"
                     onClick={() => setResponsavel(user.id)}
                     title="Atribuir esta OS a mim mesmo"
                   >
@@ -1964,7 +1973,7 @@ export default function ServiceOrderForm() {
                         </span>
                       </Label>
                       <div className="relative">
-                        <span className="absolute left-3 top-2 text-xs font-bold text-slate-500">
+                        <span className="absolute left-3 top-3 text-xs font-bold text-slate-500">
                           R$
                         </span>
                         <Input
@@ -1973,7 +1982,7 @@ export default function ServiceOrderForm() {
                           onChange={(e) => setCustoAtendimento(e.target.value)}
                           placeholder="0,00"
                           required
-                          className="pl-9 h-9 text-xs font-mono font-bold bg-white border-purple-300 focus:border-purple-500"
+                          className={`pl-9 ${MOBILE_INPUT_CLASS} font-mono font-bold bg-white border-purple-300 focus:border-purple-500`}
                         />
                       </div>
                     </div>
@@ -1989,7 +1998,7 @@ export default function ServiceOrderForm() {
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Prioridade</Label>
               <Select value={prioridade} onValueChange={(val: any) => setPrioridade(val)}>
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className={MOBILE_INPUT_CLASS}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -2004,7 +2013,7 @@ export default function ServiceOrderForm() {
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Status da OS</Label>
               <Select value={status} onValueChange={(val: any) => setStatus(val)}>
-                <SelectTrigger className="h-9 text-xs font-semibold">
+                <SelectTrigger className={`${MOBILE_INPUT_CLASS} font-semibold`}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -2037,7 +2046,7 @@ export default function ServiceOrderForm() {
                 type="date"
                 value={dataAbertura}
                 onChange={(e) => setDataAbertura(e.target.value)}
-                className="h-9 text-xs"
+                className={MOBILE_INPUT_CLASS}
               />
             </div>
 
@@ -2050,7 +2059,7 @@ export default function ServiceOrderForm() {
                 type="date"
                 value={dataIncioPrevista}
                 onChange={(e) => setDataInicioPrevista(e.target.value)}
-                className="h-9 text-xs"
+                className={MOBILE_INPUT_CLASS}
               />
             </div>
 
@@ -2062,7 +2071,7 @@ export default function ServiceOrderForm() {
                 type="time"
                 value={horarioInicioPrevisto}
                 onChange={(e) => setHorarioInicioPrevisto(e.target.value)}
-                className="h-9 text-xs font-mono"
+                className={`${MOBILE_INPUT_CLASS} font-mono`}
               />
             </div>
 
@@ -2075,7 +2084,7 @@ export default function ServiceOrderForm() {
                 type="date"
                 value={dataConclusaoPrevista}
                 onChange={(e) => setDataConclusaoPrevista(e.target.value)}
-                className="h-9 text-xs"
+                className={MOBILE_INPUT_CLASS}
               />
             </div>
 
@@ -2087,7 +2096,7 @@ export default function ServiceOrderForm() {
                 type="time"
                 value={horarioConclusaoPrevisto}
                 onChange={(e) => setHorarioConclusaoPrevisto(e.target.value)}
-                className="h-9 text-xs font-mono"
+                className={`${MOBILE_INPUT_CLASS} font-mono`}
               />
             </div>
           </CardContent>
@@ -2117,7 +2126,7 @@ export default function ServiceOrderForm() {
               <Button
                 type="button"
                 onClick={handleRegistrarInicioAutomatico}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium h-9 shadow-xs"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto shadow-xs flex-1 sm:flex-initial"
               >
                 <PlayCircle className="mr-1.5 h-4 w-4" /> Início da Atividade
               </Button>
@@ -2128,7 +2137,7 @@ export default function ServiceOrderForm() {
                   type="button"
                   variant="outline"
                   onClick={handleAbrirModalPausa}
-                  className="border-amber-400 text-amber-900 bg-amber-50 hover:bg-amber-100 text-xs font-medium h-9"
+                  className="border-amber-400 text-amber-900 bg-amber-50 hover:bg-amber-100 text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto flex-1 sm:flex-initial"
                 >
                   <PauseCircle className="mr-1.5 h-4 w-4 text-amber-600" /> Registrar Pausa
                 </Button>
@@ -2136,9 +2145,9 @@ export default function ServiceOrderForm() {
                 <Button
                   type="button"
                   onClick={() => handleFinalizarPausaAtiva(pausas.length - 1)}
-                  className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium h-9 shadow-xs animate-pulse"
+                  className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto shadow-xs animate-pulse flex-1 sm:flex-initial"
                 >
-                  <PlayCircle className="mr-1.5 h-4 w-4" /> Retomar Atividade (Finalizar Pausa)
+                  <PlayCircle className="mr-1.5 h-4 w-4" /> Retomar (Finalizar Pausa)
                 </Button>
               )}
 
@@ -2146,13 +2155,13 @@ export default function ServiceOrderForm() {
               <Button
                 type="button"
                 onClick={handleRegistrarFimAutomatico}
-                className="bg-blue-900 hover:bg-blue-950 text-white text-xs font-medium h-9 shadow-xs"
+                className="bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto shadow-xs flex-1 sm:flex-initial"
               >
                 <StopCircle className="mr-1.5 h-4 w-4" /> Fim da Atividade
               </Button>
 
-              <div className="ml-auto text-[11px] text-slate-500 flex items-center gap-2">
-                <Info className="h-3.5 w-3.5 text-slate-400" />
+              <div className="w-full sm:w-auto sm:ml-auto text-[11px] text-slate-500 flex items-center gap-2 pt-1 sm:pt-0">
+                <Info className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                 <span>Os cliques registram a data e hora do dispositivo automaticamente.</span>
               </div>
             </div>
@@ -2177,7 +2186,7 @@ export default function ServiceOrderForm() {
                       type="date"
                       value={dataIncioReal}
                       onChange={(e) => setDataInicioReal(e.target.value)}
-                      className="h-7 text-xs bg-white border-emerald-200 font-mono"
+                      className="h-10 sm:h-7 text-xs bg-white border-emerald-200 font-mono"
                     />
                   </div>
                   <div>
@@ -2186,7 +2195,7 @@ export default function ServiceOrderForm() {
                       type="time"
                       value={horaInicioReal}
                       onChange={(e) => setHoraInicioReal(e.target.value)}
-                      className="h-7 text-xs bg-white border-emerald-200 font-mono"
+                      className="h-10 sm:h-7 text-xs bg-white border-emerald-200 font-mono"
                     />
                   </div>
                 </div>
@@ -2211,7 +2220,7 @@ export default function ServiceOrderForm() {
                         setDataFimReal(e.target.value)
                         if (!dataConclusao) setDataConclusao(e.target.value)
                       }}
-                      className="h-7 text-xs bg-white border-blue-200 font-mono"
+                      className="h-10 sm:h-7 text-xs bg-white border-blue-200 font-mono"
                     />
                   </div>
                   <div>
@@ -2220,7 +2229,7 @@ export default function ServiceOrderForm() {
                       type="time"
                       value={horaFimReal}
                       onChange={(e) => setHoraFimReal(e.target.value)}
-                      className="h-7 text-xs bg-white border-blue-200 font-mono"
+                      className="h-10 sm:h-7 text-xs bg-white border-blue-200 font-mono"
                     />
                   </div>
                 </div>
@@ -2246,18 +2255,18 @@ export default function ServiceOrderForm() {
                     type="button"
                     size="sm"
                     onClick={() => setCameraModalOpen(true)}
-                    className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold h-8"
+                    className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold min-h-[44px] sm:min-h-8 h-auto flex-1 sm:flex-initial"
                   >
-                    <Camera className="mr-1.5 h-3.5 w-3.5" /> Tirar Foto (Câmera)
+                    <Camera className="mr-1.5 h-4 w-4" /> Tirar Foto (Câmera)
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     onClick={handleOpenGalleryPicker}
-                    className="border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold h-8 bg-white"
+                    className="border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold min-h-[44px] sm:min-h-8 h-auto bg-white flex-1 sm:flex-initial"
                   >
-                    <UploadCloud className="mr-1.5 h-3.5 w-3.5 text-blue-800" /> Enviar da Galeria
+                    <UploadCloud className="mr-1.5 h-4 w-4 text-blue-800" /> Enviar da Galeria
                   </Button>
                   {/* Input invisível para galeria (SEM capture para abrir seletor/arquivos) */}
                   <input
@@ -2449,7 +2458,7 @@ export default function ServiceOrderForm() {
                 value={motivoAbertura}
                 onValueChange={(val: OSMotivoAbertura) => setMotivoAbertura(val)}
               >
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className={MOBILE_INPUT_CLASS}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -2472,7 +2481,7 @@ export default function ServiceOrderForm() {
                   value={motivoAberturaOutro}
                   onChange={(e) => setMotivoAberturaOutro(e.target.value)}
                   placeholder="Descreva o motivo da abertura..."
-                  className="h-9 text-xs bg-amber-50/30"
+                  className={`${MOBILE_INPUT_CLASS} bg-amber-50/30`}
                 />
               </div>
             )}
@@ -2524,14 +2533,14 @@ export default function ServiceOrderForm() {
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
             {/* Formulário para adicionar item com serial */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end p-3 bg-slate-50 rounded-lg border border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end p-3 bg-slate-50 rounded-lg border border-slate-200">
               <div className="sm:col-span-3 space-y-1">
                 <Label className="text-[11px] font-semibold text-slate-700">Movimento</Label>
                 <Select
                   value={novoItemSerieTipo}
                   onValueChange={(val: OSMovimentoSerieTipo) => setNovoItemSerieTipo(val)}
                 >
-                  <SelectTrigger className="h-8 text-xs bg-white font-medium">
+                  <SelectTrigger className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white font-medium`}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -2549,7 +2558,7 @@ export default function ServiceOrderForm() {
                   value={novoItemSerieNome}
                   onChange={(e) => setNovoItemSerieNome(e.target.value)}
                   placeholder="Ex: Câmera Bullet IP 4MP / DVR 16Ch"
-                  className="h-8 text-xs bg-white"
+                  className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white`}
                 />
               </div>
 
@@ -2559,7 +2568,7 @@ export default function ServiceOrderForm() {
                   value={novoItemSerieNumero}
                   onChange={(e) => setNovoItemSerieNumero(e.target.value)}
                   placeholder="Ex: SN-CAM-9842"
-                  className="h-8 text-xs bg-white font-mono"
+                  className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white font-mono`}
                 />
               </div>
 
@@ -2567,9 +2576,9 @@ export default function ServiceOrderForm() {
                 <Button
                   type="button"
                   onClick={handleAdicionarItemSerie}
-                  className="w-full h-8 bg-blue-900 hover:bg-blue-950 text-white text-xs font-medium"
+                  className="w-full min-h-[44px] sm:min-h-8 sm:h-8 bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold shadow-xs"
                 >
-                  <Plus className="mr-1 h-3.5 w-3.5" /> Adicionar
+                  <Plus className="mr-1.5 h-4 w-4 sm:h-3.5 sm:w-3.5" /> Adicionar
                 </Button>
               </div>
             </div>
@@ -2638,13 +2647,13 @@ export default function ServiceOrderForm() {
                   : 'Materiais alocados nesta ordem de serviço com baixa automática no estoque.'}
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
               <ProductCombobox
                 products={products}
                 allProducts={products}
                 onSelectProduct={(pId) => addItem(pId)}
                 placeholder="+ Adicionar Material / Peça..."
-                className="w-72"
+                className="w-full sm:w-72"
                 extraAction={{
                   label: '+ Inserir Material Manual...',
                   onSelect: () => {
@@ -2672,23 +2681,34 @@ export default function ServiceOrderForm() {
               return (
                 <div
                   key={realIndex}
-                  className="grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2.5 rounded-md border border-slate-100"
+                  className="bg-slate-50 p-3 rounded-lg border border-slate-200/80 space-y-2.5 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center text-xs"
                 >
-                  <div
-                    className={
-                      canSeePrices ? 'col-span-12 sm:col-span-6' : 'col-span-12 sm:col-span-8'
-                    }
-                  >
+                  <div className={canSeePrices ? 'sm:col-span-6' : 'sm:col-span-8'}>
+                    <Label className="text-[10px] font-bold text-slate-400 uppercase sm:hidden block mb-1">
+                      Material / Peça
+                    </Label>
                     <Input
                       value={it.nome}
                       onChange={(e) => updateItem(realIndex, { nome: e.target.value })}
                       placeholder="Descrição do material ou peça..."
-                      className="h-8 text-xs bg-white font-medium"
+                      className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white font-medium`}
                     />
                   </div>
 
-                  <div className="col-span-4 sm:col-span-2">
-                    <div className="flex items-center gap-1">
+                  {/* Mobile: Stepper ergonômico | Desktop: Input tradicional */}
+                  <div className="sm:col-span-2">
+                    <Label className="text-[10px] font-bold text-slate-400 uppercase sm:hidden block mb-1">
+                      Quantidade
+                    </Label>
+                    <div className="sm:hidden">
+                      <MobileQuantityStepper
+                        value={it.quantidade}
+                        onChange={(val) => updateItem(realIndex, { quantidade: val })}
+                        min={0.1}
+                        step={1}
+                      />
+                    </div>
+                    <div className="hidden sm:flex items-center gap-1">
                       <span className="text-[10px] text-slate-400">Qtd:</span>
                       <Input
                         type="number"
@@ -2709,7 +2729,10 @@ export default function ServiceOrderForm() {
                   {/* Se o usuário tiver permissão de gestão (Admin, Gestor, Coordenador, Supervisor), exibe valores */}
                   {canSeePrices ? (
                     <>
-                      <div className="col-span-4 sm:col-span-2">
+                      <div className="sm:col-span-2">
+                        <Label className="text-[10px] font-bold text-slate-400 uppercase sm:hidden block mb-1">
+                          Preço Unitário (R$)
+                        </Label>
                         <Input
                           type="number"
                           step="0.01"
@@ -2720,28 +2743,32 @@ export default function ServiceOrderForm() {
                             })
                           }
                           placeholder="Preço R$"
-                          className="h-8 text-xs bg-white text-right"
+                          className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white text-left sm:text-right font-mono`}
                         />
                       </div>
-                      <div className="col-span-3 sm:col-span-1 text-right font-bold text-slate-900 font-mono">
-                        {formatCurrency(it.subtotal)}
+                      <div className="sm:col-span-1 flex sm:block items-center justify-between sm:text-right font-bold text-slate-900 font-mono pt-1 sm:pt-0 border-t sm:border-0 border-slate-200">
+                        <span className="text-[10px] text-slate-400 sm:hidden">Subtotal:</span>
+                        <span className="text-sm sm:text-xs font-extrabold text-teal-900">
+                          {formatCurrency(it.subtotal)}
+                        </span>
                       </div>
                     </>
                   ) : (
-                    <div className="col-span-6 sm:col-span-1 text-slate-400 text-[11px] italic">
+                    <div className="sm:col-span-1 hidden sm:block text-slate-400 text-[11px] italic">
                       {/* Técnico não vê valores */}
                     </div>
                   )}
 
-                  <div className="col-span-1 text-right">
+                  <div className="sm:col-span-1 flex justify-end pt-1 sm:pt-0">
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
                       onClick={() => removeItem(realIndex)}
-                      className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-7 sm:w-7 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                      title="Remover material"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-4 w-4 sm:h-3 sm:w-3" />
                     </Button>
                   </div>
                 </div>
@@ -2772,7 +2799,7 @@ export default function ServiceOrderForm() {
         {/* SERVIÇOS TÉCNICOS APLICADOS (MÃO DE OBRA)                */}
         {/* ======================================================== */}
         <Card className="border-slate-200 shadow-sm">
-          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50 flex flex-row items-center justify-between">
+          <CardHeader className="pb-3 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <CardTitle className="text-sm font-semibold text-slate-900">
                 Mão de Obra e Serviços Técnicos Aplicados
@@ -2798,9 +2825,9 @@ export default function ServiceOrderForm() {
                   },
                 ])
               }}
-              className="text-xs h-8"
+              className="text-xs min-h-[44px] sm:min-h-8 sm:h-8 font-semibold w-full sm:w-auto"
             >
-              <Plus className="mr-1 h-3.5 w-3.5" /> Adicionar Serviço
+              <Plus className="mr-1.5 h-4 w-4 sm:h-3.5 sm:w-3.5" /> Adicionar Serviço
             </Button>
           </CardHeader>
           <CardContent className="pt-4 space-y-3">
@@ -2809,40 +2836,55 @@ export default function ServiceOrderForm() {
               return (
                 <div
                   key={realIndex}
-                  className="grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2.5 rounded-md border border-slate-100"
+                  className="bg-slate-50 p-3 rounded-lg border border-slate-200/80 space-y-2.5 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center text-xs"
                 >
-                  <div
-                    className={
-                      canSeePrices ? 'col-span-12 sm:col-span-6' : 'col-span-12 sm:col-span-8'
-                    }
-                  >
+                  <div className={canSeePrices ? 'sm:col-span-6' : 'sm:col-span-8'}>
+                    <Label className="text-[10px] font-bold text-slate-400 uppercase sm:hidden block mb-1">
+                      Descrição do Serviço
+                    </Label>
                     <Input
                       value={it.nome}
                       onChange={(e) => updateItem(realIndex, { nome: e.target.value })}
                       placeholder="Descrição do serviço..."
-                      className="h-8 text-xs bg-white font-medium"
+                      className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white font-medium`}
                     />
                   </div>
 
-                  <div className="col-span-4 sm:col-span-2">
-                    <Input
-                      type="number"
-                      min="0.1"
-                      step="any"
-                      value={it.quantidade}
-                      onChange={(e) =>
-                        updateItem(realIndex, {
-                          quantidade: parseFloat(e.target.value) || 0,
-                        })
-                      }
-                      placeholder="Qtd"
-                      className="h-8 text-xs bg-white text-center font-mono"
-                    />
+                  <div className="sm:col-span-2">
+                    <Label className="text-[10px] font-bold text-slate-400 uppercase sm:hidden block mb-1">
+                      Quantidade
+                    </Label>
+                    <div className="sm:hidden">
+                      <MobileQuantityStepper
+                        value={it.quantidade}
+                        onChange={(val) => updateItem(realIndex, { quantidade: val })}
+                        min={0.1}
+                        step={1}
+                      />
+                    </div>
+                    <div className="hidden sm:block">
+                      <Input
+                        type="number"
+                        min="0.1"
+                        step="any"
+                        value={it.quantidade}
+                        onChange={(e) =>
+                          updateItem(realIndex, {
+                            quantidade: parseFloat(e.target.value) || 0,
+                          })
+                        }
+                        placeholder="Qtd"
+                        className="h-8 text-xs bg-white text-center font-mono"
+                      />
+                    </div>
                   </div>
 
                   {canSeePrices ? (
                     <>
-                      <div className="col-span-4 sm:col-span-2">
+                      <div className="sm:col-span-2">
+                        <Label className="text-[10px] font-bold text-slate-400 uppercase sm:hidden block mb-1">
+                          Preço Unitário (R$)
+                        </Label>
                         <Input
                           type="number"
                           step="0.01"
@@ -2853,26 +2895,30 @@ export default function ServiceOrderForm() {
                             })
                           }
                           placeholder="Preço R$"
-                          className="h-8 text-xs bg-white text-right"
+                          className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white text-left sm:text-right font-mono`}
                         />
                       </div>
-                      <div className="col-span-3 sm:col-span-1 text-right font-bold text-slate-900 font-mono">
-                        {formatCurrency(it.subtotal)}
+                      <div className="sm:col-span-1 flex sm:block items-center justify-between sm:text-right font-bold text-slate-900 font-mono pt-1 sm:pt-0 border-t sm:border-0 border-slate-200">
+                        <span className="text-[10px] text-slate-400 sm:hidden">Subtotal:</span>
+                        <span className="text-sm sm:text-xs font-extrabold text-teal-900">
+                          {formatCurrency(it.subtotal)}
+                        </span>
                       </div>
                     </>
                   ) : (
-                    <div className="col-span-6 sm:col-span-1 text-slate-400 text-[11px] italic" />
+                    <div className="sm:col-span-1 hidden sm:block text-slate-400 text-[11px] italic" />
                   )}
 
-                  <div className="col-span-1 text-right">
+                  <div className="sm:col-span-1 flex justify-end pt-1 sm:pt-0">
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
                       onClick={() => removeItem(realIndex)}
-                      className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-7 sm:w-7 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                      title="Remover serviço"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-4 w-4 sm:h-3 sm:w-3" />
                     </Button>
                   </div>
                 </div>
@@ -3125,8 +3171,8 @@ export default function ServiceOrderForm() {
           </CardContent>
         </Card>
 
-        {/* Barra Inferior de Ações */}
-        <div className="flex items-center justify-end gap-3 pt-2">
+        {/* Barra Inferior de Ações (Desktop: ≥1024px) */}
+        <div className="hidden lg:flex items-center justify-end gap-3 pt-2">
           <Link to="/ordens-servico">
             <Button type="button" variant="outline" className="text-xs">
               Cancelar
@@ -3158,6 +3204,39 @@ export default function ServiceOrderForm() {
         </div>
       </form>
 
+      {/* ========================================================================= */}
+      {/* BOTÃO PRINCIPAL FIXO NO RODAPÉ MOBILE (Padrão mobile-first aprovado)       */}
+      {/* ========================================================================= */}
+      <MobileStickyBottomBar>
+        <div className="flex items-center gap-2 w-full">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setDocPreviewOpen(true)}
+            className="h-12 px-3 text-xs border-blue-200 bg-blue-50/60 text-blue-950 font-bold shrink-0"
+            title="Ver PDF"
+          >
+            <Eye className="h-5 w-5 text-blue-900" />
+          </Button>
+          <Button
+            type="button"
+            onClick={() => handleSubmit()}
+            disabled={loading}
+            className="flex-1 h-12 bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm shadow-lg gap-2"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin" /> Salvando...
+              </>
+            ) : (
+              <>
+                <Save className="h-5 w-5" /> Salvar Ordem de Serviço
+              </>
+            )}
+          </Button>
+        </div>
+      </MobileStickyBottomBar>
+
       {/* ======================================================== */}
       {/* MODAL: REGISTRAR PAUSA COM MOTIVOS EXATOS               */}
       {/* ======================================================== */}
@@ -3178,7 +3257,7 @@ export default function ServiceOrderForm() {
                 value={motivoPausaSelecionado}
                 onValueChange={(val: OSPausaMotivo) => setMotivoPausaSelecionado(val)}
               >
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className={MOBILE_INPUT_CLASS}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -3290,7 +3369,7 @@ export default function ServiceOrderForm() {
                       setDataFimReal(e.target.value)
                       setDataConclusao(e.target.value)
                     }}
-                    className="h-8 text-xs bg-white font-mono"
+                    className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white font-mono`}
                   />
                 </div>
                 <div>
@@ -3300,7 +3379,7 @@ export default function ServiceOrderForm() {
                     value={horaFimReal}
                     placeholder="HH:mm"
                     onChange={(e) => setHoraFimReal(e.target.value)}
-                    className="h-8 text-xs bg-white font-mono"
+                    className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white font-mono`}
                   />
                 </div>
               </div>
@@ -3313,7 +3392,7 @@ export default function ServiceOrderForm() {
                 value={statusConclusao}
                 onValueChange={(val: OSStatusConclusao) => setStatusConclusao(val)}
               >
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className={MOBILE_INPUT_CLASS}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

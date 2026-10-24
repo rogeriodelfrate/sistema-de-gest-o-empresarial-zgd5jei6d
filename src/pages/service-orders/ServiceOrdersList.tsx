@@ -36,13 +36,28 @@ import {
   User,
   ArrowRight,
   Filter,
+  Calendar,
+  AlertTriangle,
+  MoreVertical,
 } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
 import { SolicitarOrcamentoModal } from '@/components/service-orders/SolicitarOrcamentoModal'
 import { NegociarOrcamentoQuadroDialog } from '@/components/service-orders/NegociarOrcamentoQuadroDialog'
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import { ServiceQuoteRequestModel, listServiceQuoteRequests } from '@/services/serviceQuoteService'
 import { formatCurrency } from '@/lib/formatters'
+import {
+  MobileStickyBottomBar,
+  MOBILE_PAGE_CONTAINER_CLASS,
+  MOBILE_CARD_CLASS,
+} from '@/components/mobile/MobileErgonomics'
 
 export default function ServiceOrdersList() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -355,7 +370,7 @@ export default function ServiceOrdersList() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className={MOBILE_PAGE_CONTAINER_CLASS}>
       {/* Header com Botão "Solicitar Orçamento" */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -376,7 +391,7 @@ export default function ServiceOrdersList() {
               size="sm"
               variant="outline"
               onClick={() => setSolicitarModalOpen(true)}
-              className="bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 font-semibold text-xs shadow-2xs gap-1.5"
+              className="bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 font-semibold text-xs shadow-2xs gap-1.5 min-h-[44px] sm:min-h-9"
             >
               <FileSpreadsheet className="h-4 w-4 text-amber-700" />
               Solicitar Orçamento
@@ -384,7 +399,7 @@ export default function ServiceOrdersList() {
           )}
 
           {hasPermission('ordens_servico', 'create') && (
-            <Link to="/ordens-servico/novo">
+            <Link to="/ordens-servico/novo" className="hidden lg:inline-flex">
               <Button
                 size="sm"
                 className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
@@ -481,8 +496,144 @@ export default function ServiceOrdersList() {
             </CardContent>
           </Card>
 
-          {/* Lista de Orçamentos de Serviço */}
-          <Card className="border-slate-200 shadow-sm">
+          {/* ========================================================================= */}
+          {/* VISÃO MOBILE (<1024px): CARDS VERTICAIS DE ORÇAMENTOS DE SERVIÇO           */}
+          {/* ========================================================================= */}
+          <div className="lg:hidden space-y-3">
+            {quoteRequests
+              .filter((q) => (quoteStatusFilter === 'all' ? true : q.status === quoteStatusFilter))
+              .map((q) => {
+                const valorAtual = q.valor_final ?? q.valor_proposto
+                const isPendenteAcaoAtual =
+                  (q.status === 'pendente_tecnico' && (isContratado || isTecnicoContratado)) ||
+                  (q.status === 'pendente_gestor' && isGestaoOS)
+
+                return (
+                  <Card
+                    key={`mobile-quote-${q.id}`}
+                    className={`${MOBILE_CARD_CLASS} ${
+                      isPendenteAcaoAtual ? 'border-amber-300 bg-amber-50/20' : ''
+                    }`}
+                  >
+                    <CardContent className="p-0 space-y-3">
+                      {/* Linha 1: Número + Status + Última Ação */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-base font-extrabold text-amber-900">
+                            {q.numero}
+                          </span>
+                          {q.status === 'aceito' ? (
+                            <Badge className="bg-emerald-600 text-white text-[10px]">Aceito</Badge>
+                          ) : q.status === 'recusado' ? (
+                            <Badge variant="destructive" className="text-[10px]">
+                              Recusado
+                            </Badge>
+                          ) : q.status === 'pendente_gestor' ? (
+                            <Badge className="bg-amber-500 text-white text-[10px] animate-pulse">
+                              Pendente Gestão
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-sky-600 text-white text-[10px] animate-pulse">
+                              Pendente Técnico
+                            </Badge>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-slate-500 font-medium shrink-0 pt-0.5">
+                          Última ação:{' '}
+                          <strong className="capitalize">
+                            {q.ultima_acao_por === 'gestor' ? 'Gestão' : 'Técnico'}
+                          </strong>
+                        </span>
+                      </div>
+
+                      {/* Linha 2: Técnico Contratado */}
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Técnico Contratado
+                        </span>
+                        <div className="text-sm font-bold text-slate-900 leading-snug break-words flex items-center gap-1.5 pt-0.5">
+                          <User className="h-4 w-4 text-slate-400 shrink-0" />
+                          <span>{q.expand?.tecnico_contratado?.nome || 'Técnico Contratado'}</span>
+                        </div>
+                      </div>
+
+                      {/* Linha 3: Escopo do Serviço */}
+                      {q.descricao_escopo && (
+                        <div className="text-xs text-slate-600 line-clamp-2 leading-relaxed bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                          {q.descricao_escopo}
+                        </div>
+                      )}
+
+                      {/* Linha 4: Quantidade de Equipamentos e Valor Atual */}
+                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                            Equipamentos
+                          </span>
+                          <span className="text-xs font-semibold text-slate-700">
+                            {q.quantidade_equipamentos} un.
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                            Valor Proposto / Final
+                          </span>
+                          <span className="text-lg font-black font-mono text-slate-900 tracking-tight">
+                            {formatCurrency(valorAtual)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Linha 5: Ação com alvo de toque grande (≥44px) */}
+                      <div className="pt-2 border-t border-slate-100 flex justify-end">
+                        <Button
+                          type="button"
+                          onClick={() => {
+                            setSelectedQuoteForNegotiation(q)
+                            setNegotiationDialogOpen(true)
+                          }}
+                          className={`w-full min-h-[44px] text-xs font-semibold gap-1.5 shadow-2xs ${
+                            isPendenteAcaoAtual
+                              ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                              : 'text-slate-700 border border-slate-300 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          {isPendenteAcaoAtual ? (
+                            <>
+                              <Clock className="h-4 w-4" />
+                              Responder Negociação
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="h-4 w-4" />
+                              Abrir Quadro de Negociação
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })}
+
+            {!loadingQuotes && quoteRequests.length === 0 && (
+              <Card className="border-dashed border-slate-300 p-8 text-center bg-slate-50/50">
+                <FileSpreadsheet className="h-10 w-10 text-slate-300 mx-auto mb-2" />
+                <h4 className="text-sm font-semibold text-slate-800">
+                  Nenhuma solicitação de orçamento registrada
+                </h4>
+                <p className="text-xs text-slate-500 mt-1">
+                  Clique em &quot;Solicitar Orçamento&quot; para iniciar uma negociação com um
+                  técnico contratado.
+                </p>
+              </Card>
+            )}
+          </div>
+
+          {/* ========================================================================= */}
+          {/* VISÃO DESKTOP (≥1024px): TABELA ATUAL RIGOROSAMENTE INTACTA               */}
+          {/* ========================================================================= */}
+          <Card className="border-slate-200 shadow-sm hidden lg:block">
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
@@ -779,8 +930,259 @@ export default function ServiceOrdersList() {
             </CardContent>
           </Card>
 
-          {/* Table */}
-          <Card className="border-slate-200 shadow-sm">
+          {/* ========================================================================= */}
+          {/* VISÃO MOBILE (<1024px): CARDS VERTICAIS EM COLUNA ÚNICA                   */}
+          {/* ========================================================================= */}
+          <div className="lg:hidden space-y-3">
+            {filtered.map((o) => {
+              const prazo = o.data_conclusao_prevista || o.data_fim_prevista
+              const delayed = isOrderDelayed(o)
+              const hasLinkedInvoice = Boolean(invoicesLinkedMap[o.id])
+
+              const handleOpenPreviewModal = async () => {
+                setSelectedOrderForPreview(o)
+                try {
+                  const itemsRes = await pb.collection('service_order_items').getFullList({
+                    filter: `os = "${o.id}"`,
+                    expand: 'produto',
+                  })
+                  setPreviewItems(
+                    itemsRes.map((i: any) => ({
+                      id: i.id,
+                      produtoId: i.produto || '',
+                      tipo: i.tipo_item || 'produto',
+                      nome: i.nome_item || '',
+                      quantidade: i.quantidade || 1,
+                      unidade:
+                        i.expand?.produto?.unidade_medida ||
+                        (i.tipo_item === 'produto' ? 'UN' : 'SV'),
+                      preco: i.preco_unitario || 0,
+                      subtotal: i.subtotal || 0,
+                    })),
+                  )
+                } catch (_) {
+                  setPreviewItems([])
+                }
+                setPreviewOpen(true)
+              }
+
+              return (
+                <Card key={`mobile-os-${o.id}`} className={MOBILE_CARD_CLASS}>
+                  <CardContent className="p-0 space-y-3">
+                    {/* Linha 1: Número da OS + Badges de Status e Prioridade */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-base font-extrabold text-teal-900">
+                          {o.numero}
+                        </span>
+                        {getStatusBadge(o.status)}
+                        {getPriorityBadge(o.prioridade)}
+                      </div>
+                      {hasLinkedInvoice && (
+                        <span
+                          title={`Fatura ${invoicesLinkedMap[o.id]} já vinculada`}
+                          className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0"
+                        >
+                          <Receipt className="h-3 w-3 mr-1" />
+                          {invoicesLinkedMap[o.id]}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Linha 2: Cliente */}
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                        Cliente
+                      </span>
+                      <div className="text-sm font-bold text-slate-900 leading-snug break-words pt-0.5">
+                        {o.expand?.cliente?.nome_razao || 'Cliente não identificado'}
+                      </div>
+                    </div>
+
+                    {/* Linha 3: Descrição do Serviço */}
+                    {o.descricao && (
+                      <div className="text-xs text-slate-600 line-clamp-2 leading-relaxed bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                        {o.descricao}
+                      </div>
+                    )}
+
+                    {/* Linha 4: Responsável Técnico + Botão de Atribuição Rápida */}
+                    <div className="flex items-center justify-between gap-2 bg-slate-50/60 p-2 rounded-md">
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                        <span className="text-slate-500 text-[11px]">Técnico:</span>
+                        <span
+                          className={
+                            o.responsavel
+                              ? 'text-slate-800 font-semibold'
+                              : 'text-amber-700 font-bold italic'
+                          }
+                        >
+                          {o.expand?.responsavel?.name ||
+                            o.expand?.responsavel?.email ||
+                            'Pendente de Atribuição'}
+                        </span>
+                      </div>
+                      {(isAdmin || isGestor || isSupervisor) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleOpenQuickAssign(o)}
+                          className="h-8 px-2 text-xs font-semibold text-teal-700 hover:bg-teal-50"
+                        >
+                          <UserCheck className="h-3.5 w-3.5 mr-1" />
+                          Atribuir
+                        </Button>
+                      )}
+                    </div>
+
+                    {/* Linha 5: Datas e Prazos */}
+                    <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Abertura
+                        </span>
+                        <div className="flex items-center gap-1 text-slate-700 font-medium pt-0.5">
+                          <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                          <span>{formatDate(o.data_abertura)}</span>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Previsão Conclusão
+                        </span>
+                        <div className="flex items-center justify-end gap-1 pt-0.5">
+                          {prazo ? (
+                            <>
+                              <span
+                                className={
+                                  delayed ? 'text-rose-700 font-bold' : 'text-slate-700 font-medium'
+                                }
+                              >
+                                {formatDate(prazo)}
+                              </span>
+                              {delayed && (
+                                <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[9px] px-1 py-0">
+                                  Atrasada
+                                </Badge>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Linha 6: Valor Total da OS (se visível para gestores/admin) */}
+                    {(isAdmin || isGestor || isSupervisor) && typeof o.valor_total === 'number' && (
+                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Valor Total da OS
+                        </span>
+                        <span className="text-base font-extrabold font-mono text-slate-900">
+                          {formatCurrency(o.valor_total)}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Linha 7: Ações com alvos de toque grandes (≥44px) */}
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-1">
+                        <Link to={`/ordens-servico/${o.id}/editar`} className="flex-1">
+                          <Button
+                            type="button"
+                            className="w-full min-h-[44px] bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold gap-1.5 shadow-2xs"
+                          >
+                            <Edit2 className="h-4 w-4" />
+                            Editar / Apontar
+                          </Button>
+                        </Link>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={handleOpenPreviewModal}
+                          className="min-h-[44px] px-3.5 text-blue-900 border-blue-200 bg-blue-50/50 hover:bg-blue-100 text-xs font-semibold gap-1.5"
+                          title="Visualizar OS / PDF"
+                        >
+                          <Eye className="h-4 w-4 text-blue-800" />
+                          <span className="hidden sm:inline">PDF</span>
+                        </Button>
+                      </div>
+
+                      {/* Menu de ações adicionais (Faturar, Excluir) */}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="outline"
+                            className="min-h-[44px] min-w-[44px] p-0 border-slate-200 text-slate-600 hover:bg-slate-100"
+                            aria-label="Mais ações"
+                          >
+                            <MoreVertical className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-56 text-xs">
+                          {canGenerateInvoiceFromOS &&
+                            o.status === 'Concluida' &&
+                            !invoicesLinkedMap[o.id] && (
+                              <DropdownMenuItem
+                                onClick={() => handleOpenInvoiceModalForOrder(o)}
+                                className="text-emerald-700 font-semibold py-2.5 cursor-pointer"
+                              >
+                                <Receipt className="h-4 w-4 mr-2" />
+                                Gerar Fatura Financeira
+                              </DropdownMenuItem>
+                            )}
+                          <DropdownMenuItem
+                            onClick={handleOpenPreviewModal}
+                            className="py-2.5 cursor-pointer text-slate-700"
+                          >
+                            <Eye className="h-4 w-4 mr-2 text-blue-700" />
+                            Visualizar / Imprimir PDF
+                          </DropdownMenuItem>
+                          <Link to={`/ordens-servico/${o.id}/editar`}>
+                            <DropdownMenuItem className="py-2.5 cursor-pointer text-slate-700">
+                              <Edit2 className="h-4 w-4 mr-2 text-teal-700" />
+                              Editar Detalhes
+                            </DropdownMenuItem>
+                          </Link>
+                          {hasPermission('ordens_servico', 'delete') && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                onClick={() => setDeleteId(o.id)}
+                                className="text-rose-600 font-medium py-2.5 cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4 mr-2" />
+                                Excluir Ordem de Serviço
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </CardContent>
+                </Card>
+              )
+            })}
+
+            {!loading && filtered.length === 0 && (
+              <Card className="border-dashed border-slate-300 p-8 text-center bg-slate-50/50">
+                <Wrench className="h-10 w-10 text-slate-300 mx-auto mb-2" />
+                <h4 className="text-sm font-semibold text-slate-800">
+                  Nenhuma ordem de serviço encontrada
+                </h4>
+                <p className="text-xs text-slate-500 mt-1">
+                  Ajuste os filtros de pesquisa ou crie uma nova OS pelo botão abaixo.
+                </p>
+              </Card>
+            )}
+          </div>
+
+          {/* ========================================================================= */}
+          {/* VISÃO DESKTOP (≥1024px): TABELA ATUAL RIGOROSAMENTE INTACTA               */}
+          {/* ========================================================================= */}
+          <Card className="border-slate-200 shadow-sm hidden lg:block">
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
@@ -1103,6 +1505,34 @@ export default function ServiceOrdersList() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ========================================================================= */}
+      {/* BOTÃO PRINCIPAL FIXO NO RODAPÉ MOBILE (Padrão mobile-first aprovado)       */}
+      {/* ========================================================================= */}
+      {activeTab === 'ordens' && hasPermission('ordens_servico', 'create') && (
+        <MobileStickyBottomBar>
+          <Link to="/ordens-servico/novo" className="w-full">
+            <Button
+              type="button"
+              className="w-full h-12 bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm shadow-lg gap-2"
+            >
+              <Plus className="h-5 w-5" /> Nova Ordem de Serviço
+            </Button>
+          </Link>
+        </MobileStickyBottomBar>
+      )}
+
+      {activeTab === 'orcamentos' && isGestaoOS && (
+        <MobileStickyBottomBar>
+          <Button
+            type="button"
+            onClick={() => setSolicitarModalOpen(true)}
+            className="w-full h-12 bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm shadow-lg gap-2"
+          >
+            <Plus className="h-5 w-5" /> Nova Solicitação de Orçamento
+          </Button>
+        </MobileStickyBottomBar>
+      )}
     </div>
   )
 }
