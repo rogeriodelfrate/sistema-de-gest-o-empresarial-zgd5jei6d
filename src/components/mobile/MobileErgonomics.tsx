@@ -36,18 +36,18 @@ import { cn } from '@/lib/utils'
  * ============================================================================
  */
 
-export const MOBILE_TOUCH_TARGET = 'min-h-[44px] min-w-[44px]'
+export const MOBILE_TOUCH_TARGET = 'min-h-[48px] min-w-[48px] text-base lg:text-sm'
 
 export const MOBILE_INPUT_CLASS =
-  'h-11 sm:h-9 text-sm sm:text-xs font-medium rounded-lg sm:rounded-md transition-colors'
+  'h-12 lg:h-9 text-base lg:text-xs font-medium rounded-xl lg:rounded-md transition-colors'
 
 export const MOBILE_SELECT_TRIGGER_CLASS =
-  'h-11 sm:h-9 text-sm sm:text-xs font-medium rounded-lg sm:rounded-md'
+  'h-12 lg:h-9 text-base lg:text-xs font-medium rounded-xl lg:rounded-md'
 
 export const MOBILE_CARD_CLASS =
-  'rounded-xl border border-slate-200 bg-white p-4 shadow-xs hover:border-slate-300 transition-all space-y-3'
+  'rounded-2xl lg:rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs hover:border-slate-300 transition-all space-y-4'
 
-export const MOBILE_PAGE_CONTAINER_CLASS = 'space-y-4 sm:space-y-6 pb-24 lg:pb-6'
+export const MOBILE_PAGE_CONTAINER_CLASS = 'space-y-4 sm:space-y-6 pb-28 lg:pb-6'
 
 /**
  * Barra fixa inferior no celular para ações principais (ex: "Nova Proposta", "Salvar")

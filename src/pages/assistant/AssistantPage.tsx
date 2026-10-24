@@ -1022,13 +1022,13 @@ Você pode abrir a proposta para complementar itens, enviar agora por WhatsApp o
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
               placeholder="Digite sua solicitação para o assistente (ex.: criar proposta, enviar e-mail, emitir nota...)"
-              className="text-xs h-10 border-slate-300 focus-visible:ring-teal-600"
+              className="text-base lg:text-xs h-12 lg:h-10 border-slate-300 focus-visible:ring-teal-600"
               disabled={loading}
             />
             <Button
               type="submit"
               disabled={loading || !inputMessage.trim()}
-              className="h-10 px-4 bg-teal-700 hover:bg-teal-800 text-white shrink-0 font-medium text-xs shadow-xs"
+              className="h-12 lg:h-10 px-5 lg:px-4 bg-teal-700 hover:bg-teal-800 text-white shrink-0 font-semibold lg:font-medium text-base lg:text-xs shadow-xs"
             >
               {loading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

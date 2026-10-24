@@ -637,28 +637,28 @@ export default function FleetModule() {
 
       {/* CARD DE SESSÃO ATIVA / TRAJETO EM ANDAMENTO (QUANDO HOUVER SESSÃO DO USUÁRIO ATUAL) */}
       {activeSession && (
-        <Card className="border-emerald-500/40 bg-gradient-to-r from-emerald-950 via-teal-950 to-slate-900 text-white shadow-lg overflow-hidden animate-in fade-in">
-          <CardContent className="p-4 sm:p-5 space-y-3">
+        <Card className="border-emerald-500/40 bg-gradient-to-r from-emerald-950 via-teal-950 to-slate-900 text-white shadow-lg overflow-hidden animate-in fade-in rounded-2xl">
+          <CardContent className="p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-500/30 pb-3">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300">
-                  <Car className="h-6 w-6" />
+                <div className="p-3 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300">
+                  <Car className="h-7 w-7" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                      Trajeto em Andamento • Veículo em Uso
+                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                      Trajeto em Andamento • Em Uso
                     </span>
-                    <span className="relative flex h-2 w-2">
+                    <span className="relative flex h-2.5 w-2.5">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                     </span>
                   </div>
-                  <h3 className="text-lg font-black text-white flex items-center gap-2">
+                  <h3 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
                     <span className="font-mono text-emerald-200">
                       {activeSession.vehicle.placa}
                     </span>
-                    <span className="text-sm font-semibold text-slate-200">
+                    <span className="text-sm sm:text-base font-semibold text-slate-200">
                       — {activeSession.vehicle.marca_modelo}
                     </span>
                   </h3>
@@ -666,66 +666,59 @@ export default function FleetModule() {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/40 text-xs py-1 px-2.5">
+                <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/40 text-xs sm:text-sm py-1 px-3">
                   Atrelado a você até finalização
                 </Badge>
               </div>
             </div>
 
-            {/* Métricas da Sessão: Km Inicial, Km Atual e Horário de Início */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-0.5">
-              <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
-                <span className="text-[10px] text-slate-300 block">Km de Partida</span>
-                <span className="font-mono font-bold text-sm sm:text-base text-white">
+            {/* Métricas da Sessão: Km Inicial, Km Atual e Horário de Início (Grande e legível sem zoom) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-0.5">
+              <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between sm:block">
+                <span className="text-xs text-slate-300 block">Km de Partida</span>
+                <span className="font-mono font-bold text-lg sm:text-xl text-white">
                   {activeSession.initialKm.toLocaleString('pt-BR')} km
                 </span>
               </div>
-              <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
-                <span className="text-[10px] text-slate-300 block">Km Atual do Veículo</span>
-                <span className="font-mono font-bold text-sm sm:text-base text-emerald-300">
+              <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between sm:block">
+                <span className="text-xs text-slate-300 block">Km Atual do Veículo</span>
+                <span className="font-mono font-bold text-lg sm:text-xl text-emerald-300">
                   {activeSession.currentKm.toLocaleString('pt-BR')} km
                 </span>
               </div>
-              <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 col-span-2 sm:col-span-1">
-                <span className="text-[10px] text-slate-300 block">Horário de Início</span>
-                <span className="font-medium text-xs sm:text-sm text-slate-200">
+              <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between sm:block">
+                <span className="text-xs text-slate-300 block">Horário de Início</span>
+                <span className="font-medium text-sm sm:text-base text-slate-200">
                   {activeSession.startedAt
                     ? formatDateTime(activeSession.startedAt)
                     : 'Em andamento'}
                 </span>
               </div>
             </div>
-            <p className="text-[10px] text-emerald-100/80 flex items-center gap-1.5">
-              <Info className="h-3 w-3 shrink-0" />
-              Registrar uma chegada <strong>não encerra</strong> o trajeto: use "Iniciar Nova Perna"
-              para seguir para outro destino (cada perna tem partida/chegada e Km próprios). O
-              encerramento do dia continua sendo a ação "Finalizar Trajeto".
+            <p className="text-xs text-emerald-100/90 flex items-center gap-2">
+              <Info className="h-4 w-4 shrink-0 text-emerald-300" />
+              <span>
+                Registrar uma chegada <strong>não encerra</strong> o trajeto: use "Retomar Trajeto"
+                para ir a outro destino. O encerramento definitivo do dia é "Finalizar Trajeto".
+              </span>
             </p>
 
             {/* NAVEGAÇÃO GPS (GOOGLE MAPS & WAZE) DA PERNA EM CURSO DA SESSÃO ATIVA */}
             {(() => {
-              // 1. Localiza os logs de uso do veículo da sessão ativa
               const vehicleUsageLogs = timeline.filter(
                 (item) => item.source === 'usage' && item.veiculoId === activeSession.vehicle.id,
               )
 
-              // 2. Tenta encontrar a última partida registrada (Início de Trajeto) para a perna em curso
-              // Em múltiplas pernas por dia: a perna em curso é a última partida ainda sem chegada posterior
-              // Busca os logs ordenados cronologicamente decrescentes (timeline já vem ordenada desc)
               const lastOriginLog = activeSession.originLogId
                 ? vehicleUsageLogs.find((item) => item.id === activeSession.originLogId)
                 : undefined
 
-              // Último log de Início de Trajeto (partida mais recente do veículo)
               const latestStartLog = vehicleUsageLogs.find(
                 (item) => item.tipo_registro === 'Início de Trajeto',
               )
 
-              // Encontra se há chegada posterior à última partida
               const latestLog = vehicleUsageLogs[0]
 
-              // Se a última partida ainda não tem chegada registrada posterior, o destino da perna em curso é o dessa partida
-              // Caso todas as pernas já tenham chegado (aguardando nova perna ou encerramento), usa o último destino apontado
               const targetLog =
                 latestStartLog &&
                 (!latestLog ||
@@ -736,7 +729,6 @@ export default function FleetModule() {
 
               if (!targetLog) return null
 
-              // Resolve local cadastrado (se houver id em destino_conhecido_id)
               const matchedLocation = targetLog.destino_conhecido_id
                 ? knownLocations.find((l) => l.id === targetLog.destino_conhecido_id)
                 : undefined
@@ -790,29 +782,24 @@ export default function FleetModule() {
               )
             })()}
 
-            {/* Ações Rápidas Diretas para a Sessão Ativa (sem re-pergunta do veículo) */}
+            {/* Ações Rápidas Diretas para a Sessão Ativa: Botões grandes ≥50px no mobile */}
             {(() => {
               const isChegadaLast = activeSession.lastLogType === 'Chegada a Destino'
               return (
-                <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                   <Button
                     type="button"
                     disabled={isChegadaLast}
                     onClick={() =>
                       handleOpenUsageDialog('Chegada a Destino', activeSession.vehicle.id)
                     }
-                    className={`flex-1 font-bold h-10 text-xs sm:text-sm shadow-sm ${
+                    className={`min-h-[50px] flex-1 font-bold text-base shadow-sm rounded-xl ${
                       !isChegadaLast
                         ? 'bg-amber-600 hover:bg-amber-500 text-white'
                         : 'bg-slate-700/60 text-slate-400 border border-slate-600 cursor-not-allowed opacity-60'
                     }`}
-                    title={
-                      isChegadaLast
-                        ? 'Chegada já registrada neste ponto'
-                        : 'Registrar Chegada / Destino'
-                    }
                   >
-                    <Navigation className="h-4 w-4 mr-1.5" /> Registrar Chegada
+                    <Navigation className="h-5 w-5 mr-2" /> Registrar Chegada
                   </Button>
                   <Button
                     type="button"
@@ -820,34 +807,29 @@ export default function FleetModule() {
                     onClick={() =>
                       handleOpenUsageDialog('Início de Trajeto', activeSession.vehicle.id)
                     }
-                    className={`flex-1 font-bold h-10 text-xs sm:text-sm shadow-sm ${
+                    className={`min-h-[50px] flex-1 font-bold text-base shadow-sm rounded-xl ${
                       isChegadaLast
-                        ? 'bg-indigo-600 hover:bg-indigo-500 text-white ring-1 ring-indigo-400'
+                        ? 'bg-indigo-600 hover:bg-indigo-500 text-white ring-2 ring-indigo-400 animate-pulse'
                         : 'bg-slate-700/60 text-slate-400 border border-slate-600 cursor-not-allowed opacity-60'
                     }`}
-                    title={
-                      isChegadaLast
-                        ? 'Retomar trajeto / Iniciar nova perna para outro destino'
-                        : 'Habilitado após registrar chegada'
-                    }
                   >
-                    <Play className="h-4 w-4 mr-1.5 fill-current" /> Retomar Trajeto
+                    <Play className="h-5 w-5 mr-2 fill-current" /> Retomar Trajeto
                   </Button>
                   <Button
                     type="button"
                     onClick={() => handleOpenRefuelDialog(activeSession.vehicle.id)}
-                    className="bg-orange-600 hover:bg-orange-500 text-white font-bold h-10 text-xs sm:text-sm shadow-sm px-3"
+                    className="min-h-[50px] bg-orange-600 hover:bg-orange-500 text-white font-bold text-base shadow-sm px-4 rounded-xl"
                   >
-                    <Fuel className="h-4 w-4 mr-1.5" /> Abastecer
+                    <Fuel className="h-5 w-5 mr-2" /> Abastecer
                   </Button>
                   <Button
                     type="button"
                     onClick={() =>
                       handleOpenUsageDialog('Fim de Trajeto', activeSession.vehicle.id)
                     }
-                    className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold h-10 text-xs sm:text-sm shadow-sm"
+                    className="min-h-[50px] flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-base shadow-sm rounded-xl"
                   >
-                    <CheckCircle2 className="h-4 w-4 mr-1.5" /> Finalizar Trajeto
+                    <CheckCircle2 className="h-5 w-5 mr-2" /> Finalizar Trajeto
                   </Button>
                 </div>
               )
@@ -856,35 +838,30 @@ export default function FleetModule() {
         </Card>
       )}
 
-      {/* PAINEL DE AÇÕES MOBILE-FIRST DO FUNCIONÁRIO (EXATAMENTE O FLUXO PEDIDO) */}
-      <Card className="border-blue-900/30 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white shadow-md overflow-hidden">
-        <CardContent className="p-4 sm:p-5 space-y-3.5">
+      {/* PAINEL DE AÇÕES MOBILE-FIRST DO FUNCIONÁRIO (FLUXO ERGONÔMICO DESCOMPLICADO) */}
+      <Card className="border-blue-900/30 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white shadow-md overflow-hidden rounded-2xl">
+        <CardContent className="p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-teal-300 block">
-                Operação em Campo • Mobile
+              <span className="text-xs font-bold uppercase tracking-wider text-teal-300 block">
+                Operação em Campo • Diário de Bordo
               </span>
-              <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                Diário de Bordo do Condutor
+              <h3 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2 mt-0.5">
+                Controle Rápido do Condutor
               </h3>
-              <p className="text-xs text-blue-100/90 mt-0.5">
-                Olá, <strong>{user?.name || user?.email}</strong>. Registre suas ações ao assumir,
-                parar, abastecer ou devolver o veículo.
+              <p className="text-sm text-blue-100/90 mt-1">
+                Olá, <strong>{user?.name || user?.email}</strong>. Toque na ação desejada:
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Badge className="bg-teal-500/20 text-teal-300 border-teal-500/40 text-xs py-1 px-2.5">
+              <Badge className="bg-teal-500/20 text-teal-300 border-teal-500/40 text-xs sm:text-sm py-1 px-3">
                 {vehicles.filter((v) => v.status === 'Disponível').length} Veículos Disponíveis
               </Badge>
             </div>
           </div>
 
-          {/* 4 Botões Principais de Ação — MÁQUINA DE ESTADOS COM TRAVAS SEQUENCIAIS */}
+          {/* 4 Botões Principais de Ação — MÁQUINA DE ESTADOS COM TOQUE GRANDE ≥52PX */}
           {(() => {
-            // Máquina de estados prescrita:
-            // 1. SEM_TRAJETO (!activeSession): só "Iniciar Trajeto" habilitado (se não alocado a outro). Chegada, Retomar e Finalizar DESLIGADOS.
-            // 2. TRAJETO_ATIVO (activeSession && lastLogType !== 'Chegada a Destino'): "Iniciar" e "Nova Perna" desligados; "Registrar Chegada" e "Finalizar Trajeto" HABILITADOS.
-            // 3. APÓS CHEGADA (activeSession && lastLogType === 'Chegada a Destino'): "Nova Perna" muda para "Retomar Trajeto" e FICA HABILITADO; "Finalizar Trajeto" habilitado; "Registrar Chegada" desligado; "Iniciar Trajeto" (inicial) desligado.
             const hasSession = Boolean(activeSession)
             const isChegadaLast = activeSession?.lastLogType === 'Chegada a Destino'
 
@@ -894,28 +871,26 @@ export default function FleetModule() {
             const canFinalizarTrajeto = hasSession
 
             return (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
                 {/* 1. Iniciar Trajeto (quando sem sessão) OU Retomar Trajeto (quando com sessão) */}
                 {!hasSession ? (
                   <Button
                     type="button"
                     disabled={!canIniciarTrajeto}
                     onClick={() => handleOpenUsageDialog('Início de Trajeto')}
-                    className={`h-auto py-3 px-3 sm:px-4 font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95 ${
+                    className={`min-h-[56px] py-3.5 px-4 font-bold flex items-center justify-center gap-3 shadow-md rounded-xl text-center transition-transform active:scale-95 ${
                       canIniciarTrajeto
                         ? 'bg-blue-600 hover:bg-blue-500 text-white ring-2 ring-white/20'
                         : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-50'
                     }`}
                   >
-                    <div className="p-2 rounded-lg bg-white/20 text-white">
+                    <div className="p-2 rounded-lg bg-white/20 text-white shrink-0">
                       <Play className="h-5 w-5 fill-white" />
                     </div>
-                    <span className="text-xs sm:text-sm font-bold leading-tight">
-                      Iniciar Trajeto
-                    </span>
-                    <span className="text-[10px] text-blue-100 font-normal leading-tight hidden sm:block">
-                      Km inicial + destino
-                    </span>
+                    <div className="text-left">
+                      <div className="text-base font-bold leading-tight">Iniciar Trajeto</div>
+                      <div className="text-xs text-blue-100 font-normal">Km inicial + destino</div>
+                    </div>
                   </Button>
                 ) : (
                   <Button
@@ -924,26 +899,21 @@ export default function FleetModule() {
                     onClick={() =>
                       handleOpenUsageDialog('Início de Trajeto', activeSession.vehicle.id)
                     }
-                    className={`h-auto py-3 px-3 sm:px-4 font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95 ${
+                    className={`min-h-[56px] py-3.5 px-4 font-bold flex items-center justify-center gap-3 shadow-md rounded-xl text-center transition-transform active:scale-95 ${
                       canRetomarTrajeto
                         ? 'bg-indigo-600 hover:bg-indigo-500 text-white ring-2 ring-white/20 animate-pulse'
                         : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-50'
                     }`}
-                    title={
-                      canRetomarTrajeto
-                        ? 'Retomar trajeto para novo destino'
-                        : 'Desligado durante perna ativa. Habilita após registrar chegada.'
-                    }
                   >
-                    <div className="p-2 rounded-lg bg-white/20 text-white">
+                    <div className="p-2 rounded-lg bg-white/20 text-white shrink-0">
                       <Play className="h-5 w-5 fill-white" />
                     </div>
-                    <span className="text-xs sm:text-sm font-bold leading-tight">
-                      Retomar Trajeto
-                    </span>
-                    <span className="text-[10px] text-indigo-100 font-normal leading-tight hidden sm:block">
-                      {canRetomarTrajeto ? 'Nova perna / destino' : 'Aguardando chegada'}
-                    </span>
+                    <div className="text-left">
+                      <div className="text-base font-bold leading-tight">Retomar Trajeto</div>
+                      <div className="text-xs text-indigo-100 font-normal">
+                        {canRetomarTrajeto ? 'Nova perna / destino' : 'Aguardando chegada'}
+                      </div>
+                    </div>
                   </Button>
                 )}
 
@@ -952,32 +922,25 @@ export default function FleetModule() {
                   type="button"
                   disabled={!canRegistrarChegada}
                   onClick={() => handleOpenUsageDialog('Chegada a Destino')}
-                  className={`h-auto py-3 px-3 sm:px-4 font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95 ${
+                  className={`min-h-[56px] py-3.5 px-4 font-bold flex items-center justify-center gap-3 shadow-md rounded-xl text-center transition-transform active:scale-95 ${
                     canRegistrarChegada
                       ? 'bg-amber-600 hover:bg-amber-500 text-white'
                       : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-50'
                   }`}
-                  title={
-                    !hasSession
-                      ? 'Desligado: inicie um trajeto primeiro'
-                      : isChegadaLast
-                        ? 'Chegada já registrada neste ponto'
-                        : 'Registrar chegada no destino'
-                  }
                 >
-                  <div className="p-2 rounded-lg bg-white/20 text-white">
+                  <div className="p-2 rounded-lg bg-white/20 text-white shrink-0">
                     <Navigation className="h-5 w-5" />
                   </div>
-                  <span className="text-xs sm:text-sm font-bold leading-tight">
-                    Registrar Chegada
-                  </span>
-                  <span className="text-[10px] text-amber-100 font-normal leading-tight hidden sm:block">
-                    {canRegistrarChegada
-                      ? `Destino (${activeSession?.vehicle.placa})`
-                      : !hasSession
-                        ? 'Inicie o trajeto primeiro'
-                        : 'Chegada já marcada'}
-                  </span>
+                  <div className="text-left">
+                    <div className="text-base font-bold leading-tight">Registrar Chegada</div>
+                    <div className="text-xs text-amber-100 font-normal">
+                      {canRegistrarChegada
+                        ? `Destino (${activeSession?.vehicle.placa})`
+                        : !hasSession
+                          ? 'Inicie o trajeto 1º'
+                          : 'Chegada já marcada'}
+                    </div>
+                  </div>
                 </Button>
 
                 {/* 3. Finalizar Trajeto */}
@@ -985,45 +948,42 @@ export default function FleetModule() {
                   type="button"
                   disabled={!canFinalizarTrajeto}
                   onClick={() => handleOpenUsageDialog('Fim de Trajeto')}
-                  className={`h-auto py-3 px-3 sm:px-4 font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95 ${
+                  className={`min-h-[56px] py-3.5 px-4 font-bold flex items-center justify-center gap-3 shadow-md rounded-xl text-center transition-transform active:scale-95 ${
                     canFinalizarTrajeto
                       ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                       : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-50'
                   }`}
-                  title={
-                    !hasSession
-                      ? 'Desligado: nenhum trajeto em andamento'
-                      : 'Finalizar trajeto e liberar veículo'
-                  }
                 >
-                  <div className="p-2 rounded-lg bg-white/20 text-white">
+                  <div className="p-2 rounded-lg bg-white/20 text-white shrink-0">
                     <CheckCircle2 className="h-5 w-5" />
                   </div>
-                  <span className="text-xs sm:text-sm font-bold leading-tight">
-                    Finalizar Trajeto
-                  </span>
-                  <span className="text-[10px] text-emerald-100 font-normal leading-tight hidden sm:block">
-                    {canFinalizarTrajeto
-                      ? `Liberar ${activeSession?.vehicle.placa}`
-                      : 'Sem trajeto ativo'}
-                  </span>
+                  <div className="text-left">
+                    <div className="text-base font-bold leading-tight">Finalizar Trajeto</div>
+                    <div className="text-xs text-emerald-100 font-normal">
+                      {canFinalizarTrajeto
+                        ? `Liberar ${activeSession?.vehicle.placa}`
+                        : 'Sem trajeto ativo'}
+                    </div>
+                  </div>
                 </Button>
 
                 {/* 4. Abastecer */}
                 <Button
                   type="button"
                   onClick={() => handleOpenRefuelDialog()}
-                  className="h-auto py-3 px-3 sm:px-4 bg-gradient-to-r from-orange-600 to-amber-700 hover:from-orange-500 hover:to-amber-600 text-white font-bold flex flex-col items-center justify-center gap-1.5 shadow-sm rounded-xl text-center transition-transform active:scale-95"
+                  className="min-h-[56px] py-3.5 px-4 bg-gradient-to-r from-orange-600 to-amber-700 hover:from-orange-500 hover:to-amber-600 text-white font-bold flex items-center justify-center gap-3 shadow-md rounded-xl text-center transition-transform active:scale-95"
                 >
-                  <div className="p-2 rounded-lg bg-white/20 text-white">
+                  <div className="p-2 rounded-lg bg-white/20 text-white shrink-0">
                     <Fuel className="h-5 w-5" />
                   </div>
-                  <span className="text-xs sm:text-sm font-bold leading-tight">Abastecer</span>
-                  <span className="text-[10px] text-orange-100 font-normal leading-tight hidden sm:block">
-                    {activeSession
-                      ? `Direto p/ ${activeSession.vehicle.placa}`
-                      : 'Km, R$, L e foto recibo'}
-                  </span>
+                  <div className="text-left">
+                    <div className="text-base font-bold leading-tight">Abastecer</div>
+                    <div className="text-xs text-orange-100 font-normal">
+                      {activeSession
+                        ? `Direto p/ ${activeSession.vehicle.placa}`
+                        : 'Km, R$, L e foto'}
+                    </div>
+                  </div>
                 </Button>
               </div>
             )
@@ -1143,20 +1103,29 @@ export default function FleetModule() {
       <Tabs
         value={activeTab}
         onValueChange={(val: any) => setActiveTab(val)}
-        className="w-full space-y-4"
+        className="w-full space-y-4 pt-1"
       >
-        <TabsList className="bg-slate-100 p-1 w-full sm:w-auto flex">
+        <TabsList className="bg-slate-200/70 p-1 w-full sm:w-auto flex h-auto min-h-[48px] rounded-xl">
           {/* Somente a Gestão tem acesso ao Diário de Bordo / Histórico completo */}
           {isGestao && (
-            <TabsTrigger value="diario" className="text-xs flex-1 sm:flex-none">
-              <History className="h-3.5 w-3.5 mr-1" /> Diário de Bordo ({timeline.length})
+            <TabsTrigger
+              value="diario"
+              className="text-sm lg:text-xs flex-1 sm:flex-none min-h-[42px] font-semibold data-[state=active]:bg-white rounded-lg transition-all"
+            >
+              <History className="h-4 w-4 mr-1.5" /> Diário de Bordo ({timeline.length})
             </TabsTrigger>
           )}
-          <TabsTrigger value="veiculos" className="text-xs flex-1 sm:flex-none">
-            <Car className="h-3.5 w-3.5 mr-1" /> Veículos da Frota ({vehicles.length})
+          <TabsTrigger
+            value="veiculos"
+            className="text-sm lg:text-xs flex-1 sm:flex-none min-h-[42px] font-semibold data-[state=active]:bg-white rounded-lg transition-all"
+          >
+            <Car className="h-4 w-4 mr-1.5" /> Veículos ({vehicles.length})
           </TabsTrigger>
-          <TabsTrigger value="despesas" className="text-xs flex-1 sm:flex-none">
-            <Fuel className="h-3.5 w-3.5 mr-1" /> Gastos Gerais ({expenses.length})
+          <TabsTrigger
+            value="despesas"
+            className="text-sm lg:text-xs flex-1 sm:flex-none min-h-[42px] font-semibold data-[state=active]:bg-white rounded-lg transition-all"
+          >
+            <Fuel className="h-4 w-4 mr-1.5" /> Gastos ({expenses.length})
           </TabsTrigger>
         </TabsList>
 
@@ -1485,41 +1454,41 @@ export default function FleetModule() {
               return (
                 <Card key={`mobile-veh-${v.id}`} className={MOBILE_CARD_CLASS}>
                   {/* Cabeçalho do Card: Placa, Modelo, Ano e Badges de Status/Tipo */}
-                  <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-black text-base text-blue-950">
+                  <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-black text-xl text-blue-950 tracking-wider">
                           {v.placa}
                         </span>
                         <Badge
-                          className={
+                          className={`text-xs px-2.5 py-0.5 font-semibold ${
                             v.status === 'Disponível'
                               ? 'bg-emerald-100 text-emerald-800'
                               : v.status === 'Em Uso'
                                 ? 'bg-blue-100 text-blue-800'
                                 : 'bg-amber-100 text-amber-800'
-                          }
+                          }`}
                         >
                           {v.status}
                         </Badge>
                       </div>
-                      <h4 className="font-semibold text-slate-900 text-sm mt-0.5">
+                      <h4 className="font-bold text-slate-900 text-base">
                         {v.marca_modelo}{' '}
                         <span className="text-slate-500 font-normal">({v.ano})</span>
                       </h4>
                     </div>
 
-                    <div className="flex flex-col items-end gap-1">
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
                       <Badge
                         variant="outline"
-                        className="font-medium text-xs bg-slate-50 border-slate-300 text-slate-700"
+                        className="font-medium text-xs px-2.5 py-1 bg-slate-50 border-slate-300 text-slate-700"
                       >
                         {v.tipo || 'Hatch'}
                       </Badge>
                       {v.categoria_propriedade === 'Particular' && (
                         <Badge
                           variant="outline"
-                          className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] font-semibold"
+                          className="border-amber-300 bg-amber-50 text-amber-800 text-xs font-semibold px-2 py-0.5"
                         >
                           Particular
                         </Badge>
@@ -1527,7 +1496,7 @@ export default function FleetModule() {
                       {v.categoria_propriedade === 'Alugado' && (
                         <Badge
                           variant="outline"
-                          className="border-violet-300 bg-violet-50 text-violet-800 text-[10px] font-semibold"
+                          className="border-violet-300 bg-violet-50 text-violet-800 text-xs font-semibold px-2 py-0.5"
                         >
                           Alugado
                         </Badge>
@@ -1535,7 +1504,7 @@ export default function FleetModule() {
                       {v.categoria_propriedade === 'Leasing' && (
                         <Badge
                           variant="outline"
-                          className="border-teal-300 bg-teal-50 text-teal-800 text-[10px] font-semibold"
+                          className="border-teal-300 bg-teal-50 text-teal-800 text-xs font-semibold px-2 py-0.5"
                         >
                           Leasing
                         </Badge>
@@ -1543,41 +1512,45 @@ export default function FleetModule() {
                     </div>
                   </div>
 
-                  {/* Detalhes Operacionais em Grid 2x2 com Toques Grandes */}
-                  <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50/70 p-2.5 rounded-lg border border-slate-100">
-                    <div>
-                      <span className="text-[10px] text-slate-500 block uppercase font-medium">
-                        Odômetro Atual
-                      </span>
-                      <strong className="font-mono text-slate-900 text-sm">
-                        {v.km_atual ? `${v.km_atual.toLocaleString('pt-BR')} km` : '0 km'}
-                      </strong>
-                      {Boolean(v.km_base_odometro && v.km_base_odometro > 0) && (
-                        <span className="text-[10px] text-slate-400 block font-mono">
-                          Base: {v.km_base_odometro.toLocaleString('pt-BR')} km
+                  {/* Informações Operacionais Claras em Stack Vertical Descomplicado */}
+                  <div className="space-y-3 bg-slate-50/80 p-3.5 rounded-xl border border-slate-100 text-sm">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-xs text-slate-500 block uppercase font-medium">
+                          Odômetro Atual
                         </span>
-                      )}
-                    </div>
+                        <strong className="font-mono text-slate-900 text-lg font-black">
+                          {v.km_atual ? `${v.km_atual.toLocaleString('pt-BR')} km` : '0 km'}
+                        </strong>
+                        {Boolean(v.km_base_odometro && v.km_base_odometro > 0) && (
+                          <span className="text-xs text-slate-400 block font-mono">
+                            Base: {v.km_base_odometro.toLocaleString('pt-BR')} km
+                          </span>
+                        )}
+                      </div>
 
-                    <div>
-                      <span className="text-[10px] text-slate-500 block uppercase font-medium">
-                        Combustível / Média
-                      </span>
-                      <span className="font-medium text-slate-800">{v.combustivel_padrao}</span>
-                      {stat && stat.mediaKmL !== null ? (
-                        <span className="text-[10px] font-mono font-bold text-emerald-800 block">
-                          {stat.mediaKmL} km/l ({stat.abastecimentosCount} abst.)
+                      <div className="text-right">
+                        <span className="text-xs text-slate-500 block uppercase font-medium">
+                          Combustível / Média
                         </span>
-                      ) : (
-                        <span className="text-[10px] text-slate-400 block">— sem média</span>
-                      )}
+                        <span className="font-semibold text-slate-800 text-sm block">
+                          {v.combustivel_padrao}
+                        </span>
+                        {stat && stat.mediaKmL !== null ? (
+                          <span className="text-xs font-mono font-bold text-emerald-800 block">
+                            {stat.mediaKmL} km/l ({stat.abastecimentosCount} abst.)
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400 block">— sem média</span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Status de Em Uso com Condutor */}
                     {v.status === 'Em Uso' && (
-                      <div className="col-span-2 pt-1 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
-                        <span className="text-slate-500">Condutor no momento:</span>
-                        <span className="font-bold text-blue-900">
+                      <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between text-xs">
+                        <span className="text-slate-600 font-medium">Condutor atual:</span>
+                        <span className="font-bold text-blue-900 text-sm">
                           {isEmUsoComigo
                             ? 'Você (em trajeto)'
                             : v.expand?.usuario_em_uso?.name ||
@@ -1588,38 +1561,38 @@ export default function FleetModule() {
                     )}
 
                     {/* Seguro e Apólice */}
-                    <div className="col-span-2 pt-1 border-t border-slate-200/60">
-                      <span className="text-[10px] text-slate-500 block uppercase font-medium">
+                    <div className="pt-2 border-t border-slate-200/80">
+                      <span className="text-xs text-slate-500 block uppercase font-medium mb-1">
                         Seguro & Apólice
                       </span>
                       {!ins.hasInsurance ? (
-                        <span className="text-slate-400 text-[11px]">
+                        <span className="text-slate-500 text-xs">
                           {v.categoria_propriedade === 'Particular'
                             ? 'Particular (isento de apólice)'
                             : 'Sem seguro cadastrado'}
                         </span>
                       ) : (
-                        <div className="flex items-center justify-between gap-1 flex-wrap pt-0.5">
-                          <div className="flex items-center gap-1.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2">
                             {ins.isVencido ? (
-                              <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[10px] font-bold">
+                              <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-xs font-bold px-2 py-0.5">
                                 Vencido
                               </Badge>
                             ) : ins.isAlerta30Dias ? (
-                              <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] font-bold">
+                              <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-xs font-bold px-2 py-0.5">
                                 Vencendo
                               </Badge>
                             ) : (
-                              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] font-medium">
+                              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-xs font-medium px-2 py-0.5">
                                 Ativo
                               </Badge>
                             )}
-                            <span className="font-semibold text-slate-900 text-xs">
+                            <span className="font-semibold text-slate-900 text-sm">
                               {ins.seguradora || 'Seguradora'}
                             </span>
                           </div>
                           {ins.validadeStr && (
-                            <span className="text-[10px] font-mono text-slate-500">
+                            <span className="text-xs font-mono text-slate-600">
                               Validade: {formatDate(ins.validadeStr)}
                             </span>
                           )}
@@ -1628,58 +1601,58 @@ export default function FleetModule() {
                     </div>
                   </div>
 
-                  {/* Ações Rápidas Mobile com Alvos Táteis ≥44px */}
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    {/* Botão Usar / Finalizar */}
+                  {/* Ações Rápidas Mobile com Alvos Táteis Grandes ≥48px */}
+                  <div className="flex flex-col gap-2.5 pt-1">
+                    {/* Botão Primário: Usar / Finalizar em destaque total */}
                     {isEmUsoComigo ? (
                       <Button
                         type="button"
                         onClick={() => handleOpenUsageDialog('Fim de Trajeto', v.id)}
-                        className={`h-11 ${MOBILE_TOUCH_TARGET} bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 rounded-lg active:scale-95 transition-transform`}
+                        className={`min-h-[50px] w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-base flex items-center justify-center gap-2 rounded-xl active:scale-95 transition-transform shadow-xs`}
                       >
-                        <CheckCircle2 className="h-4 w-4" /> Finalizar Trajeto
+                        <CheckCircle2 className="h-5 w-5" /> Finalizar Trajeto
                       </Button>
                     ) : (
                       <Button
                         type="button"
                         disabled={isUsarDisabled}
                         onClick={() => handleOpenUsageDialog('Início de Trajeto', v.id)}
-                        className={`h-11 ${MOBILE_TOUCH_TARGET} bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 rounded-lg active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed`}
+                        className={`min-h-[50px] w-full bg-blue-900 hover:bg-blue-800 text-white font-bold text-base flex items-center justify-center gap-2 rounded-xl active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed shadow-xs`}
                       >
-                        <Play className="h-4 w-4 fill-current" /> Iniciar Trajeto
+                        <Play className="h-5 w-5 fill-current" /> Iniciar Trajeto
                       </Button>
                     )}
 
-                    {/* Botão Abastecer */}
+                    {/* Botão Secundário: Abastecer */}
                     <Button
                       type="button"
                       variant="outline"
                       onClick={() => handleOpenRefuelDialog(v.id)}
-                      className={`h-11 ${MOBILE_TOUCH_TARGET} border-amber-300 text-amber-900 hover:bg-amber-50 font-bold text-xs flex items-center justify-center gap-1.5 rounded-lg active:scale-95 transition-transform`}
+                      className={`min-h-[48px] w-full border-amber-400 bg-amber-50/50 text-amber-950 hover:bg-amber-100 font-bold text-base flex items-center justify-center gap-2 rounded-xl active:scale-95 transition-transform`}
                     >
-                      <Fuel className="h-4 w-4 text-amber-600" /> Abastecer
+                      <Fuel className="h-5 w-5 text-amber-700" /> Abastecer Veículo
                     </Button>
 
                     {/* Ações de Gestão (Zerar Km e Editar) quando autorizado */}
                     {canManage && (
-                      <>
+                      <div className="grid grid-cols-2 gap-2 pt-1">
                         <Button
                           type="button"
                           variant="outline"
                           onClick={() => handleOpenResetOdometerDialog(v)}
-                          className={`h-10 ${MOBILE_TOUCH_TARGET} border-slate-300 text-slate-700 hover:bg-slate-100 font-medium text-xs flex items-center justify-center gap-1 rounded-lg`}
+                          className={`min-h-[44px] border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-xs flex items-center justify-center gap-1.5 rounded-lg`}
                         >
-                          <RotateCcw className="h-3.5 w-3.5 text-slate-500" /> Zerar Km
+                          <RotateCcw className="h-4 w-4 text-slate-500" /> Zerar Km
                         </Button>
                         <Button
                           type="button"
                           variant="outline"
                           onClick={() => handleOpenVehicleDialog(v)}
-                          className={`h-10 ${MOBILE_TOUCH_TARGET} border-slate-300 text-slate-800 hover:bg-slate-100 font-semibold text-xs flex items-center justify-center gap-1 rounded-lg`}
+                          className={`min-h-[44px] border-slate-300 text-slate-800 hover:bg-slate-100 font-semibold text-xs flex items-center justify-center gap-1.5 rounded-lg`}
                         >
                           Editar Cadastro
                         </Button>
-                      </>
+                      </div>
                     )}
                   </div>
                 </Card>
@@ -1756,48 +1729,46 @@ export default function FleetModule() {
             </Card>
           </div>
 
-          {/* VISÃO MOBILE-FIRST (<1024px): CARDS VERTICAIS ERGONÔMICOS */}
+          {/* VISÃO MOBILE-FIRST (<1024px): CARDS VERTICAIS ERGONÔMICOS E LEGÍVEIS */}
           <div className="block lg:hidden space-y-3">
             {expenses.map((e) => (
               <Card key={`mobile-exp-${e.id}`} className={MOBILE_CARD_CLASS}>
-                <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+                <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
                   <div>
-                    <span className="font-mono font-bold text-blue-950 text-sm">
+                    <span className="font-mono font-black text-blue-950 text-base">
                       {e.expand?.veiculo?.placa || 'Sem Placa'}
                     </span>
-                    <span className="text-[11px] text-slate-500 block font-mono">
+                    <span className="text-xs text-slate-500 block font-mono">
                       {formatDate(e.data)}
                     </span>
                   </div>
                   <Badge
                     variant="outline"
-                    className={
+                    className={`text-xs px-2.5 py-0.5 ${
                       e.tipo === 'Combustível'
                         ? 'border-amber-300 text-amber-800 bg-amber-50'
                         : e.tipo?.includes('Sinistro')
                           ? 'border-rose-300 text-rose-800 bg-rose-50'
                           : 'border-blue-300 text-blue-800 bg-blue-50'
-                    }
+                    }`}
                   >
                     {e.tipo}
                   </Badge>
                 </div>
 
                 <div className="space-y-1">
-                  <p className="text-xs font-semibold text-slate-800 leading-snug">{e.descricao}</p>
+                  <p className="text-sm font-semibold text-slate-800 leading-snug">{e.descricao}</p>
                   {e.fornecedor && (
-                    <span className="text-[11px] text-slate-500 block">
-                      Fornecedor: {e.fornecedor}
-                    </span>
+                    <span className="text-xs text-slate-500 block">Fornecedor: {e.fornecedor}</span>
                   )}
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-                  <span className="font-mono text-slate-500">
+                <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 text-sm">
+                  <span className="font-mono text-slate-500 text-xs">
                     {e.km_registro ? `${e.km_registro} km` : ''}
                     {e.litros ? ` (${e.litros} L)` : ''}
                   </span>
-                  <span className="font-mono font-black text-slate-900 text-sm">
+                  <span className="font-mono font-black text-slate-900 text-base">
                     {formatCurrency(e.valor)}
                   </span>
                 </div>
@@ -1805,7 +1776,7 @@ export default function FleetModule() {
             ))}
 
             {expenses.length === 0 && (
-              <Card className="p-6 text-center text-slate-400 text-xs">
+              <Card className="p-8 text-center text-slate-400 text-sm">
                 Nenhum registro de gasto registrado ainda.
               </Card>
             )}

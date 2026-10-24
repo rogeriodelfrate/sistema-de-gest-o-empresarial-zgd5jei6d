@@ -338,13 +338,15 @@ export default function VehicleTimelineView({
               {/* Seletor de Veículo */}
               <div className="w-full sm:w-64">
                 <Select value={selectedVehicleId} onValueChange={onSelectVehicleId}>
-                  <SelectTrigger className="h-9 text-xs">
+                  <SelectTrigger className="h-12 lg:h-9 text-base lg:text-xs">
                     <SelectValue placeholder="Todos os veículos" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="todos">Todos os Veículos da Frota</SelectItem>
+                    <SelectItem value="todos" className="text-base lg:text-xs">
+                      Todos os Veículos da Frota
+                    </SelectItem>
                     {sortedVehicles.map((v) => (
-                      <SelectItem key={v.id} value={v.id} className="text-xs">
+                      <SelectItem key={v.id} value={v.id} className="text-base lg:text-xs">
                         <span className="font-mono font-bold text-blue-900">{v.placa}</span> —{' '}
                         {v.marca_modelo || 'Veículo'}
                       </SelectItem>
@@ -359,29 +361,29 @@ export default function VehicleTimelineView({
                 variant={filterMineOnly ? 'default' : 'outline'}
                 size="sm"
                 onClick={() => setFilterMineOnly(!filterMineOnly)}
-                className={`text-xs h-9 ${
+                className={`text-sm lg:text-xs min-h-[48px] lg:min-h-0 h-12 lg:h-9 ${
                   filterMineOnly
                     ? 'bg-blue-900 hover:bg-blue-950 text-white font-bold'
                     : 'text-slate-700'
                 }`}
               >
-                <User className="h-3.5 w-3.5 mr-1" />
-                {filterMineOnly ? 'Mostrando Meus Registros' : 'Filtrar Meus Registros'}
+                <User className="h-4 w-4 lg:h-3.5 lg:w-3.5 mr-1.5" />
+                {filterMineOnly ? 'Meus Registros' : 'Filtrar Meus'}
               </Button>
             </div>
 
             {/* Totalizador de itens */}
-            <div className="text-right text-xs text-slate-500 font-medium shrink-0">
+            <div className="text-right text-sm lg:text-xs text-slate-500 font-medium shrink-0">
               {filteredTimeline.length} de {timeline.length} registro(s)
             </div>
           </div>
 
           {/* Abas rápidas por tipo de evento */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs no-scrollbar">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 text-sm lg:text-xs no-scrollbar">
             <button
               type="button"
               onClick={() => setFilterType('todos')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+              className={`px-3.5 py-2 lg:px-3 lg:py-1.5 min-h-[40px] lg:min-h-0 rounded-full text-sm lg:text-xs font-semibold whitespace-nowrap transition-all ${
                 filterType === 'todos'
                   ? 'bg-slate-900 text-white shadow-xs'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -392,47 +394,47 @@ export default function VehicleTimelineView({
             <button
               type="button"
               onClick={() => setFilterType('trajetos')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1 ${
+              className={`px-3.5 py-2 lg:px-3 lg:py-1.5 min-h-[40px] lg:min-h-0 rounded-full text-sm lg:text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
                 filterType === 'trajetos'
                   ? 'bg-blue-800 text-white shadow-xs'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              <Navigation className="h-3 w-3" /> Trajetos ({totalTrajetos})
+              <Navigation className="h-3.5 w-3.5" /> Trajetos ({totalTrajetos})
             </button>
             <button
               type="button"
               onClick={() => setFilterType('avarias')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1 ${
+              className={`px-3.5 py-2 lg:px-3 lg:py-1.5 min-h-[40px] lg:min-h-0 rounded-full text-sm lg:text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
                 filterType === 'avarias'
                   ? 'bg-amber-600 text-white shadow-xs'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              <AlertTriangle className="h-3 w-3" /> Avarias ({totalAvarias})
+              <AlertTriangle className="h-3.5 w-3.5" /> Avarias ({totalAvarias})
             </button>
             <button
               type="button"
               onClick={() => setFilterType('abastecimentos')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1 ${
+              className={`px-3.5 py-2 lg:px-3 lg:py-1.5 min-h-[40px] lg:min-h-0 rounded-full text-sm lg:text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
                 filterType === 'abastecimentos'
                   ? 'bg-emerald-700 text-white shadow-xs'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              <Fuel className="h-3 w-3" /> Abastecimentos ({totalAbastecimentos})
+              <Fuel className="h-3.5 w-3.5" /> Abastecimentos ({totalAbastecimentos})
             </button>
             {totalDivergencias > 0 && (
               <button
                 type="button"
                 onClick={() => setFilterType('divergencias')}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1 ${
+                className={`px-3.5 py-2 lg:px-3 lg:py-1.5 min-h-[40px] lg:min-h-0 rounded-full text-sm lg:text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
                   filterType === 'divergencias'
                     ? 'bg-rose-700 text-white shadow-xs'
                     : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
                 }`}
               >
-                <AlertTriangle className="h-3 w-3" /> Divergências ({totalDivergencias})
+                <AlertTriangle className="h-3.5 w-3.5" /> Divergências ({totalDivergencias})
               </button>
             )}
           </div>

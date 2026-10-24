@@ -77,6 +77,22 @@
     padding: 0 !important;
     margin: 0 !important;
   }
+
+  /* Ergonomia Mobile Global (<1024px): "fácil de enxergar, fácil de tocar" */
+  @media (max-width: 1023px) {
+    /* Fonte mínima de 16px para inputs e selects: impede zoom forçado do iOS e facilita digitação rápida em campo */
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+    textarea,
+    select {
+      font-size: 16px !important;
+      line-height: 1.4 !important;
+    }
+
+    /* Rótulos e textos de suporte claros e legíveis */
+    label {
+      font-size: 15px !important;
+    }
+  }
 }
 
 @layer utilities {

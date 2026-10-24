@@ -803,18 +803,20 @@ export function ManagerTimeMirrorView() {
           <CardContent className="p-4 flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
               <div className="w-full sm:w-64">
-                <Label className="text-xs text-slate-500 mb-1 block">Colaborador</Label>
+                <Label className="text-sm lg:text-xs text-slate-600 dark:text-slate-400 mb-1.5 block font-medium">
+                  Colaborador
+                </Label>
                 <Select
                   value={selectedEmployeeId}
                   onValueChange={setSelectedEmployeeId}
                   disabled={!canManagePonto && selectedEmployeeId === user?.id}
                 >
-                  <SelectTrigger className="text-xs h-9">
+                  <SelectTrigger className="text-base lg:text-xs h-12 lg:h-9">
                     <SelectValue placeholder="Selecione o colaborador" />
                   </SelectTrigger>
                   <SelectContent>
                     {employees.map((emp) => (
-                      <SelectItem key={emp.id} value={emp.id} className="text-xs">
+                      <SelectItem key={emp.id} value={emp.id} className="text-base lg:text-xs">
                         {emp.name || emp.email}
                       </SelectItem>
                     ))}
@@ -823,17 +825,23 @@ export function ManagerTimeMirrorView() {
               </div>
 
               <div className="w-full sm:w-40">
-                <Label className="text-xs text-slate-500 mb-1 block">Mês</Label>
+                <Label className="text-sm lg:text-xs text-slate-600 dark:text-slate-400 mb-1.5 block font-medium">
+                  Mês
+                </Label>
                 <Select
                   value={String(currentMonth)}
                   onValueChange={(val) => setCurrentMonth(Number(val))}
                 >
-                  <SelectTrigger className="text-xs h-9">
+                  <SelectTrigger className="text-base lg:text-xs h-12 lg:h-9">
                     <SelectValue placeholder="Mês" />
                   </SelectTrigger>
                   <SelectContent>
                     {monthsNames.map((name, idx) => (
-                      <SelectItem key={idx + 1} value={String(idx + 1)} className="text-xs">
+                      <SelectItem
+                        key={idx + 1}
+                        value={String(idx + 1)}
+                        className="text-base lg:text-xs"
+                      >
                         {name}
                       </SelectItem>
                     ))}
@@ -842,17 +850,19 @@ export function ManagerTimeMirrorView() {
               </div>
 
               <div className="w-full sm:w-28">
-                <Label className="text-xs text-slate-500 mb-1 block">Ano</Label>
+                <Label className="text-sm lg:text-xs text-slate-600 dark:text-slate-400 mb-1.5 block font-medium">
+                  Ano
+                </Label>
                 <Select
                   value={String(currentYear)}
                   onValueChange={(val) => setCurrentYear(Number(val))}
                 >
-                  <SelectTrigger className="text-xs h-9">
+                  <SelectTrigger className="text-base lg:text-xs h-12 lg:h-9">
                     <SelectValue placeholder="Ano" />
                   </SelectTrigger>
                   <SelectContent>
                     {[currentYear - 2, currentYear - 1, currentYear, currentYear + 1].map((yr) => (
-                      <SelectItem key={yr} value={String(yr)} className="text-xs">
+                      <SelectItem key={yr} value={String(yr)} className="text-base lg:text-xs">
                         {yr}
                       </SelectItem>
                     ))}
