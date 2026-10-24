@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
+import { MOBILE_TOUCH_TARGET, MOBILE_INPUT_CLASS } from '@/components/mobile/MobileErgonomics'
 import {
   VehicleSinistroProcedureModel,
   SinistroChecklistAcao,
@@ -496,7 +497,7 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col p-0 overflow-hidden bg-slate-50">
+        <DialogContent className="w-full sm:max-w-4xl max-h-[95vh] sm:max-h-[90vh] flex flex-col p-0 overflow-hidden bg-slate-50 rounded-t-2xl sm:rounded-2xl">
           {/* Cabeçalho */}
           <DialogHeader className="p-4 bg-white border-b border-slate-200">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1821,29 +1822,27 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
           </div>
 
           {/* Rodapé com botões */}
-          <DialogFooter className="p-3 bg-white border-t border-slate-200 flex flex-row items-center justify-between">
+          <DialogFooter className="p-3 bg-white border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => onOpenChange(false)}
-              className="text-xs"
+              className={`text-xs h-11 sm:h-9 ${MOBILE_TOUCH_TARGET} order-2 sm:order-1`}
             >
               Fechar
             </Button>
 
             {canManage && (
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={saving || loading}
-                  onClick={() => handleSave()}
-                  className="bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold"
-                >
-                  {saving ? 'Salvando...' : 'Salvar Alterações'}
-                </Button>
-              </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={saving || loading}
+                onClick={() => handleSave()}
+                className={`bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold h-12 sm:h-9 ${MOBILE_TOUCH_TARGET} order-1 sm:order-2 shadow-md`}
+              >
+                {saving ? 'Salvando...' : 'Salvar Alterações'}
+              </Button>
             )}
           </DialogFooter>
         </DialogContent>

@@ -5,6 +5,11 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useToast } from '@/hooks/use-toast'
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/formatters'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import {
+  MOBILE_TOUCH_TARGET,
+  MOBILE_INPUT_CLASS,
+  MOBILE_CARD_CLASS,
+} from '@/components/mobile/MobileErgonomics'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -1188,7 +1193,8 @@ export function DashboardOperacionalView() {
         </CardHeader>
 
         <CardContent className="p-0">
-          <div className="overflow-x-auto max-h-[320px]">
+          {/* VISÃO DESKTOP (≥1024px): 100% IDÊNTICA, TABELA COMPLETA */}
+          <div className="hidden lg:block overflow-x-auto max-h-[320px]">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 sticky top-0">
                 <tr>
@@ -1300,6 +1306,114 @@ export function DashboardOperacionalView() {
                 )}
               </tbody>
             </table>
+          </div>
+
+          {/* VISÃO MOBILE-FIRST (<1024px): CARDS VERTICAIS ERGONÔMICOS */}
+          <div className="block lg:hidden p-3 space-y-3">
+            {divergenciasPeriodoStats.viaturasAgrupadas.map((v) => (
+              <div
+                key={`mobile-viatura-div-${v.veiculoId}`}
+                className="bg-white rounded-xl border border-slate-200 p-3 space-y-2.5 shadow-xs"
+              >
+                <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <Truck className="h-4 w-4 text-slate-600" />
+                      <span className="font-mono font-bold text-slate-900 text-sm">{v.placa}</span>
+                    </div>
+                    <span className="text-xs text-slate-600 block mt-0.5">{v.marcaModelo}</span>
+                  </div>
+
+                  <div className="text-right">
+                    <span className="text-[10px] text-slate-500 uppercase block font-medium">
+                      Total Ocorrências
+                    </span>
+                    <span className="font-mono font-black text-slate-900 text-base">
+                      {v.totalOcorrencias}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50/80 p-2 rounded-lg border border-slate-100">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 text-[11px]">Início Fora (&gt;500m):</span>
+                    <Badge
+                      variant="outline"
+                      className={`font-mono text-[10px] ${
+                        v.inicioDivergente > 0
+                          ? 'bg-amber-50 text-amber-800 border-amber-300 font-bold'
+                          : 'text-slate-400 border-slate-200'
+                      }`}
+                    >
+                      {v.inicioDivergente}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 text-[11px]">Chegada Diverg.:</span>
+                    <Badge
+                      variant="outline"
+                      className={`font-mono text-[10px] ${
+                        v.chegadaDivergente > 0
+                          ? 'bg-blue-50 text-blue-800 border-blue-300 font-bold'
+                          : 'text-slate-400 border-slate-200'
+                      }`}
+                    >
+                      {v.chegadaDivergente}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 text-[11px]">Estacionam. Dist.:</span>
+                    <Badge
+                      variant="outline"
+                      className={`font-mono text-[10px] ${
+                        v.estacionamentoDistante > 0
+                          ? 'bg-sky-50 text-sky-800 border-sky-300 font-bold'
+                          : 'text-slate-400 border-slate-200'
+                      }`}
+                    >
+                      {v.estacionamentoDistante}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 text-[11px]">Sinistros:</span>
+                    <Badge
+                      variant="outline"
+                      className={`font-mono text-[10px] ${
+                        v.sinistros > 0
+                          ? 'bg-rose-50 text-rose-800 border-rose-300 font-bold'
+                          : 'text-slate-400 border-slate-200'
+                      }`}
+                    >
+                      {v.sinistros}
+                    </Badge>
+                  </div>
+                </div>
+
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setDivergenciaVeiculoSelecionadoId(v.veiculoId)
+                    setDivergenciasModalOpen(true)
+                  }}
+                  className={`w-full h-11 ${MOBILE_TOUCH_TARGET} bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-xs rounded-lg flex items-center justify-center gap-1.5 active:scale-95 transition-transform`}
+                >
+                  <Eye className="h-4 w-4 text-indigo-700" />
+                  Ver Histórico & Ocorrências da Viatura
+                </Button>
+              </div>
+            ))}
+
+            {divergenciasPeriodoStats.viaturasAgrupadas.length === 0 && (
+              <div className="py-8 text-center text-slate-400">
+                <CheckCircle2 className="h-6 w-6 text-emerald-500 mx-auto mb-1.5" />
+                <p className="text-slate-700 font-medium text-xs">
+                  Nenhum registro fora do previsto ou sinistro no período.
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  Tolerância de 500m respeitada em todos os inícios de trajeto.
+                </p>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -2328,7 +2442,7 @@ export function DashboardOperacionalView() {
 
       {/* NOVO: Modal / Tabela Completa de Endereços Fora do Previsto & Sinistros */}
       <Dialog open={divergenciasModalOpen} onOpenChange={setDivergenciasModalOpen}>
-        <DialogContent className="max-w-4xl max-h-[85vh] flex flex-col p-0">
+        <DialogContent className="w-full sm:max-w-4xl max-h-[95vh] sm:max-h-[85vh] flex flex-col p-0 rounded-t-2xl sm:rounded-2xl">
           <DialogHeader className="p-4 pb-2 border-b border-slate-100">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2398,7 +2512,8 @@ export function DashboardOperacionalView() {
           </div>
 
           <div className="flex-1 overflow-y-auto p-4">
-            <div className="border border-slate-200 rounded-lg overflow-hidden">
+            {/* TABELA DESKTOP (≥1024px): 100% IDÊNTICA */}
+            <div className="hidden lg:block border border-slate-200 rounded-lg overflow-hidden">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 sticky top-0">
                   <tr>
@@ -2539,6 +2654,108 @@ export function DashboardOperacionalView() {
                   )}
                 </tbody>
               </table>
+            </div>
+
+            {/* CARDS VERTICAIS MOBILE (<1024px) COM ALVOS ≥44PX */}
+            <div className="block lg:hidden space-y-3">
+              {divergenciasPeriodoStats.logsFiltrados.map((log) => {
+                const isSin = Boolean(log.is_sinistro) || log.tipo_avaria === 'sinistro'
+                const condutor =
+                  log.expand?.usuario?.name || (log.expand?.usuario as any)?.nome || 'Condutor'
+                const placa = log.expand?.veiculo?.placa || 'Sem Placa'
+
+                let motivoBadge = log.divergencia_motivo_codigo || 'Divergência de Local'
+                if (isSin) {
+                  motivoBadge = 'SINISTRO / ACIDENTE'
+                }
+
+                return (
+                  <div
+                    key={`modal-mob-${log.id}`}
+                    className="p-3 bg-white border border-slate-200 rounded-xl space-y-2 shadow-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+                      <div>
+                        <span className="font-mono font-bold text-slate-900 text-sm">{placa}</span>
+                        <span className="text-xs text-slate-500 block font-medium">{condutor}</span>
+                      </div>
+                      <div className="flex flex-col items-end gap-1">
+                        {isSin ? (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] bg-rose-50 text-rose-800 border-rose-300 font-bold"
+                          >
+                            Sinistro
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] bg-amber-50 text-amber-800 border-amber-300"
+                          >
+                            {log.tipo_registro}
+                          </Badge>
+                        )}
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {formatDateTime(log.data_hora || log.created)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="text-xs space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-slate-500 text-[11px]">Motivo:</span>
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                            isSin
+                              ? 'bg-rose-100 text-rose-800'
+                              : log.divergencia_motivo_codigo === 'ESTACIONAMENTO DISTANTE'
+                                ? 'bg-sky-100 text-sky-800'
+                                : 'bg-amber-100 text-amber-900'
+                          }`}
+                        >
+                          {motivoBadge}
+                        </span>
+                      </div>
+                      <p className="text-slate-700 text-xs italic bg-slate-50 p-2 rounded border border-slate-100">
+                        {log.divergencia_motivo_outro ||
+                          log.justificativa_texto ||
+                          log.justificativa_chegada ||
+                          log.observacoes_avarias ||
+                          log.divergencia_local_informado ||
+                          log.localizacao_texto ||
+                          log.localizacao ||
+                          'Sem observação complementar'}
+                      </p>
+                    </div>
+
+                    <div className="pt-1 flex items-center gap-2">
+                      {isSin && (
+                        <Button
+                          type="button"
+                          onClick={() => handleOpenSinistroProcedure(log)}
+                          className={`flex-1 h-11 ${MOBILE_TOUCH_TARGET} bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs rounded-lg flex items-center justify-center gap-1.5`}
+                        >
+                          <ShieldAlert className="h-4 w-4" /> Ficha Sinistro
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setSelectedDivergenciaDetail(log)}
+                        className={`flex-1 h-11 ${MOBILE_TOUCH_TARGET} border-slate-300 text-slate-800 font-semibold text-xs rounded-lg flex items-center justify-center gap-1.5`}
+                      >
+                        <Eye className="h-4 w-4 text-indigo-700" /> Ver Detalhes
+                      </Button>
+                    </div>
+                  </div>
+                )
+              })}
+
+              {divergenciasPeriodoStats.logsFiltrados.length === 0 && (
+                <div className="py-8 text-center text-slate-400 text-xs">
+                  Nenhum registro com os filtros selecionados.
+                </div>
+              )}
             </div>
           </div>
 

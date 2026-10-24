@@ -27,6 +27,7 @@ import {
 import { VehicleUsageLogModel, VehicleSinistroProcedureModel, VehicleModel } from '@/types/erp'
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/formatters'
 import { listAvariaAnexosCountByUsageLogs } from '@/services/fleetDamageAttachmentService'
+import { MOBILE_TOUCH_TARGET, MOBILE_CARD_CLASS } from '@/components/mobile/MobileErgonomics'
 
 interface SinistroPendenciasCardProps {
   sinistroLogs: VehicleUsageLogModel[]
@@ -361,7 +362,8 @@ export const SinistroPendenciasCard: React.FC<SinistroPendenciasCardProps> = ({
       </CardHeader>
 
       <CardContent className="p-0">
-        <div className="overflow-x-auto max-h-[380px]">
+        {/* VISÃO DESKTOP (≥1024px): 100% IDÊNTICA, TABELA COMPLETA */}
+        <div className="hidden lg:block overflow-x-auto max-h-[380px]">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 sticky top-0">
               <tr>
@@ -604,6 +606,155 @@ export const SinistroPendenciasCard: React.FC<SinistroPendenciasCardProps> = ({
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* VISÃO MOBILE-FIRST (<1024px): CARDS VERTICAIS ERGONÔMICOS */}
+        <div className="block lg:hidden p-3 space-y-3">
+          {sinistrosFiltrados.map((item) => {
+            const placa = item.log.expand?.veiculo?.placa || 'Sem Placa'
+            const marcaModelo =
+              item.log.expand?.veiculo?.marca_modelo ||
+              (item.log.expand?.veiculo as any)?.modelo ||
+              'Veículo'
+            const condutor =
+              item.log.expand?.usuario?.name ||
+              (item.log.expand?.usuario as any)?.nome ||
+              'Condutor'
+
+            return (
+              <div
+                key={`mobile-sinistro-${item.log.id}`}
+                className="bg-white rounded-xl border border-slate-200 p-3 space-y-2.5 shadow-xs"
+              >
+                {/* Cabeçalho */}
+                <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <Truck className="h-4 w-4 text-slate-600" />
+                      <span className="font-mono font-bold text-slate-900 text-sm">{placa}</span>
+                      <span className="text-xs text-slate-500 truncate max-w-[130px]">
+                        {marcaModelo}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Condutor: <strong className="text-slate-800">{condutor}</strong>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-end gap-1">
+                    <Badge
+                      variant="outline"
+                      className={`text-[10px] font-bold ${
+                        item.situacaoGeral === 'Finalizada'
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                          : item.situacaoGeral === 'Aguardando seguro'
+                            ? 'bg-purple-100 text-purple-900 border-purple-300'
+                            : item.situacaoGeral === 'Em andamento'
+                              ? 'bg-blue-100 text-blue-800 border-blue-300'
+                              : 'bg-rose-100 text-rose-800 border-rose-300'
+                      }`}
+                    >
+                      {item.situacaoGeral}
+                    </Badge>
+                    <span className="text-[10px] font-mono text-slate-400">
+                      {formatDateTime(item.log.data_hora || item.log.created)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Detalhes de Seguro, Responsabilidade e Pendências */}
+                <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50/80 p-2 rounded-lg border border-slate-100">
+                  <div>
+                    <span className="text-[10px] text-slate-500 uppercase block font-medium">
+                      Seguro & BO
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className={`text-[10px] mt-0.5 ${
+                        item.seguroAcionado
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                          : 'bg-rose-50 text-rose-800 border-rose-300'
+                      }`}
+                    >
+                      {item.seguroAcionado ? 'Acionado' : 'Pendente'}
+                    </Badge>
+                    {item.proc?.numero_bo && (
+                      <span className="text-[10px] font-mono text-slate-600 block mt-0.5 truncate">
+                        BO: {item.proc.numero_bo}
+                      </span>
+                    )}
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-slate-500 uppercase block font-medium">
+                      Ações & Reparos
+                    </span>
+                    <span className="font-semibold text-slate-800 block text-xs">
+                      {item.acoesPendentes.length} pendência(s)
+                    </span>
+                    {item.acoesAtrasadas.length > 0 && (
+                      <span className="text-[10px] text-rose-600 font-bold block">
+                        {item.acoesAtrasadas.length} vencida(s)
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="col-span-2 pt-1 border-t border-slate-200/60 flex items-center justify-between text-xs">
+                    <span className="text-[10px] text-slate-500 uppercase font-medium">
+                      Indenizações
+                    </span>
+                    <div className="text-right font-mono">
+                      {item.valorAPagarPendente > 0 && (
+                        <span className="text-rose-800 font-bold text-xs block">
+                          Pagar: -{formatCurrency(item.valorAPagarPendente)}
+                        </span>
+                      )}
+                      {item.valorAReceberPendente > 0 && (
+                        <span className="text-emerald-800 font-bold text-xs block">
+                          Receber: +{formatCurrency(item.valorAReceberPendente)}
+                        </span>
+                      )}
+                      {item.valorAPagarPendente === 0 && item.valorAReceberPendente === 0 && (
+                        <span className="text-slate-400 text-[11px]">R$ 0 quitado</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Botão de Ação Alvo Tátil ≥44px com Badge de Anexos */}
+                <div className="pt-1 flex items-center gap-2">
+                  {anexosCounts[item.log.id] > 0 && (
+                    <Badge
+                      variant="outline"
+                      className="bg-indigo-50 text-indigo-800 border-indigo-200 text-xs flex items-center gap-1.5 h-11 px-3 shrink-0"
+                      title={`${anexosCounts[item.log.id]} documento(s) anexado(s)`}
+                    >
+                      <Paperclip className="h-3.5 w-3.5" />
+                      <span>{anexosCounts[item.log.id]} docs</span>
+                    </Badge>
+                  )}
+                  <Button
+                    type="button"
+                    onClick={() => onOpenSinistroProcedure(item.log)}
+                    className={`flex-1 h-11 ${MOBILE_TOUCH_TARGET} bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs rounded-lg flex items-center justify-center gap-1.5 active:scale-95 transition-transform shadow-xs`}
+                  >
+                    <FileText className="h-4 w-4" />
+                    Abrir Ficha de Sinistro
+                  </Button>
+                </div>
+              </div>
+            )
+          })}
+
+          {sinistrosFiltrados.length === 0 && (
+            <div className="py-8 text-center text-slate-400">
+              <CheckCircle2 className="h-6 w-6 text-emerald-500 mx-auto mb-1.5" />
+              <p className="text-slate-700 font-medium text-xs">
+                Nenhuma pendência de sinistro encontrada.
+              </p>
+              <p className="text-[11px] text-slate-400">Todas as ocorrências estão em dia.</p>
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>

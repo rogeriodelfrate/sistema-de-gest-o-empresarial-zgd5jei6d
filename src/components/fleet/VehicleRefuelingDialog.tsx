@@ -39,6 +39,7 @@ import { Car } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
 import { useToast } from '@/hooks/use-toast'
+import { MOBILE_TOUCH_TARGET, MOBILE_INPUT_CLASS } from '@/components/mobile/MobileErgonomics'
 
 interface VehicleRefuelingDialogProps {
   open: boolean
@@ -281,7 +282,7 @@ export default function VehicleRefuelingDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={(val) => !saving && !val && onClose()}>
-        <DialogContent className="max-w-lg p-0 overflow-hidden rounded-2xl max-h-[92vh] flex flex-col">
+        <DialogContent className="w-full sm:max-w-lg p-0 overflow-hidden rounded-t-2xl sm:rounded-2xl max-h-[95vh] sm:max-h-[92vh] flex flex-col">
           {/* Header */}
           <div className="bg-gradient-to-r from-amber-600 via-amber-700 to-amber-900 text-white p-4 shrink-0">
             <div className="flex items-center justify-between">
@@ -553,20 +554,11 @@ export default function VehicleRefuelingDialog({
               />
             </div>
 
-            <DialogFooter className="gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={saving}
-                onClick={onClose}
-                className="text-xs h-10 flex-1 sm:flex-none"
-              >
-                Cancelar
-              </Button>
+            <DialogFooter className="gap-2 pt-3 flex-col sm:flex-row pb-1 sm:pb-0">
               <Button
                 type="submit"
                 disabled={saving || !fotoRecibo || (km !== '' && Number(km) < lastKm)}
-                className="bg-amber-600 hover:bg-amber-700 text-white text-xs h-10 font-bold flex-1 sm:flex-none"
+                className={`bg-amber-600 hover:bg-amber-700 text-white text-xs h-12 sm:h-10 ${MOBILE_TOUCH_TARGET} font-bold w-full sm:w-auto order-1 sm:order-2 shadow-md`}
               >
                 {saving ? (
                   <>
@@ -575,6 +567,15 @@ export default function VehicleRefuelingDialog({
                 ) : (
                   'Salvar Abastecimento'
                 )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={onClose}
+                className={`text-xs h-11 sm:h-10 ${MOBILE_TOUCH_TARGET} w-full sm:w-auto order-2 sm:order-1 border-slate-300`}
+              >
+                Cancelar
               </Button>
             </DialogFooter>
           </form>

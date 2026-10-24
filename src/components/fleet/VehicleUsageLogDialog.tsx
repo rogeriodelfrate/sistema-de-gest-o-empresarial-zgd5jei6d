@@ -76,6 +76,7 @@ import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptur
 import { useToast } from '@/hooks/use-toast'
 import { compareStringsPtBr, sortByNome } from '@/lib/sortUtils'
 import { ShieldAlert, MapPin, CheckCircle, Info } from 'lucide-react'
+import { MOBILE_TOUCH_TARGET, MOBILE_INPUT_CLASS } from '@/components/mobile/MobileErgonomics'
 
 interface VehicleUsageLogDialogProps {
   open: boolean
@@ -1158,7 +1159,7 @@ export default function VehicleUsageLogDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={(val) => !saving && !val && onClose()}>
-        <DialogContent className="max-w-lg p-0 overflow-hidden rounded-2xl max-h-[92vh] flex flex-col">
+        <DialogContent className="w-full sm:max-w-lg p-0 overflow-hidden rounded-t-2xl sm:rounded-2xl max-h-[95vh] sm:max-h-[92vh] flex flex-col">
           {/* Header estilizado mobile-friendly */}
           <div className={`bg-gradient-to-r ${header.color} text-white p-4 shrink-0`}>
             <div className="flex items-center justify-between">
@@ -2546,16 +2547,7 @@ export default function VehicleUsageLogDialog({
               )}
             </div>
 
-            <DialogFooter className="gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={saving}
-                onClick={onClose}
-                className="text-xs h-10 flex-1 sm:flex-none"
-              >
-                Cancelar
-              </Button>
+            <DialogFooter className="gap-2 pt-3 flex-col sm:flex-row pb-1 sm:pb-0">
               <Button
                 type="submit"
                 disabled={
@@ -2566,7 +2558,7 @@ export default function VehicleUsageLogDialog({
                     destinoManualDentroRodizio) &&
                     !destinoCienciaRodizio)
                 }
-                className="bg-blue-900 hover:bg-blue-950 text-white text-xs h-10 font-bold flex-1 sm:flex-none"
+                className={`bg-blue-900 hover:bg-blue-950 text-white text-xs sm:text-xs h-12 sm:h-10 ${MOBILE_TOUCH_TARGET} font-bold w-full sm:w-auto order-1 sm:order-2 shadow-md`}
               >
                 {saving ? (
                   <>
@@ -2575,6 +2567,15 @@ export default function VehicleUsageLogDialog({
                 ) : (
                   `Confirmar ${tipoRegistro}`
                 )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={onClose}
+                className={`text-xs h-11 sm:h-10 ${MOBILE_TOUCH_TARGET} w-full sm:w-auto order-2 sm:order-1 border-slate-300`}
+              >
+                Cancelar
               </Button>
             </DialogFooter>
           </form>

@@ -45,6 +45,12 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import {
+  MOBILE_TOUCH_TARGET,
+  MOBILE_INPUT_CLASS,
+  MOBILE_CARD_CLASS,
+  MobileStickyBottomBar,
+} from '@/components/mobile/MobileErgonomics'
+import {
   listVehicles,
   listVehicleTimeline,
   getUserActiveVehicleSession,
@@ -501,7 +507,7 @@ export default function FleetModule() {
   const totalKmSegmentos = fleetCostSummary.totalKmSegmentos
 
   return (
-    <div className="space-y-5 max-w-7xl mx-auto pb-16">
+    <div className="space-y-4 sm:space-y-5 max-w-7xl mx-auto pb-24 lg:pb-16">
       {/* Painel Retrátil de Configurações de Custos de Frota (mesmo padrão do painel de custos do formulário de obras) */}
       {canManage && showConfigCusto && (
         <Card className="border-teal-200 bg-teal-50/70 shadow-xs animate-in fade-in duration-200">
@@ -1171,362 +1177,639 @@ export default function FleetModule() {
 
         {/* TAB 2: VEÍCULOS */}
         <TabsContent value="veiculos" className="pt-1">
-          <Card className="border-slate-200 shadow-xs">
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-3">Placa</th>
-                      <th className="px-4 py-3">Marca / Modelo</th>
-                      <th className="px-4 py-3">Tipo</th>
-                      <th className="px-4 py-3">Seguro / Apólice</th>
-                      <th className="px-4 py-3 text-right">Km Atual</th>
-                      <th className="px-4 py-3 text-center">Combustível</th>
-                      <th className="px-4 py-3 text-center">Média Consumo</th>
-                      <th className="px-4 py-3 text-center">Status</th>
-                      <th className="px-4 py-3 text-right">Ações Rápidas</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {vehicles.map((v) => (
-                      <tr key={v.id} className="hover:bg-slate-50/80">
-                        <td className="px-4 py-3 font-mono font-bold text-blue-900">{v.placa}</td>
-                        <td className="px-4 py-3 font-medium text-slate-900">
-                          {v.marca_modelo} ({v.ano})
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge
-                            variant="outline"
-                            className={`font-medium ${
-                              v.tipo === 'Hatch'
-                                ? 'bg-sky-50 text-sky-800 border-sky-300'
-                                : v.tipo === 'Sedan'
-                                  ? 'bg-blue-50 text-blue-800 border-blue-300'
-                                  : v.tipo === 'SUV'
-                                    ? 'bg-indigo-50 text-indigo-800 border-indigo-300'
-                                    : v.tipo === 'Mini Furgão'
-                                      ? 'bg-amber-50 text-amber-800 border-amber-300'
-                                      : v.tipo === 'Furgão'
-                                        ? 'bg-orange-50 text-orange-800 border-orange-300'
-                                        : v.tipo === 'Van'
-                                          ? 'bg-purple-50 text-purple-800 border-purple-300'
-                                          : v.tipo?.includes('Pickup')
-                                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                            : v.tipo === 'Caminhão' || v.tipo === 'VUC'
-                                              ? 'bg-stone-100 text-stone-800 border-stone-300'
-                                              : v.tipo === 'Moto'
-                                                ? 'bg-rose-50 text-rose-800 border-rose-300'
-                                                : 'border-slate-300 text-slate-700 bg-slate-50'
-                            }`}
-                          >
-                            {v.tipo || 'Hatch'}
-                          </Badge>
-                        </td>
-                        {/* Seguro / Apólice */}
-                        <td className="px-4 py-3">
-                          {(() => {
-                            const ins = getVehicleInsuranceStatus(v)
-                            if (!ins.hasInsurance) {
+          {/* VISÃO DESKTOP (≥1024px): 100% IDÊNTICA, PIXEL A PIXEL */}
+          <div className="hidden lg:block">
+            <Card className="border-slate-200 shadow-xs">
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                      <tr>
+                        <th className="px-4 py-3">Placa</th>
+                        <th className="px-4 py-3">Marca / Modelo</th>
+                        <th className="px-4 py-3">Tipo</th>
+                        <th className="px-4 py-3">Seguro / Apólice</th>
+                        <th className="px-4 py-3 text-right">Km Atual</th>
+                        <th className="px-4 py-3 text-center">Combustível</th>
+                        <th className="px-4 py-3 text-center">Média Consumo</th>
+                        <th className="px-4 py-3 text-center">Status</th>
+                        <th className="px-4 py-3 text-right">Ações Rápidas</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {vehicles.map((v) => (
+                        <tr key={v.id} className="hover:bg-slate-50/80">
+                          <td className="px-4 py-3 font-mono font-bold text-blue-900">{v.placa}</td>
+                          <td className="px-4 py-3 font-medium text-slate-900">
+                            {v.marca_modelo} ({v.ano})
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge
+                              variant="outline"
+                              className={`font-medium ${
+                                v.tipo === 'Hatch'
+                                  ? 'bg-sky-50 text-sky-800 border-sky-300'
+                                  : v.tipo === 'Sedan'
+                                    ? 'bg-blue-50 text-blue-800 border-blue-300'
+                                    : v.tipo === 'SUV'
+                                      ? 'bg-indigo-50 text-indigo-800 border-indigo-300'
+                                      : v.tipo === 'Mini Furgão'
+                                        ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                        : v.tipo === 'Furgão'
+                                          ? 'bg-orange-50 text-orange-800 border-orange-300'
+                                          : v.tipo === 'Van'
+                                            ? 'bg-purple-50 text-purple-800 border-purple-300'
+                                            : v.tipo?.includes('Pickup')
+                                              ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                              : v.tipo === 'Caminhão' || v.tipo === 'VUC'
+                                                ? 'bg-stone-100 text-stone-800 border-stone-300'
+                                                : v.tipo === 'Moto'
+                                                  ? 'bg-rose-50 text-rose-800 border-rose-300'
+                                                  : 'border-slate-300 text-slate-700 bg-slate-50'
+                              }`}
+                            >
+                              {v.tipo || 'Hatch'}
+                            </Badge>
+                          </td>
+                          {/* Seguro / Apólice */}
+                          <td className="px-4 py-3">
+                            {(() => {
+                              const ins = getVehicleInsuranceStatus(v)
+                              if (!ins.hasInsurance) {
+                                return (
+                                  <Badge
+                                    variant="outline"
+                                    className="border-slate-200 text-slate-400 bg-slate-50 font-normal text-[11px]"
+                                  >
+                                    Sem Seguro
+                                  </Badge>
+                                )
+                              }
+
                               return (
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {ins.isVencido ? (
+                                      <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[10px] font-bold px-1.5 py-0.2 flex items-center gap-1">
+                                        <ShieldAlert className="h-3 w-3 text-rose-600" />
+                                        {ins.statusMessage}
+                                      </Badge>
+                                    ) : ins.isAlerta30Dias ? (
+                                      <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] font-bold px-1.5 py-0.2 flex items-center gap-1">
+                                        <ShieldAlert className="h-3 w-3 text-amber-600" />
+                                        {ins.statusMessage}
+                                      </Badge>
+                                    ) : (
+                                      <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] font-medium px-1.5 py-0.2 flex items-center gap-1">
+                                        <ShieldCheck className="h-3 w-3 text-emerald-600" />
+                                        Ativo
+                                      </Badge>
+                                    )}
+                                    <span className="font-semibold text-slate-900 text-xs">
+                                      {ins.seguradora || 'Seguradora'}
+                                    </span>
+                                  </div>
+
+                                  <div className="text-[11px] text-slate-500 space-y-0.5 font-mono">
+                                    {ins.numeroApolice && (
+                                      <div
+                                        className="truncate max-w-[190px]"
+                                        title={`Apólice: ${ins.numeroApolice}`}
+                                      >
+                                        Apólice:{' '}
+                                        <span className="font-semibold text-slate-700">
+                                          {ins.numeroApolice}
+                                        </span>
+                                      </div>
+                                    )}
+                                    {ins.validadeStr && (
+                                      <div className="text-[10px] text-slate-500">
+                                        Validade:{' '}
+                                        <span className="font-medium text-slate-700">
+                                          {formatDate(ins.validadeStr)}
+                                        </span>
+                                      </div>
+                                    )}
+                                    {ins.contatoSinistro && (
+                                      <div
+                                        className="text-[10px] text-blue-900 flex items-center gap-1 truncate max-w-[190px]"
+                                        title={`Sinistro: ${ins.contatoSinistro}`}
+                                      >
+                                        <Phone className="h-2.5 w-2.5 shrink-0" />
+                                        <span>{ins.contatoSinistro}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              )
+                            })()}
+                          </td>
+
+                          <td className="px-4 py-3 text-right font-mono font-medium text-slate-800">
+                            <div>
+                              {v.km_atual ? `${v.km_atual.toLocaleString('pt-BR')} km` : '0 km'}
+                            </div>
+                            {Boolean(v.km_base_odometro && v.km_base_odometro > 0) && (
+                              <div className="text-[10px] text-slate-400 font-normal">
+                                Base: {v.km_base_odometro.toLocaleString('pt-BR')} km
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-center text-slate-600">
+                            {v.combustivel_padrao}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            {(() => {
+                              const stat = consumptionStats.get(v.id)
+                              if (stat && stat.mediaKmL !== null) {
+                                return (
+                                  <div className="inline-flex flex-col items-center">
+                                    <Badge className="bg-emerald-100 text-emerald-900 border-emerald-300 font-mono font-bold text-[11px] px-2 py-0.5">
+                                      {stat.mediaKmL} km/l
+                                    </Badge>
+                                    <span className="text-[10px] text-slate-500 mt-0.5">
+                                      {stat.totalLitros}L acum. ({stat.abastecimentosCount} abst.)
+                                    </span>
+                                  </div>
+                                )
+                              }
+                              return (
+                                <span
+                                  className="text-slate-400 font-mono font-medium text-xs"
+                                  title="Necessário ao menos 2 abastecimentos consecutivos para calcular km/l"
+                                >
+                                  —
+                                </span>
+                              )
+                            })()}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <div className="flex flex-col items-center gap-0.5">
+                              <Badge
+                                className={
+                                  v.status === 'Disponível'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : v.status === 'Em Uso'
+                                      ? 'bg-blue-100 text-blue-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                }
+                              >
+                                {v.status}
+                              </Badge>
+                              {v.categoria_propriedade === 'Particular' && (
                                 <Badge
                                   variant="outline"
-                                  className="border-slate-200 text-slate-400 bg-slate-50 font-normal text-[11px]"
+                                  className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] font-semibold px-1.5 py-0"
+                                  title="Veículo particular: isento de controle de apólice de seguro"
                                 >
-                                  Sem Seguro
+                                  Particular
                                 </Badge>
-                              )
-                            }
-
-                            return (
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  {ins.isVencido ? (
-                                    <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[10px] font-bold px-1.5 py-0.2 flex items-center gap-1">
-                                      <ShieldAlert className="h-3 w-3 text-rose-600" />
-                                      {ins.statusMessage}
-                                    </Badge>
-                                  ) : ins.isAlerta30Dias ? (
-                                    <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] font-bold px-1.5 py-0.2 flex items-center gap-1">
-                                      <ShieldAlert className="h-3 w-3 text-amber-600" />
-                                      {ins.statusMessage}
-                                    </Badge>
-                                  ) : (
-                                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] font-medium px-1.5 py-0.2 flex items-center gap-1">
-                                      <ShieldCheck className="h-3 w-3 text-emerald-600" />
-                                      Ativo
-                                    </Badge>
-                                  )}
-                                  <span className="font-semibold text-slate-900 text-xs">
-                                    {ins.seguradora || 'Seguradora'}
-                                  </span>
-                                </div>
-
-                                <div className="text-[11px] text-slate-500 space-y-0.5 font-mono">
-                                  {ins.numeroApolice && (
-                                    <div
-                                      className="truncate max-w-[190px]"
-                                      title={`Apólice: ${ins.numeroApolice}`}
-                                    >
-                                      Apólice:{' '}
-                                      <span className="font-semibold text-slate-700">
-                                        {ins.numeroApolice}
-                                      </span>
-                                    </div>
-                                  )}
-                                  {ins.validadeStr && (
-                                    <div className="text-[10px] text-slate-500">
-                                      Validade:{' '}
-                                      <span className="font-medium text-slate-700">
-                                        {formatDate(ins.validadeStr)}
-                                      </span>
-                                    </div>
-                                  )}
-                                  {ins.contatoSinistro && (
-                                    <div
-                                      className="text-[10px] text-blue-900 flex items-center gap-1 truncate max-w-[190px]"
-                                      title={`Sinistro: ${ins.contatoSinistro}`}
-                                    >
-                                      <Phone className="h-2.5 w-2.5 shrink-0" />
-                                      <span>{ins.contatoSinistro}</span>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            )
-                          })()}
-                        </td>
-
-                        <td className="px-4 py-3 text-right font-mono font-medium text-slate-800">
-                          <div>
-                            {v.km_atual ? `${v.km_atual.toLocaleString('pt-BR')} km` : '0 km'}
-                          </div>
-                          {Boolean(v.km_base_odometro && v.km_base_odometro > 0) && (
-                            <div className="text-[10px] text-slate-400 font-normal">
-                              Base: {v.km_base_odometro.toLocaleString('pt-BR')} km
+                              )}
+                              {v.categoria_propriedade === 'Alugado' && (
+                                <Badge
+                                  variant="outline"
+                                  className="border-violet-300 bg-violet-50 text-violet-800 text-[10px] font-semibold px-1.5 py-0"
+                                  title="Veículo alugado / locado"
+                                >
+                                  Alugado
+                                </Badge>
+                              )}
+                              {v.categoria_propriedade === 'Leasing' && (
+                                <Badge
+                                  variant="outline"
+                                  className="border-teal-300 bg-teal-50 text-teal-800 text-[10px] font-semibold px-1.5 py-0"
+                                  title="Veículo em leasing"
+                                >
+                                  Leasing
+                                </Badge>
+                              )}
+                              {v.status === 'Em Uso' && (
+                                <span className="text-[10px] text-slate-500 font-medium">
+                                  {v.usuario_em_uso === user?.id
+                                    ? 'Com você'
+                                    : v.expand?.usuario_em_uso?.name ||
+                                      v.expand?.usuario_em_uso?.email ||
+                                      'Em uso'}
+                                </span>
+                              )}
                             </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-center text-slate-600">
-                          {v.combustivel_padrao}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          {(() => {
-                            const stat = consumptionStats.get(v.id)
-                            if (stat && stat.mediaKmL !== null) {
-                              return (
-                                <div className="inline-flex flex-col items-center">
-                                  <Badge className="bg-emerald-100 text-emerald-900 border-emerald-300 font-mono font-bold text-[11px] px-2 py-0.5">
-                                    {stat.mediaKmL} km/l
-                                  </Badge>
-                                  <span className="text-[10px] text-slate-500 mt-0.5">
-                                    {stat.totalLitros}L acum. ({stat.abastecimentosCount} abst.)
-                                  </span>
-                                </div>
-                              )
-                            }
-                            return (
-                              <span
-                                className="text-slate-400 font-mono font-medium text-xs"
-                                title="Necessário ao menos 2 abastecimentos consecutivos para calcular km/l"
-                              >
-                                —
-                              </span>
-                            )
-                          })()}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          <div className="flex flex-col items-center gap-0.5">
-                            <Badge
-                              className={
-                                v.status === 'Disponível'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : v.status === 'Em Uso'
-                                    ? 'bg-blue-100 text-blue-800'
-                                    : 'bg-amber-100 text-amber-800'
-                              }
-                            >
-                              {v.status}
-                            </Badge>
-                            {v.categoria_propriedade === 'Particular' && (
-                              <Badge
-                                variant="outline"
-                                className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] font-semibold px-1.5 py-0"
-                                title="Veículo particular: isento de controle de apólice de seguro"
-                              >
-                                Particular
-                              </Badge>
-                            )}
-                            {v.categoria_propriedade === 'Alugado' && (
-                              <Badge
-                                variant="outline"
-                                className="border-violet-300 bg-violet-50 text-violet-800 text-[10px] font-semibold px-1.5 py-0"
-                                title="Veículo alugado / locado"
-                              >
-                                Alugado
-                              </Badge>
-                            )}
-                            {v.categoria_propriedade === 'Leasing' && (
-                              <Badge
-                                variant="outline"
-                                className="border-teal-300 bg-teal-50 text-teal-800 text-[10px] font-semibold px-1.5 py-0"
-                                title="Veículo em leasing"
-                              >
-                                Leasing
-                              </Badge>
-                            )}
-                            {v.status === 'Em Uso' && (
-                              <span className="text-[10px] text-slate-500 font-medium">
-                                {v.usuario_em_uso === user?.id
-                                  ? 'Com você'
-                                  : v.expand?.usuario_em_uso?.name ||
-                                    v.expand?.usuario_em_uso?.email ||
-                                    'Em uso'}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            {/* Botão Usar / Iniciar Trajeto ou Finalizar */}
-                            {v.status === 'Em Uso' && v.usuario_em_uso === user?.id ? (
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              {/* Botão Usar / Iniciar Trajeto ou Finalizar */}
+                              {v.status === 'Em Uso' && v.usuario_em_uso === user?.id ? (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenUsageDialog('Fim de Trajeto', v.id)}
+                                  className="text-[11px] h-7 px-2 border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-bold"
+                                  title="Finalizar Trajeto com este veículo"
+                                >
+                                  <CheckCircle2 className="h-3 w-3 mr-1" /> Finalizar
+                                </Button>
+                              ) : (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={
+                                    (Boolean(activeSession) &&
+                                      activeSession?.vehicle.id !== v.id) ||
+                                    (v.status === 'Em Uso' && v.usuario_em_uso !== user?.id)
+                                  }
+                                  onClick={() => handleOpenUsageDialog('Início de Trajeto', v.id)}
+                                  className={`text-[11px] h-7 px-2 border-blue-200 text-blue-900 hover:bg-blue-50 ${
+                                    v.status === 'Em Uso' && v.usuario_em_uso !== user?.id
+                                      ? 'opacity-40 cursor-not-allowed'
+                                      : ''
+                                  }`}
+                                  title={
+                                    v.status === 'Em Uso' && v.usuario_em_uso !== user?.id
+                                      ? 'Veículo em uso por outro condutor'
+                                      : 'Iniciar Trajeto com este veículo'
+                                  }
+                                >
+                                  <Play className="h-3 w-3 mr-1" /> Usar
+                                </Button>
+                              )}
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => handleOpenUsageDialog('Fim de Trajeto', v.id)}
-                                className="text-[11px] h-7 px-2 border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-bold"
-                                title="Finalizar Trajeto com este veículo"
+                                onClick={() => handleOpenRefuelDialog(v.id)}
+                                className="text-[11px] h-7 px-2 border-amber-200 text-amber-900 hover:bg-amber-50"
+                                title="Abastecer este veículo"
                               >
-                                <CheckCircle2 className="h-3 w-3 mr-1" /> Finalizar
+                                <Fuel className="h-3 w-3 mr-1" /> Abastecer
                               </Button>
+                              {canManage && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenResetOdometerDialog(v)}
+                                  className="text-[11px] h-7 px-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-medium"
+                                  title="Zerar odômetro preservando histórico acumulado"
+                                >
+                                  <RotateCcw className="h-3 w-3 mr-1 text-slate-500" /> Zerar Km
+                                </Button>
+                              )}
+                              {canManage && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleOpenVehicleDialog(v)}
+                                  className="text-xs text-slate-600 hover:text-slate-900 h-7 px-2 font-medium"
+                                >
+                                  Editar
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* VISÃO MOBILE-FIRST (<1024px): CARDS VERTICAIS ERGONÔMICOS COM TOQUES ≥44PX */}
+          <div className="block lg:hidden space-y-3">
+            {vehicles.map((v) => {
+              const ins = getVehicleInsuranceStatus(v)
+              const stat = consumptionStats.get(v.id)
+              const isEmUsoComigo = v.status === 'Em Uso' && v.usuario_em_uso === user?.id
+              const isEmUsoComOutro = v.status === 'Em Uso' && v.usuario_em_uso !== user?.id
+              const isUsarDisabled =
+                (Boolean(activeSession) && activeSession?.vehicle.id !== v.id) || isEmUsoComOutro
+
+              return (
+                <Card key={`mobile-veh-${v.id}`} className={MOBILE_CARD_CLASS}>
+                  {/* Cabeçalho do Card: Placa, Modelo, Ano e Badges de Status/Tipo */}
+                  <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-black text-base text-blue-950">
+                          {v.placa}
+                        </span>
+                        <Badge
+                          className={
+                            v.status === 'Disponível'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : v.status === 'Em Uso'
+                                ? 'bg-blue-100 text-blue-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }
+                        >
+                          {v.status}
+                        </Badge>
+                      </div>
+                      <h4 className="font-semibold text-slate-900 text-sm mt-0.5">
+                        {v.marca_modelo}{' '}
+                        <span className="text-slate-500 font-normal">({v.ano})</span>
+                      </h4>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1">
+                      <Badge
+                        variant="outline"
+                        className="font-medium text-xs bg-slate-50 border-slate-300 text-slate-700"
+                      >
+                        {v.tipo || 'Hatch'}
+                      </Badge>
+                      {v.categoria_propriedade === 'Particular' && (
+                        <Badge
+                          variant="outline"
+                          className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] font-semibold"
+                        >
+                          Particular
+                        </Badge>
+                      )}
+                      {v.categoria_propriedade === 'Alugado' && (
+                        <Badge
+                          variant="outline"
+                          className="border-violet-300 bg-violet-50 text-violet-800 text-[10px] font-semibold"
+                        >
+                          Alugado
+                        </Badge>
+                      )}
+                      {v.categoria_propriedade === 'Leasing' && (
+                        <Badge
+                          variant="outline"
+                          className="border-teal-300 bg-teal-50 text-teal-800 text-[10px] font-semibold"
+                        >
+                          Leasing
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Detalhes Operacionais em Grid 2x2 com Toques Grandes */}
+                  <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50/70 p-2.5 rounded-lg border border-slate-100">
+                    <div>
+                      <span className="text-[10px] text-slate-500 block uppercase font-medium">
+                        Odômetro Atual
+                      </span>
+                      <strong className="font-mono text-slate-900 text-sm">
+                        {v.km_atual ? `${v.km_atual.toLocaleString('pt-BR')} km` : '0 km'}
+                      </strong>
+                      {Boolean(v.km_base_odometro && v.km_base_odometro > 0) && (
+                        <span className="text-[10px] text-slate-400 block font-mono">
+                          Base: {v.km_base_odometro.toLocaleString('pt-BR')} km
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <span className="text-[10px] text-slate-500 block uppercase font-medium">
+                        Combustível / Média
+                      </span>
+                      <span className="font-medium text-slate-800">{v.combustivel_padrao}</span>
+                      {stat && stat.mediaKmL !== null ? (
+                        <span className="text-[10px] font-mono font-bold text-emerald-800 block">
+                          {stat.mediaKmL} km/l ({stat.abastecimentosCount} abst.)
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-slate-400 block">— sem média</span>
+                      )}
+                    </div>
+
+                    {/* Status de Em Uso com Condutor */}
+                    {v.status === 'Em Uso' && (
+                      <div className="col-span-2 pt-1 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
+                        <span className="text-slate-500">Condutor no momento:</span>
+                        <span className="font-bold text-blue-900">
+                          {isEmUsoComigo
+                            ? 'Você (em trajeto)'
+                            : v.expand?.usuario_em_uso?.name ||
+                              v.expand?.usuario_em_uso?.email ||
+                              'Em uso por terceiro'}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Seguro e Apólice */}
+                    <div className="col-span-2 pt-1 border-t border-slate-200/60">
+                      <span className="text-[10px] text-slate-500 block uppercase font-medium">
+                        Seguro & Apólice
+                      </span>
+                      {!ins.hasInsurance ? (
+                        <span className="text-slate-400 text-[11px]">
+                          {v.categoria_propriedade === 'Particular'
+                            ? 'Particular (isento de apólice)'
+                            : 'Sem seguro cadastrado'}
+                        </span>
+                      ) : (
+                        <div className="flex items-center justify-between gap-1 flex-wrap pt-0.5">
+                          <div className="flex items-center gap-1.5">
+                            {ins.isVencido ? (
+                              <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[10px] font-bold">
+                                Vencido
+                              </Badge>
+                            ) : ins.isAlerta30Dias ? (
+                              <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] font-bold">
+                                Vencendo
+                              </Badge>
                             ) : (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={
-                                  (Boolean(activeSession) && activeSession?.vehicle.id !== v.id) ||
-                                  (v.status === 'Em Uso' && v.usuario_em_uso !== user?.id)
-                                }
-                                onClick={() => handleOpenUsageDialog('Início de Trajeto', v.id)}
-                                className={`text-[11px] h-7 px-2 border-blue-200 text-blue-900 hover:bg-blue-50 ${
-                                  v.status === 'Em Uso' && v.usuario_em_uso !== user?.id
-                                    ? 'opacity-40 cursor-not-allowed'
-                                    : ''
-                                }`}
-                                title={
-                                  v.status === 'Em Uso' && v.usuario_em_uso !== user?.id
-                                    ? 'Veículo em uso por outro condutor'
-                                    : 'Iniciar Trajeto com este veículo'
-                                }
-                              >
-                                <Play className="h-3 w-3 mr-1" /> Usar
-                              </Button>
+                              <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[10px] font-medium">
+                                Ativo
+                              </Badge>
                             )}
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => handleOpenRefuelDialog(v.id)}
-                              className="text-[11px] h-7 px-2 border-amber-200 text-amber-900 hover:bg-amber-50"
-                              title="Abastecer este veículo"
-                            >
-                              <Fuel className="h-3 w-3 mr-1" /> Abastecer
-                            </Button>
-                            {canManage && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleOpenResetOdometerDialog(v)}
-                                className="text-[11px] h-7 px-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-medium"
-                                title="Zerar odômetro preservando histórico acumulado"
-                              >
-                                <RotateCcw className="h-3 w-3 mr-1 text-slate-500" /> Zerar Km
-                              </Button>
-                            )}
-                            {canManage && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleOpenVehicleDialog(v)}
-                                className="text-xs text-slate-600 hover:text-slate-900 h-7 px-2 font-medium"
-                              >
-                                Editar
-                              </Button>
-                            )}
+                            <span className="font-semibold text-slate-900 text-xs">
+                              {ins.seguradora || 'Seguradora'}
+                            </span>
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
+                          {ins.validadeStr && (
+                            <span className="text-[10px] font-mono text-slate-500">
+                              Validade: {formatDate(ins.validadeStr)}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Ações Rápidas Mobile com Alvos Táteis ≥44px */}
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    {/* Botão Usar / Finalizar */}
+                    {isEmUsoComigo ? (
+                      <Button
+                        type="button"
+                        onClick={() => handleOpenUsageDialog('Fim de Trajeto', v.id)}
+                        className={`h-11 ${MOBILE_TOUCH_TARGET} bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 rounded-lg active:scale-95 transition-transform`}
+                      >
+                        <CheckCircle2 className="h-4 w-4" /> Finalizar Trajeto
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        disabled={isUsarDisabled}
+                        onClick={() => handleOpenUsageDialog('Início de Trajeto', v.id)}
+                        className={`h-11 ${MOBILE_TOUCH_TARGET} bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 rounded-lg active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed`}
+                      >
+                        <Play className="h-4 w-4 fill-current" /> Iniciar Trajeto
+                      </Button>
+                    )}
+
+                    {/* Botão Abastecer */}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => handleOpenRefuelDialog(v.id)}
+                      className={`h-11 ${MOBILE_TOUCH_TARGET} border-amber-300 text-amber-900 hover:bg-amber-50 font-bold text-xs flex items-center justify-center gap-1.5 rounded-lg active:scale-95 transition-transform`}
+                    >
+                      <Fuel className="h-4 w-4 text-amber-600" /> Abastecer
+                    </Button>
+
+                    {/* Ações de Gestão (Zerar Km e Editar) quando autorizado */}
+                    {canManage && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleOpenResetOdometerDialog(v)}
+                          className={`h-10 ${MOBILE_TOUCH_TARGET} border-slate-300 text-slate-700 hover:bg-slate-100 font-medium text-xs flex items-center justify-center gap-1 rounded-lg`}
+                        >
+                          <RotateCcw className="h-3.5 w-3.5 text-slate-500" /> Zerar Km
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleOpenVehicleDialog(v)}
+                          className={`h-10 ${MOBILE_TOUCH_TARGET} border-slate-300 text-slate-800 hover:bg-slate-100 font-semibold text-xs flex items-center justify-center gap-1 rounded-lg`}
+                        >
+                          Editar Cadastro
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </Card>
+              )
+            })}
+          </div>
         </TabsContent>
 
         {/* TAB 3: GASTOS GERAIS */}
         <TabsContent value="despesas" className="pt-1">
-          <Card className="border-slate-200 shadow-xs">
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-3">Data</th>
-                      <th className="px-4 py-3">Veículo</th>
-                      <th className="px-4 py-3">Tipo</th>
-                      <th className="px-4 py-3">Descrição / Fornecedor</th>
-                      <th className="px-4 py-3 text-right">Km / Litros</th>
-                      <th className="px-4 py-3 text-right">Valor</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {expenses.map((e) => (
-                      <tr key={e.id} className="hover:bg-slate-50/80">
-                        <td className="px-4 py-3 text-slate-600">{formatDate(e.data)}</td>
-                        <td className="px-4 py-3 font-mono font-bold text-blue-900">
-                          {e.expand?.veiculo?.placa || '-'}
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge
-                            variant="outline"
-                            className={
-                              e.tipo === 'Combustível'
-                                ? 'border-amber-300 text-amber-800 bg-amber-50'
-                                : e.tipo?.includes('Sinistro')
-                                  ? 'border-rose-300 text-rose-800 bg-rose-50'
-                                  : 'border-blue-300 text-blue-800 bg-blue-50'
-                            }
-                          >
-                            {e.tipo}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-slate-800">
-                          <div className="font-medium">{e.descricao}</div>
-                          {e.fornecedor && (
-                            <div className="text-[11px] text-slate-400">{e.fornecedor}</div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono text-slate-600">
-                          {e.km_registro ? `${e.km_registro} km` : ''}
-                          {e.litros ? ` (${e.litros} L)` : ''}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-slate-900">
-                          {formatCurrency(e.valor)}
-                        </td>
-                      </tr>
-                    ))}
-                    {expenses.length === 0 && (
+          {/* VISÃO DESKTOP (≥1024px): 100% IDÊNTICA, PIXEL A PIXEL */}
+          <div className="hidden lg:block">
+            <Card className="border-slate-200 shadow-xs">
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                       <tr>
-                        <td colSpan={6} className="py-8 text-center text-slate-400">
-                          Nenhum registro de gasto registrado ainda.
-                        </td>
+                        <th className="px-4 py-3">Data</th>
+                        <th className="px-4 py-3">Veículo</th>
+                        <th className="px-4 py-3">Tipo</th>
+                        <th className="px-4 py-3">Descrição / Fornecedor</th>
+                        <th className="px-4 py-3 text-right">Km / Litros</th>
+                        <th className="px-4 py-3 text-right">Valor</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {expenses.map((e) => (
+                        <tr key={e.id} className="hover:bg-slate-50/80">
+                          <td className="px-4 py-3 text-slate-600">{formatDate(e.data)}</td>
+                          <td className="px-4 py-3 font-mono font-bold text-blue-900">
+                            {e.expand?.veiculo?.placa || '-'}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge
+                              variant="outline"
+                              className={
+                                e.tipo === 'Combustível'
+                                  ? 'border-amber-300 text-amber-800 bg-amber-50'
+                                  : e.tipo?.includes('Sinistro')
+                                    ? 'border-rose-300 text-rose-800 bg-rose-50'
+                                    : 'border-blue-300 text-blue-800 bg-blue-50'
+                              }
+                            >
+                              {e.tipo}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3 text-slate-800">
+                            <div className="font-medium">{e.descricao}</div>
+                            {e.fornecedor && (
+                              <div className="text-[11px] text-slate-400">{e.fornecedor}</div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono text-slate-600">
+                            {e.km_registro ? `${e.km_registro} km` : ''}
+                            {e.litros ? ` (${e.litros} L)` : ''}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-slate-900">
+                            {formatCurrency(e.valor)}
+                          </td>
+                        </tr>
+                      ))}
+                      {expenses.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-slate-400">
+                            Nenhum registro de gasto registrado ainda.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* VISÃO MOBILE-FIRST (<1024px): CARDS VERTICAIS ERGONÔMICOS */}
+          <div className="block lg:hidden space-y-3">
+            {expenses.map((e) => (
+              <Card key={`mobile-exp-${e.id}`} className={MOBILE_CARD_CLASS}>
+                <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+                  <div>
+                    <span className="font-mono font-bold text-blue-950 text-sm">
+                      {e.expand?.veiculo?.placa || 'Sem Placa'}
+                    </span>
+                    <span className="text-[11px] text-slate-500 block font-mono">
+                      {formatDate(e.data)}
+                    </span>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className={
+                      e.tipo === 'Combustível'
+                        ? 'border-amber-300 text-amber-800 bg-amber-50'
+                        : e.tipo?.includes('Sinistro')
+                          ? 'border-rose-300 text-rose-800 bg-rose-50'
+                          : 'border-blue-300 text-blue-800 bg-blue-50'
+                    }
+                  >
+                    {e.tipo}
+                  </Badge>
+                </div>
+
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-slate-800 leading-snug">{e.descricao}</p>
+                  {e.fornecedor && (
+                    <span className="text-[11px] text-slate-500 block">
+                      Fornecedor: {e.fornecedor}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                  <span className="font-mono text-slate-500">
+                    {e.km_registro ? `${e.km_registro} km` : ''}
+                    {e.litros ? ` (${e.litros} L)` : ''}
+                  </span>
+                  <span className="font-mono font-black text-slate-900 text-sm">
+                    {formatCurrency(e.valor)}
+                  </span>
+                </div>
+              </Card>
+            ))}
+
+            {expenses.length === 0 && (
+              <Card className="p-6 text-center text-slate-400 text-xs">
+                Nenhum registro de gasto registrado ainda.
+              </Card>
+            )}
+          </div>
         </TabsContent>
       </Tabs>
 
@@ -2089,6 +2372,29 @@ export default function FleetModule() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* BARRA FIXA MOBILE NO RODAPÉ (<1024px) PARA AÇÃO PRINCIPAL RÁPIDA */}
+      <MobileStickyBottomBar>
+        {activeSession ? (
+          <Button
+            type="button"
+            onClick={() => handleOpenUsageDialog('Chegada a Destino', activeSession.vehicle.id)}
+            className={`w-full h-12 ${MOBILE_TOUCH_TARGET} bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm shadow-lg rounded-xl flex items-center justify-center gap-2`}
+          >
+            <Navigation className="h-5 w-5" />
+            Registrar Chegada ({activeSession.vehicle.placa})
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            onClick={() => handleOpenUsageDialog('Início de Trajeto')}
+            className={`w-full h-12 ${MOBILE_TOUCH_TARGET} bg-blue-900 hover:bg-blue-800 text-white font-bold text-sm shadow-lg rounded-xl flex items-center justify-center gap-2`}
+          >
+            <Play className="h-5 w-5 fill-current" />
+            Iniciar Novo Trajeto
+          </Button>
+        )}
+      </MobileStickyBottomBar>
 
       {/* ITEM 3: Pop-up "ENTRANDO EM ÁREA DE RODÍZIO" — ciência obrigatória do apontamento
           em curso, registrada com origem 'monitoramento'. Sem re-disparo para o mesmo
