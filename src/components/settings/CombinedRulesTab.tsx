@@ -110,6 +110,17 @@ export function CombinedRulesTab() {
           'Implementado na rota /inicio com botões ergonômicos seguindo a ordem acordada (Dashboard fixo no topo, Configurações fixo na base, demais alfabéticos, Sobre o Sistema no rodapé). Barra do topo no mobile também traz link direto de volta ao Menu.',
         ordem: 23,
       })
+      await upsertCombinedRuleBySlug('redesenho-mobile-ergonomia-ordens-servico', {
+        titulo:
+          'Redesenho mobile: ergonomia mobile-first no módulo de Ordens de Serviço (OS) com cards verticais e preservação de regras operacionais',
+        descricao:
+          'Extensão do padrão ergonômico mobile aprovado para o módulo de Ordens de Serviço (OS): na visão móvel (<1024px), substituição de tabelas horizontais por cards verticais em coluna única com alvos de toque grandes (≥44px), botão de ação principal fixo no rodapé (Nova OS / Salvar), formulário com inputs e selects de altura confortável (h-11 no mobile / evita zoom no iOS) e steppers ergonômicos de quantidade. Desktop (≥1024px) 100% intacto, layout impresso/PDF preservado com logo oficial, sem exibição fiscal/NCM em visualizações comerciais mobile, e faturamento a partir de OS estritamente somente leitura.',
+        status: 'ativo',
+        categoria: 'Ergonomia & Mobile',
+        observacao_pendente:
+          'Aplicado no módulo de Ordens de Serviço (OS) nas telas ServiceOrdersList e ServiceOrderForm, mantendo todos os fluxos de fotos ao vivo/galeria, assinaturas na tela, apontamentos, negociação de orçamentos e faturamento intactos.',
+        ordem: 24,
+      })
     } catch (err) {
       console.warn('Erro ao sincronizar regras permanentes:', err)
     }

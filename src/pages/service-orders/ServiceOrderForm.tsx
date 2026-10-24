@@ -97,7 +97,7 @@ import {
   MobileStickyBottomBar,
   MOBILE_PAGE_CONTAINER_CLASS,
   MOBILE_INPUT_CLASS,
-  MOBILE_BUTTON_TOUCH_CLASS,
+  MOBILE_TOUCH_TARGET,
   MobileQuantityStepper,
 } from '@/components/mobile/MobileErgonomics'
 

@@ -1509,7 +1509,7 @@ export default function ServiceOrdersList() {
       {/* ========================================================================= */}
       {/* BOTÃO PRINCIPAL FIXO NO RODAPÉ MOBILE (Padrão mobile-first aprovado)       */}
       {/* ========================================================================= */}
-      {activeTab === 'ordens' && hasPermission('ordens_servico', 'create') && (
+      {activeTab === 'os' && hasPermission('ordens_servico', 'create') && (
         <MobileStickyBottomBar>
           <Link to="/ordens-servico/novo" className="w-full">
             <Button
