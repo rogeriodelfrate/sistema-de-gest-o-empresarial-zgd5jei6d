@@ -2,7 +2,7 @@
  * Registro seguro e simplificado do Service Worker no navegador com detecção
  * e recarregamento automático de nova versão de build
  */
-export const APP_VERSION = '0.0.347'
+export const APP_VERSION = '0.0.348'
 
 /**
  * Metadados do build para exibição técnica, auditoria e conferência de versão
@@ -501,18 +501,28 @@ export async function checkAndApplyUpdateAutomatically(): Promise<boolean> {
 
   try {
     const remote = await fetchRemoteVersion()
-    if (!remote || !remote.version) return false
+    if (!remote || !remote.version) {
+      console.log(
+        `[PWA VersionCheck] Versão remota não disponível no momento. Em execução: v${APP_VERSION}`,
+      )
+      return false
+    }
 
     const serverVersion = remote.version.trim()
     const clientVersion = APP_VERSION.trim()
+    const semverDiff = compareSemver(serverVersion, clientVersion)
+
+    console.log(
+      `[PWA VersionCheck] Checagem de versão: detectada no servidor v${serverVersion} vs em execução v${clientVersion} (fonte: ${remote.source || 'remota'}, comp: ${semverDiff})`,
+    )
 
     // Só atualiza se a versão remota for estritamente mais recente que a local
-    if (compareSemver(serverVersion, clientVersion) <= 0) {
+    if (semverDiff <= 0) {
       return false
     }
 
     console.log(
-      `[PWA VersionCheck] Nova versão detectada: v${serverVersion} (em execução: v${clientVersion}, fonte: ${remote.source || 'remota'}).`,
+      `[PWA VersionCheck] Nova versão detectada: v${serverVersion} (em execução: v${clientVersion}, fonte: ${remote.source || 'remota'}). Disparando atualização imediata...`,
     )
 
     // Aciona o Service Worker para atualizar em background imediatamente
@@ -666,7 +676,12 @@ export async function checkAndHealFromRemoteVersion(): Promise<boolean> {
 export function registerServiceWorker() {
   if (typeof window === 'undefined') return
 
-  // Dispara a checagem remota inteligente no boot logo na inicialização
+  // Diagnóstico visível de versão em execução
+  console.log(
+    `[PWA] Inicializando aplicação RD Gestão — versão do bundle em execução: v${APP_VERSION}`,
+  )
+
+  // Dispara a checagem remota inteligente no boot logo na inicialização (sem qualquer bloqueio de visibility)
   checkAndApplyUpdateAutomatically().catch(() => {})
 
   if ('serviceWorker' in navigator) {
@@ -756,13 +771,15 @@ export function registerServiceWorker() {
 
           // Item 3: Verificação periódica em intervalo curto (60s) e ao focar/retornar ao app
           const triggerPeriodicUpdate = () => {
-            console.log('[PWA] Verificando atualizações periódicas (60s / evento)...')
+            console.log(
+              `[PWA] Verificando atualizações periódicas (60s / evento) — bundle local v${APP_VERSION}...`,
+            )
             registration.update().catch(() => {})
             checkAndApplyUpdateAutomatically().catch(() => {})
           }
 
-          // Verificação imediata ao registrar
-          setTimeout(triggerPeriodicUpdate, 1500)
+          // Verificação imediata logo na carga / registro
+          setTimeout(triggerPeriodicUpdate, 800)
 
           // Intervalo curto de 60s conforme requisito (60 * 1000 ms)
           const periodicIntervalId = setInterval(triggerPeriodicUpdate, 60 * 1000)

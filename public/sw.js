@@ -1,7 +1,7 @@
 /**
  * Service Worker PWA para o Sistema de Gestão Empresarial — RD (Fallback padrão v0.0.203)
  */
-const APP_VERSION = '0.0.347'
+const APP_VERSION = '0.0.348'
 const CACHE_VERSION = `rd-gestao-v${APP_VERSION}`
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`
@@ -234,7 +234,7 @@ self.addEventListener('fetch', (event) => {
 })
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  if (event.data && (event.data.type === 'SKIP_WAITING' || event.data === 'SKIP_WAITING')) {
     self.skipWaiting()
   }
   if (event.data && event.data.type === 'PURGE_OLD_CACHES') {

@@ -1092,16 +1092,16 @@ export default function CustomerForm() {
                     </span>
                   </div>
                   <div className="w-full sm:w-72">
-                    <Label className="text-[11px] font-semibold text-slate-700">
+                    <Label className="text-xs sm:text-[11px] font-semibold text-slate-700">
                       Nome da Unidade Principal
                     </Label>
                     <Input
                       value={nomeUnidadePrincipal}
                       onChange={(e) => setNomeUnidadePrincipal(e.target.value)}
                       placeholder="Ex: Matriz / Sede"
-                      className="h-8 text-xs bg-white mt-1"
+                      className="h-12 lg:h-8 text-base lg:text-xs bg-white mt-1 rounded-xl lg:rounded-md"
                     />
-                  </div>
+                  </div>{' '}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1341,7 +1341,7 @@ export default function CustomerForm() {
               {/* Lista de Unidades Extras (Obras / Filiais) */}
               {temMultiplasUnidades && (
                 <div className="space-y-4 pt-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2">
                       <Building className="h-4 w-4 text-blue-600" />
                       <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
@@ -1370,9 +1370,9 @@ export default function CustomerForm() {
                           },
                         ])
                       }}
-                      className="h-8 text-xs text-blue-700 border-blue-200 hover:bg-blue-50"
+                      className="min-h-[44px] lg:h-8 text-sm lg:text-xs text-blue-700 border-blue-200 hover:bg-blue-50 font-medium"
                     >
-                      <Plus className="h-3.5 w-3.5 mr-1" />
+                      <Plus className="h-4 w-4 lg:h-3.5 lg:w-3.5 mr-1.5" />
                       Adicionar Outra Unidade / Obra
                     </Button>
                   </div>
@@ -1386,13 +1386,15 @@ export default function CustomerForm() {
                     unidadesExtras.map((unidade, idx) => (
                       <div
                         key={idx}
-                        className="p-4 rounded-lg border border-slate-200 bg-slate-50/70 space-y-4 shadow-sm"
+                        className="p-4 rounded-xl lg:rounded-lg border border-slate-200 bg-slate-50/70 space-y-4 shadow-sm"
                       >
-                        <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-                          <div className="flex items-center gap-2 flex-1 max-w-md">
-                            <span className="text-xs font-bold text-slate-500 w-6">#{idx + 1}</span>
-                            <div className="flex-1">
-                              <Label className="text-[11px] font-semibold text-slate-700">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                          <div className="flex items-start sm:items-center gap-2.5 flex-1 max-w-full sm:max-w-md">
+                            <span className="text-xs font-bold text-slate-500 w-6 pt-3 sm:pt-0">
+                              #{idx + 1}
+                            </span>
+                            <div className="flex-1 w-full">
+                              <Label className="text-xs sm:text-[11px] font-semibold text-slate-700">
                                 Nome da Unidade / Obra *
                               </Label>
                               <Input
@@ -1406,12 +1408,12 @@ export default function CustomerForm() {
                                   )
                                 }}
                                 placeholder="Ex: Obra Jardim Paulista, Filial Santos..."
-                                className="h-8 text-xs bg-white mt-0.5"
+                                className="h-12 lg:h-8 text-base lg:text-xs bg-white mt-1 rounded-xl lg:rounded-md w-full"
                               />
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 self-end sm:self-center">
                             <Button
                               type="button"
                               variant="outline"
@@ -1466,7 +1468,7 @@ export default function CustomerForm() {
                                   description: `"${target.nome_unidade}" agora é a unidade principal de cobrança/sede deste cliente.`,
                                 })
                               }}
-                              className="h-8 text-xs text-amber-700 border-amber-300 hover:bg-amber-50"
+                              className="min-h-[44px] lg:h-8 text-xs text-amber-700 border-amber-300 hover:bg-amber-50"
                               title="Tornar esta unidade a Principal (sede/cobrança)"
                             >
                               <Star className="h-3.5 w-3.5 mr-1 text-amber-600" />
@@ -1479,7 +1481,7 @@ export default function CustomerForm() {
                               onClick={() => {
                                 setUnidadesExtras((prev) => prev.filter((_, i) => i !== idx))
                               }}
-                              className="h-8 text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
+                              className="min-h-[44px] lg:h-8 text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
                             >
                               <Trash2 className="h-3.5 w-3.5 mr-1" />
                               Remover Unidade
@@ -1541,7 +1543,7 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="Ex: Av. Brigadeiro Faria Lima"
-                              className="h-9 text-xs bg-white"
+                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 
@@ -1556,7 +1558,7 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="500"
-                              className="h-9 text-xs bg-white"
+                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 
@@ -1573,7 +1575,7 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="Torre A, Canteiro de Obras"
-                              className="h-9 text-xs bg-white"
+                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 
@@ -1588,7 +1590,7 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="Itaim Bibi"
-                              className="h-9 text-xs bg-white"
+                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 
@@ -1603,7 +1605,7 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="São Paulo"
-                              className="h-9 text-xs bg-white"
+                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 
@@ -1619,7 +1621,7 @@ export default function CustomerForm() {
                                 )
                               }}
                             >
-                              <SelectTrigger className="h-9 text-xs bg-white">
+                              <SelectTrigger className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -1645,7 +1647,7 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="Ex: Eng. Roberto"
-                              className="h-9 text-xs bg-white"
+                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 

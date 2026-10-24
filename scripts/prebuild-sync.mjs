@@ -85,6 +85,12 @@ function syncAppVersion() {
     fs.writeFileSync(swPath, swContent, 'utf8')
     console.log(`[prebuild-sync] public/sw.js atualizado para v${version}`)
 
+    // Também atualizar dist/sw.js se dist já existir durante builds parciais
+    const distSwPath = path.join(rootDir, 'dist/sw.js')
+    if (fs.existsSync(distSwPath)) {
+      fs.writeFileSync(distSwPath, swContent, 'utf8')
+    }
+
     // Também emitir o SW com nome versionado (ex: public/sw-0.0.83.js) para compatibilidade retroativa
     const versionedSwPath = path.join(rootDir, `public/sw-${version}.js`)
     fs.writeFileSync(versionedSwPath, swContent, 'utf8')
@@ -115,9 +121,9 @@ function syncAppVersion() {
       /var CURRENT_APP_VERSION = '.*?';/,
       `var CURRENT_APP_VERSION = '${version}';`,
     )
-    // Atualiza meta name="app-version"
+    // Atualiza meta name="app-version" (com ou sem barra final)
     indexHtml = indexHtml.replace(
-      /<meta name="app-version" content=".*?" \/>/,
+      /<meta name="app-version" content=".*?"\s*\/?>/,
       `<meta name="app-version" content="${version}" />`,
     )
     // Atualiza query strings tipo ?v=0.0.XX
