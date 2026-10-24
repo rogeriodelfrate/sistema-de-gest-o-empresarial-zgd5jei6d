@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-353',
+    version: 'v0.0.353',
+    title:
+      'Ordens de Serviço: Botão Compartilhar via WhatsApp e E-mail Restrito a Gestores com Toggle de Valores de Itens e PDF Oficial com Logo',
+    conclusion:
+      'Entrega oficial da funcionalidade de compartilhamento na aba de Ordens de Serviço: 1) Botão "Compartilhar" por OS disponível no desktop e mobile exclusivamente para perfis de gestão (Admin, Gestor, Coordenador, Supervisor — mesma regra restrita de canMoveStock, invisível para técnicos e contratados); 2) Compartilhamento via WhatsApp (ServiceOrderWhatsAppDialog) no mesmo padrão inteligente das propostas comerciais (Web Share API quando há suporte nativo a arquivos; fallback automático com download do PDF oficial e abertura do wa.me com texto estruturado); 3) Envio por E-mail (ServiceOrderEmailDialog) conectado à rota de backend dedicada /backend/v1/service-orders/send-email via SMTP Google Workspace com diagnóstico em tempo real de erros; 4) Opção de Toggle "Mostrar valores dos itens utilizados no atendimento", por padrão desativada (emite documento e texto discriminando apenas os serviços/peças de atendimento quantitativamente, sem expor preços unitários nem valor total; quando ativada, inclui valores unitários, subtotais e valor total da OS); 5) Gerador de PDF oficial com pdf-lib (serviceOrderPdfExport.ts) garantindo layout institucional timbrado e logo oficial obrigatório da empresa sem alterar o PDF original de impressão; 6) Regra combinada registrada automaticamente no banco via migração 1741500115.',
+    date: '2026-10-21',
+    category: 'Ordens de Serviço & Compartilhamento',
+  },
+  {
     id: 'v0-0-292',
     version: 'v0.0.292',
     title:

@@ -39,6 +39,9 @@ import {
   Calendar,
   AlertTriangle,
   MoreVertical,
+  Share2,
+  Mail,
+  MessageSquare,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -48,6 +51,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
+import { ServiceOrderWhatsAppDialog } from '@/components/service-orders/ServiceOrderWhatsAppDialog'
+import { ServiceOrderEmailDialog } from '@/components/service-orders/ServiceOrderEmailDialog'
 import { SolicitarOrcamentoModal } from '@/components/service-orders/SolicitarOrcamentoModal'
 import { NegociarOrcamentoQuadroDialog } from '@/components/service-orders/NegociarOrcamentoQuadroDialog'
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
@@ -127,6 +132,11 @@ export default function ServiceOrdersList() {
   )
   const [previewItems, setPreviewItems] = useState<any[]>([])
 
+  // Estados para compartilhamento (WhatsApp e E-mail) restrito a gestores
+  const [whatsappShareTarget, setWhatsappShareTarget] = useState<ServiceOrderModel | null>(null)
+  const [emailShareTarget, setEmailShareTarget] = useState<ServiceOrderModel | null>(null)
+  const [shareItems, setShareItems] = useState<any[]>([])
+
   // Modal e estado para geração rápida de fatura da lista
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false)
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState<ServiceOrderModel | null>(
@@ -156,6 +166,7 @@ export default function ServiceOrdersList() {
     loggedEmployee,
     hasPermission,
     canGenerateInvoiceFromOS,
+    canMoveStock,
   } = useAuth()
   const { toast } = useToast()
   const navigate = useNavigate()
@@ -241,6 +252,8 @@ export default function ServiceOrdersList() {
   }
 
   const isGestaoOS = Boolean(isAdmin || isGestor || isSupervisor)
+  // Requisito 1: Botão Compartilhar acessível APENAS para gestores (mesmo padrão de canMoveStock)
+  const canShareOS = Boolean(canMoveStock)
 
   const loadQuotes = async () => {
     try {
@@ -290,6 +303,56 @@ export default function ServiceOrdersList() {
   const handleOpenInvoiceModalForOrder = (order: ServiceOrderModel) => {
     setSelectedOrderForInvoice(order)
     setInvoiceModalOpen(true)
+  }
+
+  // Prepara itens e abre diálogo de compartilhamento WhatsApp
+  const handleOpenWhatsAppShare = async (o: ServiceOrderModel) => {
+    setWhatsappShareTarget(o)
+    try {
+      const itemsRes = await pb.collection('service_order_items').getFullList({
+        filter: `os = "${o.id}"`,
+        expand: 'produto',
+      })
+      setShareItems(
+        itemsRes.map((i: any) => ({
+          id: i.id,
+          produtoId: i.produto || '',
+          tipo: i.tipo_item || 'produto',
+          nome: i.nome_item || '',
+          quantidade: i.quantidade || 1,
+          unidade: i.expand?.produto?.unidade_medida || (i.tipo_item === 'produto' ? 'UN' : 'SV'),
+          preco: i.preco_unitario || 0,
+          subtotal: i.subtotal || 0,
+        })),
+      )
+    } catch {
+      setShareItems([])
+    }
+  }
+
+  // Prepara itens e abre diálogo de compartilhamento E-mail
+  const handleOpenEmailShare = async (o: ServiceOrderModel) => {
+    setEmailShareTarget(o)
+    try {
+      const itemsRes = await pb.collection('service_order_items').getFullList({
+        filter: `os = "${o.id}"`,
+        expand: 'produto',
+      })
+      setShareItems(
+        itemsRes.map((i: any) => ({
+          id: i.id,
+          produtoId: i.produto || '',
+          tipo: i.tipo_item || 'produto',
+          nome: i.nome_item || '',
+          quantidade: i.quantidade || 1,
+          unidade: i.expand?.produto?.unidade_medida || (i.tipo_item === 'produto' ? 'UN' : 'SV'),
+          preco: i.preco_unitario || 0,
+          subtotal: i.subtotal || 0,
+        })),
+      )
+    } catch {
+      setShareItems([])
+    }
   }
 
   const handleDelete = async () => {
@@ -1108,6 +1171,39 @@ export default function ServiceOrdersList() {
                           <Eye className="h-4 w-4 text-blue-800" />
                           <span className="hidden sm:inline">PDF</span>
                         </Button>
+
+                        {/* Botão Compartilhar Mobile (Exclusivo para Gestores) */}
+                        {canShareOS && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="min-h-[44px] px-3 text-emerald-800 border-emerald-300 bg-emerald-50/60 hover:bg-emerald-100 text-xs font-semibold gap-1.5"
+                                title="Compartilhar Ordem de Serviço"
+                              >
+                                <Share2 className="h-4 w-4 text-emerald-700" />
+                                <span className="text-[11px]">Enviar</span>
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-56 text-xs">
+                              <DropdownMenuItem
+                                onClick={() => handleOpenWhatsAppShare(o)}
+                                className="py-2.5 cursor-pointer text-emerald-800 font-medium"
+                              >
+                                <MessageSquare className="h-4 w-4 mr-2 text-emerald-600" />
+                                Compartilhar via WhatsApp
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => handleOpenEmailShare(o)}
+                                className="py-2.5 cursor-pointer text-teal-800 font-medium"
+                              >
+                                <Mail className="h-4 w-4 mr-2 text-teal-700" />
+                                Enviar por E-mail
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
                       </div>
 
                       {/* Menu de ações adicionais (Faturar, Excluir) */}
@@ -1295,6 +1391,39 @@ export default function ServiceOrdersList() {
                               {invoicesLinkedMap[o.id]}
                             </span>
                           )}
+
+                          {/* Botão Compartilhar Desktop (Apenas Gestores: Admin, Gestor, Coordenador, Supervisor) */}
+                          {canShareOS && (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  title="Compartilhar OS (WhatsApp / E-mail)"
+                                  className="h-8 w-8 text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
+                                >
+                                  <Share2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-56 text-xs">
+                                <DropdownMenuItem
+                                  onClick={() => handleOpenWhatsAppShare(o)}
+                                  className="py-2 cursor-pointer text-emerald-800 font-medium"
+                                >
+                                  <MessageSquare className="h-3.5 w-3.5 mr-2 text-emerald-600" />
+                                  Compartilhar via WhatsApp
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => handleOpenEmailShare(o)}
+                                  className="py-2 cursor-pointer text-teal-800 font-medium"
+                                >
+                                  <Mail className="h-3.5 w-3.5 mr-2 text-teal-700" />
+                                  Enviar por E-mail (SMTP)
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )}
+
                           <Button
                             variant="ghost"
                             size="icon"
@@ -1469,6 +1598,42 @@ export default function ServiceOrdersList() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Diálogo de Compartilhamento via WhatsApp */}
+      {whatsappShareTarget && (
+        <ServiceOrderWhatsAppDialog
+          open={!!whatsappShareTarget}
+          onOpenChange={(open) => {
+            if (!open) setWhatsappShareTarget(null)
+          }}
+          order={whatsappShareTarget}
+          client={whatsappShareTarget.expand?.cliente || null}
+          items={shareItems}
+          onPrintPdf={() => {
+            setSelectedOrderForPreview(whatsappShareTarget)
+            setPreviewItems(shareItems)
+            setPreviewOpen(true)
+          }}
+        />
+      )}
+
+      {/* Diálogo de Envio por E-mail via SMTP corporativo */}
+      {emailShareTarget && (
+        <ServiceOrderEmailDialog
+          open={!!emailShareTarget}
+          onOpenChange={(open) => {
+            if (!open) setEmailShareTarget(null)
+          }}
+          order={emailShareTarget}
+          client={emailShareTarget.expand?.cliente || null}
+          items={shareItems}
+          onPrintPdf={() => {
+            setSelectedOrderForPreview(emailShareTarget)
+            setPreviewItems(shareItems)
+            setPreviewOpen(true)
+          }}
+        />
+      )}
 
       {/* Modal Interativo com Seleção de Escopo Fiscal (Produtos, Serviços ou Ambos) e Itens Puxados */}
       <GenerateInvoiceFromOsModal
