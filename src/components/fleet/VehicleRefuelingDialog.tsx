@@ -403,20 +403,32 @@ export default function VehicleRefuelingDialog({
 
             {/* Combustível */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Tipo de Combustível *</Label>
+              <Label className="text-base lg:text-xs font-bold lg:font-semibold text-slate-800 lg:text-slate-700">
+                Tipo de Combustível *
+              </Label>
               <Select
                 value={tipoCombustivel}
                 onValueChange={(val: VehicleFuelType) => setTipoCombustivel(val)}
               >
-                <SelectTrigger className="h-10 text-xs font-medium">
+                <SelectTrigger className="min-h-[48px] h-12 text-base lg:text-xs font-semibold">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Gasolina">Gasolina (Comum / Aditivada)</SelectItem>
-                  <SelectItem value="Etanol">Etanol (Álcool)</SelectItem>
-                  <SelectItem value="Diesel">Diesel (S10 / S500)</SelectItem>
-                  <SelectItem value="GNV">GNV (Gás Natural)</SelectItem>
-                  <SelectItem value="Outro">Outro (Arla, Elétrico, etc.)</SelectItem>
+                  <SelectItem value="Gasolina" className="text-base lg:text-xs py-2.5">
+                    Gasolina (Comum / Aditivada)
+                  </SelectItem>
+                  <SelectItem value="Etanol" className="text-base lg:text-xs py-2.5">
+                    Etanol (Álcool)
+                  </SelectItem>
+                  <SelectItem value="Diesel" className="text-base lg:text-xs py-2.5">
+                    Diesel (S10 / S500)
+                  </SelectItem>
+                  <SelectItem value="GNV" className="text-base lg:text-xs py-2.5">
+                    GNV (Gás Natural)
+                  </SelectItem>
+                  <SelectItem value="Outro" className="text-base lg:text-xs py-2.5">
+                    Outro (Arla, Elétrico, etc.)
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -482,22 +494,23 @@ export default function VehicleRefuelingDialog({
             <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/50 space-y-2.5">
               <div className="flex items-center justify-between">
                 <div>
-                  <Label className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
-                    <Receipt className="h-4 w-4 text-amber-700" /> Foto do Recibo / Cupom Fiscal *
+                  <Label className="text-base lg:text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                    <Receipt className="h-5 w-5 lg:h-4 lg:w-4 text-amber-700" /> Foto do Recibo /
+                    Cupom Fiscal *
                   </Label>
-                  <p className="text-[11px] text-amber-800 leading-tight">
+                  <p className="text-sm lg:text-[11px] text-amber-800 leading-tight">
                     Tire uma foto nítida do recibo emitido pela bomba/posto.
                   </p>
                 </div>
                 {fotoRecibo && (
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">
+                  <span className="text-xs lg:text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-md">
                     Foto Anexada
                   </span>
                 )}
               </div>
 
               {fotoRecibo ? (
-                <div className="relative rounded-lg overflow-hidden border border-amber-300 aspect-16/9 bg-black/90 flex items-center justify-center">
+                <div className="relative rounded-xl overflow-hidden border border-amber-300 aspect-16/9 bg-black/90 flex items-center justify-center">
                   <img
                     src={fotoRecibo}
                     alt="Recibo do abastecimento"
@@ -506,10 +519,10 @@ export default function VehicleRefuelingDialog({
                   <button
                     type="button"
                     onClick={() => setFotoRecibo(null)}
-                    className="absolute top-2 right-2 p-1.5 bg-rose-600/90 hover:bg-rose-700 text-white rounded-full transition-all"
+                    className="absolute top-2 right-2 p-2 bg-rose-600/90 hover:bg-rose-700 text-white rounded-full transition-all"
                     title="Remover e tirar outra foto"
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-5 w-5" />
                   </button>
                 </div>
               ) : (
@@ -518,18 +531,18 @@ export default function VehicleRefuelingDialog({
                     type="button"
                     size="sm"
                     onClick={() => setCameraModalOpen(true)}
-                    className="h-10 text-xs flex-1 bg-amber-600 hover:bg-amber-700 text-white font-bold"
+                    className="min-h-[48px] h-12 text-base lg:text-xs flex-1 bg-amber-600 hover:bg-amber-700 text-white font-bold active:scale-95 transition-transform"
                   >
-                    <Camera className="h-4 w-4 mr-1.5" /> Tirar Foto do Recibo
+                    <Camera className="h-5 w-5 lg:h-4 lg:w-4 mr-1.5" /> Tirar Foto do Recibo
                   </Button>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     onClick={() => fileInputRef.current?.click()}
-                    className="h-10 text-xs flex-1 bg-white border-amber-300 text-amber-900 hover:bg-amber-50"
+                    className="min-h-[48px] h-12 text-base lg:text-xs flex-1 bg-white border-amber-300 text-amber-900 hover:bg-amber-50 font-bold active:scale-95 transition-transform"
                   >
-                    <ImageIcon className="h-4 w-4 mr-1.5 text-amber-700" /> Da Galeria
+                    <ImageIcon className="h-5 w-5 lg:h-4 lg:w-4 mr-1.5 text-amber-700" /> Da Galeria
                   </Button>
                   <input
                     ref={fileInputRef}
@@ -554,15 +567,15 @@ export default function VehicleRefuelingDialog({
               />
             </div>
 
-            <DialogFooter className="gap-2 pt-3 flex-col sm:flex-row pb-1 sm:pb-0">
+            <DialogFooter className="gap-3 pt-3 flex-col sm:flex-row pb-1 sm:pb-0">
               <Button
                 type="submit"
                 disabled={saving || !fotoRecibo || (km !== '' && Number(km) < lastKm)}
-                className={`bg-amber-600 hover:bg-amber-700 text-white text-xs h-12 sm:h-10 ${MOBILE_TOUCH_TARGET} font-bold w-full sm:w-auto order-1 sm:order-2 shadow-md`}
+                className="bg-amber-600 hover:bg-amber-700 text-white text-base min-h-[52px] h-13 font-bold w-full sm:w-auto order-1 sm:order-2 shadow-lg active:scale-95 transition-transform"
               >
                 {saving ? (
                   <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Registrando...
+                    <Loader2 className="h-5 w-5 mr-2 animate-spin" /> Registrando...
                   </>
                 ) : (
                   'Salvar Abastecimento'
@@ -573,7 +586,7 @@ export default function VehicleRefuelingDialog({
                 variant="outline"
                 disabled={saving}
                 onClick={onClose}
-                className={`text-xs h-11 sm:h-10 ${MOBILE_TOUCH_TARGET} w-full sm:w-auto order-2 sm:order-1 border-slate-300`}
+                className="text-base min-h-[48px] h-12 w-full sm:w-auto order-2 sm:order-1 border-slate-300 font-semibold"
               >
                 Cancelar
               </Button>

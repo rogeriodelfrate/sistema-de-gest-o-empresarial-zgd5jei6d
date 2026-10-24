@@ -61,24 +61,24 @@ export const FleetNavigationActions: React.FC<FleetNavigationActionsProps> = ({
     >
       {/* Cabeçalho com destino e badge */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <Navigation2
-            className={`h-4 w-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-sky-700'}`}
+            className={`h-5 w-5 lg:h-4 lg:w-4 shrink-0 ${isDark ? 'text-emerald-400' : 'text-sky-700'}`}
           />
-          <span className="text-xs font-bold truncate">
+          <span className="text-base lg:text-xs font-bold truncate">
             {customTitle || 'Navegação GPS para o Destino'}
           </span>
         </div>
         <Badge
           variant="outline"
-          className={`text-[10px] px-1.5 py-0.5 shrink-0 ${
+          className={`text-xs lg:text-[10px] px-2 py-0.5 shrink-0 font-semibold ${
             nav.isCoordinateBased
               ? isDark
-                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                : 'bg-emerald-50 text-emerald-800 border-emerald-300 font-medium'
+                ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/50'
+                : 'bg-emerald-50 text-emerald-800 border-emerald-300'
               : isDark
-                ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                : 'bg-sky-50 text-sky-800 border-sky-300 font-medium'
+                ? 'bg-sky-500/25 text-sky-200 border-sky-400/50'
+                : 'bg-sky-50 text-sky-800 border-sky-300'
           }`}
         >
           {nav.isCoordinateBased ? '📍 Coordenadas GPS' : '🏷️ Endereço'}
@@ -87,63 +87,66 @@ export const FleetNavigationActions: React.FC<FleetNavigationActionsProps> = ({
 
       {nav.destinationLabel && (
         <p
-          className={`text-[11px] truncate leading-tight ${
-            isDark ? 'text-slate-300 font-mono' : 'text-slate-600'
+          className={`text-sm lg:text-[11px] truncate leading-tight ${
+            isDark ? 'text-slate-100 font-mono font-medium' : 'text-slate-700 font-medium'
           }`}
           title={nav.destinationLabel}
         >
-          Destino: <strong>{nav.destinationLabel}</strong>
+          Destino:{' '}
+          <strong className={isDark ? 'text-white' : 'text-slate-900'}>
+            {nav.destinationLabel}
+          </strong>
         </p>
       )}
 
-      {/* Botões de Ação para Google Maps e Waze */}
-      <div className="grid grid-cols-2 gap-2 pt-0.5">
+      {/* Botões de Ação para Google Maps e Waze: Altura mínima 48px no mobile para ergonomia com o polegar */}
+      <div className="grid grid-cols-2 gap-2.5 pt-0.5">
         <a
           href={nav.googleMapsUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-xs font-bold shadow-xs transition-all active:scale-95 ${
+          className={`flex items-center justify-center gap-2 px-3 min-h-[48px] lg:min-h-0 py-3 lg:py-2.5 rounded-xl lg:rounded-lg text-base lg:text-xs font-bold shadow-sm transition-all active:scale-95 ${
             isDark
               ? 'bg-white hover:bg-slate-100 text-slate-900 border border-slate-200'
               : 'bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 hover:border-slate-400'
           }`}
           title="Abrir rota no Google Maps (abre app no celular)"
         >
-          <GoogleMapsIcon className="h-4 w-4 shrink-0" />
+          <GoogleMapsIcon className="h-5 w-5 lg:h-4 lg:w-4 shrink-0" />
           <span>Google Maps</span>
-          <ExternalLink className="h-3 w-3 opacity-60 ml-auto shrink-0" />
+          <ExternalLink className="h-4 w-4 lg:h-3 lg:w-3 opacity-60 ml-auto shrink-0" />
         </a>
 
         <a
           href={nav.wazeUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-xs font-bold shadow-xs bg-[#33CCFF] hover:bg-[#28b8e6] text-slate-950 transition-all active:scale-95 border border-[#1cb0df]"
+          className="flex items-center justify-center gap-2 px-3 min-h-[48px] lg:min-h-0 py-3 lg:py-2.5 rounded-xl lg:rounded-lg text-base lg:text-xs font-bold shadow-sm bg-[#33CCFF] hover:bg-[#28b8e6] text-slate-950 transition-all active:scale-95 border border-[#1cb0df]"
           title="Abrir rota no Waze (abre app no celular)"
         >
-          <WazeIcon className="h-4 w-4 shrink-0 text-slate-950" />
+          <WazeIcon className="h-5 w-5 lg:h-4 lg:w-4 shrink-0 text-slate-950" />
           <span>Waze</span>
-          <ExternalLink className="h-3 w-3 opacity-70 ml-auto shrink-0" />
+          <ExternalLink className="h-4 w-4 lg:h-3 lg:w-3 opacity-80 ml-auto shrink-0" />
         </a>
       </div>
 
       {/* Aviso obrigatório: manter o aplicativo aberto durante o trajeto */}
       {showAppOpenNotice && (
         <div
-          className={`flex items-start gap-2 p-2 rounded-lg text-[11px] leading-snug border ${
+          className={`flex items-start gap-2.5 p-3 lg:p-2 rounded-xl lg:rounded-lg text-sm lg:text-[11px] leading-snug border ${
             isDark
-              ? 'bg-emerald-950/50 border-emerald-500/30 text-emerald-200'
-              : 'bg-amber-50/90 border-amber-300/80 text-amber-950'
+              ? 'bg-emerald-950/80 border-emerald-400/40 text-emerald-100'
+              : 'bg-amber-50 border-amber-300 text-amber-950'
           }`}
         >
           <Info
-            className={`h-4 w-4 shrink-0 mt-0.5 ${isDark ? 'text-emerald-400' : 'text-amber-600'}`}
+            className={`h-5 w-5 lg:h-4 lg:w-4 shrink-0 mt-0.5 ${isDark ? 'text-emerald-300' : 'text-amber-600'}`}
           />
-          <div className="space-y-0.5">
-            <span className="font-semibold block">
+          <div className="space-y-1">
+            <span className="font-bold block text-sm lg:text-[11px]">
               Abra a navegação no Google Maps ou Waze e mantenha este aplicativo aberto:
             </span>
-            <span className="text-[10px] opacity-90 block">
+            <span className="text-sm lg:text-[10px] opacity-95 block">
               O alerta de rodízio periódico continua ativo durante o trajeto apenas com o aplicativo
               em uso na tela.
             </span>

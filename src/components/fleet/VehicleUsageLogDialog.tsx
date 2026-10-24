@@ -1233,21 +1233,23 @@ export default function VehicleUsageLogDialog({
 
             {/* Seletor do Tipo de Ação (permite alternar diretamente se o usuário mudou de ideia) */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-slate-700">Tipo de Registro</Label>
-              <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-lg">
+              <Label className="text-base lg:text-xs font-bold lg:font-semibold text-slate-800 lg:text-slate-700">
+                Tipo de Registro
+              </Label>
+              <div className="grid grid-cols-3 gap-2 p-1.5 bg-slate-100 rounded-xl">
                 <button
                   type="button"
                   onClick={() => {
                     setTipoRegistro('Início de Trajeto')
                     if (veiculoId) fetchLastKm(veiculoId)
                   }}
-                  className={`py-1.5 px-2 text-xs font-medium rounded-md transition-all flex items-center justify-center gap-1 ${
+                  className={`min-h-[48px] py-2.5 px-3 text-base lg:text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
                     tipoRegistro === 'Início de Trajeto'
-                      ? 'bg-white text-blue-900 shadow-xs font-bold'
+                      ? 'bg-white text-blue-900 shadow-md font-extrabold ring-2 ring-blue-500/20'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Play className="h-3 w-3" /> Início
+                  <Play className="h-4 w-4" /> Início
                 </button>
                 <button
                   type="button"
@@ -1255,13 +1257,13 @@ export default function VehicleUsageLogDialog({
                     setTipoRegistro('Chegada a Destino')
                     if (veiculoId) fetchLastKm(veiculoId)
                   }}
-                  className={`py-1.5 px-2 text-xs font-medium rounded-md transition-all flex items-center justify-center gap-1 ${
+                  className={`min-h-[48px] py-2.5 px-3 text-base lg:text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
                     tipoRegistro === 'Chegada a Destino'
-                      ? 'bg-white text-amber-900 shadow-xs font-bold'
+                      ? 'bg-white text-amber-900 shadow-md font-extrabold ring-2 ring-amber-500/20'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Navigation className="h-3 w-3" /> Destino
+                  <Navigation className="h-4 w-4" /> Destino
                 </button>
                 <button
                   type="button"
@@ -1269,13 +1271,13 @@ export default function VehicleUsageLogDialog({
                     setTipoRegistro('Fim de Trajeto')
                     if (veiculoId) fetchLastKm(veiculoId)
                   }}
-                  className={`py-1.5 px-2 text-xs font-medium rounded-md transition-all flex items-center justify-center gap-1 ${
+                  className={`min-h-[48px] py-2.5 px-3 text-base lg:text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
                     tipoRegistro === 'Fim de Trajeto'
-                      ? 'bg-white text-emerald-900 shadow-xs font-bold'
+                      ? 'bg-white text-emerald-900 shadow-md font-extrabold ring-2 ring-emerald-500/20'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <CheckCircle2 className="h-3 w-3" /> Fim
+                  <CheckCircle2 className="h-4 w-4" /> Fim
                 </button>
               </div>
             </div>
@@ -1315,15 +1317,20 @@ export default function VehicleUsageLogDialog({
             ) : (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold text-slate-700">Veículo da Frota *</Label>
+                  <Label className="text-base lg:text-xs font-bold lg:font-semibold text-slate-800 lg:text-slate-700">
+                    Veículo da Frota *
+                  </Label>
                   {selectedVehicleObj && (
-                    <span className="text-[11px] text-slate-500 font-mono">
-                      Atual: <strong>{selectedVehicleObj.km_atual || 0} km</strong>
+                    <span className="text-sm lg:text-[11px] text-slate-600 font-mono">
+                      Atual:{' '}
+                      <strong className="text-slate-900">
+                        {selectedVehicleObj.km_atual || 0} km
+                      </strong>
                     </span>
                   )}
                 </div>
                 <Select value={veiculoId} onValueChange={handleVehicleChange}>
-                  <SelectTrigger className="h-10 text-xs">
+                  <SelectTrigger className="min-h-[48px] h-12 text-base lg:text-xs">
                     <SelectValue placeholder="Selecione o veículo..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -1334,7 +1341,7 @@ export default function VehicleUsageLogDialog({
                         <SelectItem
                           key={v.id}
                           value={v.id}
-                          className="text-xs"
+                          className="text-base lg:text-xs py-2.5"
                           disabled={isEmUsoPorOutro}
                         >
                           <span className="font-mono font-bold text-blue-900">{v.placa}</span> —{' '}
@@ -1465,11 +1472,14 @@ export default function VehicleUsageLogDialog({
                     }
                   }}
                 >
-                  <SelectTrigger className="h-10 text-xs bg-white border-amber-300">
+                  <SelectTrigger className="min-h-[48px] h-12 text-base lg:text-xs bg-white border-amber-300">
                     <SelectValue placeholder="Selecione um endereço cadastrado..." />
                   </SelectTrigger>
                   <SelectContent className="max-h-64">
-                    <SelectItem value="outro" className="text-xs font-semibold text-amber-900">
+                    <SelectItem
+                      value="outro"
+                      className="text-base lg:text-xs py-2.5 font-bold text-amber-900"
+                    >
                       ✍️ Outro local (digitar endereço manualmente)
                     </SelectItem>
 
@@ -1477,7 +1487,7 @@ export default function VehicleUsageLogDialog({
                     {knownLocations
                       .filter((l) => l.tipo === 'empresa')
                       .map((l) => (
-                        <SelectItem key={l.id} value={l.id} className="text-xs">
+                        <SelectItem key={l.id} value={l.id} className="text-base lg:text-xs py-2.5">
                           🏢 {l.label}
                         </SelectItem>
                       ))}
@@ -1491,11 +1501,11 @@ export default function VehicleUsageLogDialog({
                           !l.id.startsWith('cliente_unidade_'),
                       )
                       .map((l) => (
-                        <SelectItem key={l.id} value={l.id} className="text-xs">
+                        <SelectItem key={l.id} value={l.id} className="text-base lg:text-xs py-2.5">
                           <span className="flex items-center gap-1.5">
                             <span>🏢</span>
                             <span>{l.label}</span>
-                            <span className="text-[10px] bg-slate-100 text-slate-700 px-1 py-0.2 rounded border border-slate-200 font-medium">
+                            <span className="text-xs lg:text-[10px] bg-slate-100 text-slate-700 px-1 py-0.2 rounded border border-slate-200 font-medium">
                               Sede / Matriz
                             </span>
                           </span>
@@ -1510,7 +1520,7 @@ export default function VehicleUsageLogDialog({
                           (l.isUnidade || l.id.startsWith('cliente_unidade_')),
                       )
                       .map((l) => (
-                        <SelectItem key={l.id} value={l.id} className="text-xs">
+                        <SelectItem key={l.id} value={l.id} className="text-base lg:text-xs py-2.5">
                           <span className="flex items-center gap-1.5 flex-wrap">
                             <span>📍</span>
                             <span className="font-semibold text-teal-900">
@@ -1521,7 +1531,7 @@ export default function VehicleUsageLogDialog({
                               {l.nomeCliente ||
                                 (l.label?.includes('—') ? l.label?.split('—')[1]?.trim() : '')}
                             </span>
-                            <span className="text-[10px] bg-teal-100 text-teal-800 font-semibold px-1.5 py-0.2 rounded border border-teal-200">
+                            <span className="text-xs lg:text-[10px] bg-teal-100 text-teal-800 font-semibold px-1.5 py-0.2 rounded border border-teal-200">
                               Unidade
                             </span>
                           </span>
@@ -1532,7 +1542,7 @@ export default function VehicleUsageLogDialog({
                     {knownLocations
                       .filter((l) => l.tipo === 'fornecedor')
                       .map((l) => (
-                        <SelectItem key={l.id} value={l.id} className="text-xs">
+                        <SelectItem key={l.id} value={l.id} className="text-base lg:text-xs py-2.5">
                           🏭 {l.label}
                         </SelectItem>
                       ))}
@@ -1541,7 +1551,7 @@ export default function VehicleUsageLogDialog({
                     {knownLocations
                       .filter((l) => l.tipo === 'residencia_funcionario' || l.tipo === 'residencia')
                       .map((l) => (
-                        <SelectItem key={l.id} value={l.id} className="text-xs">
+                        <SelectItem key={l.id} value={l.id} className="text-base lg:text-xs py-2.5">
                           🏠 {l.label}
                         </SelectItem>
                       ))}
@@ -1552,7 +1562,7 @@ export default function VehicleUsageLogDialog({
               {/* Campo livre exibido quando "Outro local" for a opção ou se o usuário quiser detalhar */}
               {selectedLocationKey === 'outro' && (
                 <div className="space-y-1 animate-in fade-in">
-                  <Label className="text-[11px] font-semibold text-slate-700">
+                  <Label className="text-base lg:text-[11px] font-bold lg:font-semibold text-slate-800 lg:text-slate-700">
                     Digite o nome do local ou endereço livre *
                   </Label>
                   <Input
@@ -1562,7 +1572,7 @@ export default function VehicleUsageLogDialog({
                       setDestino(e.target.value)
                     }}
                     placeholder="Ex: Av. Paulista 1000, Obra do Metrô, Cartório central..."
-                    className="h-10 text-xs bg-white"
+                    className="min-h-[48px] h-12 text-base lg:text-xs bg-white"
                     required={
                       tipoRegistro === 'Chegada a Destino' || tipoRegistro === 'Início de Trajeto'
                     }
@@ -1719,19 +1729,20 @@ export default function VehicleUsageLogDialog({
               )}
             </div>
 
-            {/* Feedback Visual Imediato de Geolocalização (Cruzamento em Tempo Real) */}
-            <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                  <Navigation className="h-3.5 w-3.5 text-blue-800" />
+            {/* Feedback Visual Imediato de Geolocalização (Cruzamento em Tempo Real) — Régua mobile textos ≥16px e alvos ≥48px */}
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-base lg:text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <Navigation className="h-4 w-4 text-blue-800" />
                   Localização Detectada no Momento:
                 </span>
                 <button
                   type="button"
                   onClick={() => handleObterLocalizacaoFresca()}
                   disabled={isCapturingGps}
-                  className="text-[11px] text-blue-700 hover:text-blue-900 underline font-medium disabled:opacity-50"
+                  className="min-h-[44px] px-2 py-1 text-base lg:text-xs text-blue-800 hover:text-blue-950 underline font-bold disabled:opacity-50 flex items-center gap-1"
                 >
+                  <RefreshCw className="h-4 w-4" />
                   {isCapturingGps ? 'Buscando sinal fresco...' : 'Recapturar GPS'}
                 </button>
               </div>
@@ -1751,14 +1762,14 @@ export default function VehicleUsageLogDialog({
               {/* AVISO CLARO DE LOCALIZAÇÃO IMPRECISA OU INSUFICIENTE (accuracy > 50m ou sem GPS) */}
               {(isGpsImprecise || (geoResult?.accuracy != null && geoResult.accuracy > 50)) &&
                 !geoResult?.withoutGeo && (
-                  <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs space-y-2">
-                    <div className="flex items-start gap-2">
-                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-sm lg:text-xs space-y-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
                       <div className="space-y-1">
-                        <p className="font-bold text-amber-900">
+                        <p className="font-bold text-amber-900 text-base lg:text-sm">
                           Localização imprecisa — accuracy {Math.round(geoResult?.accuracy || 0)}m
                         </p>
-                        <p className="text-[11px] text-amber-800 leading-snug">
+                        <p className="text-sm lg:text-[11px] text-amber-900 leading-snug">
                           Para evitar divergência falsa na chegada de trajeto, o sistema exige
                           precisão ≤ 50m. Aguarde o sinal de satélite estabilizar e clique em{' '}
                           <strong>Reobter localização</strong>.
@@ -1766,41 +1777,41 @@ export default function VehicleUsageLogDialog({
                       </div>
                     </div>
 
-                    {/* BOTÃO GRANDE (48px+) para reobter leitura fresca sem limpar campos */}
+                    {/* BOTÃO GRANDE (52px+) para reobter leitura fresca sem limpar campos */}
                     <Button
                       type="button"
                       onClick={() => handleObterLocalizacaoFresca()}
                       disabled={isCapturingGps}
-                      className="w-full min-h-[48px] h-12 text-sm font-bold bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center gap-2 rounded-xl shadow-xs"
+                      className="w-full min-h-[52px] h-13 text-base font-bold bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center gap-2 rounded-xl shadow-md active:scale-95 transition-transform"
                     >
                       {isCapturingGps ? (
                         <>
-                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <Loader2 className="h-5 w-5 animate-spin" />
                           Obtendo posição fresca (coletando satélites)...
                         </>
                       ) : (
                         <>
-                          <RefreshCw className="h-4 w-4" />
+                          <RefreshCw className="h-5 w-5" />
                           Reobter localização (leitura fresca)
                         </>
                       )}
                     </Button>
 
-                    {/* Confirmação explícita para registrar mesmo com leitura imprecisa */}
+                    {/* Confirmação explícita para registrar mesmo com leitura imprecisa — Checkbox 24x24px */}
                     {(tipoRegistro === 'Chegada a Destino' ||
                       tipoRegistro === 'Fim de Trajeto') && (
-                      <div className="pt-2 border-t border-amber-200 flex items-start gap-2">
+                      <div className="pt-2 border-t border-amber-200 flex items-start gap-3">
                         <Checkbox
                           id="ignorar-imprecisao-gps"
                           checked={chegadaIgnorarImprecisaoGps}
                           onCheckedChange={(checked) =>
                             setChegadaIgnorarImprecisaoGps(Boolean(checked))
                           }
-                          className="data-[state=checked]:bg-amber-600 border-amber-400 mt-0.5"
+                          className="h-6 w-6 shrink-0 data-[state=checked]:bg-amber-600 border-amber-500 mt-0.5 cursor-pointer"
                         />
                         <Label
                           htmlFor="ignorar-imprecisao-gps"
-                          className="text-[11px] font-semibold text-amber-950 cursor-pointer leading-tight"
+                          className="text-sm lg:text-[11px] font-bold text-amber-950 cursor-pointer leading-tight"
                         >
                           Estou em local fechado/sem sinal e confirmo explicitamente registrar a
                           chegada com a precisão atual (±{Math.round(geoResult?.accuracy || 0)}m).
@@ -1845,18 +1856,18 @@ export default function VehicleUsageLogDialog({
                   </Button>
 
                   {(tipoRegistro === 'Chegada a Destino' || tipoRegistro === 'Fim de Trajeto') && (
-                    <div className="pt-2 border-t border-amber-200 flex items-start gap-2">
+                    <div className="pt-2 border-t border-amber-200 flex items-start gap-3">
                       <Checkbox
                         id="ignorar-sem-gps"
                         checked={chegadaIgnorarImprecisaoGps}
                         onCheckedChange={(checked) =>
                           setChegadaIgnorarImprecisaoGps(Boolean(checked))
                         }
-                        className="data-[state=checked]:bg-amber-600 border-amber-400 mt-0.5"
+                        className="h-6 w-6 shrink-0 data-[state=checked]:bg-amber-600 border-amber-500 mt-0.5 cursor-pointer"
                       />
                       <Label
                         htmlFor="ignorar-sem-gps"
-                        className="text-[11px] font-semibold text-amber-950 cursor-pointer leading-tight"
+                        className="text-sm lg:text-[11px] font-bold text-amber-950 cursor-pointer leading-tight"
                       >
                         Confirmo registrar a chegada sem sinal de GPS (justificativa de FALHA DO
                         APLICATIVO se requerida).
@@ -2071,21 +2082,32 @@ export default function VehicleUsageLogDialog({
               <RadioGroup
                 value={houveAvaria ? 'sim' : 'nao'}
                 onValueChange={(val) => setHouveAvaria(val === 'sim')}
-                className="flex items-center gap-4 pt-1"
+                className="flex items-center gap-6 pt-1"
               >
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="nao" id="avaria-nao" />
-                  <Label htmlFor="avaria-nao" className="text-xs font-medium cursor-pointer">
+                <div className="flex items-center space-x-3">
+                  <RadioGroupItem
+                    value="nao"
+                    id="avaria-nao"
+                    className="h-6 w-6 shrink-0 border-slate-400"
+                  />
+                  <Label
+                    htmlFor="avaria-nao"
+                    className="text-base lg:text-xs font-semibold cursor-pointer"
+                  >
                     Não (tudo ok)
                   </Label>
                 </div>
-                <div className="flex items-center space-x-2">
-                  <RadioGroupItem value="sim" id="avaria-sim" />
+                <div className="flex items-center space-x-3">
+                  <RadioGroupItem
+                    value="sim"
+                    id="avaria-sim"
+                    className="h-6 w-6 shrink-0 border-amber-500"
+                  />
                   <Label
                     htmlFor="avaria-sim"
-                    className="text-xs font-bold text-amber-900 cursor-pointer flex items-center gap-1"
+                    className="text-base lg:text-xs font-bold text-amber-900 cursor-pointer flex items-center gap-1.5"
                   >
-                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600" /> Sim, relatar avarias
+                    <AlertTriangle className="h-4 w-4 text-amber-600" /> Sim, relatar avarias
                   </Label>
                 </div>
               </RadioGroup>
@@ -2678,7 +2700,7 @@ export default function VehicleUsageLogDialog({
               )}
             </div>
 
-            <DialogFooter className="gap-2 pt-3 flex-col sm:flex-row pb-1 sm:pb-0">
+            <DialogFooter className="gap-3 pt-3 flex-col sm:flex-row pb-1 sm:pb-0">
               <Button
                 type="submit"
                 disabled={
@@ -2689,11 +2711,11 @@ export default function VehicleUsageLogDialog({
                     destinoManualDentroRodizio) &&
                     !destinoCienciaRodizio)
                 }
-                className={`bg-blue-900 hover:bg-blue-950 text-white text-xs sm:text-xs h-12 sm:h-10 ${MOBILE_TOUCH_TARGET} font-bold w-full sm:w-auto order-1 sm:order-2 shadow-md`}
+                className="bg-blue-900 hover:bg-blue-950 text-white text-base min-h-[52px] h-13 font-bold w-full sm:w-auto order-1 sm:order-2 shadow-lg active:scale-95 transition-transform"
               >
                 {saving ? (
                   <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Salvando...
+                    <Loader2 className="h-5 w-5 mr-2 animate-spin" /> Salvando...
                   </>
                 ) : (
                   `Confirmar ${tipoRegistro}`
@@ -2704,7 +2726,7 @@ export default function VehicleUsageLogDialog({
                 variant="outline"
                 disabled={saving}
                 onClick={onClose}
-                className={`text-xs h-11 sm:h-10 ${MOBILE_TOUCH_TARGET} w-full sm:w-auto order-2 sm:order-1 border-slate-300`}
+                className="text-base min-h-[48px] h-12 w-full sm:w-auto order-2 sm:order-1 border-slate-300 font-semibold"
               >
                 Cancelar
               </Button>
@@ -2744,10 +2766,10 @@ export default function VehicleUsageLogDialog({
             className="p-4 space-y-4 overflow-y-auto flex-1"
           >
             {/* Informações detalhadas da divergência comparando Última Parada vs Atual */}
-            <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 space-y-2 text-xs">
-              <div className="font-semibold text-amber-950 flex items-center justify-between">
+            <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 space-y-2 text-sm">
+              <div className="font-bold text-amber-950 flex items-center justify-between">
                 <span>Divergência apurada:</span>
-                <Badge className="bg-amber-600 text-white border-0 text-[10px]">
+                <Badge className="bg-amber-600 text-white border-0 text-xs py-0.5 px-2 font-semibold">
                   {divergenciaInfo?.tipo === 'local_e_km'
                     ? 'Local e Km Divergentes'
                     : divergenciaInfo?.tipo === 'local'
@@ -2758,24 +2780,24 @@ export default function VehicleUsageLogDialog({
 
               {/* Comparativo de KM */}
               {divergenciaInfo?.temDivergenciaKm && (
-                <div className="p-2 bg-white rounded-lg border border-amber-200 space-y-1">
-                  <div className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
-                    <Gauge className="h-3.5 w-3.5 text-blue-900" />
+                <div className="p-2.5 bg-white rounded-lg border border-amber-200 space-y-1">
+                  <div className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                    <Gauge className="h-4 w-4 text-blue-900" />
                     Quilometragem (Odômetro):
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="grid grid-cols-2 gap-2 text-sm">
                     <div>
-                      <span className="text-slate-500 block">Última Parada:</span>
-                      <strong className="text-slate-900 font-mono">
+                      <span className="text-slate-600 block text-xs">Última Parada:</span>
+                      <strong className="text-slate-900 font-mono text-base">
                         {divergenciaInfo.kmAnterior.toLocaleString('pt-BR')} km
                       </strong>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Informado Agora:</span>
-                      <strong className="text-amber-800 font-mono font-black">
+                      <span className="text-slate-600 block text-xs">Informado Agora:</span>
+                      <strong className="text-amber-800 font-mono font-black text-base">
                         {divergenciaInfo.kmInformado.toLocaleString('pt-BR')} km
                       </strong>
-                      <span className="text-[10px] text-amber-700 ml-1">
+                      <span className="text-xs text-amber-700 ml-1 font-semibold">
                         (+
                         {(divergenciaInfo.kmInformado - divergenciaInfo.kmAnterior).toLocaleString(
                           'pt-BR',
@@ -2789,25 +2811,25 @@ export default function VehicleUsageLogDialog({
 
               {/* Comparativo de Local */}
               {divergenciaInfo?.temDivergenciaLocal && (
-                <div className="p-2 bg-white rounded-lg border border-amber-200 space-y-1">
-                  <div className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
-                    <Navigation className="h-3.5 w-3.5 text-amber-700" />
+                <div className="p-2.5 bg-white rounded-lg border border-amber-200 space-y-1">
+                  <div className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                    <Navigation className="h-4 w-4 text-amber-700" />
                     Localização Geográfica:
                   </div>
-                  <div className="space-y-1 text-[11px]">
+                  <div className="space-y-1 text-sm">
                     <div>
-                      <span className="text-slate-500 block">Local da Última Parada:</span>
+                      <span className="text-slate-600 block text-xs">Local da Última Parada:</span>
                       <span className="text-slate-900 font-medium">
                         {divergenciaInfo.localAnterior || 'Não informado'}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Local Informado / Atual:</span>
-                      <span className="text-amber-900 font-medium">
+                      <span className="text-slate-600 block text-xs">Local Informado / Atual:</span>
+                      <span className="text-amber-900 font-semibold">
                         {divergenciaInfo.localInformado || 'Local atual'}
                       </span>
                       {divergenciaInfo.distanciaMetros && (
-                        <span className="text-[10px] text-amber-700 font-semibold ml-1">
+                        <span className="text-xs text-amber-800 font-bold ml-1 block mt-0.5">
                           (~{formatDistance(divergenciaInfo.distanciaMetros)} de distância da última
                           parada)
                         </span>
@@ -2820,7 +2842,7 @@ export default function VehicleUsageLogDialog({
 
             {/* Caixa de seleção com as opções estritas solicitadas pelo usuário */}
             <div className="space-y-2">
-              <Label className="text-xs font-bold text-slate-900 block">
+              <Label className="text-base font-bold text-slate-900 block">
                 Selecione o Motivo da Divergência *
               </Label>
               <Select
@@ -2829,29 +2851,32 @@ export default function VehicleUsageLogDialog({
                   setDivergenciaMotivoCodigo(val as VehicleDivergenciaMotivoCodigo)
                 }
               >
-                <SelectTrigger className="h-11 text-xs font-semibold bg-white border-slate-300">
+                <SelectTrigger className="min-h-[50px] h-12 text-base font-semibold bg-white border-slate-300">
                   <SelectValue placeholder="Selecione o motivo..." />
                 </SelectTrigger>
                 <SelectContent className="z-[70]">
-                  <SelectItem value="USO POR OUTRA EQUIPE" className="text-xs font-medium">
+                  <SelectItem value="USO POR OUTRA EQUIPE" className="text-base py-2.5 font-medium">
                     USO POR OUTRA EQUIPE
                   </SelectItem>
-                  <SelectItem value="USO PARTICULAR" className="text-xs font-medium">
+                  <SelectItem value="USO PARTICULAR" className="text-base py-2.5 font-medium">
                     USO PARTICULAR
                   </SelectItem>
-                  <SelectItem value="REMOÇÃO POR GUINCHO" className="text-xs font-medium">
+                  <SelectItem value="REMOÇÃO POR GUINCHO" className="text-base py-2.5 font-medium">
                     REMOÇÃO POR GUINCHO
                   </SelectItem>
-                  <SelectItem value="ERRO DE APONTAMENTO" className="text-xs font-medium">
+                  <SelectItem value="ERRO DE APONTAMENTO" className="text-base py-2.5 font-medium">
                     ERRO DE APONTAMENTO
                   </SelectItem>
-                  <SelectItem value="FALHA DO APLICATIVO" className="text-xs font-medium">
+                  <SelectItem value="FALHA DO APLICATIVO" className="text-base py-2.5 font-medium">
                     FALHA DO APLICATIVO
                   </SelectItem>
-                  <SelectItem value="ESTACIONAMENTO DISTANTE" className="text-xs font-medium">
+                  <SelectItem
+                    value="ESTACIONAMENTO DISTANTE"
+                    className="text-base py-2.5 font-medium"
+                  >
                     ESTACIONAMENTO DISTANTE
                   </SelectItem>
-                  <SelectItem value="OUTRO - INDICAR:" className="text-xs font-medium">
+                  <SelectItem value="OUTRO - INDICAR:" className="text-base py-2.5 font-medium">
                     OUTRO - INDICAR:
                   </SelectItem>
                 </SelectContent>
@@ -2861,7 +2886,7 @@ export default function VehicleUsageLogDialog({
             {/* Campo de texto livre obrigatório quando 'OUTRO - INDICAR:' for escolhido */}
             {divergenciaMotivoCodigo === 'OUTRO - INDICAR:' && (
               <div className="space-y-1.5 animate-in fade-in">
-                <Label className="text-xs font-semibold text-slate-800">
+                <Label className="text-base font-semibold text-slate-800">
                   Descreva o Motivo da Divergência *
                 </Label>
                 <Textarea
@@ -2869,7 +2894,7 @@ export default function VehicleUsageLogDialog({
                   value={divergenciaMotivoOutro}
                   onChange={(e) => setDivergenciaMotivoOutro(e.target.value)}
                   placeholder="Descreva detalhadamente o que causou a diferença de local ou km..."
-                  className="text-xs"
+                  className="text-base leading-relaxed"
                   required
                 />
               </div>
@@ -2880,31 +2905,31 @@ export default function VehicleUsageLogDialog({
               auditoria dos gestores.
             </p>
 
-            <DialogFooter className="gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={saving}
-                onClick={() => setDivergenciaModalOpen(false)}
-                className="text-xs h-10 flex-1 sm:flex-none"
-              >
-                Voltar e Corrigir
-              </Button>
+            <DialogFooter className="gap-2.5 pt-2 flex-col sm:flex-row">
               <Button
                 type="submit"
                 disabled={
                   saving ||
                   (divergenciaMotivoCodigo === 'OUTRO - INDICAR:' && !divergenciaMotivoOutro.trim())
                 }
-                className="bg-amber-700 hover:bg-amber-800 text-white text-xs h-10 font-bold flex-1 sm:flex-none"
+                className="bg-amber-700 hover:bg-amber-800 text-white text-base min-h-[52px] h-13 font-bold flex-1 order-1 sm:order-2 shadow-md active:scale-95 transition-transform"
               >
                 {saving ? (
                   <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Registrando...
+                    <Loader2 className="h-5 w-5 mr-2 animate-spin" /> Registrando...
                   </>
                 ) : (
                   'Confirmar e Iniciar Trajeto'
                 )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() => setDivergenciaModalOpen(false)}
+                className="text-base min-h-[50px] h-12 flex-1 sm:flex-none border-slate-300 order-2 sm:order-1"
+              >
+                Voltar e Corrigir
               </Button>
             </DialogFooter>
           </form>
@@ -2996,7 +3021,7 @@ export default function VehicleUsageLogDialog({
         </DialogContent>
       </Dialog>
 
-      {/* JUSTIFICATIVA DE CHEGADA DIVERGENTE: tolerância ~200m */}
+      {/* JUSTIFICATIVA DE CHEGADA DIVERGENTE: tolerância de 500m (conforme regra de negócio da frota) */}
       <Dialog
         open={chegadaDivergenciaModalOpen}
         onOpenChange={(val) => {
@@ -3007,13 +3032,13 @@ export default function VehicleUsageLogDialog({
           <div className="bg-gradient-to-r from-amber-600 via-amber-700 to-orange-800 text-white p-4 shrink-0">
             <div className="flex items-center gap-2.5">
               <div className="p-2 rounded-xl bg-white/20 backdrop-blur-xs text-white">
-                <Navigation className="h-5 w-5" />
+                <Navigation className="h-6 w-6" />
               </div>
               <div>
-                <DialogTitle className="text-base font-bold text-white">
+                <DialogTitle className="text-lg font-bold text-white">
                   Local de Chegada Divergente
                 </DialogTitle>
-                <p className="text-xs text-amber-100 mt-0.5">
+                <p className="text-sm text-amber-100 mt-0.5">
                   Distância de ~{formatDistance(chegadaDivergenciaDistancia)} do destino original
                 </p>
               </div>
@@ -3021,43 +3046,51 @@ export default function VehicleUsageLogDialog({
           </div>
 
           <form onSubmit={handleConfirmChegadaDivergencia} className="p-4 space-y-4">
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-1.5 text-xs">
-              <p className="text-amber-950 font-semibold">
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-2 text-sm">
+              <p className="text-amber-950 font-semibold leading-relaxed">
                 Sua posição GPS atual está a{' '}
-                <strong>{formatDistance(chegadaDivergenciaDistancia)}</strong> do endereço previsto
-                para esta viagem (tolerância de 200m excedida).
+                <strong className="text-amber-900">
+                  {formatDistance(chegadaDivergenciaDistancia)}
+                </strong>{' '}
+                do endereço previsto para esta viagem (tolerância de 500m excedida).
               </p>
-              <p className="text-[11px] text-amber-800">
+              <p className="text-sm text-amber-900/90 leading-relaxed">
                 Para manter a integridade do diário de bordo e auditoria operacional, selecione a
                 justificativa da divergência:
               </p>
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs font-bold text-slate-900 block">
+              <Label className="text-base font-bold text-slate-900 block">
                 Motivo da Chegada em Local Divergente *
               </Label>
               <Select
                 value={chegadaJustificativaOpcao}
                 onValueChange={(val) => setChegadaJustificativaOpcao(val)}
               >
-                <SelectTrigger className="h-11 text-xs font-semibold bg-white border-slate-300">
+                <SelectTrigger className="min-h-[50px] h-12 text-base font-semibold bg-white border-slate-300">
                   <SelectValue placeholder="Selecione o motivo..." />
                 </SelectTrigger>
                 <SelectContent className="z-[90]">
-                  <SelectItem value="MUDANÇA DE TRAJETO" className="text-xs font-medium">
+                  <SelectItem value="MUDANÇA DE TRAJETO" className="text-base py-2.5 font-medium">
                     MUDANÇA DE TRAJETO
                   </SelectItem>
-                  <SelectItem value="INDICAÇÃO INICIAL ERRADA" className="text-xs font-medium">
+                  <SelectItem
+                    value="INDICAÇÃO INICIAL ERRADA"
+                    className="text-base py-2.5 font-medium"
+                  >
                     INDICAÇÃO INICIAL ERRADA
                   </SelectItem>
-                  <SelectItem value="FALHA DO APLICATIVO" className="text-xs font-medium">
+                  <SelectItem value="FALHA DO APLICATIVO" className="text-base py-2.5 font-medium">
                     FALHA DO APLICATIVO
                   </SelectItem>
-                  <SelectItem value="ESTACIONAMENTO DISTANTE" className="text-xs font-medium">
+                  <SelectItem
+                    value="ESTACIONAMENTO DISTANTE"
+                    className="text-base py-2.5 font-medium"
+                  >
                     ESTACIONAMENTO DISTANTE
                   </SelectItem>
-                  <SelectItem value="Outro: especificar" className="text-xs font-medium">
+                  <SelectItem value="Outro: especificar" className="text-base py-2.5 font-medium">
                     Outro: especificar
                   </SelectItem>
                 </SelectContent>
@@ -3066,7 +3099,7 @@ export default function VehicleUsageLogDialog({
 
             {chegadaJustificativaOpcao === 'Outro: especificar' && (
               <div className="space-y-1.5 animate-in fade-in">
-                <Label className="text-xs font-semibold text-slate-800">
+                <Label className="text-base font-semibold text-slate-800">
                   Especifique a Justificativa *
                 </Label>
                 <Textarea
@@ -3074,22 +3107,13 @@ export default function VehicleUsageLogDialog({
                   value={chegadaJustificativaOutro}
                   onChange={(e) => setChegadaJustificativaOutro(e.target.value)}
                   placeholder="Descreva o motivo da chegada neste local..."
-                  className="text-xs"
+                  className="text-base leading-relaxed"
                   required
                 />
               </div>
             )}
 
-            <DialogFooter className="gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={saving}
-                onClick={() => setChegadaDivergenciaModalOpen(false)}
-                className="text-xs h-10 flex-1 sm:flex-none"
-              >
-                Voltar
-              </Button>
+            <DialogFooter className="gap-2.5 pt-2 flex-col sm:flex-row">
               <Button
                 type="submit"
                 disabled={
@@ -3097,15 +3121,24 @@ export default function VehicleUsageLogDialog({
                   (chegadaJustificativaOpcao === 'Outro: especificar' &&
                     !chegadaJustificativaOutro.trim())
                 }
-                className="bg-amber-700 hover:bg-amber-800 text-white text-xs h-10 font-bold flex-1 sm:flex-none"
+                className="bg-amber-700 hover:bg-amber-800 text-white text-base min-h-[52px] h-13 font-bold flex-1 order-1 sm:order-2 shadow-md active:scale-95 transition-transform"
               >
                 {saving ? (
                   <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" /> Registrando...
+                    <Loader2 className="h-5 w-5 mr-2 animate-spin" /> Registrando...
                   </>
                 ) : (
                   'Confirmar Chegada'
                 )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() => setChegadaDivergenciaModalOpen(false)}
+                className="text-base min-h-[50px] h-12 flex-1 sm:flex-none border-slate-300 order-2 sm:order-1"
+              >
+                Voltar
               </Button>
             </DialogFooter>
           </form>

@@ -578,13 +578,14 @@ export default function FleetModule() {
         </Card>
       )}
 
-      {/* Top Header */}
+      {/* Top Header: No celular textos legíveis ≥16px e botões ergonômicos 48px; desktop 100% intocado */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <Car className="h-6 w-6 text-blue-900" /> Diário de Bordo & Controle de Frota
+          <h2 className="text-2xl lg:text-xl font-black lg:font-bold tracking-tight text-slate-900 flex items-center gap-2">
+            <Car className="h-7 w-7 lg:h-6 lg:w-6 text-blue-900" /> Diário de Bordo & Controle de
+            Frota
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-base lg:text-xs text-slate-600 lg:text-slate-500 font-medium lg:font-normal mt-0.5">
             Registro de uso por funcionário, conferência de km inicial/final, relato de avarias com
             fotos e comprovantes de abastecimento.
           </p>
@@ -595,10 +596,10 @@ export default function FleetModule() {
             size="sm"
             variant="outline"
             onClick={loadData}
-            className="text-xs h-9 border-slate-300"
+            className="text-base lg:text-xs min-h-[48px] lg:min-h-0 h-12 lg:h-9 px-4 border-slate-300 font-semibold"
             title="Atualizar dados"
           >
-            <RotateCcw className="h-3.5 w-3.5 mr-1" /> Atualizar
+            <RotateCcw className="h-4 w-4 lg:h-3.5 lg:w-3.5 mr-1.5" /> Atualizar
           </Button>
 
           {canManage && (
@@ -607,58 +608,61 @@ export default function FleetModule() {
                 size="sm"
                 variant={showConfigCusto ? 'default' : 'outline'}
                 onClick={() => setShowConfigCusto(!showConfigCusto)}
-                className={`text-xs h-9 border-slate-300 ${
+                className={`text-base lg:text-xs min-h-[48px] lg:min-h-0 h-12 lg:h-9 px-4 border-slate-300 font-semibold ${
                   showConfigCusto ? 'bg-teal-700 hover:bg-teal-800 text-white' : 'hover:bg-slate-50'
                 }`}
                 title="Configurar Custo de Deslocamento R$/km"
               >
-                <Fuel className="mr-1.5 h-3.5 w-3.5 text-teal-700 fill-teal-100" /> Custo R$/Km (
-                {formatCurrency(custoDeslocamentoKm)}/km)
+                <Fuel className="mr-1.5 h-4 w-4 lg:h-3.5 lg:w-3.5 text-teal-700 fill-teal-100" />{' '}
+                Custo R$/Km ({formatCurrency(custoDeslocamentoKm)}/km)
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setExpenseDialogOpen(true)}
-                className="text-xs h-9 border-slate-300 hover:bg-slate-50"
+                className="text-base lg:text-xs min-h-[48px] lg:min-h-0 h-12 lg:h-9 px-4 border-slate-300 hover:bg-slate-50 font-semibold"
               >
-                <Wrench className="mr-1.5 h-3.5 w-3.5 text-blue-900" /> Manutenção / Outro
+                <Wrench className="mr-1.5 h-4 w-4 lg:h-3.5 lg:w-3.5 text-blue-900" /> Manutenção /
+                Outro
               </Button>
               <Button
                 size="sm"
                 onClick={() => handleOpenVehicleDialog()}
-                className="bg-slate-900 hover:bg-slate-950 text-white font-medium text-xs h-9"
+                className="bg-slate-900 hover:bg-slate-950 text-white font-semibold text-base lg:text-xs min-h-[48px] lg:min-h-0 h-12 lg:h-9 px-4"
               >
-                <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Veículo
+                <Plus className="mr-1.5 h-4 w-4 lg:h-3.5 lg:w-3.5" /> Novo Veículo
               </Button>
             </>
           )}
         </div>
       </div>
 
-      {/* CARD DE SESSÃO ATIVA / TRAJETO EM ANDAMENTO (QUANDO HOUVER SESSÃO DO USUÁRIO ATUAL) */}
+      {/* CARD DE SESSÃO ATIVA / TRAJETO EM ANDAMENTO (QUANDO HOUVER SESSÃO DO USUÁRIO ATUAL)
+          Ergonomia mobile rigorosa: fontes ≥16px, botões 50-56px com alto contraste.
+          No mobile, este é o único centro de comando do trajeto — sem redundância! */}
       {activeSession && (
-        <Card className="border-emerald-500/40 bg-gradient-to-r from-emerald-950 via-teal-950 to-slate-900 text-white shadow-lg overflow-hidden animate-in fade-in rounded-2xl">
+        <Card className="border-emerald-500/40 bg-gradient-to-r from-emerald-950 via-teal-950 to-slate-900 text-white shadow-xl overflow-hidden animate-in fade-in rounded-2xl">
           <CardContent className="p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-500/30 pb-3">
               <div className="flex items-center gap-3">
                 <div className="p-3 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300">
-                  <Car className="h-7 w-7" />
+                  <Car className="h-8 w-8 lg:h-7 lg:w-7" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                    <span className="text-sm lg:text-xs font-bold uppercase tracking-wider text-emerald-300">
                       Trajeto em Andamento • Em Uso
                     </span>
-                    <span className="relative flex h-2.5 w-2.5">
+                    <span className="relative flex h-3 w-3 lg:h-2.5 lg:w-2.5">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                      <span className="relative inline-flex rounded-full h-3 w-3 lg:h-2.5 lg:w-2.5 bg-emerald-500"></span>
                     </span>
                   </div>
-                  <h3 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
+                  <h3 className="text-2xl sm:text-2xl font-black text-white flex items-center gap-2 mt-0.5">
                     <span className="font-mono text-emerald-200">
                       {activeSession.vehicle.placa}
                     </span>
-                    <span className="text-sm sm:text-base font-semibold text-slate-200">
+                    <span className="text-base sm:text-base font-semibold text-slate-100">
                       — {activeSession.vehicle.marca_modelo}
                     </span>
                   </h3>
@@ -666,44 +670,96 @@ export default function FleetModule() {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/40 text-xs sm:text-sm py-1 px-3">
+                <Badge className="bg-emerald-500/25 text-emerald-200 border-emerald-400/50 text-sm lg:text-xs py-1.5 px-3 font-semibold">
                   Atrelado a você até finalização
                 </Badge>
               </div>
             </div>
 
-            {/* Métricas da Sessão: Km Inicial, Km Atual e Horário de Início (Grande e legível sem zoom) */}
+            {/* Métricas da Sessão: Km Inicial, Km Atual e Horário de Início (Fontes ≥16px, legíveis sem zoom no sol) */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-0.5">
-              <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between sm:block">
-                <span className="text-xs text-slate-300 block">Km de Partida</span>
-                <span className="font-mono font-bold text-lg sm:text-xl text-white">
+              <div className="p-3.5 rounded-xl bg-white/10 border border-white/15 flex items-center justify-between sm:block">
+                <span className="text-sm lg:text-xs text-slate-200 font-semibold block">
+                  Km de Partida
+                </span>
+                <span className="font-mono font-black text-xl sm:text-xl text-white">
                   {activeSession.initialKm.toLocaleString('pt-BR')} km
                 </span>
               </div>
-              <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between sm:block">
-                <span className="text-xs text-slate-300 block">Km Atual do Veículo</span>
-                <span className="font-mono font-bold text-lg sm:text-xl text-emerald-300">
+              <div className="p-3.5 rounded-xl bg-white/10 border border-white/15 flex items-center justify-between sm:block">
+                <span className="text-sm lg:text-xs text-slate-200 font-semibold block">
+                  Km Atual do Veículo
+                </span>
+                <span className="font-mono font-black text-xl sm:text-xl text-emerald-300">
                   {activeSession.currentKm.toLocaleString('pt-BR')} km
                 </span>
               </div>
-              <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between sm:block">
-                <span className="text-xs text-slate-300 block">Horário de Início</span>
-                <span className="font-medium text-sm sm:text-base text-slate-200">
+              <div className="p-3.5 rounded-xl bg-white/10 border border-white/15 flex items-center justify-between sm:block">
+                <span className="text-sm lg:text-xs text-slate-200 font-semibold block">
+                  Horário de Início
+                </span>
+                <span className="font-semibold text-base sm:text-base text-slate-100">
                   {activeSession.startedAt
                     ? formatDateTime(activeSession.startedAt)
                     : 'Em andamento'}
                 </span>
               </div>
             </div>
-            <p className="text-xs text-emerald-100/90 flex items-center gap-2">
-              <Info className="h-4 w-4 shrink-0 text-emerald-300" />
-              <span>
-                Registrar uma chegada <strong>não encerra</strong> o trajeto: use "Retomar Trajeto"
-                para ir a outro destino. O encerramento definitivo do dia é "Finalizar Trajeto".
-              </span>
-            </p>
 
-            {/* NAVEGAÇÃO GPS (GOOGLE MAPS & WAZE) DA PERNA EM CURSO DA SESSÃO ATIVA */}
+            {/* Ações Rápidas da Sessão Ativa: No mobile com botões 52-56px com alto contraste */}
+            {(() => {
+              const isChegadaLast = activeSession.lastLogType === 'Chegada a Destino'
+              return (
+                <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                  <Button
+                    type="button"
+                    disabled={isChegadaLast}
+                    onClick={() =>
+                      handleOpenUsageDialog('Chegada a Destino', activeSession.vehicle.id)
+                    }
+                    className={`min-h-[54px] lg:min-h-[50px] flex-1 font-bold text-base shadow-md rounded-xl ${
+                      !isChegadaLast
+                        ? 'bg-amber-600 hover:bg-amber-500 text-white active:scale-95 transition-transform'
+                        : 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed opacity-60'
+                    }`}
+                  >
+                    <Navigation className="h-5 w-5 mr-2" /> Registrar Chegada
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={!isChegadaLast}
+                    onClick={() =>
+                      handleOpenUsageDialog('Início de Trajeto', activeSession.vehicle.id)
+                    }
+                    className={`min-h-[54px] lg:min-h-[50px] flex-1 font-bold text-base shadow-md rounded-xl ${
+                      isChegadaLast
+                        ? 'bg-indigo-600 hover:bg-indigo-500 text-white ring-2 ring-indigo-300 animate-pulse active:scale-95 transition-transform'
+                        : 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed opacity-60'
+                    }`}
+                  >
+                    <Play className="h-5 w-5 mr-2 fill-current" /> Retomar Trajeto
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => handleOpenRefuelDialog(activeSession.vehicle.id)}
+                    className="min-h-[54px] lg:min-h-[50px] bg-gradient-to-r from-orange-600 to-amber-700 hover:from-orange-500 hover:to-amber-600 text-white font-bold text-base shadow-md px-5 rounded-xl active:scale-95 transition-transform"
+                  >
+                    <Fuel className="h-5 w-5 mr-2" /> Abastecer
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      handleOpenUsageDialog('Fim de Trajeto', activeSession.vehicle.id)
+                    }
+                    className="min-h-[54px] lg:min-h-[50px] flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-base shadow-md rounded-xl active:scale-95 transition-transform"
+                  >
+                    <CheckCircle2 className="h-5 w-5 mr-2" /> Finalizar Trajeto
+                  </Button>
+                </div>
+              )
+            })()}
+
+            {/* Navegação GPS empilhada abaixo das ações principais para caber no topo e rolar para detalhes */}
             {(() => {
               const vehicleUsageLogs = timeline.filter(
                 (item) => item.source === 'usage' && item.veiculoId === activeSession.vehicle.id,
@@ -771,7 +827,7 @@ export default function FleetModule() {
               }
 
               return (
-                <div className="pt-1">
+                <div className="pt-2 border-t border-emerald-500/20">
                   <FleetNavigationActions
                     target={navTarget}
                     variant="card"
@@ -782,64 +838,28 @@ export default function FleetModule() {
               )
             })()}
 
-            {/* Ações Rápidas Diretas para a Sessão Ativa: Botões grandes ≥50px no mobile */}
-            {(() => {
-              const isChegadaLast = activeSession.lastLogType === 'Chegada a Destino'
-              return (
-                <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                  <Button
-                    type="button"
-                    disabled={isChegadaLast}
-                    onClick={() =>
-                      handleOpenUsageDialog('Chegada a Destino', activeSession.vehicle.id)
-                    }
-                    className={`min-h-[50px] flex-1 font-bold text-base shadow-sm rounded-xl ${
-                      !isChegadaLast
-                        ? 'bg-amber-600 hover:bg-amber-500 text-white'
-                        : 'bg-slate-700/60 text-slate-400 border border-slate-600 cursor-not-allowed opacity-60'
-                    }`}
-                  >
-                    <Navigation className="h-5 w-5 mr-2" /> Registrar Chegada
-                  </Button>
-                  <Button
-                    type="button"
-                    disabled={!isChegadaLast}
-                    onClick={() =>
-                      handleOpenUsageDialog('Início de Trajeto', activeSession.vehicle.id)
-                    }
-                    className={`min-h-[50px] flex-1 font-bold text-base shadow-sm rounded-xl ${
-                      isChegadaLast
-                        ? 'bg-indigo-600 hover:bg-indigo-500 text-white ring-2 ring-indigo-400 animate-pulse'
-                        : 'bg-slate-700/60 text-slate-400 border border-slate-600 cursor-not-allowed opacity-60'
-                    }`}
-                  >
-                    <Play className="h-5 w-5 mr-2 fill-current" /> Retomar Trajeto
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => handleOpenRefuelDialog(activeSession.vehicle.id)}
-                    className="min-h-[50px] bg-orange-600 hover:bg-orange-500 text-white font-bold text-base shadow-sm px-4 rounded-xl"
-                  >
-                    <Fuel className="h-5 w-5 mr-2" /> Abastecer
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() =>
-                      handleOpenUsageDialog('Fim de Trajeto', activeSession.vehicle.id)
-                    }
-                    className="min-h-[50px] flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-base shadow-sm rounded-xl"
-                  >
-                    <CheckCircle2 className="h-5 w-5 mr-2" /> Finalizar Trajeto
-                  </Button>
-                </div>
-              )
-            })()}
+            {/* Nota orientadora com contraste e tamanho legíveis (≥16px no mobile) */}
+            <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/30 text-emerald-100 flex items-start gap-2.5">
+              <Info className="h-5 w-5 shrink-0 text-emerald-300 mt-0.5" />
+              <p className="text-base lg:text-xs leading-relaxed">
+                Registrar uma chegada <strong className="text-white">não encerra</strong> o trajeto:
+                use "Retomar Trajeto" para ir a outro destino. O encerramento definitivo do dia é
+                "Finalizar Trajeto".
+              </p>
+            </div>
           </CardContent>
         </Card>
       )}
 
-      {/* PAINEL DE AÇÕES MOBILE-FIRST DO FUNCIONÁRIO (FLUXO ERGONÔMICO DESCOMPLICADO) */}
-      <Card className="border-blue-900/30 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white shadow-md overflow-hidden rounded-2xl">
+      {/* PAINEL DE AÇÕES DO CONDUTOR:
+          - DESKTOP (≥1024px): 100% INTACTO como antes (4 botões em grid).
+          - MOBILE (<1024px):
+              * SE HOUVER SESSÃO ATIVA: Ocultado no celular para ELIMINAR a redundância reportada pelo usuário!
+                (O cartão verde acima já tem as 4 ações com feedback direto e a barra inferior tem o atalho).
+              * SE NÃO HOUVER SESSÃO ATIVA: Exibe painel simplificado e focado com botão grande de "Iniciar Trajeto"
+                e "Abastecer", com texto base ≥16px e alvos ≥56px. */}
+      {/* 1. VISÃO DESKTOP (≥1024px) — 100% INTACTA */}
+      <Card className="hidden lg:block border-blue-900/30 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white shadow-md overflow-hidden rounded-2xl">
         <CardContent className="p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
             <div>
@@ -860,7 +880,7 @@ export default function FleetModule() {
             </div>
           </div>
 
-          {/* 4 Botões Principais de Ação — MÁQUINA DE ESTADOS COM TOQUE GRANDE ≥52PX */}
+          {/* 4 Botões Principais de Ação Desktop */}
           {(() => {
             const hasSession = Boolean(activeSession)
             const isChegadaLast = activeSession?.lastLogType === 'Chegada a Destino'
@@ -872,7 +892,6 @@ export default function FleetModule() {
 
             return (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-                {/* 1. Iniciar Trajeto (quando sem sessão) OU Retomar Trajeto (quando com sessão) */}
                 {!hasSession ? (
                   <Button
                     type="button"
@@ -917,7 +936,6 @@ export default function FleetModule() {
                   </Button>
                 )}
 
-                {/* 2. Registrar Chegada */}
                 <Button
                   type="button"
                   disabled={!canRegistrarChegada}
@@ -943,7 +961,6 @@ export default function FleetModule() {
                   </div>
                 </Button>
 
-                {/* 3. Finalizar Trajeto */}
                 <Button
                   type="button"
                   disabled={!canFinalizarTrajeto}
@@ -967,7 +984,6 @@ export default function FleetModule() {
                   </div>
                 </Button>
 
-                {/* 4. Abastecer */}
                 <Button
                   type="button"
                   onClick={() => handleOpenRefuelDialog()}
@@ -991,141 +1007,217 @@ export default function FleetModule() {
         </CardContent>
       </Card>
 
-      {/* KPI Cards Rápidos: Gestão vê histórico/custos completos; Técnico comum vê apenas essencial operacional (frota e disponibilidade) */}
+      {/* 2. VISÃO MOBILE (<1024px) QUANDO NÃO HÁ SESSÃO ATIVA:
+          Foco limpo, fontes ≥16px, botões grandes e sem poluição visual.
+          (Se houver sessão ativa, este card NÃO é renderizado no celular para eliminar a redundância) */}
+      {!activeSession && (
+        <Card className="block lg:hidden border-blue-900/40 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white shadow-xl overflow-hidden rounded-2xl">
+          <CardContent className="p-4 space-y-4">
+            <div className="border-b border-white/10 pb-3">
+              <span className="text-sm font-bold uppercase tracking-wider text-teal-300 block">
+                Operação em Campo • Diário de Bordo
+              </span>
+              <h3 className="text-xl font-black text-white mt-1">Controle Rápido do Condutor</h3>
+              <p className="text-base text-blue-100 font-medium mt-1">
+                Olá, <strong>{user?.name || user?.email}</strong>.
+              </p>
+              <div className="mt-2">
+                <Badge className="bg-teal-500/25 text-teal-200 border-teal-400/50 text-sm py-1 px-3 font-semibold">
+                  {vehicles.filter((v) => v.status === 'Disponível').length} Veículos Disponíveis
+                </Badge>
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-1">
+              <Button
+                type="button"
+                onClick={() => handleOpenUsageDialog('Início de Trajeto')}
+                className="w-full min-h-[58px] py-4 px-4 bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center justify-center gap-3 shadow-lg rounded-xl text-center active:scale-95 transition-transform"
+              >
+                <div className="p-2 rounded-lg bg-white/20 text-white shrink-0">
+                  <Play className="h-6 w-6 fill-white" />
+                </div>
+                <div className="text-left">
+                  <div className="text-lg font-bold leading-tight">Iniciar Novo Trajeto</div>
+                  <div className="text-sm text-blue-100 font-normal">
+                    Selecionar veículo, km e destino
+                  </div>
+                </div>
+              </Button>
+
+              <Button
+                type="button"
+                onClick={() => handleOpenRefuelDialog()}
+                className="w-full min-h-[54px] py-3.5 px-4 bg-gradient-to-r from-orange-600 to-amber-700 hover:from-orange-500 hover:to-amber-600 text-white font-bold flex items-center justify-center gap-3 shadow-md rounded-xl text-center active:scale-95 transition-transform"
+              >
+                <div className="p-2 rounded-lg bg-white/20 text-white shrink-0">
+                  <Fuel className="h-5 w-5" />
+                </div>
+                <div className="text-left">
+                  <div className="text-base font-bold leading-tight">Registrar Abastecimento</div>
+                  <div className="text-sm text-orange-100 font-normal">
+                    Km, valor, litros e foto
+                  </div>
+                </div>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* KPI Cards Rápidos: No celular com fontes ≥16px e números grandes com excelente contraste */}
       {isGestao ? (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <Card className="border-slate-200">
-            <CardContent className="p-3.5 flex items-center justify-between">
+          <Card className="border-slate-200 shadow-sm">
+            <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
               <div>
-                <div className="text-[11px] font-medium text-slate-500">Frota Ativa</div>
-                <div className="text-xl font-black text-slate-900">{vehicles.length} veículos</div>
-                <div className="text-[10px] text-slate-500 mt-0.5">
+                <div className="text-sm lg:text-[11px] font-semibold text-slate-700 lg:text-slate-500">
+                  Frota Ativa
+                </div>
+                <div className="text-2xl lg:text-xl font-black text-slate-900 mt-0.5">
+                  {vehicles.length} veículos
+                </div>
+                <div className="text-sm lg:text-[10px] text-slate-600 lg:text-slate-500 mt-1 font-medium">
                   {timeline.length} logs registrados
                 </div>
               </div>
-              <Car className="h-7 w-7 text-blue-900/30" />
+              <Car className="h-8 w-8 lg:h-7 lg:w-7 text-blue-900/40" />
             </CardContent>
           </Card>
 
-          <Card className="border-slate-200">
-            <CardContent className="p-3.5 flex items-center justify-between">
+          <Card className="border-slate-200 shadow-sm">
+            <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
               <div>
-                <div className="text-[11px] font-medium text-slate-500">
-                  Custo Desloc. Projetos (OS)
+                <div className="text-sm lg:text-[11px] font-semibold text-slate-700 lg:text-slate-500">
+                  Custo Desloc. Projetos
                 </div>
-                <div className="text-lg font-black text-indigo-900">
+                <div className="text-xl lg:text-lg font-black text-indigo-900 mt-0.5">
                   {formatCurrency(custoDeslocamentoProjetos)}
                 </div>
-                <div className="text-[10px] text-indigo-700 mt-0.5 font-medium">
-                  Alocado em projetos de OS
+                <div className="text-sm lg:text-[10px] text-indigo-800 lg:text-indigo-700 mt-1 font-semibold">
+                  Alocado em projetos OS
                 </div>
               </div>
-              <History className="h-7 w-7 text-indigo-600/30" />
+              <History className="h-8 w-8 lg:h-7 lg:w-7 text-indigo-600/40" />
             </CardContent>
           </Card>
 
-          <Card className="border-slate-200">
-            <CardContent className="p-3.5 flex items-center justify-between">
+          <Card className="border-slate-200 shadow-sm">
+            <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
               <div>
-                <div className="text-[11px] font-medium text-slate-500">
-                  Deslocamento Operacional
+                <div className="text-sm lg:text-[11px] font-semibold text-slate-700 lg:text-slate-500">
+                  Deslocamento Operac.
                 </div>
-                <div className="text-lg font-bold text-amber-900">
+                <div className="text-xl lg:text-lg font-black text-amber-950 lg:text-amber-900 mt-0.5">
                   {formatCurrency(custoDeslocamentoOperacional)}
                 </div>
-                <div className="text-[10px] text-slate-500 mt-0.5">
+                <div className="text-sm lg:text-[10px] text-slate-600 lg:text-slate-500 mt-1 font-medium">
                   {totalKmSegmentos} km apontados
                 </div>
               </div>
-              <Fuel className="h-7 w-7 text-amber-600/30" />
+              <Fuel className="h-8 w-8 lg:h-7 lg:w-7 text-amber-600/40" />
             </CardContent>
           </Card>
 
-          <Card className="border-slate-200">
-            <CardContent className="p-3.5 flex items-center justify-between">
+          <Card className="border-slate-200 shadow-sm">
+            <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
               <div>
-                <div className="text-[11px] font-medium text-slate-500">Combustível Total</div>
-                <div className="text-lg font-bold text-slate-900">
+                <div className="text-sm lg:text-[11px] font-semibold text-slate-700 lg:text-slate-500">
+                  Combustível Total
+                </div>
+                <div className="text-xl lg:text-lg font-black text-slate-900 mt-0.5">
                   {formatCurrency(gastosCombustivel)}
                 </div>
-                <div className="text-[10px] text-slate-500 mt-0.5">
-                  Geral despesas: {formatCurrency(totalGastos)}
+                <div className="text-sm lg:text-[10px] text-slate-600 lg:text-slate-500 mt-1 font-medium">
+                  Geral: {formatCurrency(totalGastos)}
                 </div>
               </div>
-              <Wrench className="h-7 w-7 text-slate-600/30" />
+              <Wrench className="h-8 w-8 lg:h-7 lg:w-7 text-slate-600/40" />
             </CardContent>
           </Card>
         </div>
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          <Card className="border-slate-200">
-            <CardContent className="p-3.5 flex items-center justify-between">
+          <Card className="border-slate-200 shadow-sm">
+            <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
               <div>
-                <div className="text-[11px] font-medium text-slate-500">Frota Cadastrada</div>
-                <div className="text-xl font-black text-slate-900">{vehicles.length} veículos</div>
-                <div className="text-[10px] text-slate-500 mt-0.5">Veículos da empresa</div>
+                <div className="text-sm lg:text-[11px] font-semibold text-slate-700 lg:text-slate-500">
+                  Frota Cadastrada
+                </div>
+                <div className="text-2xl lg:text-xl font-black text-slate-900 mt-0.5">
+                  {vehicles.length} veículos
+                </div>
+                <div className="text-sm lg:text-[10px] text-slate-600 lg:text-slate-500 mt-1 font-medium">
+                  Veículos RD
+                </div>
               </div>
-              <Car className="h-7 w-7 text-blue-900/30" />
+              <Car className="h-8 w-8 lg:h-7 lg:w-7 text-blue-900/40" />
             </CardContent>
           </Card>
 
-          <Card className="border-slate-200">
-            <CardContent className="p-3.5 flex items-center justify-between">
+          <Card className="border-slate-200 shadow-sm">
+            <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
               <div>
-                <div className="text-[11px] font-medium text-slate-500">Disponíveis p/ Uso</div>
-                <div className="text-xl font-bold text-emerald-700">
+                <div className="text-sm lg:text-[11px] font-semibold text-slate-700 lg:text-slate-500">
+                  Disponíveis p/ Uso
+                </div>
+                <div className="text-2xl lg:text-xl font-black text-emerald-700 mt-0.5">
                   {vehicles.filter((v) => v.status === 'Disponível').length} livres
                 </div>
-                <div className="text-[10px] text-slate-500 mt-0.5">Prontos para trajeto</div>
+                <div className="text-sm lg:text-[10px] text-slate-600 lg:text-slate-500 mt-1 font-medium">
+                  Prontos p/ rota
+                </div>
               </div>
-              <CheckCircle2 className="h-7 w-7 text-emerald-600/30" />
+              <CheckCircle2 className="h-8 w-8 lg:h-7 lg:w-7 text-emerald-600/40" />
             </CardContent>
           </Card>
 
-          <Card className="border-slate-200 col-span-2 md:col-span-1">
-            <CardContent className="p-3.5 flex items-center justify-between">
+          <Card className="border-slate-200 shadow-sm col-span-2 md:col-span-1">
+            <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
               <div>
-                <div className="text-[11px] font-medium text-slate-500">Em Uso / Campo</div>
-                <div className="text-xl font-bold text-blue-800">
+                <div className="text-sm lg:text-[11px] font-semibold text-slate-700 lg:text-slate-500">
+                  Em Uso / Campo
+                </div>
+                <div className="text-2xl lg:text-xl font-black text-blue-900 mt-0.5">
                   {vehicles.filter((v) => v.status === 'Em Uso').length} em rota
                 </div>
-                <div className="text-[10px] text-slate-500 mt-0.5">
+                <div className="text-sm lg:text-[10px] text-slate-600 lg:text-slate-500 mt-1 font-medium">
                   {activeSession ? 'Você está em trajeto' : 'Nenhum trajeto seu ativo'}
                 </div>
               </div>
-              <Navigation className="h-7 w-7 text-blue-600/30" />
+              <Navigation className="h-8 w-8 lg:h-7 lg:w-7 text-blue-600/40" />
             </CardContent>
           </Card>
         </div>
       )}
 
-      {/* Abas de Navegação */}
+      {/* Abas de Navegação: No mobile altura ≥48px e texto ≥16px */}
       <Tabs
         value={activeTab}
         onValueChange={(val: any) => setActiveTab(val)}
         className="w-full space-y-4 pt-1"
       >
-        <TabsList className="bg-slate-200/70 p-1 w-full sm:w-auto flex h-auto min-h-[48px] rounded-xl">
+        <TabsList className="bg-slate-200/80 p-1.5 w-full sm:w-auto flex h-auto min-h-[52px] lg:min-h-[48px] rounded-xl">
           {/* Somente a Gestão tem acesso ao Diário de Bordo / Histórico completo */}
           {isGestao && (
             <TabsTrigger
               value="diario"
-              className="text-sm lg:text-xs flex-1 sm:flex-none min-h-[42px] font-semibold data-[state=active]:bg-white rounded-lg transition-all"
+              className="text-base lg:text-xs flex-1 sm:flex-none min-h-[46px] lg:min-h-[42px] font-bold lg:font-semibold data-[state=active]:bg-white rounded-lg transition-all"
             >
-              <History className="h-4 w-4 mr-1.5" /> Diário de Bordo ({timeline.length})
+              <History className="h-5 w-5 lg:h-4 lg:w-4 mr-2" /> Diário de Bordo ({timeline.length})
             </TabsTrigger>
           )}
           <TabsTrigger
             value="veiculos"
-            className="text-sm lg:text-xs flex-1 sm:flex-none min-h-[42px] font-semibold data-[state=active]:bg-white rounded-lg transition-all"
+            className="text-base lg:text-xs flex-1 sm:flex-none min-h-[46px] lg:min-h-[42px] font-bold lg:font-semibold data-[state=active]:bg-white rounded-lg transition-all"
           >
-            <Car className="h-4 w-4 mr-1.5" /> Veículos ({vehicles.length})
+            <Car className="h-5 w-5 lg:h-4 lg:w-4 mr-2" /> Veículos ({vehicles.length})
           </TabsTrigger>
           <TabsTrigger
             value="despesas"
-            className="text-sm lg:text-xs flex-1 sm:flex-none min-h-[42px] font-semibold data-[state=active]:bg-white rounded-lg transition-all"
+            className="text-base lg:text-xs flex-1 sm:flex-none min-h-[46px] lg:min-h-[42px] font-bold lg:font-semibold data-[state=active]:bg-white rounded-lg transition-all"
           >
-            <Fuel className="h-4 w-4 mr-1.5" /> Gastos ({expenses.length})
+            <Fuel className="h-5 w-5 lg:h-4 lg:w-4 mr-2" /> Gastos ({expenses.length})
           </TabsTrigger>
         </TabsList>
 
@@ -2344,22 +2436,54 @@ export default function FleetModule() {
         </DialogContent>
       </Dialog>
 
-      {/* BARRA FIXA MOBILE NO RODAPÉ (<1024px) PARA AÇÃO PRINCIPAL RÁPIDA */}
+      {/* BARRA FIXA MOBILE NO RODAPÉ (<1024px) PARA AÇÃO PRINCIPAL CONTEXTUAL DO MOMENTO */}
       <MobileStickyBottomBar>
         {activeSession ? (
-          <Button
-            type="button"
-            onClick={() => handleOpenUsageDialog('Chegada a Destino', activeSession.vehicle.id)}
-            className={`w-full h-12 ${MOBILE_TOUCH_TARGET} bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm shadow-lg rounded-xl flex items-center justify-center gap-2`}
-          >
-            <Navigation className="h-5 w-5" />
-            Registrar Chegada ({activeSession.vehicle.placa})
-          </Button>
+          (() => {
+            const isChegadaLast = activeSession.lastLogType === 'Chegada a Destino'
+            return (
+              <div className="flex items-center gap-2">
+                {!isChegadaLast ? (
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      handleOpenUsageDialog('Chegada a Destino', activeSession.vehicle.id)
+                    }
+                    className="flex-1 min-h-[52px] h-13 bg-amber-600 hover:bg-amber-500 text-white font-bold text-base shadow-lg rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-transform"
+                  >
+                    <Navigation className="h-5 w-5" />
+                    Registrar Chegada ({activeSession.vehicle.placa})
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      handleOpenUsageDialog('Início de Trajeto', activeSession.vehicle.id)
+                    }
+                    className="flex-1 min-h-[52px] h-13 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-base shadow-lg rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-transform ring-2 ring-indigo-400 animate-pulse"
+                  >
+                    <Play className="h-5 w-5 fill-current" />
+                    Retomar Trajeto ({activeSession.vehicle.placa})
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleOpenUsageDialog('Fim de Trajeto', activeSession.vehicle.id)}
+                  className="min-h-[52px] h-13 px-4 bg-emerald-700 hover:bg-emerald-600 text-white border-emerald-600 font-bold text-base shadow-md rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
+                  title="Finalizar Trajeto"
+                >
+                  <CheckCircle2 className="h-5 w-5" />
+                  <span>Fim</span>
+                </Button>
+              </div>
+            )
+          })()
         ) : (
           <Button
             type="button"
             onClick={() => handleOpenUsageDialog('Início de Trajeto')}
-            className={`w-full h-12 ${MOBILE_TOUCH_TARGET} bg-blue-900 hover:bg-blue-800 text-white font-bold text-sm shadow-lg rounded-xl flex items-center justify-center gap-2`}
+            className="w-full min-h-[52px] h-13 bg-blue-900 hover:bg-blue-800 text-white font-bold text-base shadow-lg rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-transform"
           >
             <Play className="h-5 w-5 fill-current" />
             Iniciar Novo Trajeto
