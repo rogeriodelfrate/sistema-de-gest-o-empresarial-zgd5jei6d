@@ -2,7 +2,7 @@
  * Registro seguro e simplificado do Service Worker no navegador com detecção
  * e recarregamento automático de nova versão de build
  */
-export const APP_VERSION = '0.0.345'
+export const APP_VERSION = '0.0.346'
 
 /**
  * Metadados do build para exibição técnica, auditoria e conferência de versão
@@ -313,14 +313,95 @@ async function handleOutdatedActiveSW(oldVersionDetected: string): Promise<void>
  * com cache-busting), garantida por sessionStorage para ocorrer NO MÁXIMO UMA VEZ por versão/sessão.
  */
 /**
- * Emite aviso não-bloqueante na tela informando que há nova versão e atualizando
+ * Detecta de forma heurística e confiável se há formulário aberto ou em edição na tela,
+ * para NUNCA recarregar automaticamente e perder dados que o usuário esteja digitando.
  */
-function showUpdateToastOrBanner(newVersion: string) {
+export function isUserEditingOrFormOpen(): boolean {
+  if (typeof document === 'undefined') return false
+
+  try {
+    // 1. Elemento com foco ativo é campo de entrada (input, textarea, select, contenteditable)
+    const active = document.activeElement
+    if (active) {
+      const tagName = active.tagName.toLowerCase()
+      if (
+        tagName === 'textarea' ||
+        tagName === 'select' ||
+        (tagName === 'input' &&
+          !['button', 'submit', 'reset', 'checkbox', 'radio'].includes(
+            (active as HTMLInputElement).type,
+          )) ||
+        active.getAttribute('contenteditable') === 'true'
+      ) {
+        return true
+      }
+    }
+
+    // 2. Modais ou diálogos abertos com formulário dentro
+    const openModals = document.querySelectorAll(
+      '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+    )
+    if (openModals.length > 0) {
+      for (const modal of Array.from(openModals)) {
+        // Se há inputs dentro do modal aberto, considera formulário em edição
+        if (modal.querySelector('input, textarea, select')) {
+          return true
+        }
+      }
+    }
+
+    // 3. Qualquer formulário da página com campos com valor preenchido ou marcado como sujo
+    const forms = document.querySelectorAll('form')
+    for (const form of Array.from(forms)) {
+      // Ignora forms de pura busca simples sem digitação recente se não houver foco
+      const textInputs = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        'input[type="text"], input[type="search"], input[type="number"], input[type="email"], textarea',
+      )
+      for (const input of Array.from(textInputs)) {
+        // Se houver valor digitado pelo usuário diferente de vazio e com comprimento relevante
+        if (input.value && input.value.trim().length > 0 && input.dataset.dirty === 'true') {
+          return true
+        }
+      }
+    }
+
+    // 4. Verificação de inputs genéricos com marcação de dirty ou digitação ativa
+    const dirtyInputs = document.querySelectorAll('[data-dirty="true"]')
+    if (dirtyInputs.length > 0) return true
+
+    // 5. Rotas de formulário ativas (ex: /nova, /novo, /editar)
+    if (typeof window !== 'undefined' && window.location) {
+      const pathname = window.location.pathname.toLowerCase()
+      if (
+        pathname.includes('/novo') ||
+        pathname.includes('/nova') ||
+        pathname.includes('/editar') ||
+        pathname.includes('/edit')
+      ) {
+        // Em rotas de formulário explícitas, se houver qualquer input com valor, respeita
+        const anyInputWithValue = document.querySelector('input:not([type="hidden"]), textarea')
+        if (anyInputWithValue && (anyInputWithValue as HTMLInputElement).value) {
+          return true
+        }
+      }
+    }
+
+    return false
+  } catch (e) {
+    console.warn('[PWA] Erro ao verificar estado de edição do usuário:', e)
+    return false
+  }
+}
+
+/**
+ * Notifica a interface sobre uma nova versão disponível (evento CustomEvent).
+ */
+export function dispatchUpdateAvailable(newVersion: string, requiresUserAction = false) {
   if (typeof window === 'undefined') return
   try {
     window.dispatchEvent(
-      new CustomEvent('pwa-auto-updating', {
-        detail: { version: newVersion },
+      new CustomEvent('pwa-update-available', {
+        detail: { version: newVersion, requiresUserAction },
       }),
     )
   } catch {
@@ -329,11 +410,91 @@ function showUpdateToastOrBanner(newVersion: string) {
 }
 
 /**
- * Verifica periodicamente ou ao retornar (visibilitychange/focus) se há versão nova.
- * Se a versão for diferente (mais recente) da corrente:
- * aplica a atualização AUTOMATICAMENTE (ativar novo SW + reload) com aviso não-bloqueante.
- * Possui guard estrito contra loop: só recarrega se a versão detectada for realmente diferente da corrente
- * e no máximo 1 vez por versão por sessão.
+ * Ativa imediatamente o novo Service Worker instalando/waiting sem esperar fechamento de abas.
+ */
+export async function activateNewServiceWorker(): Promise<void> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations()
+    for (const reg of registrations) {
+      try {
+        await reg.update().catch(() => {})
+        if (reg.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' })
+        }
+        if (reg.installing) {
+          reg.installing.postMessage({ type: 'SKIP_WAITING' })
+        }
+        if (reg.active) {
+          reg.active.postMessage({ type: 'SKIP_WAITING' })
+          reg.active.postMessage({ type: 'PURGE_OLD_CACHES' })
+        }
+      } catch {
+        // ignore
+      }
+    }
+  } catch (err) {
+    console.warn('[PWA] Erro ao ativar novo Service Worker:', err)
+  }
+}
+
+/**
+ * Aplica o recarregamento com cache-busting definitivo para a versão especificada.
+ */
+export async function executeReloadForVersion(targetVersion: string): Promise<void> {
+  if (typeof window === 'undefined') return
+
+  // 1. Forçar ativação e purga de caches do SW
+  await activateNewServiceWorker()
+
+  // 2. Limpar caches no navegador cliente via CacheStorage
+  if ('caches' in window) {
+    try {
+      const keys = await window.caches.keys()
+      await Promise.all(
+        keys.map((k) => {
+          // Deletar caches que não pertençam à nova versão
+          if (!k.includes(targetVersion)) {
+            return window.caches.delete(k).catch(() => false)
+          }
+          return Promise.resolve(false)
+        }),
+      )
+    } catch (e) {
+      console.warn('[PWA] Erro ao limpar caches antes do reload:', e)
+    }
+  }
+
+  // 3. Recarregar a página com query de versão
+  const sep = window.location.search ? '&' : '?'
+  const reloadUrl =
+    window.location.pathname +
+    window.location.search +
+    sep +
+    '_v=' +
+    encodeURIComponent(targetVersion) +
+    '_' +
+    Date.now() +
+    window.location.hash
+
+  console.log(`[PWA] Recarregando para versão v${targetVersion}:`, reloadUrl)
+  try {
+    window.location.replace(reloadUrl)
+  } catch {
+    window.location.reload()
+  }
+}
+
+/**
+ * Verifica periodicamente (intervalo curto de 60s), ao focar/retornar ao app (visibilitychange/focus),
+ * ou ao registrar o Service Worker se há versão nova.
+ *
+ * Regras mandatórias:
+ * 1. Ao detectar versão nova:
+ *    - Se a tela estiver ociosa (sem formulário em edição / aberto): aplica a atualização automaticamente.
+ *    - Se houver formulário aberto / sujo / usuário editando: NÃO recarrega automaticamente;
+ *      dispara o banner discreto e clicável "Nova versão disponível — Atualizar agora" e aguarda o toque.
+ * 2. Guarda contra loop de reload por versão.
  */
 export async function checkAndApplyUpdateAutomatically(): Promise<boolean> {
   if (typeof window === 'undefined') return false
@@ -345,14 +506,35 @@ export async function checkAndApplyUpdateAutomatically(): Promise<boolean> {
     const serverVersion = remote.version.trim()
     const clientVersion = APP_VERSION.trim()
 
-    // Só recarrega se a versão detectada for realmente diferente/mais recente
+    // Só atualiza se a versão remota for estritamente mais recente que a local
     if (compareSemver(serverVersion, clientVersion) <= 0) {
       return false
     }
 
-    // Guard contra loop por versão
+    console.log(
+      `[PWA VersionCheck] Nova versão detectada: v${serverVersion} (em execução: v${clientVersion}, fonte: ${remote.source || 'remota'}).`,
+    )
+
+    // Aciona o Service Worker para atualizar em background imediatamente
+    activateNewServiceWorker().catch(() => {})
+
+    // Verifica se o usuário está no meio de algo (formulário aberto ou digitando)
+    const isEditing = isUserEditingOrFormOpen()
+
+    if (isEditing) {
+      console.warn(
+        `[PWA VersionCheck] Usuário está com formulário aberto ou em edição. Exibindo banner discreto sem recarregar.`,
+      )
+      // Exibe banner discreto e clicável "Nova versão disponível — Atualizar agora"
+      dispatchUpdateAvailable(serverVersion, true)
+      return false
+    }
+
+    // Tela ociosa: verificar guard contra loop por versão
     const sessionKey = `rd_pwa_auto_updated_to_${serverVersion}`
     if (window.sessionStorage && window.sessionStorage.getItem(sessionKey)) {
+      // Já foi tentado nessa sessão; exibe o banner para opção manual sem forçar loop
+      dispatchUpdateAvailable(serverVersion, true)
       return false
     }
 
@@ -361,75 +543,22 @@ export async function checkAndApplyUpdateAutomatically(): Promise<boolean> {
     }
 
     console.log(
-      `[PWA AutoUpdate] Nova versão detectada: v${serverVersion} (corrente: v${clientVersion}). Atualizando automaticamente...`,
+      `[PWA VersionCheck] Tela ociosa: aplicando atualização automática para v${serverVersion}...`,
     )
 
-    // Exibir aviso discreto/não bloqueante (toast/banner "Nova versão aplicada")
-    showUpdateToastOrBanner(serverVersion)
+    // Notifica visualmente a UI sobre a atualização em curso
+    dispatchUpdateAvailable(serverVersion, false)
 
-    // Ativar novo SW e atualizar (mesmo fluxo completo de forceAppUpdate)
-    // (a) registration.update() + (b) SKIP_WAITING
-    if ('serviceWorker' in navigator) {
-      try {
-        const registrations = await navigator.serviceWorker.getRegistrations()
-        for (const reg of registrations) {
-          try {
-            await reg.update().catch(() => {})
-            if (reg.waiting) {
-              reg.waiting.postMessage({ type: 'SKIP_WAITING' })
-            }
-            if (reg.installing) {
-              try {
-                reg.installing.postMessage({ type: 'SKIP_WAITING' })
-              } catch {
-                // ignore
-              }
-            }
-            if (reg.active) {
-              reg.active.postMessage({ type: 'SKIP_WAITING' })
-              reg.active.postMessage({ type: 'PURGE_ALL_CACHES' })
-            }
-          } catch {
-            // ignore
-          }
-        }
-      } catch (e) {
-        console.warn('[PWA AutoUpdate] Erro ao enviar skip_waiting:', e)
-      }
-    }
-
-    // (c) Limpar todos os caches
-    if ('caches' in window) {
-      try {
-        const keys = await window.caches.keys()
-        await Promise.all(keys.map((k) => window.caches.delete(k).catch(() => false)))
-      } catch (err) {
-        console.warn('[PWA AutoUpdate] Erro ao limpar caches:', err)
-      }
-    }
-
-    // (d) Reload automático não exigindo clique do usuário, com delay breve para o toast ser lido
+    // Breve delay de 600ms para o usuário perceber a transição suave
     setTimeout(() => {
-      const sep = window.location.search ? '&' : '?'
-      const reloadUrl =
-        window.location.pathname +
-        window.location.search +
-        sep +
-        '_upd_auto=' +
-        serverVersion +
-        '_' +
-        Date.now() +
-        window.location.hash
-      try {
-        window.location.replace(reloadUrl)
-      } catch {
+      executeReloadForVersion(serverVersion).catch(() => {
         window.location.reload()
-      }
-    }, 1200)
+      })
+    }, 600)
 
     return true
   } catch (err) {
-    console.warn('[PWA AutoUpdate] Erro não bloqueante na verificação automática:', err)
+    console.warn('[PWA VersionCheck] Erro não bloqueante na verificação automática:', err)
     return false
   }
 }
@@ -537,8 +666,8 @@ export async function checkAndHealFromRemoteVersion(): Promise<boolean> {
 export function registerServiceWorker() {
   if (typeof window === 'undefined') return
 
-  // Dispara a checagem remota única no boot logo na inicialização (silenciosa)
-  checkAndHealFromRemoteVersion().catch(() => {})
+  // Dispara a checagem remota inteligente no boot logo na inicialização
+  checkAndApplyUpdateAutomatically().catch(() => {})
 
   if ('serviceWorker' in navigator) {
     // Purga imediata de caches antigos via API CacheStorage do window
@@ -625,18 +754,22 @@ export function registerServiceWorker() {
             }
           })
 
-          // Item 3: Verificação periódica a cada 1 hora (interval) e ao focar/retornar ao app
+          // Item 3: Verificação periódica em intervalo curto (60s) e ao focar/retornar ao app
           const triggerPeriodicUpdate = () => {
-            console.log('[PWA] Verificando atualizações periódicas...')
+            console.log('[PWA] Verificando atualizações periódicas (60s / evento)...')
             registration.update().catch(() => {})
             checkAndApplyUpdateAutomatically().catch(() => {})
           }
 
-          // A cada 1 hora (60 * 60 * 1000)
-          setInterval(triggerPeriodicUpdate, 60 * 60 * 1000)
+          // Verificação imediata ao registrar
+          setTimeout(triggerPeriodicUpdate, 1500)
 
-          // Ao focar na janela ou voltar de segundo plano no celular (visibilitychange / focus)
+          // Intervalo curto de 60s conforme requisito (60 * 1000 ms)
+          const periodicIntervalId = setInterval(triggerPeriodicUpdate, 60 * 1000)
+
+          // Ao focar na janela ou voltar de segundo plano no celular (visibilitychange / focus / pageshow)
           window.addEventListener('focus', triggerPeriodicUpdate)
+          window.addEventListener('pageshow', triggerPeriodicUpdate)
           document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
               triggerPeriodicUpdate()

@@ -1,7 +1,7 @@
 /**
  * Service Worker PWA para o Sistema de Gestão Empresarial — RD (Fallback padrão v0.0.203)
  */
-const APP_VERSION = '0.0.345'
+const APP_VERSION = '0.0.346'
 const CACHE_VERSION = `rd-gestao-v${APP_VERSION}`
 const CACHE_STATIC_NAME = `${CACHE_VERSION}-app-shell`
 const CACHE_RUNTIME_NAME = `${CACHE_VERSION}-runtime`
@@ -65,15 +65,16 @@ self.addEventListener('fetch', (event) => {
   if (!url.protocol.startsWith('http')) return
   if (request.method !== 'GET') return
 
-  // 1. version.json SEMPRE diretamente da rede (network-only estrito, no-store)
+  // 1. version.json SEMPRE diretamente da rede (network-only estrito, no-store, nunca do cache)
   // Nunca servir de cache para que a detecção de nova versão seja 100% em tempo real
   if (url.pathname === '/version.json' || url.pathname.endsWith('/version.json')) {
     event.respondWith(
       fetch(request, {
         cache: 'no-store',
         headers: {
-          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',
           Pragma: 'no-cache',
+          Expires: '0',
         },
       }).catch(() => {
         return new Response(JSON.stringify({ error: 'offline', version: APP_VERSION }), {
