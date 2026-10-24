@@ -1092,14 +1092,14 @@ export default function CustomerForm() {
                     </span>
                   </div>
                   <div className="w-full sm:w-72">
-                    <Label className="text-xs sm:text-[11px] font-semibold text-slate-700">
+                    <Label className="text-sm lg:text-[11px] font-semibold text-slate-700">
                       Nome da Unidade Principal
                     </Label>
                     <Input
                       value={nomeUnidadePrincipal}
                       onChange={(e) => setNomeUnidadePrincipal(e.target.value)}
                       placeholder="Ex: Matriz / Sede"
-                      className="h-12 lg:h-8 text-base lg:text-xs bg-white mt-1 rounded-xl lg:rounded-md"
+                      className="min-h-[48px] lg:min-h-0 lg:h-8 text-base lg:text-xs bg-white mt-1 rounded-xl lg:rounded-md"
                     />
                   </div>{' '}
                 </div>
@@ -1109,6 +1109,8 @@ export default function CustomerForm() {
                     <CepSmartInput
                       value={formData.cep}
                       onChange={(cep) => setFormData((prev) => ({ ...prev, cep }))}
+                      inputClassName="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs rounded-xl lg:rounded-md"
+                      buttonClassName="min-h-[48px] lg:min-h-0 lg:h-9 px-3.5 text-sm lg:text-xs rounded-xl lg:rounded-md"
                       currentAddress={{
                         logradouro: formData.logradouro,
                         numero: formData.numero,
@@ -1135,62 +1137,62 @@ export default function CustomerForm() {
                   </div>
 
                   <div className="md:col-span-2 space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">Logradouro / Rua</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Logradouro / Rua</Label>
                     <Input
                       value={formData.logradouro}
                       onChange={(e) => setFormData({ ...formData, logradouro: e.target.value })}
                       placeholder="Ex: Av. Paulista"
-                      className="h-9 text-xs bg-white"
+                      className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">Número</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Número</Label>
                     <Input
                       value={formData.numero}
                       onChange={(e) => setFormData({ ...formData, numero: e.target.value })}
                       placeholder="1000"
-                      className="h-9 text-xs bg-white"
+                      className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">Complemento</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Complemento</Label>
                     <Input
                       value={formData.complemento}
                       onChange={(e) => setFormData({ ...formData, complemento: e.target.value })}
                       placeholder="Sala 12, Bloco B"
-                      className="h-9 text-xs bg-white"
+                      className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">Bairro</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Bairro</Label>
                     <Input
                       value={formData.bairro}
                       onChange={(e) => setFormData({ ...formData, bairro: e.target.value })}
                       placeholder="Centro"
-                      className="h-9 text-xs bg-white"
+                      className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">Cidade</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Cidade</Label>
                     <Input
                       value={formData.cidade}
                       onChange={(e) => setFormData({ ...formData, cidade: e.target.value })}
                       placeholder="São Paulo"
-                      className="h-9 text-xs bg-white"
+                      className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">Estado (UF)</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">Estado (UF)</Label>
                     <Select
                       value={formData.uf}
                       onValueChange={(val) => setFormData({ ...formData, uf: val })}
                     >
-                      <SelectTrigger className="h-9 text-xs bg-white">
+                      <SelectTrigger className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1204,16 +1206,16 @@ export default function CustomerForm() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">País</Label>
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">País</Label>
                     <Input
                       value={formData.pais}
                       onChange={(e) => setFormData({ ...formData, pais: e.target.value })}
-                      className="h-9 text-xs bg-white"
+                      className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">
+                    <Label className="text-sm lg:text-xs font-semibold text-slate-700">
                       Código do Município (IBGE)
                     </Label>
                     <Input
@@ -1222,10 +1224,9 @@ export default function CustomerForm() {
                         setFormData({ ...formData, codigo_municipio_ibge: e.target.value })
                       }
                       placeholder="Preenchido auto pelo CEP (Ex: 3550308)"
-                      className="h-9 text-xs font-mono bg-white"
+                      className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs font-mono bg-white rounded-xl lg:rounded-md"
                     />
                   </div>
-
                   {/* Coordenadas GPS da Unidade Principal */}
                   <div className="md:col-span-3 p-3.5 bg-white border border-teal-200 rounded-lg space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1367,10 +1368,12 @@ export default function CustomerForm() {
                             uf: 'SP',
                             codigo_municipio_ibge: '',
                             e_principal: false,
+                            contato_nome: '',
+                            contato_telefone: '',
                           },
                         ])
                       }}
-                      className="min-h-[44px] lg:h-8 text-sm lg:text-xs text-blue-700 border-blue-200 hover:bg-blue-50 font-medium"
+                      className="min-h-[48px] lg:min-h-0 lg:h-8 text-sm lg:text-xs text-blue-700 border-blue-200 hover:bg-blue-50 font-medium px-4"
                     >
                       <Plus className="h-4 w-4 lg:h-3.5 lg:w-3.5 mr-1.5" />
                       Adicionar Outra Unidade / Obra
@@ -1386,15 +1389,15 @@ export default function CustomerForm() {
                     unidadesExtras.map((unidade, idx) => (
                       <div
                         key={idx}
-                        className="p-4 rounded-xl lg:rounded-lg border border-slate-200 bg-slate-50/70 space-y-4 shadow-sm"
+                        className="p-4 sm:p-5 rounded-xl lg:rounded-lg border border-slate-200 bg-slate-50/70 space-y-4 shadow-sm"
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                          <div className="flex items-start sm:items-center gap-2.5 flex-1 max-w-full sm:max-w-md">
-                            <span className="text-xs font-bold text-slate-500 w-6 pt-3 sm:pt-0">
+                          <div className="flex items-start sm:items-center gap-2.5 flex-1 w-full">
+                            <span className="text-sm lg:text-xs font-bold text-slate-500 w-8 pt-3 sm:pt-0 shrink-0">
                               #{idx + 1}
                             </span>
-                            <div className="flex-1 w-full">
-                              <Label className="text-xs sm:text-[11px] font-semibold text-slate-700">
+                            <div className="flex-1 w-full space-y-1">
+                              <Label className="text-sm lg:text-xs font-semibold text-slate-700">
                                 Nome da Unidade / Obra *
                               </Label>
                               <Input
@@ -1408,12 +1411,12 @@ export default function CustomerForm() {
                                   )
                                 }}
                                 placeholder="Ex: Obra Jardim Paulista, Filial Santos..."
-                                className="h-12 lg:h-8 text-base lg:text-xs bg-white mt-1 rounded-xl lg:rounded-md w-full"
+                                className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md w-full"
                               />
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2 self-end sm:self-center">
+                          <div className="flex flex-wrap items-center gap-2 pt-2 sm:pt-0 w-full sm:w-auto justify-end">
                             <Button
                               type="button"
                               variant="outline"
@@ -1468,10 +1471,10 @@ export default function CustomerForm() {
                                   description: `"${target.nome_unidade}" agora é a unidade principal de cobrança/sede deste cliente.`,
                                 })
                               }}
-                              className="min-h-[44px] lg:h-8 text-xs text-amber-700 border-amber-300 hover:bg-amber-50"
+                              className="min-h-[48px] lg:min-h-0 lg:h-8 text-sm lg:text-xs text-amber-700 border-amber-300 hover:bg-amber-50 px-3.5"
                               title="Tornar esta unidade a Principal (sede/cobrança)"
                             >
-                              <Star className="h-3.5 w-3.5 mr-1 text-amber-600" />
+                              <Star className="h-4 w-4 lg:h-3.5 lg:w-3.5 mr-1.5 text-amber-600" />
                               Tornar Principal
                             </Button>
                             <Button
@@ -1481,9 +1484,9 @@ export default function CustomerForm() {
                               onClick={() => {
                                 setUnidadesExtras((prev) => prev.filter((_, i) => i !== idx))
                               }}
-                              className="min-h-[44px] lg:h-8 text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
+                              className="min-h-[48px] lg:min-h-0 lg:h-8 text-sm lg:text-xs text-red-600 hover:text-red-700 hover:bg-red-50 px-3.5"
                             >
-                              <Trash2 className="h-3.5 w-3.5 mr-1" />
+                              <Trash2 className="h-4 w-4 lg:h-3.5 lg:w-3.5 mr-1.5" />
                               Remover Unidade
                             </Button>
                           </div>
@@ -1498,6 +1501,8 @@ export default function CustomerForm() {
                                   prev.map((u, i) => (i === idx ? { ...u, cep: newCep } : u)),
                                 )
                               }}
+                              inputClassName="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs rounded-xl lg:rounded-md"
+                              buttonClassName="min-h-[48px] lg:min-h-0 lg:h-9 px-3.5 text-sm lg:text-xs rounded-xl lg:rounded-md"
                               currentAddress={{
                                 logradouro: unidade.logradouro,
                                 numero: unidade.numero,
@@ -1531,7 +1536,7 @@ export default function CustomerForm() {
                           </div>
 
                           <div className="md:col-span-2 space-y-1.5">
-                            <Label className="text-xs font-semibold text-slate-700">
+                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">
                               Logradouro / Rua
                             </Label>
                             <Input
@@ -1543,12 +1548,12 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="Ex: Av. Brigadeiro Faria Lima"
-                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
+                              className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label className="text-xs font-semibold text-slate-700">Número</Label>
+                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">Número</Label>
                             <Input
                               value={unidade.numero || ''}
                               onChange={(e) => {
@@ -1558,12 +1563,12 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="500"
-                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
+                              className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label className="text-xs font-semibold text-slate-700">
+                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">
                               Complemento
                             </Label>
                             <Input
@@ -1575,12 +1580,12 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="Torre A, Canteiro de Obras"
-                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
+                              className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label className="text-xs font-semibold text-slate-700">Bairro</Label>
+                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">Bairro</Label>
                             <Input
                               value={unidade.bairro || ''}
                               onChange={(e) => {
@@ -1590,12 +1595,12 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="Itaim Bibi"
-                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
+                              className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label className="text-xs font-semibold text-slate-700">Cidade</Label>
+                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">Cidade</Label>
                             <Input
                               value={unidade.cidade || ''}
                               onChange={(e) => {
@@ -1605,12 +1610,12 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="São Paulo"
-                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
+                              className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label className="text-xs font-semibold text-slate-700">
+                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">
                               Estado (UF)
                             </Label>
                             <Select
@@ -1621,7 +1626,7 @@ export default function CustomerForm() {
                                 )
                               }}
                             >
-                              <SelectTrigger className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md">
+                              <SelectTrigger className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -1635,7 +1640,7 @@ export default function CustomerForm() {
                           </div>
 
                           <div className="space-y-1.5">
-                            <Label className="text-xs font-semibold text-slate-700">
+                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">
                               Responsável / Contato Local
                             </Label>
                             <Input
@@ -1647,20 +1652,37 @@ export default function CustomerForm() {
                                 )
                               }}
                               placeholder="Ex: Eng. Roberto"
-                              className="h-12 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
+                              className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-sm lg:text-xs font-semibold text-slate-700">
+                              Telefone da Unidade
+                            </Label>
+                            <Input
+                              value={unidade.contato_telefone || ''}
+                              onChange={(e) => {
+                                const val = formatPhone(e.target.value)
+                                setUnidadesExtras((prev) =>
+                                  prev.map((u, i) => (i === idx ? { ...u, contato_telefone: val } : u)),
+                                )
+                              }}
+                              placeholder="(00) 90000-0000"
+                              className="min-h-[48px] lg:min-h-0 lg:h-9 text-base lg:text-xs bg-white rounded-xl lg:rounded-md"
                             />
                           </div>
 
                           {/* Coordenadas GPS da Unidade Extra */}
-                          <div className="md:col-span-3 p-3 bg-white border border-slate-200 rounded-lg space-y-3">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="md:col-span-3 p-3.5 bg-white border border-slate-200 rounded-xl lg:rounded-lg space-y-3">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                               <div className="flex items-center gap-2">
-                                <MapPin className="h-3.5 w-3.5 text-blue-600" />
+                                <MapPin className="h-4 w-4 text-blue-600" />
                                 <div>
-                                  <h4 className="text-xs font-bold text-slate-800">
+                                  <h4 className="text-sm lg:text-xs font-bold text-slate-800">
                                     GPS / Coordenadas desta Obra
                                   </h4>
-                                  <p className="text-[11px] text-slate-500">
+                                  <p className="text-xs lg:text-[11px] text-slate-500">
                                     Permite ao espelho de ponto reconhecer batidas feitas nesta
                                     obra.
                                   </p>
@@ -1705,16 +1727,16 @@ export default function CustomerForm() {
                                     })
                                   }
                                 }}
-                                className="h-7 text-xs text-slate-700"
+                                className="min-h-[48px] lg:min-h-0 lg:h-7 text-sm lg:text-xs text-slate-700 px-4"
                               >
-                                <MapPin className="h-3 w-3 mr-1 text-blue-600" />
+                                <MapPin className="h-4 w-4 lg:h-3 lg:w-3 mr-1 text-blue-600" />
                                 Geocodificar Obra
                               </Button>
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                               <div className="space-y-1">
-                                <Label className="text-[11px] font-semibold text-slate-600">
+                                <Label className="text-xs lg:text-[11px] font-semibold text-slate-600">
                                   Latitude
                                 </Label>
                                 <Input
@@ -1729,12 +1751,12 @@ export default function CustomerForm() {
                                     )
                                   }}
                                   placeholder="Ex: -23.561684"
-                                  className="h-8 text-xs font-mono bg-slate-50"
+                                  className="min-h-[48px] lg:min-h-0 lg:h-8 text-base lg:text-xs font-mono bg-slate-50 rounded-xl lg:rounded-md"
                                 />
                               </div>
 
                               <div className="space-y-1">
-                                <Label className="text-[11px] font-semibold text-slate-600">
+                                <Label className="text-xs lg:text-[11px] font-semibold text-slate-600">
                                   Longitude
                                 </Label>
                                 <Input
@@ -1745,19 +1767,17 @@ export default function CustomerForm() {
                                     const val =
                                       e.target.value !== '' ? parseFloat(e.target.value) : undefined
                                     setUnidadesExtras((prev) =>
-                                      prev.map((u, i) =>
-                                        i === idx ? { ...u, longitude: val } : u,
-                                      ),
+                                      prev.map((u, i) => (i === idx ? { ...u, longitude: val } : u)),
                                     )
                                   }}
                                   placeholder="Ex: -46.655981"
-                                  className="h-8 text-xs font-mono bg-slate-50"
+                                  className="min-h-[48px] lg:min-h-0 lg:h-8 text-base lg:text-xs font-mono bg-slate-50 rounded-xl lg:rounded-md"
                                 />
                               </div>
                             </div>
 
                             {unidade.latitude != null && unidade.longitude != null && (
-                              <div className="text-[11px] text-blue-800 bg-blue-50 p-2 rounded border border-blue-200 flex items-center justify-between">
+                              <div className="text-xs lg:text-[11px] text-blue-800 bg-blue-50 p-2.5 rounded-lg border border-blue-200 flex flex-wrap items-center justify-between gap-2">
                                 <span>
                                   ✓ Obra georreferenciada:{' '}
                                   <strong>
@@ -1780,6 +1800,7 @@ export default function CustomerForm() {
                     ))
                   )}
                 </div>
+              )}                </div>
               )}
             </CardContent>
           </Card>

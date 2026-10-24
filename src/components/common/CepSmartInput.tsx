@@ -22,6 +22,8 @@ export interface CepSmartInputProps {
   required?: boolean
   disabled?: boolean
   className?: string
+  inputClassName?: string
+  buttonClassName?: string
   autoTriggerOnComplete?: boolean
   showStatusBanner?: boolean
 }
@@ -35,6 +37,8 @@ export const CepSmartInput: React.FC<CepSmartInputProps> = ({
   required = false,
   disabled = false,
   className = '',
+  inputClassName = '',
+  buttonClassName = '',
   autoTriggerOnComplete = true,
   showStatusBanner = true,
 }) => {
@@ -146,10 +150,10 @@ export const CepSmartInput: React.FC<CepSmartInputProps> = ({
             onBlur={handleBlur}
             placeholder="00000-000"
             disabled={disabled}
-            className="h-9 text-xs font-mono pr-8"
+            className={`h-9 text-xs font-mono pr-8 ${inputClassName}`}
             maxLength={9}
           />
-          <div className="absolute right-2 top-2.5 text-slate-400">
+          <div className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400">
             {isSearching ? (
               <span title="Buscando endereço e coordenadas...">
                 <Loader2 className="h-4 w-4 animate-spin text-teal-600" />
@@ -178,7 +182,7 @@ export const CepSmartInput: React.FC<CepSmartInputProps> = ({
           size="sm"
           disabled={disabled || isSearching || value.replace(/\D/g, '').length !== 8}
           onClick={() => handleSearch(value)}
-          className="h-9 px-2.5 text-xs text-slate-700 hover:text-teal-700"
+          className={`h-9 px-2.5 text-xs text-slate-700 hover:text-teal-700 ${buttonClassName}`}
           title="Buscar endereço e coordenadas para este CEP"
         >
           {isSearching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Buscar'}
