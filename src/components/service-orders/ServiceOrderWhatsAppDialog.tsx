@@ -25,7 +25,8 @@ import {
   MessageSquare,
   DollarSign,
 } from 'lucide-react'
-import { CustomerModel, ServiceOrderModel, ServiceOrderDocItem } from '@/types/erp'
+import { CustomerModel, ServiceOrderModel } from '@/types/erp'
+import { ServiceOrderDocItem } from '@/components/documents/ServiceOrderDocumentLayout'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import {
   generateServiceOrderPdfBlob,

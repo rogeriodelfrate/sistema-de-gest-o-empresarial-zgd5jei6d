@@ -1,11 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, PDFFont, PDFPage, PDFImage } from 'pdf-lib'
 import pb from '@/lib/pocketbase/client'
 import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone, formatCEP } from '@/lib/formatters'
-import {
-  CustomerModel,
-  ServiceOrderModel,
-  CompanySettingsModel,
-} from '@/types/erp'
+import { CustomerModel, ServiceOrderModel, CompanySettingsModel } from '@/types/erp'
 import { ServiceOrderDocItem } from '@/components/documents/ServiceOrderDocumentLayout'
 import { loadCompanyLogoForPdf } from '@/services/proposalPdfExport'
 
