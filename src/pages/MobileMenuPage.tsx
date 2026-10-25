@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import React, { useState, useEffect, useMemo } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   LayoutDashboard,
   Users,
@@ -28,6 +28,19 @@ import {
   Clock,
   Download,
   Info,
+  ArrowLeft,
+  FileCheck2,
+  GraduationCap,
+  HeartHandshake,
+  UserCheck,
+  Building,
+  HardHat,
+  FileSpreadsheet,
+  Award,
+  Layers,
+  HelpCircle,
+  FolderLock,
+  Compass,
 } from 'lucide-react'
 import { rdLogoUrl } from '@/assets/logo'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
@@ -43,96 +56,27 @@ import { PwaInstallDialog } from '@/components/pwa/PwaInstallDialog'
 import { usePwaInstall } from '@/hooks/use-pwa-install'
 import { BUILD_INFO, forceAppUpdate } from '@/lib/pwa-register'
 
-interface NavItem {
+export type MobileBlockId =
+  | 'administrativo'
+  | 'comercial'
+  | 'operacional'
+  | 'fiscal'
+  | 'financeiro'
+  | 'dprh'
+  | 'documentos'
+  | 'veiculos'
+
+interface SubModuleCard {
   label: string
+  sublabel?: string
   path: string
   icon: React.ElementType
   module: string
-  highlight?: boolean
+  requiredAction?: 'consultar' | 'incluir' | 'editar' | 'excluir'
   badge?: string
+  color?: string
 }
 
-const baseNavItems: NavItem[] = [
-  { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, module: 'dashboard' },
-  { label: 'Clientes', path: '/clientes', icon: Users, module: 'clientes' },
-  { label: 'Produtos & Serviços', path: '/produtos-servicos', icon: Package, module: 'produtos' },
-  { label: 'Grupos & Subgrupos', path: '/produtos-grupos', icon: Tags, module: 'grupos' },
-  {
-    label: 'Ambientes / Sistemas',
-    path: '/ambientes-sistemas',
-    icon: Building2,
-    module: 'ambientes_sistemas',
-  },
-  {
-    label: 'Propostas & Contratos',
-    path: '/propostas-contratos',
-    icon: FileText,
-    module: 'propostas_contratos',
-  },
-  { label: 'Ordens de Serviço', path: '/ordens-servico', icon: Wrench, module: 'ordens_servico' },
-  { label: 'Números de Série', path: '/numeros-serie', icon: QrCode, module: 'estoque' },
-  { label: 'Estoque Central', path: '/estoque', icon: Boxes, module: 'estoque' },
-  { label: 'Fornecedores', path: '/fornecedores', icon: Truck, module: 'fornecedores' },
-  { label: 'Tabelas de Preço', path: '/tabelas-preco', icon: TableProperties, module: 'produtos' },
-  { label: 'Veículos / Frota', path: '/frota', icon: Car, module: 'frota' },
-  {
-    label: 'Área de Colaboradores',
-    path: '/funcionarios',
-    icon: Users,
-    module: 'funcionarios',
-  },
-  {
-    label: 'DP / RH',
-    path: '/dp-rh',
-    icon: Briefcase,
-    module: 'dprh',
-  },
-  {
-    label: 'Ponto & Jornada',
-    path: '/ponto-jornada',
-    icon: Clock,
-    module: 'ponto_jornada',
-  },
-  { label: 'Financeiro', path: '/financeiro', icon: DollarSign, module: 'financeiro' },
-  {
-    label: 'Carteiras & Contas',
-    path: '/financeiro/carteiras',
-    icon: Wallet,
-    module: 'financeiro',
-  },
-  {
-    label: 'Projetos & Obras',
-    path: '/financeiro/projetos',
-    icon: Building2,
-    module: 'financeiro',
-  },
-  { label: 'Centros de Custo', path: '/centros-custo', icon: PieChart, module: 'financeiro' },
-  { label: 'Fiscal (Emissão)', path: '/fiscal', icon: Receipt, module: 'fiscal' },
-  {
-    label: 'Notas Recebidas (DF-e)',
-    path: '/notas-recebidas',
-    icon: ShieldCheck,
-    module: 'fiscal',
-    highlight: true,
-    badge: 'DF-e',
-  },
-  { label: 'Notas de Compra (XML)', path: '/notas-compra', icon: FileUp, module: 'fiscal' },
-  {
-    label: 'LGPD & Privacidade',
-    path: '/lgpd-gestao',
-    icon: ShieldCheck,
-    module: 'configuracoes',
-  },
-  { label: 'Configurações', path: '/configuracoes', icon: Settings, module: 'configuracoes' },
-]
-
-/**
- * MobileMenuPage:
- * Tela inicial do sistema no celular (< 1024px).
- * Em vez de um overlay de meia tela, o usuário tem a tela inicial inteira
- * com barra superior contendo o logo oficial da empresa + "RD Gestão",
- * seguida por botões largos de altura confortável (mínimo 56px) em coluna única.
- */
 export default function MobileMenuPage() {
   const {
     user,
@@ -146,11 +90,15 @@ export default function MobileMenuPage() {
     getFirstAllowedPath,
   } = useAuth()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const [companyLogo, setCompanyLogo] = useState<string>(rdLogoUrl)
-  const [companyName, setCompanyName] = useState<string>('RD ENGENHARIA')
+  const [companyName, setCompanyName] = useState<string>('RD ENGENHARIA E SEGURANÇA')
   const [tipoOperacao, setTipoOperacao] = useState<CompanyTipoOperacao>('Ambos')
   const [aboutOpen, setAboutOpen] = useState(false)
+
+  // Bloco ativo vindo da URL (ex.: /inicio?bloco=administrativo)
+  const currentBlock = (searchParams.get('bloco') as MobileBlockId | null) || null
 
   const {
     canInstall,
@@ -163,7 +111,7 @@ export default function MobileMenuPage() {
     setIsInstructionOpen,
   } = usePwaInstall()
 
-  // Se o usuário acessar em desktop (>= 1024px), redireciona direto para o primeiro módulo permitido
+  // Se desktop (>= 1024px), redireciona direto
   useEffect(() => {
     const handleResize = () => {
       if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
@@ -175,7 +123,7 @@ export default function MobileMenuPage() {
     return () => window.removeEventListener('resize', handleResize)
   }, [navigate, getFirstAllowedPath])
 
-  // Buscar logotipo oficial e configurações
+  // Buscar logo oficial e configurações
   useEffect(() => {
     const fetchCompanyData = async () => {
       try {
@@ -191,8 +139,8 @@ export default function MobileMenuPage() {
             setTipoOperacao(res[0].tipo_operacao)
           }
         }
-      } catch (err) {
-        // fallback para rdLogoUrl
+      } catch {
+        // fallback
       }
     }
     fetchCompanyData()
@@ -201,50 +149,523 @@ export default function MobileMenuPage() {
   const isContratadoPerfil = (isContratado || isTecnicoContratado) && !isAdmin
   const userInitials = (user?.name || user?.email || 'U').slice(0, 2).toUpperCase()
 
-  // Filtragem e ordenação padrão acordada:
-  // Dashboard fixo no topo, Configurações fixo na base, demais em ordem alfabética pt-BR
-  const visibleNavItems = (() => {
-    const filtered = baseNavItems
-      .filter((item) => {
-        if (isContratadoPerfil) {
-          return item.module === 'ordens_servico'
-        }
-        if (item.module === 'frota') {
-          if (!hasPermission('frota', 'consultar')) return false
-        }
-        return true
-      })
-      .map((item) => {
-        if (item.path === '/produtos-servicos') {
-          if (tipoOperacao === 'Serviços') {
-            return { ...item, label: 'Serviços', icon: Wrench }
-          }
-          if (tipoOperacao === 'Produtos') {
-            return { ...item, label: 'Produtos', icon: Package }
-          }
-        }
-        return item
-      })
+  // Helper para verificar permissão
+  const canAccessModule = (moduleName: string): boolean => {
+    if (isAdmin) return true
+    if (isContratadoPerfil) {
+      return moduleName === 'ordens_servico' || moduleName === 'frota'
+    }
+    return hasPermission(moduleName, 'consultar')
+  }
 
-    const dashboardItem = filtered.find((i) => i.path === '/dashboard')
-    const configItem = filtered.find((i) => i.path === '/configuracoes')
-    const middleItems = filtered
-      .filter((i) => i.path !== '/dashboard' && i.path !== '/configuracoes')
-      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' }))
+  // Navegar para bloco
+  const openBlock = (block: MobileBlockId) => {
+    setSearchParams({ bloco: block })
+  }
 
-    const result: NavItem[] = []
-    if (dashboardItem) result.push(dashboardItem)
-    result.push(...middleItems)
-    if (configItem) result.push(configItem)
-    return result
-  })()
+  const goBackToHome = () => {
+    setSearchParams({})
+  }
+
+  // Voltar um nível inteligente
+  const handleBlockBack = () => {
+    if (['fiscal', 'financeiro', 'dprh', 'documentos'].includes(currentBlock || '')) {
+      openBlock('administrativo')
+    } else if (currentBlock === 'veiculos') {
+      openBlock('operacional')
+    } else {
+      goBackToHome()
+    }
+  }
+
+  // =========================================================================
+  // DEFINIÇÕES EXATAS DOS BLOCOS E SUB-MÓDULOS (CONFORME OS TRÊS DESENHOS)
+  // =========================================================================
+
+  // ADMINISTRATIVO: Fiscal, Financeiro, DP / RH, Documentos
+  const adminMainCards: SubModuleCard[] = [
+    {
+      label: 'Fiscal',
+      sublabel: 'fiscal',
+      path: 'block:fiscal',
+      icon: Receipt,
+      module: 'fiscal',
+    },
+    {
+      label: 'Financeiro',
+      sublabel: 'financeiro',
+      path: 'block:financeiro',
+      icon: DollarSign,
+      module: 'financeiro',
+    },
+    {
+      label: 'DP / RH',
+      sublabel: 'dprh',
+      path: 'block:dprh',
+      icon: Briefcase,
+      module: 'funcionarios',
+    },
+    {
+      label: 'Documentos',
+      sublabel: 'documentos',
+      path: 'block:documentos',
+      icon: FolderLock,
+      module: 'funcionarios',
+    },
+  ]
+
+  // FISCAL: Notas de Compra (XML), Notas Recebidas, Notas Emitidas
+  const fiscalCards: SubModuleCard[] = [
+    {
+      label: 'Notas de Compra (XML)',
+      sublabel: 'XML & importação',
+      path: '/notas-compra',
+      icon: FileUp,
+      module: 'fiscal',
+    },
+    {
+      label: 'Notas Recebidas',
+      sublabel: 'fiscal (DF-e)',
+      path: '/notas-recebidas',
+      icon: ShieldCheck,
+      module: 'fiscal',
+      badge: 'DF-e',
+    },
+    {
+      label: 'Notas Emitidas',
+      sublabel: 'emissão oficial',
+      path: '/fiscal',
+      icon: Receipt,
+      module: 'fiscal',
+    },
+  ]
+
+  // FINANCEIRO: Contas a Pagar, Contas a Receber, Centros de Custo, Carteiras & Contas
+  const financeiroCards: SubModuleCard[] = [
+    {
+      label: 'Contas a Pagar',
+      sublabel: 'despesas & gastos',
+      path: '/financeiro/despesas',
+      icon: Receipt,
+      module: 'financeiro',
+    },
+    {
+      label: 'Contas a Receber',
+      sublabel: 'faturas & receitas',
+      path: '/financeiro/faturas',
+      icon: DollarSign,
+      module: 'financeiro',
+    },
+    {
+      label: 'Centros de Custo',
+      sublabel: 'financeiro',
+      path: '/centros-custo',
+      icon: PieChart,
+      module: 'financeiro',
+    },
+    {
+      label: 'Carteiras & Contas',
+      sublabel: 'financeiro',
+      path: '/financeiro/carteiras',
+      icon: Wallet,
+      module: 'financeiro',
+    },
+  ]
+
+  // DP / RH: Área de Colaboradores, Escalas de Trabalho, Ponto & Jornada, Contratos de Trabalho, Folha de Ponto, Benefícios, Departamentos
+  const dprhCards: SubModuleCard[] = [
+    {
+      label: 'Área de Colaboradores',
+      sublabel: 'funcionarios',
+      path: '/funcionarios',
+      icon: Users,
+      module: 'funcionarios',
+    },
+    {
+      label: 'Escalas de Trabalho',
+      sublabel: 'jornadas',
+      path: '/ponto-jornada?tab=espelho',
+      icon: Clock,
+      module: 'ponto_jornada',
+    },
+    {
+      label: 'Ponto & Jornada',
+      sublabel: 'ponto_jornada',
+      path: '/ponto-jornada',
+      icon: Clock,
+      module: 'ponto_jornada',
+    },
+    {
+      label: 'Contratos de Trabalho',
+      sublabel: 'CLT & manuais',
+      path: '/dp-rh?section=dp&tab=contratos',
+      icon: FileCheck2,
+      module: 'funcionarios',
+    },
+    {
+      label: 'Folha de Ponto',
+      sublabel: 'espelho MTE',
+      path: '/ponto-jornada?tab=espelho',
+      icon: FileSpreadsheet,
+      module: 'ponto_jornada',
+    },
+    {
+      label: 'Benefícios',
+      sublabel: 'VT, VR e benefícios',
+      path: '/dp-rh?section=dp&tab=beneficios',
+      icon: HeartHandshake,
+      module: 'funcionarios',
+    },
+    {
+      label: 'Departamentos',
+      sublabel: 'cargos & faixas',
+      path: '/dp-rh?section=rh&tab=cargos',
+      icon: Building2,
+      module: 'funcionarios',
+    },
+  ]
+
+  // DOCUMENTOS: Empresa, Segurança do Trabalho, Certidões, CREA
+  const documentosCards: SubModuleCard[] = [
+    {
+      label: 'Empresa',
+      sublabel: 'dados & logo oficial',
+      path: '/configuracoes?tab=empresa',
+      icon: Building,
+      module: 'configuracoes',
+    },
+    {
+      label: 'Segurança do Trabalho',
+      sublabel: 'EPIs, NRs e CAT',
+      path: '/dp-rh?section=dp&tab=epis-atestados',
+      icon: HardHat,
+      module: 'funcionarios',
+    },
+    {
+      label: 'Certidões',
+      sublabel: 'CND e certidões',
+      path: '/dp-rh?section=dp&tab=documentos',
+      icon: FileCheck2,
+      module: 'funcionarios',
+    },
+    {
+      label: 'CREA',
+      sublabel: 'responsável técnico',
+      path: '/configuracoes?tab=fiscal',
+      icon: Award,
+      module: 'configuracoes',
+    },
+  ]
+
+  // COMERCIAL: Propostas, Contratos, Produtos, Serviços, Tabelas de Preço, Projetos, Ambientes / Sistemas, Grupos & Subgrupos
+  const comercialCards: SubModuleCard[] = [
+    {
+      label: 'Propostas',
+      sublabel: 'comerciais',
+      path: '/propostas-contratos?view=propostas',
+      icon: FileText,
+      module: 'propostas_contratos',
+    },
+    {
+      label: 'Contratos',
+      sublabel: 'contratos ativos',
+      path: '/propostas-contratos/contratos',
+      icon: FileCheck2,
+      module: 'propostas_contratos',
+    },
+    {
+      label: 'Produtos',
+      sublabel: 'produtos',
+      path: '/produtos-servicos?tab=produtos',
+      icon: Package,
+      module: 'produtos',
+    },
+    {
+      label: 'Serviços',
+      sublabel: 'serviços',
+      path: '/produtos-servicos?tab=servicos',
+      icon: Wrench,
+      module: 'produtos',
+    },
+    {
+      label: 'Tabelas de Preço',
+      sublabel: 'preços',
+      path: '/tabelas-preco',
+      icon: TableProperties,
+      module: 'produtos',
+    },
+    {
+      label: 'Projetos',
+      sublabel: 'em breve',
+      path: '/projetos-comerciais',
+      icon: Building2,
+      module: 'propostas_contratos',
+    },
+    {
+      label: 'Ambientes / Sistemas',
+      sublabel: 'ambientes_sistemas',
+      path: '/ambientes-sistemas',
+      icon: Layers,
+      module: 'ambientes_sistemas',
+    },
+    {
+      label: 'Grupos & Subgrupos',
+      sublabel: 'grupos',
+      path: '/produtos-servicos/grupos',
+      icon: Tags,
+      module: 'grupos',
+    },
+  ]
+
+  // OPERACIONAL: Veículos/Frota, Ordens de Serviço, Estoque, Fornecedores, Controle de Obras, Projetos & Obras, Instaladores Parceiros
+  const operacionalCards: SubModuleCard[] = [
+    {
+      label: 'Veículos / Frota',
+      sublabel: 'frota',
+      path: 'block:veiculos',
+      icon: Car,
+      module: 'frota',
+    },
+    {
+      label: 'Ordens de Serviço',
+      sublabel: 'ordens_servico',
+      path: '/ordens-servico',
+      icon: Wrench,
+      module: 'ordens_servico',
+    },
+    {
+      label: 'Estoque',
+      sublabel: 'estoque',
+      path: '/estoque',
+      icon: Boxes,
+      module: 'estoque',
+    },
+    {
+      label: 'Fornecedores',
+      sublabel: 'fornecedores',
+      path: '/fornecedores',
+      icon: Truck,
+      module: 'fornecedores',
+    },
+    {
+      label: 'Controle de Obras',
+      sublabel: 'em breve',
+      path: '/controle-obras',
+      icon: HardHat,
+      module: 'financeiro',
+    },
+    {
+      label: 'Projetos & Obras',
+      sublabel: 'financeiro',
+      path: '/financeiro/projetos',
+      icon: Building2,
+      module: 'financeiro',
+    },
+    {
+      label: 'Instaladores Parceiros',
+      sublabel: 'em breve',
+      path: '/instaladores-parceiros',
+      icon: UserCheck,
+      module: 'funcionarios',
+    },
+  ]
+
+  // VEÍCULOS / FROTA (do desenho): Diário de Bordo, Histórico, Avarias e Sinistros, Custos de Operação
+  const veiculosCards: SubModuleCard[] = [
+    {
+      label: 'Diário de Bordo',
+      sublabel: 'Iniciar, Chegada, Fim, Abastecer',
+      path: '/diario-bordo',
+      icon: Compass,
+      module: 'frota',
+      badge: 'Hub',
+    },
+    {
+      label: 'Histórico',
+      sublabel: 'linha do tempo de viagens',
+      path: '/frota?tab=diario',
+      icon: Clock,
+      module: 'frota',
+    },
+    {
+      label: 'Avarias e Sinistros',
+      sublabel: 'registro & laudos',
+      path: '/frota?tab=veiculos&filter=avarias',
+      icon: ShieldCheck,
+      module: 'frota',
+    },
+    {
+      label: 'Custos de Operação',
+      sublabel: 'combustível & despesas',
+      path: '/frota?tab=despesas',
+      icon: DollarSign,
+      module: 'frota',
+    },
+  ]
+
+  // Renderizador unificado do card de grade 2 colunas para blocos
+  const renderGridCard = (item: SubModuleCard) => {
+    const Icon = item.icon
+    const isBlockLink = item.path.startsWith('block:')
+    const targetBlock = isBlockLink ? (item.path.replace('block:', '') as MobileBlockId) : null
+
+    // Checagem de permissão
+    if (!canAccessModule(item.module)) return null
+
+    const content = (
+      <div className="flex flex-col items-start justify-between min-h-[92px] p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.98] transition-all text-left shadow-sm w-full">
+        <div className="flex items-center justify-between w-full">
+          <div className="h-9 w-9 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
+            <Icon className="h-4 w-4" />
+          </div>
+          {item.badge ? (
+            <span className="text-[10px] bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded font-mono font-semibold border border-teal-500/30">
+              {item.badge}
+            </span>
+          ) : (
+            <ChevronRight className="h-4 w-4 text-slate-500 shrink-0" />
+          )}
+        </div>
+        <div className="mt-2 w-full">
+          <div className="text-xs font-bold text-white tracking-tight leading-tight line-clamp-2">
+            {item.label}
+          </div>
+          {item.sublabel && (
+            <div className="text-[10px] text-slate-400 font-medium truncate mt-0.5">
+              {item.sublabel}
+            </div>
+          )}
+        </div>
+      </div>
+    )
+
+    if (isBlockLink && targetBlock) {
+      return (
+        <button
+          key={item.label}
+          type="button"
+          onClick={() => openBlock(targetBlock)}
+          className="text-left w-full focus:outline-hidden"
+        >
+          {content}
+        </button>
+      )
+    }
+
+    return (
+      <Link key={item.label} to={item.path} className="w-full focus:outline-hidden">
+        {content}
+      </Link>
+    )
+  }
+
+  // Renderizador de listagem vertical (usado em Veículos/Frota)
+  const renderVerticalCard = (item: SubModuleCard) => {
+    const Icon = item.icon
+    if (!canAccessModule(item.module)) return null
+
+    return (
+      <Link
+        key={item.label}
+        to={item.path}
+        className="w-full min-h-[58px] px-4 py-3 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.99] text-white flex items-center justify-between gap-3 shadow-sm transition-all"
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="h-10 w-10 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
+            <Icon className="h-5 w-5" />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold text-white tracking-tight truncate">
+                {item.label}
+              </span>
+              {item.badge && (
+                <span className="text-[10px] bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded font-mono font-semibold border border-teal-500/30">
+                  {item.badge}
+                </span>
+              )}
+            </div>
+            {item.sublabel && (
+              <span className="text-[11px] text-slate-400 font-medium truncate">
+                {item.sublabel}
+              </span>
+            )}
+          </div>
+        </div>
+        <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
+      </Link>
+    )
+  }
+
+  // Informações do bloco atual (título e subtítulo exibidos em destaque no topo)
+  const blockHeaderInfo = useMemo(() => {
+    switch (currentBlock) {
+      case 'administrativo':
+        return {
+          title: 'Administrativo',
+          sub: 'Gestão fiscal, financeira, RH e documentos corporativos',
+          cards: adminMainCards,
+          isGrid: true,
+        }
+      case 'fiscal':
+        return {
+          title: 'Fiscal',
+          sub: 'Notas de compra, notas recebidas e notas emitidas',
+          cards: fiscalCards,
+          isGrid: true,
+        }
+      case 'financeiro':
+        return {
+          title: 'Financeiro',
+          sub: 'Contas a pagar, contas a receber, centros de custo e contas',
+          cards: financeiroCards,
+          isGrid: true,
+        }
+      case 'dprh':
+        return {
+          title: 'DP / RH',
+          sub: 'Colaboradores, escalas, ponto, contratos e benefícios',
+          cards: dprhCards,
+          isGrid: true,
+        }
+      case 'documentos':
+        return {
+          title: 'Documentos',
+          sub: 'Empresa, segurança do trabalho, certidões e CREA',
+          cards: documentosCards,
+          isGrid: true,
+        }
+      case 'comercial':
+        return {
+          title: 'Comercial',
+          sub: 'Propostas, contratos, produtos, serviços e tabelas',
+          cards: comercialCards,
+          isGrid: true,
+        }
+      case 'operacional':
+        return {
+          title: 'Operacional',
+          sub: 'Frota, ordens de serviço, estoque, fornecedores e obras',
+          cards: operacionalCards,
+          isGrid: true,
+        }
+      case 'veiculos':
+        return {
+          title: 'Veículos / Frota',
+          sub: 'Diário de bordo, histórico, avarias e custos',
+          cards: veiculosCards,
+          isGrid: false, // lista vertical de 4 itens como no desenho
+        }
+      default:
+        return null
+    }
+  }, [currentBlock])
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col selection:bg-teal-500 selection:text-white">
-      {/* Topbar com logo oficial em miniatura à esquerda + nome do sistema "RD Gestão" */}
+      {/* Topbar com logo oficial em miniatura à esquerda + "RD Gestão" + "RD ENGENHARIA E SEGURANÇA" + Link Menu Principal + versão + logout */}
       <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-slate-800 bg-[#0F172A]/95 px-4 backdrop-blur shadow-md">
         <div className="flex items-center gap-3">
-          {/* Logo oficial da empresa em miniatura */}
           <div className="h-9 w-9 rounded-xl bg-white p-1 border border-slate-700 shadow-sm flex items-center justify-center shrink-0 overflow-hidden">
             <img
               src={companyLogo}
@@ -260,7 +681,13 @@ export default function MobileMenuPage() {
                 RD Gestão
               </span>
               <span className="text-xs text-slate-500">|</span>
-              <span className="text-xs font-semibold text-teal-400">Menu Principal</span>
+              <button
+                type="button"
+                onClick={goBackToHome}
+                className="text-xs font-semibold text-teal-400 hover:text-teal-300 underline underline-offset-2"
+              >
+                Menu Principal
+              </button>
             </div>
             <span className="text-[10px] text-slate-400 font-medium truncate max-w-[200px]">
               {companyName}
@@ -268,7 +695,7 @@ export default function MobileMenuPage() {
           </div>
         </div>
 
-        {/* Botão Sobre discreto no topo */}
+        {/* Versão do Build + Botão Logout */}
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -295,246 +722,470 @@ export default function MobileMenuPage() {
         </div>
       </header>
 
-      {/* Instrução / Dica ergonômica discreta */}
-      <div className="bg-slate-800/50 border-b border-slate-800/80 px-4 py-2.5 flex items-center justify-between">
-        <span className="text-xs text-slate-300 font-medium flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-teal-400 animate-pulse" />
-          Selecione o módulo para onde deseja ir:
-        </span>
-        <span className="text-[11px] font-mono text-slate-400">
-          {visibleNavItems.length} opções
-        </span>
-      </div>
-
-      {/* Conteúdo Principal: Botões Largos de Altura Confortável (Mín. 56px) em Coluna Única */}
-      <main className="flex-1 p-4 pb-12 max-w-xl mx-auto w-full space-y-2.5">
-        {visibleNavItems.map((item) => {
-          const Icon = item.icon
-          const isDashboard = item.path === '/dashboard'
-          const isConfig = item.path === '/configuracoes'
-          const isHighlight = item.highlight
-
-          return (
-            <Link
-              key={item.path}
-              to={item.path}
-              className={`w-full min-h-[58px] px-4 py-3.5 rounded-xl border flex items-center justify-between gap-3 text-left transition-all duration-150 active:scale-[0.99] shadow-sm ${
-                isDashboard
-                  ? 'bg-gradient-to-r from-teal-950/80 via-slate-800 to-slate-900 border-teal-500/50 text-white hover:border-teal-400'
-                  : isConfig
-                    ? 'bg-slate-800/90 border-slate-700 text-slate-200 hover:border-slate-600 hover:text-white'
-                    : isHighlight
-                      ? 'bg-sky-950/40 border-sky-500/30 text-sky-200 hover:border-sky-400'
-                      : 'bg-slate-800/70 border-slate-700/70 text-slate-200 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
-              }`}
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div
-                  className={`h-11 w-11 rounded-lg flex items-center justify-center shrink-0 border ${
-                    isDashboard
-                      ? 'bg-teal-500/20 border-teal-400/40 text-teal-300'
-                      : isConfig
-                        ? 'bg-slate-700/60 border-slate-600 text-slate-300'
-                        : isHighlight
-                          ? 'bg-sky-500/20 border-sky-400/40 text-sky-300'
-                          : 'bg-slate-700/40 border-slate-700 text-teal-400'
-                  }`}
-                >
-                  <Icon className="h-5 w-5 shrink-0" />
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-white tracking-tight truncate">
-                      {item.label}
-                    </span>
-                    {item.badge && (
-                      <span className="text-[10px] bg-sky-500/20 text-sky-300 px-1.5 py-0.5 rounded font-mono font-semibold border border-sky-500/30">
-                        {item.badge}
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-[11px] text-slate-400 font-medium truncate">
-                    {isDashboard
-                      ? 'Visão consolidada da empresa'
-                      : isConfig
-                        ? 'Parâmetros, combinados e equipe'
-                        : item.module}
-                  </span>
-                </div>
-              </div>
-
-              <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
-            </Link>
-          )
-        })}
-
-        {/* Ações Especiais / Rodapé do Menu */}
-        <div className="pt-3 space-y-2.5">
-          {/* Assistente IA */}
-          {!isContratadoPerfil && (
-            <Link
-              to="/assistente"
-              className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-teal-500/40 bg-gradient-to-r from-teal-950/60 to-slate-800 text-white flex items-center justify-between gap-3 shadow-sm hover:border-teal-400 transition-all active:scale-[0.99]"
-            >
-              <div className="flex items-center gap-3.5">
-                <div className="h-10 w-10 rounded-lg bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
-                  <Sparkles className="h-5 w-5" />
-                </div>
-                <div className="flex flex-col">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-teal-200">Assistente IA</span>
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] px-1.5 py-0 border-teal-400 text-teal-300 bg-teal-950/50"
-                    >
-                      Agente
-                    </Badge>
-                  </div>
-                  <span className="text-[11px] text-slate-400">
-                    Comandos rápidos de propostas, OS e relatórios
-                  </span>
-                </div>
-              </div>
-              <ChevronRight className="h-5 w-5 text-teal-400 shrink-0" />
-            </Link>
-          )}
-
-          {/* Conclusões & Áudio */}
-          {!isContratadoPerfil && (
-            <Link
-              to="/conclusoes-audio"
-              className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-amber-500/30 bg-slate-800/80 text-white flex items-center justify-between gap-3 shadow-sm hover:border-amber-400 transition-all active:scale-[0.99]"
-            >
-              <div className="flex items-center gap-3.5">
-                <div className="h-10 w-10 rounded-lg bg-amber-500/20 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0">
-                  <Volume2 className="h-5 w-5" />
-                </div>
-                <div className="flex flex-col">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-amber-200">Conclusões &amp; Áudio</span>
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] px-1.5 py-0 border-amber-400 text-amber-300 bg-amber-950/50"
-                    >
-                      Áudio
-                    </Badge>
-                  </div>
-                  <span className="text-[11px] text-slate-400">
-                    Ouvir resumos falados das entregas do sistema
-                  </span>
-                </div>
-              </div>
-              <ChevronRight className="h-5 w-5 text-amber-400 shrink-0" />
-            </Link>
-          )}
-
-          {/* Atalho para Instalar App (PWA) */}
-          {!isStandalone && !isInstalled && (
+      {/* ========================================================================= */}
+      {/* CENÁRIO A: DENTRO DE UM BLOCO (Página dedicada do bloco com grade/lista)  */}
+      {/* ========================================================================= */}
+      {blockHeaderInfo ? (
+        <main className="flex-1 p-4 pb-12 max-w-xl mx-auto w-full space-y-4">
+          {/* Barra de voltar ao nível anterior */}
+          <div className="flex items-center justify-between pb-1 border-b border-slate-800">
             <button
               type="button"
-              onClick={() => {
-                if (canInstall) {
-                  promptInstall().catch(() => setIsInstructionOpen(true))
-                } else {
-                  setIsInstructionOpen(true)
-                }
-              }}
-              className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
+              onClick={handleBlockBack}
+              className="flex items-center gap-1.5 text-xs font-semibold text-teal-400 hover:text-teal-300 py-1"
             >
-              <div className="flex items-center gap-3.5">
-                <div className="h-10 w-10 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-400 flex items-center justify-center shrink-0">
-                  <Download className="h-5 w-5" />
+              <ArrowLeft className="h-4 w-4" />
+              <span>
+                Voltar{' '}
+                {['fiscal', 'financeiro', 'dprh', 'documentos'].includes(currentBlock || '')
+                  ? 'ao Administrativo'
+                  : currentBlock === 'veiculos'
+                    ? 'ao Operacional'
+                    : 'ao Menu'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={goBackToHome}
+              className="text-[11px] text-slate-400 hover:text-slate-200"
+            >
+              Tela Inicial
+            </button>
+          </div>
+
+          {/* Cabeçalho do Bloco em Destaque (Título grande no topo como no desenho) */}
+          <div className="pt-1">
+            <h1 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
+              {blockHeaderInfo.title}
+            </h1>
+            <p className="text-xs text-slate-400 mt-0.5">{blockHeaderInfo.sub}</p>
+          </div>
+
+          {/* Subitens em grade de 2 colunas OU lista vertical (Veículos/Frota) */}
+          {blockHeaderInfo.isGrid ? (
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              {blockHeaderInfo.cards.map((card) => renderGridCard(card))}
+            </div>
+          ) : (
+            <div className="space-y-2.5 pt-1">
+              {blockHeaderInfo.cards.map((card) => renderVerticalCard(card))}
+            </div>
+          )}
+
+          {/* Rodapé fixo do bloco com atalhos de sistema */}
+          <div className="pt-6 border-t border-slate-800 space-y-2.5">
+            {/* Assistente IA */}
+            {!isContratadoPerfil && (
+              <Link
+                to="/assistente"
+                className="w-full min-h-[52px] px-4 py-2.5 rounded-xl border border-teal-500/40 bg-gradient-to-r from-teal-950/60 to-slate-800 text-white flex items-center justify-between gap-3 shadow-sm hover:border-teal-400 transition-all active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="h-9 w-9 rounded-lg bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
+                    <Sparkles className="h-4 w-4" />
+                  </div>
+                  <div className="flex flex-col">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-teal-200">Assistente IA</span>
+                      <Badge
+                        variant="outline"
+                        className="text-[9px] px-1 py-0 border-teal-400 text-teal-300 bg-teal-950/50"
+                      >
+                        Agente
+                      </Badge>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex flex-col">
-                  <span className="text-sm font-bold text-amber-200">
-                    Instalar aplicativo no celular
-                  </span>
-                  <span className="text-[11px] text-amber-400/80">
-                    Acesso direto pela tela de início (PWA)
+                <ChevronRight className="h-4 w-4 text-teal-400 shrink-0" />
+              </Link>
+            )}
+
+            {/* Conclusões & Áudio */}
+            {!isContratadoPerfil && (
+              <Link
+                to="/conclusoes-audio"
+                className="w-full min-h-[52px] px-4 py-2.5 rounded-xl border border-amber-500/30 bg-slate-800/80 text-white flex items-center justify-between gap-3 shadow-sm hover:border-amber-400 transition-all active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="h-9 w-9 rounded-lg bg-amber-500/20 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0">
+                    <Volume2 className="h-4 w-4" />
+                  </div>
+                  <div className="flex flex-col">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-amber-200">
+                        Conclusões &amp; Áudio
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className="text-[9px] px-1 py-0 border-amber-400 text-amber-300 bg-amber-950/50"
+                      >
+                        Áudio
+                      </Badge>
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 text-amber-400 shrink-0" />
+              </Link>
+            )}
+
+            {/* Sobre o Sistema */}
+            <button
+              type="button"
+              onClick={() => setAboutOpen(true)}
+              className="w-full min-h-[52px] px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-800 text-slate-200 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-3">
+                <div className="h-9 w-9 rounded-lg bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
+                  <Info className="h-4 w-4" />
+                </div>
+                <span className="text-xs font-bold text-white">Sobre o Sistema</span>
+              </div>
+              <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-0.5 rounded font-mono border border-teal-500/30">
+                v{BUILD_INFO.version}
+              </span>
+            </button>
+          </div>
+        </main>
+      ) : (
+        /* ========================================================================= */
+        /* CENÁRIO B: TELA INICIAL (EXATAMENTE COMO O DESENHO "PAGINA INICIAL")      */
+        /* 7 itens grandes verticais: Dashboard, Administrativo, Comercial,         */
+        /* Operacional, Clientes, LGPD & Privacidade, Configurações + Rodapé fixo   */
+        /* ========================================================================= */
+        <main className="flex-1 p-4 pb-12 max-w-xl mx-auto w-full space-y-2.5">
+          {/* 1. Dashboard — "Visão consolidada da empresa" */}
+          {canAccessModule('dashboard') && (
+            <Link
+              to="/dashboard"
+              className="w-full min-h-[58px] px-4 py-3.5 rounded-xl border border-teal-500/50 bg-gradient-to-r from-teal-950/80 via-slate-800 to-slate-900 text-white flex items-center justify-between gap-3 shadow-sm hover:border-teal-400 active:scale-[0.99] transition-all"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-11 w-11 rounded-lg bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
+                  <LayoutDashboard className="h-5 w-5" />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-sm font-bold text-white tracking-tight">Dashboard</span>
+                  <span className="text-[11px] text-slate-400 font-medium truncate">
+                    Visão consolidada da empresa
                   </span>
                 </div>
               </div>
-              <span className="text-[10px] bg-amber-400/20 text-amber-300 px-2 py-1 rounded font-mono font-bold">
-                PWA
-              </span>
+              <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
+            </Link>
+          )}
+
+          {/* 2. Administrativo — bloco que ABRE subitens (Fiscal, Financeiro, DP/RH, Documentos) */}
+          {(canAccessModule('fiscal') ||
+            canAccessModule('financeiro') ||
+            canAccessModule('funcionarios')) && (
+            <button
+              type="button"
+              onClick={() => openBlock('administrativo')}
+              className="w-full min-h-[58px] px-4 py-3.5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-all text-left"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-11 w-11 rounded-lg bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+                  <DollarSign className="h-5 w-5" />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-sm font-bold text-white tracking-tight">
+                    Administrativo
+                  </span>
+                  <span className="text-[11px] text-slate-400 font-medium truncate">
+                    Fiscal, Financeiro, DP/RH e Documentos
+                  </span>
+                </div>
+              </div>
+              <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
             </button>
           )}
 
-          {/* Botão Sobre o Sistema */}
-          <button
-            type="button"
-            onClick={() => setAboutOpen(true)}
-            className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-800 text-slate-200 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="h-10 w-10 rounded-lg bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
-                <Info className="h-5 w-5" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-sm font-bold text-white">Sobre o Sistema</span>
-                <span className="text-[11px] text-slate-400">
-                  Informações técnicas e versão do build
-                </span>
-              </div>
-            </div>
-            <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-1 rounded font-mono border border-teal-500/30">
-              v{BUILD_INFO.version}
-            </span>
-          </button>
-
-          {/* Botão Forçar atualização do sistema (Caminho de escape manual definitivo) */}
-          <button
-            type="button"
-            onClick={() => forceAppUpdate()}
-            className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-800 text-slate-200 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="h-10 w-10 rounded-lg bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
-                <RefreshCw className="h-5 w-5" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-sm font-bold text-white">Forçar atualização do sistema</span>
-                <span className="text-[11px] text-slate-400">
-                  Limpa caches e busca a versão mais recente do servidor
-                </span>
-              </div>
-            </div>
-            <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-1 rounded font-mono border border-teal-500/30">
-              Escape
-            </span>
-          </button>
-        </div>
-
-        {/* Perfil do Usuário e Logout */}
-        <div className="pt-4 border-t border-slate-800">
-          <div className="p-3.5 rounded-xl bg-slate-800/70 border border-slate-700/80 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 overflow-hidden">
-              <Avatar className="h-10 w-10 border border-teal-500/40 bg-teal-950 shrink-0">
-                <AvatarFallback className="bg-teal-800 text-teal-100 text-xs font-semibold">
-                  {userInitials}
-                </AvatarFallback>
-              </Avatar>
-              <div className="flex flex-col overflow-hidden">
-                <span className="text-xs font-bold text-white truncate max-w-[170px]">
-                  {user?.name || user?.email}
-                </span>
-                <span className="text-[11px] text-teal-400 font-medium">{nivelAcesso || role}</span>
-              </div>
-            </div>
-
-            <Button
+          {/* 3. Comercial — bloco que ABRE subitens (Propostas, Contratos, Produtos, Serviços...) */}
+          {(canAccessModule('propostas_contratos') || canAccessModule('produtos')) && (
+            <button
               type="button"
-              variant="outline"
-              size="sm"
-              onClick={logout}
-              className="h-9 px-3 text-xs border-rose-500/30 text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 hover:text-white shrink-0 gap-1.5"
+              onClick={() => openBlock('comercial')}
+              className="w-full min-h-[58px] px-4 py-3.5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-all text-left"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sair</span>
-            </Button>
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-11 w-11 rounded-lg bg-sky-500/20 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
+                  <FileText className="h-5 w-5" />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-sm font-bold text-white tracking-tight">Comercial</span>
+                  <span className="text-[11px] text-slate-400 font-medium truncate">
+                    Propostas, Contratos, Produtos, Serviços e Tabelas
+                  </span>
+                </div>
+              </div>
+              <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
+            </button>
+          )}
+
+          {/* 4. Operacional — bloco que ABRE subitens (Veículos/Frota, OS, Estoque, Fornecedores...) */}
+          {(canAccessModule('ordens_servico') ||
+            canAccessModule('frota') ||
+            canAccessModule('estoque') ||
+            canAccessModule('fornecedores')) && (
+            <button
+              type="button"
+              onClick={() => openBlock('operacional')}
+              className="w-full min-h-[58px] px-4 py-3.5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-all text-left"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-11 w-11 rounded-lg bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 flex items-center justify-center shrink-0">
+                  <Truck className="h-5 w-5" />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-sm font-bold text-white tracking-tight">Operacional</span>
+                  <span className="text-[11px] text-slate-400 font-medium truncate">
+                    Veículos/Frota, Ordens de Serviço, Estoque e Obras
+                  </span>
+                </div>
+              </div>
+              <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
+            </button>
+          )}
+
+          {/* 5. Clientes — "clientes" */}
+          {canAccessModule('clientes') && (
+            <Link
+              to="/clientes"
+              className="w-full min-h-[58px] px-4 py-3.5 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-all"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-11 w-11 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center shrink-0">
+                  <Users className="h-5 w-5" />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-sm font-bold text-white tracking-tight">Clientes</span>
+                  <span className="text-[11px] text-slate-400 font-medium truncate">clientes</span>
+                </div>
+              </div>
+              <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
+            </Link>
+          )}
+
+          {/* 6. LGPD & Privacidade — "configuracoes" */}
+          {canAccessModule('configuracoes') && (
+            <Link
+              to="/lgpd-gestao"
+              className="w-full min-h-[58px] px-4 py-3.5 rounded-xl border border-slate-700/80 bg-slate-800/70 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-all"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-11 w-11 rounded-lg bg-teal-500/20 border border-teal-500/30 text-teal-400 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-sm font-bold text-white tracking-tight">
+                    LGPD &amp; Privacidade
+                  </span>
+                  <span className="text-[11px] text-slate-400 font-medium truncate">
+                    configuracoes
+                  </span>
+                </div>
+              </div>
+              <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
+            </Link>
+          )}
+
+          {/* 7. Configurações — "Parâmetros, combinados e equipe" */}
+          {canAccessModule('configuracoes') && (
+            <Link
+              to="/configuracoes"
+              className="w-full min-h-[58px] px-4 py-3.5 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 hover:border-slate-600 text-white flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition-all"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-11 w-11 rounded-lg bg-slate-700/60 border border-slate-600 text-slate-300 flex items-center justify-center shrink-0">
+                  <Settings className="h-5 w-5" />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-sm font-bold text-white tracking-tight">Configurações</span>
+                  <span className="text-[11px] text-slate-400 font-medium truncate">
+                    Parâmetros, combinados e equipe
+                  </span>
+                </div>
+              </div>
+              <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
+            </Link>
+          )}
+
+          {/* ========================================================================= */}
+          {/* RODAPÉ FIXO DA TELA INICIAL (CONFORME O DESENHO "PAGINA INICIAL")         */}
+          {/* ========================================================================= */}
+          <div className="pt-3 space-y-2.5">
+            {/* Assistente IA com badge "Agente" */}
+            {!isContratadoPerfil && (
+              <Link
+                to="/assistente"
+                className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-teal-500/40 bg-gradient-to-r from-teal-950/60 to-slate-800 text-white flex items-center justify-between gap-3 shadow-sm hover:border-teal-400 transition-all active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="h-10 w-10 rounded-lg bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
+                    <Sparkles className="h-5 w-5" />
+                  </div>
+                  <div className="flex flex-col">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-teal-200">Assistente IA</span>
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] px-1.5 py-0 border-teal-400 text-teal-300 bg-teal-950/50"
+                      >
+                        Agente
+                      </Badge>
+                    </div>
+                    <span className="text-[11px] text-slate-400">
+                      Comandos rápidos de propostas, OS e relatórios
+                    </span>
+                  </div>
+                </div>
+                <ChevronRight className="h-5 w-5 text-teal-400 shrink-0" />
+              </Link>
+            )}
+
+            {/* Conclusões & Áudio com badge "Áudio" */}
+            {!isContratadoPerfil && (
+              <Link
+                to="/conclusoes-audio"
+                className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-amber-500/30 bg-slate-800/80 text-white flex items-center justify-between gap-3 shadow-sm hover:border-amber-400 transition-all active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="h-10 w-10 rounded-lg bg-amber-500/20 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0">
+                    <Volume2 className="h-5 w-5" />
+                  </div>
+                  <div className="flex flex-col">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-amber-200">
+                        Conclusões &amp; Áudio
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] px-1.5 py-0 border-amber-400 text-amber-300 bg-amber-950/50"
+                      >
+                        Áudio
+                      </Badge>
+                    </div>
+                    <span className="text-[11px] text-slate-400">
+                      Ouvir resumos falados das entregas do sistema
+                    </span>
+                  </div>
+                </div>
+                <ChevronRight className="h-5 w-5 text-amber-400 shrink-0" />
+              </Link>
+            )}
+
+            {/* Atalho para Instalar App (PWA) */}
+            {!isStandalone && !isInstalled && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (canInstall) {
+                    promptInstall().catch(() => setIsInstructionOpen(true))
+                  } else {
+                    setIsInstructionOpen(true)
+                  }
+                }}
+                className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="h-10 w-10 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-400 flex items-center justify-center shrink-0">
+                    <Download className="h-5 w-5" />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-sm font-bold text-amber-200">
+                      Instalar aplicativo no celular
+                    </span>
+                    <span className="text-[11px] text-amber-400/80">
+                      Acesso direto pela tela de início (PWA)
+                    </span>
+                  </div>
+                </div>
+                <span className="text-[10px] bg-amber-400/20 text-amber-300 px-2 py-1 rounded font-mono font-bold">
+                  PWA
+                </span>
+              </button>
+            )}
+
+            {/* Sobre o Sistema com badge da versão do build */}
+            <button
+              type="button"
+              onClick={() => setAboutOpen(true)}
+              className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-800 text-slate-200 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-3.5">
+                <div className="h-10 w-10 rounded-lg bg-slate-700/50 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
+                  <Info className="h-5 w-5" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-sm font-bold text-white">Sobre o Sistema</span>
+                  <span className="text-[11px] text-slate-400">
+                    Informações técnicas e versão do build
+                  </span>
+                </div>
+              </div>
+              <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-1 rounded font-mono border border-teal-500/30">
+                v{BUILD_INFO.version}
+              </span>
+            </button>
+
+            {/* Forçar atualização do sistema */}
+            <button
+              type="button"
+              onClick={() => forceAppUpdate()}
+              className="w-full min-h-[52px] px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-800/40 hover:bg-slate-800 text-slate-300 flex items-center justify-between gap-3 shadow-sm transition-all text-left active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-3.5">
+                <div className="h-9 w-9 rounded-lg bg-slate-700/40 border border-slate-600 text-teal-400 flex items-center justify-center shrink-0">
+                  <RefreshCw className="h-4 w-4" />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-xs font-bold text-white">
+                    Forçar atualização do sistema
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    Limpa caches e busca a versão mais recente
+                  </span>
+                </div>
+              </div>
+              <span className="text-[10px] bg-slate-900 text-teal-300 px-2 py-1 rounded font-mono border border-teal-500/30">
+                Escape
+              </span>
+            </button>
           </div>
-        </div>
-      </main>
+
+          {/* Perfil do Usuário e Botão Sair */}
+          <div className="pt-4 border-t border-slate-800">
+            <div className="p-3.5 rounded-xl bg-slate-800/70 border border-slate-700/80 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 overflow-hidden">
+                <Avatar className="h-10 w-10 border border-teal-500/40 bg-teal-950 shrink-0">
+                  <AvatarFallback className="bg-teal-800 text-teal-100 text-xs font-semibold">
+                    {userInitials}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="flex flex-col overflow-hidden">
+                  <span className="text-xs font-bold text-white truncate max-w-[170px]">
+                    {user?.name || user?.email}
+                  </span>
+                  <span className="text-[11px] text-teal-400 font-medium">
+                    {nivelAcesso || role}
+                  </span>
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={logout}
+                className="h-9 px-3 text-xs border-rose-500/30 text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 hover:text-white shrink-0 gap-1.5"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sair</span>
+              </Button>
+            </div>
+          </div>
+        </main>
+      )}
 
       {/* Modais Globais */}
       <AboutDialog

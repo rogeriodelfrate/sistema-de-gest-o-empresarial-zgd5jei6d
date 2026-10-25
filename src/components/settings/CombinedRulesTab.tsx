@@ -101,14 +101,25 @@ export function CombinedRulesTab() {
       })
       await upsertCombinedRuleBySlug('tela-inicial-mobile-menu-inteiro', {
         titulo:
-          'Tela inicial no celular: Menu em tela cheia com botões largos, barra superior com logo oficial e sem gaveta de meia tela inicial',
+          'Tela inicial no celular: Menu em tela cheia com botões largos, barra superior com logo oficial e sem gaveta de meia tela inicial (SUPERADA por redesenho em blocos)',
         descricao:
-          'No celular (< 1024px), ao entrar no sistema ou após o login (rota raiz autenticada), a PRIMEIRA tela é um menu em tela cheia ocupando a largura total, composto por botões largos de altura confortável (mínimo 56px) em coluna única no padrão ergonômico do sistema. No topo, barra com o logo oficial da empresa em miniatura à esquerda e nome "RD Gestão". Ao tocar num item, navega normalmente. O menu em gaveta (overlay lateral) permanece nas telas internas para troca rápida de módulo; telas de desktop (≥ 1024px) e rotas internas permanecem 100% intocadas.',
+          'No celular (< 1024px), a primeira tela era composta por botões alfabéticos lineares. Regra original de listagem linear substituída pela v0.0.355 com organização de módulos em blocos temáticos (Administrativo, Comercial, Operacional) e hub dedicado de Diário de Bordo.',
+        status: 'suspenso',
+        categoria: 'Ergonomia & Mobile',
+        observacao_pendente:
+          'Substituída em conformidade com os desenhos à mão oficiais do usuário (v0.0.355): tela inicial reduzida e limpa com blocos expansíveis em cards e hub do Diário de Bordo.',
+        ordem: 23,
+      })
+      await upsertCombinedRuleBySlug('redesenho-mobile-menu-blocos-v00355', {
+        titulo:
+          'Redesenho mobile v0.0.355: Tela inicial em blocos (Administrativo, Comercial, Operacional) e Hub Diário de Bordo',
+        descricao:
+          'Tela inicial do celular (<1024px) fiel aos desenhos do usuário: menos botões visíveis, sem rolagem longa. 7 itens principais na primeira tela (Dashboard, Administrativo, Comercial, Operacional, Clientes, LGPD & Privacidade, Configurações) com rodapé fixo (Assistente IA, Conclusões & Áudio, Sobre o Sistema). Blocos abrem páginas dedicadas em grade de cards (ex.: Administrativo com Fiscal, Financeiro, DP/RH e Documentos; Comercial com Propostas, Contratos, Produtos, Serviços, Tabelas de Preço, Projetos; Operacional com Veículos/Frota, Ordens de Serviço, Estoque, Fornecedores, etc.). O Diário de Bordo ganha tela hub com 4 botões grandes empilhados (Iniciar Trajeto, Registrar Chegada, Finalizar Trajeto, Abastecer). Desktop (≥1024px) 100% intocado.',
         status: 'ativo',
         categoria: 'Ergonomia & Mobile',
         observacao_pendente:
-          'Implementado na rota /inicio com botões ergonômicos seguindo a ordem acordada (Dashboard fixo no topo, Configurações fixo na base, demais alfabéticos, Sobre o Sistema no rodapé). Barra do topo no mobile também traz link direto de volta ao Menu.',
-        ordem: 23,
+          'Desenvolvido fielmente aos 3 desenhos do usuário ("PAGINA INICIAL", "Estrutura Nova", "AJUSTE DIARIO DE BORDO"). A regra antiga de ordenação linear do menu foi superada por esta com registro automático no painel.',
+        ordem: 26,
       })
       await upsertCombinedRuleBySlug('redesenho-mobile-ergonomia-ordens-servico', {
         titulo:

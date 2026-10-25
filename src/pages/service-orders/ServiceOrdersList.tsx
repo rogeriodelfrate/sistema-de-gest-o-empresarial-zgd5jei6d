@@ -996,6 +996,27 @@ export default function ServiceOrdersList() {
           {/* ========================================================================= */}
           {/* VISÃO MOBILE (<1024px): CARDS VERTICAIS EM COLUNA ÚNICA                   */}
           {/* ========================================================================= */}
+          {/* Legenda de Status solicitada no desenho de Ordens de Serviço */}
+          <div className="lg:hidden flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300">
+            <span className="font-semibold text-slate-400">Status:</span>
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-400 inline-block" />
+              <span>Aberta</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 inline-block" />
+              <span>Em Andamento</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-400 inline-block" />
+              <span>Pendente</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-blue-400 inline-block" />
+              <span>Concluída</span>
+            </div>
+          </div>
+
           <div className="lg:hidden space-y-3">
             {filtered.map((o) => {
               const prazo = o.data_conclusao_prevista || o.data_fim_prevista

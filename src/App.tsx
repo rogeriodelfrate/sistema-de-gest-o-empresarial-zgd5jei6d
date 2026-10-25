@@ -56,6 +56,8 @@ import NotFound from '@/pages/NotFound'
 import ConclusoesAudioPage from '@/pages/conclusoes/ConclusoesAudioPage'
 import { AssistantPage } from './pages/assistant/AssistantPage'
 import MobileMenuPage from '@/pages/MobileMenuPage'
+import DiarioBordoMobileHub from '@/pages/fleet/DiarioBordoMobileHub'
+import EmBrevePage from '@/pages/common/EmBrevePage'
 
 // Componente de redirecionamento para o ponto de entrada correto conforme nível de acesso/permissões
 const RootRedirect: React.FC = () => {
@@ -116,7 +118,50 @@ export default function App() {
             <Route path="/inicio" element={<MobileMenuRoute />} />
             <Route path="/menu" element={<MobileMenuRoute />} />
 
+            {/* Tela Hub do Diário de Bordo (celular) com 4 botões grandes empilhados */}
+            <Route
+              path="/diario-bordo"
+              element={
+                <ProtectedRoute requiredModule="frota" requiredAction="consultar">
+                  <DiarioBordoMobileHub />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Módulos em breve dos blocos (Projetos, Controle de Obras, Instaladores) */}
+            <Route
+              path="/projetos-comerciais"
+              element={
+                <EmBrevePage
+                  title="Projetos"
+                  description="O módulo de Projetos será configurado depois, conforme parâmetros da gestão comercial."
+                  backPath="/inicio?bloco=comercial"
+                />
+              }
+            />
+            <Route
+              path="/controle-obras"
+              element={
+                <EmBrevePage
+                  title="Controle de Obras"
+                  description="O módulo de Controle de Obras fará a apuração de custos das obras e será configurado em breve."
+                  backPath="/inicio?bloco=operacional"
+                />
+              }
+            />
+            <Route
+              path="/instaladores-parceiros"
+              element={
+                <EmBrevePage
+                  title="Instaladores Parceiros"
+                  description="O cadastro e credenciamento de Instaladores Parceiros / Instalações Periciais será configurado em breve."
+                  backPath="/inicio?bloco=operacional"
+                />
+              }
+            />
+
             <Route element={<Layout />}>
+              {' '}
               <Route path="/" element={<RootRedirect />} />
               <Route
                 path="/dashboard"

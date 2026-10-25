@@ -35,6 +35,7 @@ import {
   Loader2,
   MapPin,
   Navigation,
+  ChevronRight,
 } from 'lucide-react'
 import { lookupCnpj } from '@/services/cnpjService'
 import { geocodeAddress } from '@/services/geolocationService'
@@ -318,7 +319,65 @@ export default function SuppliersList() {
         </CardContent>
       </Card>
 
-      <Card className="border-slate-200 shadow-sm">
+      {/* Visão Mobile (<1024px): Cards verticais de linha inteira com nome + endereço/contato em 2 linhas, conforme o desenho */}
+      <div className="lg:hidden space-y-2.5">
+        {filtered.map((s) => {
+          const enderecoFormatado = [s.logradouro, s.numero, s.bairro, s.cidade, s.uf]
+            .filter(Boolean)
+            .join(', ')
+
+          return (
+            <div
+              key={`mobile-supplier-${s.id}`}
+              onClick={() => handleOpenDialog(s)}
+              className="p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 active:scale-[0.99] text-white flex items-center justify-between gap-3 shadow-sm transition-all cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-10 w-10 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
+                  <Truck className="h-5 w-5" />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-white tracking-tight truncate">
+                      {s.nome_fantasia || s.nome_razao}
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className="text-[9px] px-1.5 py-0 border-teal-500/40 text-teal-300 bg-teal-950/40 shrink-0"
+                    >
+                      {s.categoria || 'Produtos'}
+                    </Badge>
+                  </div>
+                  <span className="text-xs text-slate-300 font-medium truncate mt-0.5">
+                    {enderecoFormatado ||
+                      (s.cidade ? `${s.cidade}/${s.uf}` : 'Endereço não informado')}
+                  </span>
+                  <span className="text-[11px] text-slate-400 truncate">
+                    {s.contato_nome ? `${s.contato_nome} • ` : ''}
+                    {s.telefone
+                      ? formatPhone(s.telefone)
+                      : s.email || formatCPFCNPJ(s.documento || '')}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <ChevronRight className="h-5 w-5 text-slate-500" />
+              </div>
+            </div>
+          )
+        })}
+
+        {!loading && filtered.length === 0 && (
+          <Card className="border-dashed border-slate-300 p-8 text-center bg-slate-50/50">
+            <Truck className="h-8 w-8 text-slate-300 mx-auto mb-2" />
+            <h4 className="text-xs font-semibold text-slate-700">Nenhum fornecedor encontrado</h4>
+          </Card>
+        )}
+      </div>
+
+      {/* Visão Desktop (≥1024px): Tabela intocada */}
+      <Card className="border-slate-200 shadow-sm hidden lg:block">
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
