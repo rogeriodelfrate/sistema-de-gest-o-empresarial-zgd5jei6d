@@ -130,6 +130,7 @@ export default function ServiceOrdersList() {
   const [selectedOrderForPreview, setSelectedOrderForPreview] = useState<ServiceOrderModel | null>(
     null,
   )
+  const [previewLoading, setPreviewLoading] = useState(false)
   const [previewItems, setPreviewItems] = useState<any[]>([])
 
   // Estados para compartilhamento (WhatsApp e E-mail) restrito a gestores
@@ -254,6 +255,36 @@ export default function ServiceOrdersList() {
   const isGestaoOS = Boolean(isAdmin || isGestor || isSupervisor)
   // Requisito 1: Botão Compartilhar acessível APENAS para gestores (mesmo padrão de canMoveStock)
   const canShareOS = Boolean(canMoveStock)
+
+  // Handler assíncrono único de prévia (carrega itens e abre modal)
+  const handleOpenPreview = async (o: ServiceOrderModel) => {
+    setSelectedOrderForPreview(o)
+    setPreviewLoading(true)
+    setPreviewOpen(true)
+    try {
+      const itemsRes = await pb.collection('service_order_items').getFullList({
+        filter: `os = "${o.id}"`,
+        expand: 'produto',
+      })
+      setPreviewItems(
+        itemsRes.map((i: any) => ({
+          id: i.id,
+          produtoId: i.produto || '',
+          tipo: i.tipo_item || 'produto',
+          nome: i.nome_item || '',
+          quantidade: i.quantidade || 1,
+          unidade: i.expand?.produto?.unidade_medida || (i.tipo_item === 'produto' ? 'UN' : 'SV'),
+          preco: i.preco_unitario || 0,
+          subtotal: i.subtotal || 0,
+        })),
+      )
+    } catch (err) {
+      console.error('Erro ao carregar itens da OS para preview:', err)
+      setPreviewItems([])
+    } finally {
+      setPreviewLoading(false)
+    }
+  }
 
   const loadQuotes = async () => {
     try {
@@ -1023,33 +1054,6 @@ export default function ServiceOrdersList() {
               const delayed = isOrderDelayed(o)
               const hasLinkedInvoice = Boolean(invoicesLinkedMap[o.id])
 
-              const handleOpenPreviewModal = async () => {
-                setSelectedOrderForPreview(o)
-                try {
-                  const itemsRes = await pb.collection('service_order_items').getFullList({
-                    filter: `os = "${o.id}"`,
-                    expand: 'produto',
-                  })
-                  setPreviewItems(
-                    itemsRes.map((i: any) => ({
-                      id: i.id,
-                      produtoId: i.produto || '',
-                      tipo: i.tipo_item || 'produto',
-                      nome: i.nome_item || '',
-                      quantidade: i.quantidade || 1,
-                      unidade:
-                        i.expand?.produto?.unidade_medida ||
-                        (i.tipo_item === 'produto' ? 'UN' : 'SV'),
-                      preco: i.preco_unitario || 0,
-                      subtotal: i.subtotal || 0,
-                    })),
-                  )
-                } catch (_) {
-                  setPreviewItems([])
-                }
-                setPreviewOpen(true)
-              }
-
               return (
                 <Card key={`mobile-os-${o.id}`} className={MOBILE_CARD_CLASS}>
                   <CardContent className="p-0 space-y-3">
@@ -1170,113 +1174,100 @@ export default function ServiceOrdersList() {
                       </div>
                     )}
 
-                    {/* Linha 7: Ações com alvos de toque grandes (≥44px) */}
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 flex-1">
-                        <Link to={`/ordens-servico/${o.id}/editar`} className="flex-1">
-                          <Button
-                            type="button"
-                            className="w-full min-h-[44px] bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold gap-1.5 shadow-2xs"
-                          >
-                            <Edit2 className="h-4 w-4" />
-                            Editar / Apontar
-                          </Button>
-                        </Link>
+                    {/* Linha 7: Ação primária de Editar/Apontar (alvo de toque grande ≥48px) */}
+                    <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+                      <Link to={`/ordens-servico/${o.id}/editar`} className="flex-1">
+                        <Button
+                          type="button"
+                          className="w-full min-h-[48px] bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold gap-1.5 shadow-2xs"
+                        >
+                          <Edit2 className="h-4 w-4" />
+                          Editar / Apontar
+                        </Button>
+                      </Link>
+                      {hasPermission('ordens_servico', 'delete') && (
                         <Button
                           type="button"
                           variant="outline"
-                          onClick={handleOpenPreviewModal}
-                          className="min-h-[44px] px-3.5 text-blue-900 border-blue-200 bg-blue-50/50 hover:bg-blue-100 text-xs font-semibold gap-1.5"
-                          title="Visualizar OS / PDF"
+                          onClick={() => setDeleteId(o.id)}
+                          className="min-h-[48px] min-w-[48px] p-0 border-rose-200 text-rose-600 hover:bg-rose-50"
+                          title="Excluir Ordem de Serviço"
+                          aria-label="Excluir Ordem de Serviço"
                         >
-                          <Eye className="h-4 w-4 text-blue-800" />
-                          <span className="hidden sm:inline">PDF</span>
+                          <Trash2 className="h-4 w-4" />
                         </Button>
+                      )}
+                    </div>
 
-                        {/* Botão Compartilhar Mobile (Exclusivo para Gestores) */}
-                        {canShareOS && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                className="min-h-[44px] px-3 text-emerald-800 border-emerald-300 bg-emerald-50/60 hover:bg-emerald-100 text-xs font-semibold gap-1.5"
-                                title="Compartilhar Ordem de Serviço"
-                              >
-                                <Share2 className="h-4 w-4 text-emerald-700" />
-                                <span className="text-[11px]">Enviar</span>
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-56 text-xs">
-                              <DropdownMenuItem
-                                onClick={() => handleOpenWhatsAppShare(o)}
-                                className="py-2.5 cursor-pointer text-emerald-800 font-medium"
-                              >
-                                <MessageSquare className="h-4 w-4 mr-2 text-emerald-600" />
-                                Compartilhar via WhatsApp
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => handleOpenEmailShare(o)}
-                                className="py-2.5 cursor-pointer text-teal-800 font-medium"
-                              >
-                                <Mail className="h-4 w-4 mr-2 text-teal-700" />
-                                Enviar por E-mail
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
-                      </div>
+                    {/* Linha 8: Botões diretos no rodapé do card mobile (altura ≥48px, sem menu de 3 pontos) */}
+                    <div className="pt-1 flex flex-wrap items-center gap-2">
+                      {/* (a) Ver PDF */}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => handleOpenPreview(o)}
+                        className="flex-1 min-h-[48px] px-3 text-blue-900 border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-xs font-bold gap-1.5"
+                        title="Ver Documento / PDF da OS"
+                      >
+                        <Eye className="h-4 w-4 text-blue-800" />
+                        <span>Ver PDF</span>
+                      </Button>
 
-                      {/* Menu de ações adicionais (Faturar, Excluir) */}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
+                      {/* (b) Gerar Fatura / Fatura Vinculada */}
+                      {canGenerateInvoiceFromOS &&
+                        (hasLinkedInvoice ? (
+                          <div
+                            title={`Fatura ${invoicesLinkedMap[o.id]} já vinculada`}
+                            className="flex-1 min-h-[48px] px-3 rounded-md border border-emerald-300 bg-emerald-50 text-emerald-800 flex items-center justify-center gap-1.5 text-xs font-bold font-mono"
+                          >
+                            <Receipt className="h-4 w-4 text-emerald-700" />
+                            <span>Fat. {invoicesLinkedMap[o.id]}</span>
+                          </div>
+                        ) : o.status === 'Concluida' ? (
                           <Button
+                            type="button"
                             variant="outline"
-                            className="min-h-[44px] min-w-[44px] p-0 border-slate-200 text-slate-600 hover:bg-slate-100"
-                            aria-label="Mais ações"
+                            onClick={() => handleOpenInvoiceModalForOrder(o)}
+                            className="flex-1 min-h-[48px] px-3 text-emerald-800 border-emerald-300 bg-emerald-50/60 hover:bg-emerald-100 text-xs font-bold gap-1.5"
+                            title="Gerar Fatura Financeira"
                           >
-                            <MoreVertical className="h-4 w-4" />
+                            <Receipt className="h-4 w-4 text-emerald-700" />
+                            <span>Gerar Fatura</span>
                           </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-56 text-xs">
-                          {canGenerateInvoiceFromOS &&
-                            o.status === 'Concluida' &&
-                            !invoicesLinkedMap[o.id] && (
-                              <DropdownMenuItem
-                                onClick={() => handleOpenInvoiceModalForOrder(o)}
-                                className="text-emerald-700 font-semibold py-2.5 cursor-pointer"
-                              >
-                                <Receipt className="h-4 w-4 mr-2" />
-                                Gerar Fatura Financeira
-                              </DropdownMenuItem>
-                            )}
-                          <DropdownMenuItem
-                            onClick={handleOpenPreviewModal}
-                            className="py-2.5 cursor-pointer text-slate-700"
-                          >
-                            <Eye className="h-4 w-4 mr-2 text-blue-700" />
-                            Visualizar / Imprimir PDF
-                          </DropdownMenuItem>
-                          <Link to={`/ordens-servico/${o.id}/editar`}>
-                            <DropdownMenuItem className="py-2.5 cursor-pointer text-slate-700">
-                              <Edit2 className="h-4 w-4 mr-2 text-teal-700" />
-                              Editar Detalhes
+                        ) : null)}
+
+                      {/* (c) Compartilhar (visível para Admin/Gestor/Coordenador/Supervisor) */}
+                      {canShareOS && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="flex-1 min-h-[48px] px-3 text-teal-900 border-teal-300 bg-teal-50/60 hover:bg-teal-100 text-xs font-bold gap-1.5"
+                              title="Compartilhar Ordem de Serviço"
+                            >
+                              <Share2 className="h-4 w-4 text-teal-700" />
+                              <span>Compartilhar</span>
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-56 text-xs">
+                            <DropdownMenuItem
+                              onClick={() => handleOpenWhatsAppShare(o)}
+                              className="py-3 cursor-pointer text-emerald-800 font-medium"
+                            >
+                              <MessageSquare className="h-4 w-4 mr-2 text-emerald-600" />
+                              Compartilhar via WhatsApp
                             </DropdownMenuItem>
-                          </Link>
-                          {hasPermission('ordens_servico', 'delete') && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                onClick={() => setDeleteId(o.id)}
-                                className="text-rose-600 font-medium py-2.5 cursor-pointer"
-                              >
-                                <Trash2 className="h-4 w-4 mr-2" />
-                                Excluir Ordem de Serviço
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                            <DropdownMenuItem
+                              onClick={() => handleOpenEmailShare(o)}
+                              className="py-3 cursor-pointer text-teal-800 font-medium"
+                            >
+                              <Mail className="h-4 w-4 mr-2 text-teal-700" />
+                              Enviar por E-mail
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -1450,34 +1441,7 @@ export default function ServiceOrdersList() {
                             size="icon"
                             title="Ver Documento / PDF do Cliente"
                             className="h-8 w-8 text-blue-900 hover:text-blue-950 hover:bg-blue-50"
-                            onClick={async () => {
-                              setSelectedOrderForPreview(o)
-                              try {
-                                const itemsRes = await pb
-                                  .collection('service_order_items')
-                                  .getFullList({
-                                    filter: `os = "${o.id}"`,
-                                    expand: 'produto',
-                                  })
-                                setPreviewItems(
-                                  itemsRes.map((i: any) => ({
-                                    id: i.id,
-                                    produtoId: i.produto || '',
-                                    tipo: i.tipo_item || 'produto',
-                                    nome: i.nome_item || '',
-                                    quantidade: i.quantidade || 1,
-                                    unidade:
-                                      i.expand?.produto?.unidade_medida ||
-                                      (i.tipo_item === 'produto' ? 'UN' : 'SV'),
-                                    preco: i.preco_unitario || 0,
-                                    subtotal: i.subtotal || 0,
-                                  })),
-                                )
-                              } catch (_) {
-                                setPreviewItems([])
-                              }
-                              setPreviewOpen(true)
-                            }}
+                            onClick={() => handleOpenPreview(o)}
                           >
                             <Eye className="h-3.5 w-3.5" />
                           </Button>
@@ -1566,6 +1530,7 @@ export default function ServiceOrdersList() {
             selectedOrderForPreview.expand?.responsavel?.email
           }
           canSeePrices={Boolean(isAdmin || isGestor || isSupervisor)}
+          loading={previewLoading}
         />
       )}
 

@@ -1,10 +1,13 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import {
   VehicleModel,
   VehicleExpenseModel,
   VehicleUsageLogType,
   VehicleType,
+  VehicleUsageLogModel,
+  VehicleSinistroProcedureModel,
   VEHICLE_TYPE_OPTIONS,
 } from '@/types/erp'
 import { formatCurrency, formatDate } from '@/lib/formatters'
@@ -73,6 +76,9 @@ import VehicleUsageLogDialog from '@/components/fleet/VehicleUsageLogDialog'
 import VehicleRefuelingDialog from '@/components/fleet/VehicleRefuelingDialog'
 import VehicleTimelineView from '@/components/fleet/VehicleTimelineView'
 import RodizioEntryAlertModal from '@/components/fleet/RodizioEntryAlertModal'
+import { SinistroPendenciasCard } from '@/components/fleet/SinistroPendenciasCard'
+import { SinistroProcedureModal } from '@/components/fleet/SinistroProcedureModal'
+import { listSinistroProcedures } from '@/services/sinistroProcedureService'
 import { useRodizioMonitor } from '@/hooks/use-rodizio-monitor'
 import { registerRodizioCienciaOnLog } from '@/services/rodizioCienciaService'
 import { FleetNavigationActions } from '@/components/fleet/FleetNavigationActions'
@@ -87,9 +93,16 @@ export default function FleetModule() {
   // Gestão da Frota: Admin, Gestor, Supervisor, Coordenador (mesmo padrão DpRhPage, EmployeesModule e ServiceOrderForm)
   const isGestao = Boolean(isAdmin || isGestor || isSupervisor || isCoordenador)
 
+  const [searchParams, setSearchParams] = useSearchParams()
+
   const [vehicles, setVehicles] = useState<VehicleModel[]>([])
   const [expenses, setExpenses] = useState<VehicleExpenseModel[]>([])
   const [timeline, setTimeline] = useState<CombinedTimelineItem[]>([])
+  const [usageLogs, setUsageLogs] = useState<VehicleUsageLogModel[]>([])
+  const [sinistroProcedures, setSinistroProcedures] = useState<VehicleSinistroProcedureModel[]>([])
+  const [selectedSinistroLogForProcedure, setSelectedSinistroLogForProcedure] =
+    useState<VehicleUsageLogModel | null>(null)
+  const [sinistroModalOpen, setSinistroModalOpen] = useState(false)
   const [consumptionStats, setConsumptionStats] = useState<Map<string, VehicleConsumptionStats>>(
     new Map(),
   )
@@ -97,18 +110,46 @@ export default function FleetModule() {
   const [loading, setLoading] = useState(true)
   const [knownLocations, setKnownLocations] = useState<KnownLocation[]>([])
 
-  // Filtros: funcionários/técnicos comuns não têm acesso ao diário de bordo/histórico geral
-  const [activeTab, setActiveTab] = useState<'diario' | 'veiculos' | 'despesas'>(() =>
-    isGestao ? 'diario' : 'veiculos',
-  )
+  type FleetTab = 'diario' | 'veiculos' | 'despesas' | 'avarias'
+
+  const isValidTab = (tab: string | null): tab is FleetTab => {
+    return tab === 'diario' || tab === 'veiculos' || tab === 'despesas' || tab === 'avarias'
+  }
+
+  // Filtros: funcionários/técnicos comuns não têm acesso ao diário de bordo/histórico geral nem avarias
+  const [activeTab, setActiveTab] = useState<FleetTab>(() => {
+    const tabParam = searchParams.get('tab')
+    if (isValidTab(tabParam)) {
+      if (!isGestao && (tabParam === 'diario' || tabParam === 'avarias')) {
+        return 'veiculos'
+      }
+      return tabParam
+    }
+    return isGestao ? 'diario' : 'veiculos'
+  })
+
   const [selectedVehicleFilter, setSelectedVehicleFilter] = useState<string>('todos')
 
-  // Se o estado de autenticação carregar e o usuário for comum mas a aba atual for 'diario', redireciona para 'veiculos'
+  const handleTabChange = (newTab: FleetTab) => {
+    setActiveTab(newTab)
+    setSearchParams({ tab: newTab }, { replace: true })
+  }
+
+  // Sincronização via searchParams: se a URL trouxer aba válida, setar com a guarda; NÃO resetar quando não trouxer
   useEffect(() => {
-    if (!isGestao && activeTab === 'diario') {
+    const tabParam = searchParams.get('tab')
+    if (isValidTab(tabParam)) {
+      if (!isGestao && (tabParam === 'diario' || tabParam === 'avarias')) {
+        setActiveTab('veiculos')
+        setSearchParams({ tab: 'veiculos' }, { replace: true })
+      } else {
+        setActiveTab(tabParam)
+      }
+    } else if (!isGestao && (activeTab === 'diario' || activeTab === 'avarias')) {
       setActiveTab('veiculos')
+      setSearchParams({ tab: 'veiculos' }, { replace: true })
     }
-  }, [isGestao, activeTab])
+  }, [searchParams, isGestao])
 
   // Modais do Diário de Bordo (fluxo do funcionário)
   const [usageDialogOpen, setUsageDialogOpen] = useState(false)
@@ -212,25 +253,34 @@ export default function FleetModule() {
   const loadData = async () => {
     try {
       setLoading(true)
-      const [vRes, eRes, tRes, sRes, statsRes, empRes, locsRes, custoKmVal] = await Promise.all([
-        listVehicles(),
-        pb.collection('vehicle_expenses').getFullList<VehicleExpenseModel>({
-          sort: '-data',
-          expand: 'veiculo',
-        }),
-        listVehicleTimeline(),
-        user?.id ? getUserActiveVehicleSession(user.id) : Promise.resolve(null),
-        calculateVehiclesConsumption(),
-        pb
-          .collection('employees')
-          .getFullList<EmployeeModel>({
-            filter: 'status != "Demitido" && status != "Desligado"',
-            sort: 'nome',
-          })
-          .catch(() => []),
-        fetchAllKnownLocations().catch(() => []),
-        getCustoDeslocamentoKm().catch(() => 1.2),
-      ])
+      const [vRes, eRes, tRes, sRes, statsRes, empRes, locsRes, custoKmVal, uLogsRes, procRes] =
+        await Promise.all([
+          listVehicles(),
+          pb.collection('vehicle_expenses').getFullList<VehicleExpenseModel>({
+            sort: '-data',
+            expand: 'veiculo',
+          }),
+          listVehicleTimeline(),
+          user?.id ? getUserActiveVehicleSession(user.id) : Promise.resolve(null),
+          calculateVehiclesConsumption(),
+          pb
+            .collection('employees')
+            .getFullList<EmployeeModel>({
+              filter: 'status != "Demitido" && status != "Desligado"',
+              sort: 'nome',
+            })
+            .catch(() => []),
+          fetchAllKnownLocations().catch(() => []),
+          getCustoDeslocamentoKm().catch(() => 1.2),
+          pb
+            .collection('vehicle_usage_logs')
+            .getFullList<VehicleUsageLogModel>({
+              sort: '-data_hora',
+              expand: 'veiculo,usuario',
+            })
+            .catch(() => [] as VehicleUsageLogModel[]),
+          listSinistroProcedures().catch(() => [] as VehicleSinistroProcedureModel[]),
+        ])
 
       setVehicles(vRes)
       setExpenses(eRes)
@@ -240,6 +290,8 @@ export default function FleetModule() {
       setKnownLocations(locsRes)
       setCustoDeslocamentoKmState(custoKmVal)
       setEditingCustoKm(custoKmVal.toFixed(2).replace('.', ','))
+      setUsageLogs(uLogsRes)
+      setSinistroProcedures(procRes)
       // Ordenação alfabética pt-BR (acentos/pontuação corretos) para o seletor de funcionários
       setEmployees(sortByNome(empRes, (e) => e.nome))
 
@@ -1194,10 +1246,10 @@ export default function FleetModule() {
       {/* Abas de Navegação: No mobile altura ≥48px e texto ≥16px */}
       <Tabs
         value={activeTab}
-        onValueChange={(val: any) => setActiveTab(val)}
+        onValueChange={(val: any) => handleTabChange(val as FleetTab)}
         className="w-full space-y-4 pt-1"
       >
-        <TabsList className="bg-slate-200/80 p-1.5 w-full sm:w-auto flex h-auto min-h-[52px] lg:min-h-[48px] rounded-xl">
+        <TabsList className="bg-slate-200/80 p-1.5 w-full sm:w-auto flex flex-wrap h-auto min-h-[52px] lg:min-h-[48px] rounded-xl gap-1">
           {/* Somente a Gestão tem acesso ao Diário de Bordo / Histórico completo */}
           {isGestao && (
             <TabsTrigger
@@ -1219,6 +1271,15 @@ export default function FleetModule() {
           >
             <Fuel className="h-5 w-5 lg:h-4 lg:w-4 mr-2" /> Gastos ({expenses.length})
           </TabsTrigger>
+          {isGestao && (
+            <TabsTrigger
+              value="avarias"
+              className="text-base lg:text-xs flex-1 sm:flex-none min-h-[46px] lg:min-h-[42px] font-bold lg:font-semibold data-[state=active]:bg-white rounded-lg transition-all text-rose-900"
+            >
+              <ShieldAlert className="h-5 w-5 lg:h-4 lg:w-4 mr-2 text-rose-600" /> Avarias &amp;
+              Sinistros
+            </TabsTrigger>
+          )}
         </TabsList>
 
         {/* TAB 1: DIÁRIO DE BORDO & HISTÓRICO DE USO (RESTRITO À GESTÃO) */}
@@ -1874,6 +1935,27 @@ export default function FleetModule() {
             )}
           </div>
         </TabsContent>
+
+        {/* TAB 4: AVARIAS & SINISTROS (GESTAO EXCLUSIVA) */}
+        {isGestao && (
+          <TabsContent value="avarias" className="pt-1 space-y-4">
+            <SinistroPendenciasCard
+              sinistroLogs={usageLogs.filter(
+                (l) =>
+                  l.is_sinistro === true ||
+                  l.tipo_avaria === 'sinistro' ||
+                  l.avaria_detectada === true,
+              )}
+              procedures={sinistroProcedures}
+              vehicles={vehicles}
+              canManage={canManage}
+              onOpenSinistroProcedure={(log) => {
+                setSelectedSinistroLogForProcedure(log)
+                setSinistroModalOpen(true)
+              }}
+            />
+          </TabsContent>
+        )}
       </Tabs>
 
       {/* DIALOG DE TRAJETO / DIÁRIO DE BORDO */}
@@ -1970,6 +2052,29 @@ export default function FleetModule() {
           userId={user.id}
           selectedVehicleId={targetVehicleId}
           activeSession={activeSession}
+        />
+      )}
+
+      {/* MODAL DE PROCEDIMENTOS DE SINISTRO (EXCLUSIVO GESTÃO) */}
+      {isGestao && (
+        <SinistroProcedureModal
+          open={sinistroModalOpen}
+          onOpenChange={setSinistroModalOpen}
+          usageLog={selectedSinistroLogForProcedure}
+          canManage={canManage}
+          currentUser={{ id: user?.id || '', name: user?.name || user?.email || 'Gestor' }}
+          onProcedureUpdated={(updated) => {
+            setSinistroProcedures((prev) => {
+              const idx = prev.findIndex((p) => p.id === updated.id)
+              if (idx >= 0) {
+                const next = [...prev]
+                next[idx] = updated
+                return next
+              }
+              return [updated, ...prev]
+            })
+            loadData()
+          }}
         />
       )}
 

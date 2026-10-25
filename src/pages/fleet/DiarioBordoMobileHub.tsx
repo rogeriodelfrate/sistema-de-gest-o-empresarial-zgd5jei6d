@@ -200,7 +200,7 @@ export default function DiarioBordoMobileHub() {
           <span className="font-medium">Voltar ao Operacional</span>
         </button>
         <Link
-          to="/frota"
+          to="/frota?tab=diario"
           className="text-[11px] font-semibold text-teal-300 hover:underline flex items-center gap-1"
         >
           <Car className="h-3.5 w-3.5" />

@@ -21,6 +21,7 @@ export interface ServiceOrderPreviewDialogProps {
   responsavelNome?: string
   canSeePrices?: boolean
   executionAddress?: any
+  loading?: boolean
 }
 
 export default function ServiceOrderPreviewDialog({
@@ -33,14 +34,15 @@ export default function ServiceOrderPreviewDialog({
   responsavelNome,
   canSeePrices = true,
   executionAddress,
+  loading: externalLoading,
 }: ServiceOrderPreviewDialogProps) {
-  const [loading, setLoading] = useState(false)
+  const [internalLoading, setInternalLoading] = useState(false)
   const [company, setCompany] = useState<CompanySettingsModel | null>(null)
 
   useEffect(() => {
     if (open) {
       const load = async () => {
-        setLoading(true)
+        setInternalLoading(true)
         try {
           const compRes = await pb
             .collection('company_settings')
@@ -53,12 +55,14 @@ export default function ServiceOrderPreviewDialog({
         } catch (err) {
           console.error('Erro ao carregar configurações da empresa para OS:', err)
         } finally {
-          setLoading(false)
+          setInternalLoading(false)
         }
       }
       load()
     }
   }, [open])
+
+  const isLoading = Boolean(externalLoading || internalLoading)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -86,10 +90,10 @@ export default function ServiceOrderPreviewDialog({
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto p-4 print:p-0 print:overflow-visible print:h-auto">
-          {loading ? (
+          {isLoading ? (
             <div className="h-96 flex flex-col items-center justify-center text-xs text-slate-500 gap-2">
               <Loader2 className="h-6 w-6 animate-spin text-blue-900" />
-              <span>Preparando documento RD da Ordem de Serviço...</span>
+              <span>Carregando itens da OS...</span>
             </div>
           ) : (
             <ServiceOrderDocumentLayout
