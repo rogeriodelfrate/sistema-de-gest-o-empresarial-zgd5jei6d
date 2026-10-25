@@ -328,31 +328,31 @@ export default function MobileMenuPage() {
   // DOCUMENTOS: Empresa, Segurança do Trabalho, Certidões, CREA
   const documentosCards: SubModuleCard[] = [
     {
+      label: 'CREA',
+      sublabel: 'responsável técnico & certidões',
+      path: '/documentos-empresa?categoria=crea',
+      icon: Award,
+      module: 'configuracoes',
+    },
+    {
       label: 'Empresa',
-      sublabel: 'dados & logo oficial',
-      path: '/configuracoes?tab=empresa',
+      sublabel: 'atos societários & CNPJ',
+      path: '/documentos-empresa?categoria=empresa',
       icon: Building,
       module: 'configuracoes',
     },
     {
       label: 'Segurança do Trabalho',
-      sublabel: 'EPIs, NRs e CAT',
-      path: '/dp-rh?section=dp&tab=epis-atestados',
+      sublabel: 'EPIs, NRs, LTCAT e PCMSO',
+      path: '/documentos-empresa?categoria=seguranca_trabalho',
       icon: HardHat,
-      module: 'funcionarios',
+      module: 'configuracoes',
     },
     {
       label: 'Certidões',
-      sublabel: 'CND e certidões',
-      path: '/dp-rh?section=dp&tab=documentos',
+      sublabel: 'CNDs e certidões negativas',
+      path: '/documentos-empresa?categoria=certidoes',
       icon: FileCheck2,
-      module: 'funcionarios',
-    },
-    {
-      label: 'CREA',
-      sublabel: 'responsável técnico',
-      path: '/configuracoes?tab=fiscal',
-      icon: Award,
       module: 'configuracoes',
     },
   ]
@@ -475,7 +475,7 @@ export default function MobileMenuPage() {
     {
       label: 'Diário de Bordo',
       sublabel: 'Iniciar, Chegada, Fim, Abastecer',
-      path: '/diario-bordo',
+      path: '/frota?tab=diario',
       icon: Compass,
       module: 'frota',
       badge: 'Hub',
@@ -490,7 +490,7 @@ export default function MobileMenuPage() {
     {
       label: 'Avarias e Sinistros',
       sublabel: 'registro & laudos',
-      path: '/frota?tab=veiculos&filter=avarias',
+      path: '/frota?tab=avarias',
       icon: ShieldCheck,
       module: 'frota',
     },

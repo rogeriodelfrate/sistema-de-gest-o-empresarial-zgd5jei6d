@@ -58,6 +58,7 @@ import { AssistantPage } from './pages/assistant/AssistantPage'
 import MobileMenuPage from '@/pages/MobileMenuPage'
 import DiarioBordoMobileHub from '@/pages/fleet/DiarioBordoMobileHub'
 import EmBrevePage from '@/pages/common/EmBrevePage'
+import DocumentosCorporativosPage from '@/pages/documents/DocumentosCorporativosPage'
 
 // Componente de redirecionamento para o ponto de entrada correto conforme nível de acesso/permissões
 const RootRedirect: React.FC = () => {
@@ -524,6 +525,15 @@ export default function App() {
                 }
               />
               {/* Fiscal & Notas Recebidas */}
+              {/* Documentos Corporativos da Empresa */}
+              <Route
+                path="/documentos-empresa"
+                element={
+                  <ProtectedRoute requiredModule="configuracoes" requiredAction="consultar">
+                    <DocumentosCorporativosPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/fiscal"
                 element={
