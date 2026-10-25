@@ -116,16 +116,15 @@ export default function FleetModule() {
     return tab === 'diario' || tab === 'veiculos' || tab === 'despesas' || tab === 'avarias'
   }
 
-  // Filtros: funcionários/técnicos comuns não têm acesso ao diário de bordo/histórico geral nem avarias
+  const { isLoading: authLoading } = useAuth()
+
+  // (a) Inicialize a aba ativa a partir da URL preservando diário, veículos, despesas e avarias
   const [activeTab, setActiveTab] = useState<FleetTab>(() => {
     const tabParam = searchParams.get('tab')
     if (isValidTab(tabParam)) {
-      if (!isGestao && (tabParam === 'diario' || tabParam === 'avarias')) {
-        return 'veiculos'
-      }
       return tabParam
     }
-    return isGestao ? 'diario' : 'veiculos'
+    return 'veiculos'
   })
 
   const [selectedVehicleFilter, setSelectedVehicleFilter] = useState<string>('todos')
@@ -135,8 +134,11 @@ export default function FleetModule() {
     setSearchParams({ tab: newTab }, { replace: true })
   }
 
-  // Sincronização via searchParams: se a URL trouxer aba válida, setar com a guarda; NÃO resetar quando não trouxer
+  // (b) O guard de permissão SÓ roda depois de a autenticação terminar (authLoading === false)
+  // (c) Removido qualquer reset que sobrescrevia a URL antes do perfil terminar de carregar
   useEffect(() => {
+    if (authLoading) return
+
     const tabParam = searchParams.get('tab')
     if (isValidTab(tabParam)) {
       if (!isGestao && (tabParam === 'diario' || tabParam === 'avarias')) {
@@ -149,7 +151,7 @@ export default function FleetModule() {
       setActiveTab('veiculos')
       setSearchParams({ tab: 'veiculos' }, { replace: true })
     }
-  }, [searchParams, isGestao])
+  }, [searchParams, isGestao, authLoading])
 
   // Modais do Diário de Bordo (fluxo do funcionário)
   const [usageDialogOpen, setUsageDialogOpen] = useState(false)

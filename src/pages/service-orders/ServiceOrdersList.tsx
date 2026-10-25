@@ -1189,7 +1189,10 @@ export default function ServiceOrdersList() {
                         <Button
                           type="button"
                           variant="outline"
-                          onClick={() => setDeleteId(o.id)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setDeleteId(o.id)
+                          }}
                           className="min-h-[48px] min-w-[48px] p-0 border-rose-200 text-rose-600 hover:bg-rose-50"
                           title="Excluir Ordem de Serviço"
                           aria-label="Excluir Ordem de Serviço"
@@ -1205,7 +1208,10 @@ export default function ServiceOrdersList() {
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => handleOpenPreview(o)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleOpenPreview(o)
+                        }}
                         className="flex-1 min-h-[48px] px-3 text-blue-900 border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-xs font-bold gap-1.5"
                         title="Ver Documento / PDF da OS"
                       >
@@ -1218,6 +1224,7 @@ export default function ServiceOrdersList() {
                         (hasLinkedInvoice ? (
                           <div
                             title={`Fatura ${invoicesLinkedMap[o.id]} já vinculada`}
+                            onClick={(e) => e.stopPropagation()}
                             className="flex-1 min-h-[48px] px-3 rounded-md border border-emerald-300 bg-emerald-50 text-emerald-800 flex items-center justify-center gap-1.5 text-xs font-bold font-mono"
                           >
                             <Receipt className="h-4 w-4 text-emerald-700" />
@@ -1227,7 +1234,10 @@ export default function ServiceOrdersList() {
                           <Button
                             type="button"
                             variant="outline"
-                            onClick={() => handleOpenInvoiceModalForOrder(o)}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleOpenInvoiceModalForOrder(o)
+                            }}
                             className="flex-1 min-h-[48px] px-3 text-emerald-800 border-emerald-300 bg-emerald-50/60 hover:bg-emerald-100 text-xs font-bold gap-1.5"
                             title="Gerar Fatura Financeira"
                           >
@@ -1243,6 +1253,9 @@ export default function ServiceOrdersList() {
                             <Button
                               type="button"
                               variant="outline"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                              }}
                               className="flex-1 min-h-[48px] px-3 text-teal-900 border-teal-300 bg-teal-50/60 hover:bg-teal-100 text-xs font-bold gap-1.5"
                               title="Compartilhar Ordem de Serviço"
                             >
@@ -1252,14 +1265,20 @@ export default function ServiceOrdersList() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-56 text-xs">
                             <DropdownMenuItem
-                              onClick={() => handleOpenWhatsAppShare(o)}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleOpenWhatsAppShare(o)
+                              }}
                               className="py-3 cursor-pointer text-emerald-800 font-medium"
                             >
                               <MessageSquare className="h-4 w-4 mr-2 text-emerald-600" />
                               Compartilhar via WhatsApp
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                              onClick={() => handleOpenEmailShare(o)}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleOpenEmailShare(o)
+                              }}
                               className="py-3 cursor-pointer text-teal-800 font-medium"
                             >
                               <Mail className="h-4 w-4 mr-2 text-teal-700" />
