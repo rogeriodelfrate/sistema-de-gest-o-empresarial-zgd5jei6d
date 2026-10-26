@@ -72,7 +72,10 @@ import {
   fetchAllKnownLocations,
 } from '@/services/geolocationService'
 import { checkRodizioSp, RodizioCheckResult } from '@/lib/rodizioSp'
-import { getLastVehicleStopLog } from '@/services/vehicleLocationCheck'
+import {
+  getLastVehicleStopLog,
+  checkChegadaDestinationProximity,
+} from '@/services/vehicleLocationCheck'
 import LocationChip from '@/components/common/LocationChip'
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
 import { useToast } from '@/hooks/use-toast'
@@ -285,9 +288,46 @@ export default function VehicleUsageLogDialog({
       }
 
       setVeiculoId(initialVehicle)
-      setDestino('')
-      setSelectedLocationKey('outro')
-      setDestinoTextoLivre('')
+
+      // Pré-preenchimento automático do destino para Chegada ou Fim de trajeto a partir da sessão ativa (largada)
+      const isChegadaOuFim = defaultType === 'Chegada a Destino' || defaultType === 'Fim de Trajeto'
+      let initialLocationKey = 'outro'
+      let initialDestinoLivre = ''
+      let initialDestinoTexto = ''
+      let initialGeocodeCoords: { latitude: number; longitude: number } | null = null
+
+      if (isChegadaOuFim && activeSession) {
+        if (activeSession.lastLogDestinoConhecidoId) {
+          initialLocationKey = activeSession.lastLogDestinoConhecidoId
+        }
+        if (activeSession.lastLogDestinoTexto) {
+          initialDestinoLivre = activeSession.lastLogDestinoTexto
+        }
+        if (activeSession.lastLogDestino) {
+          initialDestinoTexto = activeSession.lastLogDestino
+          if (!initialDestinoLivre && initialLocationKey === 'outro') {
+            initialDestinoLivre = activeSession.lastLogDestino
+          }
+        }
+        if (
+          typeof activeSession.lastLogDestinoLatitude === 'number' &&
+          typeof activeSession.lastLogDestinoLongitude === 'number' &&
+          activeSession.lastLogDestinoLatitude !== 0 &&
+          activeSession.lastLogDestinoLongitude !== 0 &&
+          !isNaN(activeSession.lastLogDestinoLatitude) &&
+          !isNaN(activeSession.lastLogDestinoLongitude)
+        ) {
+          initialGeocodeCoords = {
+            latitude: activeSession.lastLogDestinoLatitude,
+            longitude: activeSession.lastLogDestinoLongitude,
+          }
+        }
+      }
+
+      setDestino(initialDestinoTexto)
+      setSelectedLocationKey(initialLocationKey)
+      setDestinoTextoLivre(initialDestinoLivre)
+      setDestinoGeocodeCoords(initialGeocodeCoords)
       setVinculadaOs(false)
       setSelectedOsId('')
       setOsSearchQuery('')
@@ -761,8 +801,18 @@ export default function VehicleUsageLogDialog({
         divergenciaMotivoOutro: divergenciaConfirmation?.outro,
         divergenciaRespondidaEm: divergenciaConfirmation ? new Date().toISOString() : undefined,
         // Destino e coordenadas do destino para conferência na chegada
-        destinoLatitude: destinoGeoCoordinates?.lat,
-        destinoLongitude: destinoGeoCoordinates?.lng,
+        destinoLatitude:
+          destinoGeoCoordinates?.lat ??
+          (activeSession &&
+          (tipoRegistro === 'Chegada a Destino' || tipoRegistro === 'Fim de Trajeto')
+            ? activeSession.lastLogDestinoLatitude
+            : undefined),
+        destinoLongitude:
+          destinoGeoCoordinates?.lng ??
+          (activeSession &&
+          (tipoRegistro === 'Chegada a Destino' || tipoRegistro === 'Fim de Trajeto')
+            ? activeSession.lastLogDestinoLongitude
+            : undefined),
         distanciaDestinoMetros: chegadaConfirmation ? chegadaConfirmation.distancia : undefined,
         justificativaChegada: chegadaConfirmation?.opcao,
         justificativaTexto:
@@ -901,29 +951,83 @@ export default function VehicleUsageLogDialog({
       return
     }
 
-    // VALIDAÇÃO DE CHEGADA DIVERGENTE: tolerância ~200m
-    if (tipoRegistro === 'Chegada a Destino' && !chegadaConfirmadaPayload) {
-      const targetLat = activeSession?.lastLogDestinoLatitude ?? destinoGeoCoordinates?.lat
-      const targetLng = activeSession?.lastLogDestinoLongitude ?? destinoGeoCoordinates?.lng
+    // VALIDAÇÃO DE CHEGADA DIVERGENTE: tolerância de 500m via checkChegadaDestinationProximity
+    // Exceção estrita: Veículos com categoria_propriedade === 'Particular' são isentos
+    const currentVeh =
+      vehicles.find((v) => v.id === veiculoId) ||
+      (activeSession?.vehicle.id === veiculoId ? activeSession.vehicle : undefined)
+    const isVeiculoParticularChegada = currentVeh?.categoria_propriedade === 'Particular'
+
+    if (
+      tipoRegistro === 'Chegada a Destino' &&
+      !chegadaConfirmadaPayload &&
+      !isVeiculoParticularChegada
+    ) {
+      // Prioridade de coordenadas do destino:
+      // 1. Coordenadas do local conhecido selecionado na chegada (se houver)
+      // 2. Coordenadas salvas do local conhecido da largada (activeSession)
+      // 3. Coordenadas transportadas pela sessão ativa (activeSession.lastLogDestinoLatitude/Longitude)
+      // 4. Coordenadas geocodificadas do destino da chegada
+      let targetLat: number | undefined = destinoGeoCoordinates?.lat
+      let targetLng: number | undefined = destinoGeoCoordinates?.lng
 
       if (
-        typeof targetLat === 'number' &&
-        typeof targetLng === 'number' &&
-        typeof geoResult?.latitude === 'number' &&
-        typeof geoResult?.longitude === 'number'
+        (targetLat == null || targetLat === 0 || isNaN(targetLat)) &&
+        activeSession?.lastLogDestinoConhecidoId &&
+        activeSession.lastLogDestinoConhecidoId !== 'outro'
       ) {
-        const distAteDestino = calculateHaversineDistance(
-          geoResult.latitude,
-          geoResult.longitude,
-          targetLat,
-          targetLng,
+        const locLargada = knownLocations.find(
+          (l) => l.id === activeSession.lastLogDestinoConhecidoId,
         )
-        if (distAteDestino > 200) {
-          setChegadaDivergenciaDistancia(Math.round(distAteDestino))
-          setChegadaDivergenciaModalOpen(true)
-          return
+        if (
+          locLargada &&
+          typeof locLargada.latitude === 'number' &&
+          typeof locLargada.longitude === 'number' &&
+          locLargada.latitude !== 0 &&
+          locLargada.longitude !== 0 &&
+          !isNaN(locLargada.latitude) &&
+          !isNaN(locLargada.longitude)
+        ) {
+          targetLat = locLargada.latitude
+          targetLng = locLargada.longitude
         }
       }
+
+      if (targetLat == null || targetLat === 0 || isNaN(targetLat)) {
+        if (
+          typeof activeSession?.lastLogDestinoLatitude === 'number' &&
+          activeSession.lastLogDestinoLatitude !== 0 &&
+          !isNaN(activeSession.lastLogDestinoLatitude)
+        ) {
+          targetLat = activeSession.lastLogDestinoLatitude
+        }
+      }
+      if (targetLng == null || targetLng === 0 || isNaN(targetLng)) {
+        if (
+          typeof activeSession?.lastLogDestinoLongitude === 'number' &&
+          activeSession.lastLogDestinoLongitude !== 0 &&
+          !isNaN(activeSession.lastLogDestinoLongitude)
+        ) {
+          targetLng = activeSession.lastLogDestinoLongitude
+        }
+      }
+
+      const proximityResult = checkChegadaDestinationProximity(
+        geoResult?.latitude,
+        geoResult?.longitude,
+        targetLat,
+        targetLng,
+        500, // tolerância de 500m
+      )
+
+      if (proximityResult.hasReference && proximityResult.excedeTolerancia) {
+        const dist = proximityResult.distanciaMetros || 0
+        setChegadaDivergenciaDistancia(dist)
+        setChegadaDivergenciaModalOpen(true)
+        return
+      }
+      // Se proximityResult.hasReference === false (motivo 'sem_referencia'),
+      // registra a chegada sem exigir justificativa de divergência
     }
 
     // Resolução do Destino (se selecionou endereço conhecido ou texto livre)
