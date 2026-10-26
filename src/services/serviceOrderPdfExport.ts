@@ -1138,6 +1138,7 @@ export async function generateServiceOrderPdfBlob(
     }
   }
 
+  // Constrói o documento utilizando o motor oficial unificado (v0.0.373)
   const builder = new ServiceOrderPdfBuilder()
   const bytes = await builder.build({
     order,
