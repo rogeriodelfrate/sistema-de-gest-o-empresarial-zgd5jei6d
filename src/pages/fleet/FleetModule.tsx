@@ -78,6 +78,7 @@ import VehicleTimelineView from '@/components/fleet/VehicleTimelineView'
 import RodizioEntryAlertModal from '@/components/fleet/RodizioEntryAlertModal'
 import { SinistroPendenciasCard } from '@/components/fleet/SinistroPendenciasCard'
 import { SinistroProcedureModal } from '@/components/fleet/SinistroProcedureModal'
+import { RegisterSinistroModal } from '@/components/fleet/RegisterSinistroModal'
 import { listSinistroProcedures } from '@/services/sinistroProcedureService'
 import { useRodizioMonitor } from '@/hooks/use-rodizio-monitor'
 import { registerRodizioCienciaOnLog } from '@/services/rodizioCienciaService'
@@ -112,6 +113,7 @@ export default function FleetModule() {
   const [selectedSinistroLogForProcedure, setSelectedSinistroLogForProcedure] =
     useState<VehicleUsageLogModel | null>(null)
   const [sinistroModalOpen, setSinistroModalOpen] = useState(false)
+  const [registerSinistroModalOpen, setRegisterSinistroModalOpen] = useState(false)
   const [consumptionStats, setConsumptionStats] = useState<Map<string, VehicleConsumptionStats>>(
     new Map(),
   )
@@ -1956,6 +1958,34 @@ export default function FleetModule() {
         {/* TAB 4: AVARIAS & SINISTROS (GESTAO EXCLUSIVA) */}
         {isGestao && (
           <TabsContent value="avarias" className="pt-1 space-y-4">
+            {/* Barra superior de ações da aba Avarias & Sinistros */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white border border-slate-200 rounded-xl shadow-xs">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-lg bg-rose-100 text-rose-800">
+                  <ShieldAlert className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Gestão Operacional de Sinistros & Avarias
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Registro com câmera ao vivo ou galeria, acompanhamento contínuo e quitação
+                  </p>
+                </div>
+              </div>
+
+              {canManage && (
+                <Button
+                  type="button"
+                  onClick={() => setRegisterSinistroModalOpen(true)}
+                  className="bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs h-10 sm:h-9 px-4 gap-2 shrink-0 shadow-sm"
+                >
+                  <ShieldAlert className="h-4 w-4" />
+                  Registrar Sinistro
+                </Button>
+              )}
+            </div>
+
             <SinistroPendenciasCard
               sinistroLogs={usageLogs.filter(
                 (l) =>
@@ -2069,6 +2099,23 @@ export default function FleetModule() {
           userId={user.id}
           selectedVehicleId={targetVehicleId}
           activeSession={activeSession}
+        />
+      )}
+
+      {/* MODAL DE REGISTRAR NOVO SINISTRO (EXCLUSIVO GESTÃO) */}
+      {isGestao && user?.id && (
+        <RegisterSinistroModal
+          open={registerSinistroModalOpen}
+          onOpenChange={setRegisterSinistroModalOpen}
+          vehicles={vehicles}
+          currentUser={{
+            id: user.id,
+            name: user.name || user.email || 'Gestor',
+            role: role || 'Gestor',
+          }}
+          onSuccess={() => {
+            loadData()
+          }}
         />
       )}
 

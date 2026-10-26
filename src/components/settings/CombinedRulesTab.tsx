@@ -88,6 +88,17 @@ export function CombinedRulesTab() {
           'Indicador de anexos exibido no diário de bordo (VehicleTimelineView) e no Relatório de Pendências de Sinistros (SinistroPendenciasCard), com links diretos para download e visualização segura via PocketBase.',
         ordem: 21,
       })
+      await upsertCombinedRuleBySlug('fluxo-completo-sinistro-camera-galeria-status', {
+        titulo:
+          'Fluxo de Sinistro: Registro direto via Câmera ao Vivo ou Galeria, Anexos múltiplos até 20MB e ciclo Aberta → Em análise → Resolvida',
+        descricao:
+          'Padronização operacional de sinistros e avarias da frota: permite registro direto no painel Frota (gestão) ou pelo condutor no Diário de Bordo Mobile Hub. O registro suporta captura fotográfica instantânea pela câmera do dispositivo OU upload da galeria, múltiplos anexos (JPG, PNG, WEBP, PDF, DOCX até 20MB) com pré-visualização, miniatura em tela cheia na Ficha de Procedimentos e exclusão restrita a gestores. O ciclo evolutivo de status segue o fluxo Aberta → Em análise (ou Em andamento/Aguardando seguro) → Resolvida/Finalizada com data de resolução, observação final e auditoria detalhada que alimenta em tempo real o painel de pendências.',
+        status: 'ativo',
+        categoria: 'Frota & Veículos',
+        observacao_pendente:
+          'Integrado em RegisterSinistroModal, SinistroProcedureModal, DiarioBordoMobileHub e SinistroPendenciasCard, respeitando rigorosamente a matriz de permissões vigente.',
+        ordem: 27,
+      })
       await upsertCombinedRuleBySlug('redesenho-mobile-ergonomia-propostas', {
         titulo:
           'Redesenho mobile: mudança de ergonomia apenas — estrutura, formato da proposta impressa e telas desktop preservados',

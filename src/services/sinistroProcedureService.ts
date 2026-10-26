@@ -347,12 +347,8 @@ export async function registerSinistroDirect(
   ) {
     veiculosEnvolvidos.push({
       id: `terc_${Date.now()}`,
-      proprietario_nome: input.terceiroNome || 'Terceiro não identificado',
-      proprietario_contato: input.terceiroContato || '',
       placa: input.terceiroPlaca || '',
-      marca_modelo: input.terceiroVeiculo || '',
-      seguradora: '',
-      numero_apolice: '',
+      modelo: input.terceiroVeiculo || input.terceiroNome || 'Veículo Terceiro',
     })
   }
 
@@ -377,10 +373,9 @@ export async function registerSinistroDirect(
   })
 
   // 2. Obtém/cria a ficha de procedimentos em vehicle_sinistro_procedures
-  const procedure = await getOrCreateSinistroProcedure(usageLog.id, {
-    veiculoId: input.veiculoId,
-    usuarioId: input.usuarioId,
-    usuarioNome: input.usuarioNome || 'Usuário',
+  const procedure = await getOrCreateSinistroProcedure(usageLog, {
+    id: input.usuarioId,
+    name: input.usuarioNome || 'Usuário',
   })
 
   // 3. Atualiza a ficha de procedimentos com dados do BO e tipo de sinistro

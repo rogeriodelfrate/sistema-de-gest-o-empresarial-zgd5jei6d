@@ -162,10 +162,12 @@ export const SinistroPendenciasCard: React.FC<SinistroPendenciasCardProps> = ({
           return false
         }
 
-        if (filtroSituacao === 'nao_finalizados' && item.situacaoGeral === 'Finalizada') {
+        const isResolvido =
+          item.situacaoGeral === 'Finalizada' || item.situacaoGeral === 'Resolvida'
+        if (filtroSituacao === 'nao_finalizados' && isResolvido) {
           return false
         }
-        if (filtroSituacao === 'finalizados' && item.situacaoGeral !== 'Finalizada') {
+        if (filtroSituacao === 'finalizados' && !isResolvido) {
           return false
         }
         if (filtroSituacao === 'com_atraso' && item.acoesAtrasadas.length === 0) {
@@ -186,7 +188,7 @@ export const SinistroPendenciasCard: React.FC<SinistroPendenciasCardProps> = ({
     let totalReparosPendentes = 0
 
     sinistrosFiltrados.forEach((item) => {
-      if (item.situacaoGeral !== 'Finalizada') {
+      if (item.situacaoGeral !== 'Finalizada' && item.situacaoGeral !== 'Resolvida') {
         totalNaoFinalizados += 1
       }
       totalAcoesAtrasadas += item.acoesAtrasadas.length
@@ -548,13 +550,15 @@ export const SinistroPendenciasCard: React.FC<SinistroPendenciasCardProps> = ({
                       <Badge
                         variant="outline"
                         className={`text-[10px] font-bold ${
-                          item.situacaoGeral === 'Finalizada'
+                          item.situacaoGeral === 'Finalizada' || item.situacaoGeral === 'Resolvida'
                             ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                             : item.situacaoGeral === 'Aguardando seguro'
                               ? 'bg-purple-100 text-purple-900 border-purple-300'
-                              : item.situacaoGeral === 'Em andamento'
-                                ? 'bg-blue-100 text-blue-800 border-blue-300'
-                                : 'bg-rose-100 text-rose-800 border-rose-300'
+                              : item.situacaoGeral === 'Em análise'
+                                ? 'bg-indigo-100 text-indigo-800 border-indigo-300'
+                                : item.situacaoGeral === 'Em andamento'
+                                  ? 'bg-blue-100 text-blue-800 border-blue-300'
+                                  : 'bg-rose-100 text-rose-800 border-rose-300'
                         }`}
                       >
                         {item.situacaoGeral}
@@ -645,13 +649,15 @@ export const SinistroPendenciasCard: React.FC<SinistroPendenciasCardProps> = ({
                     <Badge
                       variant="outline"
                       className={`text-[10px] font-bold ${
-                        item.situacaoGeral === 'Finalizada'
+                        item.situacaoGeral === 'Finalizada' || item.situacaoGeral === 'Resolvida'
                           ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                           : item.situacaoGeral === 'Aguardando seguro'
                             ? 'bg-purple-100 text-purple-900 border-purple-300'
-                            : item.situacaoGeral === 'Em andamento'
-                              ? 'bg-blue-100 text-blue-800 border-blue-300'
-                              : 'bg-rose-100 text-rose-800 border-rose-300'
+                            : item.situacaoGeral === 'Em análise'
+                              ? 'bg-indigo-100 text-indigo-800 border-indigo-300'
+                              : item.situacaoGeral === 'Em andamento'
+                                ? 'bg-blue-100 text-blue-800 border-blue-300'
+                                : 'bg-rose-100 text-rose-800 border-rose-300'
                       }`}
                     >
                       {item.situacaoGeral}

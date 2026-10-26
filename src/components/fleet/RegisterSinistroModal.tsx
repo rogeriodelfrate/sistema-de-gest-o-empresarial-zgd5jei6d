@@ -40,7 +40,7 @@ import {
 import { registerSinistroDirect } from '@/services/sinistroProcedureService'
 import { getLatestVehicleKm } from '@/services/vehicleFleetService'
 import { getFreshPosition } from '@/services/timeClockService'
-import { LiveCameraCaptureModal } from '@/components/service-orders/LiveCameraCaptureModal'
+import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
 
 interface SinistroAnexoItem {
   id: string
@@ -68,8 +68,9 @@ interface RegisterSinistroModalProps {
     role?: string
   }
   defaultVehicleId?: string
+  preselectedVehicleId?: string
   defaultKm?: number
-  onSuccess?: (result: {
+  onSuccess?: (result?: {
     usageLog: VehicleUsageLogModel
     procedure: VehicleSinistroProcedureModel
   }) => void
@@ -81,6 +82,7 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
   vehicles,
   currentUser,
   defaultVehicleId,
+  preselectedVehicleId,
   defaultKm,
   onSuccess,
 }) => {
@@ -132,7 +134,8 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
         .slice(0, 16)
       setDataHora(localIso)
 
-      const targetV = defaultVehicleId || (vehicles.length > 0 ? vehicles[0].id : '')
+      const targetV =
+        defaultVehicleId || preselectedVehicleId || (vehicles.length > 0 ? vehicles[0].id : '')
       setVeiculoId(targetV)
       setTipoSinistro('colisao')
       setDescricao('')
@@ -160,7 +163,7 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
       // Tenta obter coordenadas frescas de GPS sem travar a tela
       obterGpsFresco()
     }
-  }, [open, defaultVehicleId, defaultKm, vehicles])
+  }, [open, defaultVehicleId, preselectedVehicleId, defaultKm, vehicles])
 
   const carregarKmVeiculo = async (vId: string) => {
     try {
@@ -257,16 +260,34 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
     }
   }
 
+  // Converte dataURL (base64) em File
+  const dataURLtoFile = (dataurl: string, filename: string): File => {
+    const arr = dataurl.split(',')
+    const mime = arr[0].match(/:(.*?);/)?.[1] || 'image/jpeg'
+    const bstr = atob(arr[1])
+    let n = bstr.length
+    const u8arr = new Uint8Array(n)
+    while (n--) {
+      u8arr[n] = bstr.charCodeAt(n)
+    }
+    return new File([u8arr], filename, { type: mime })
+  }
+
   // Captura direta via câmera ao vivo
-  const handleCameraCapture = (file: File) => {
-    const previewUrl = URL.createObjectURL(file)
+  const handleCameraCapture = (photoDataUrl: string) => {
+    const timestampStr = new Date().toLocaleTimeString('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    const filename = `sinistro_foto_${Date.now()}.jpg`
+    const file = dataURLtoFile(photoDataUrl, filename)
     const novo: SinistroAnexoItem = {
       id: `cam_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       file,
-      previewUrl,
+      previewUrl: photoDataUrl,
       isImage: true,
       isPdf: false,
-      titulo: `Foto Câmera ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`,
+      titulo: `Foto Câmera ${timestampStr}`,
       categoria: 'vistoria',
     }
     setAnexos((prev) => [...prev, novo])
@@ -918,6 +939,7 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
           open={cameraModalOpen}
           onClose={() => setCameraModalOpen(false)}
           onCapture={handleCameraCapture}
+          title="Foto ao Vivo do Sinistro (Câmera do Celular)"
         />
       )}
 

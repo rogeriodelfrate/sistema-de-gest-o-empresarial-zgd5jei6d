@@ -444,12 +444,15 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
       }
 
       let acaoTrilha = 'Atualização da Ficha de Procedimentos'
-      if (targetSituacao === 'Finalizada' && procedure.situacao_geral !== 'Finalizada') {
-        acaoTrilha = 'Finalização do Sinistro'
-      } else if (procedure.situacao_geral === 'Finalizada' && targetSituacao !== 'Finalizada') {
-        acaoTrilha = 'Reabertura do Sinistro'
+      const isAlvoFinal = targetSituacao === 'Finalizada' || targetSituacao === 'Resolvida'
+      const isAtualFinal =
+        procedure.situacao_geral === 'Finalizada' || procedure.situacao_geral === 'Resolvida'
+      if (isAlvoFinal && !isAtualFinal) {
+        acaoTrilha =
+          targetSituacao === 'Resolvida' ? 'Resolução do Sinistro' : 'Finalização do Sinistro'
+      } else if (isAtualFinal && !isAlvoFinal) {
+        acaoTrilha = 'Reabertura de Sinistro'
       }
-
       const detalhes = `Situação: ${targetSituacao} | Responsabilidade: ${responsabilidade} | BO: ${numeroBo || 'Não inf.'} | Seguradora acionada: ${seguradoraAcionada ? 'Sim' : 'Não'}`
 
       const updated = await updateSinistroProcedure(procedure.id, payload, {
@@ -632,11 +635,11 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
                   </TabsTrigger>
                   <TabsTrigger value="anexos" className="text-xs">
                     <Paperclip className="h-3.5 w-3.5 mr-1.5" />
-                    Anexos & Documentos ({anexosList.length})
+                    Anexos &amp; Documentos ({anexosList.length})
                   </TabsTrigger>
                   <TabsTrigger value="evidencias" className="text-xs">
                     <Eye className="h-3.5 w-3.5 mr-1.5" />
-                    Relato & Fotos
+                    Relato &amp; Fotos
                   </TabsTrigger>
                   <TabsTrigger value="auditoria" className="text-xs">
                     <History className="h-3.5 w-3.5 mr-1.5" />
@@ -697,8 +700,10 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
                           className="w-full h-9 text-xs p-2 rounded-md border border-slate-300 bg-white font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100"
                         >
                           <option value="Aberta">Aberta</option>
+                          <option value="Em análise">Em análise</option>
                           <option value="Em andamento">Em andamento</option>
                           <option value="Aguardando seguro">Aguardando seguro</option>
+                          <option value="Resolvida">Resolvida</option>
                           <option value="Finalizada">Finalizada</option>
                         </select>
                       </div>
@@ -1660,13 +1665,42 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
                           return (
                             <div
                               key={anexo.id}
-                              className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                              className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                             >
                               <div className="flex items-start gap-3 min-w-0 flex-1">
-                                <div className="p-2 rounded-lg bg-indigo-100 text-indigo-700 shrink-0 mt-0.5">
-                                  <FileText className="h-4 w-4" />
-                                </div>
-                                <div className="space-y-1 min-w-0">
+                                {/* Miniatura visual para fotos ou ícone temático para PDF/Doc */}
+                                {isImg && fileUrl ? (
+                                  <div
+                                    onClick={() => setActivePhotoUrl(fileUrl)}
+                                    className="relative w-14 h-14 rounded-lg overflow-hidden border border-slate-300 bg-slate-200 shrink-0 cursor-pointer hover:opacity-90 group transition-all shadow-xs"
+                                    title="Clique para ver foto ampliada em tela cheia"
+                                  >
+                                    <img
+                                      src={fileUrl}
+                                      alt={anexo.titulo || 'Miniatura'}
+                                      className="w-full h-full object-cover"
+                                    />
+                                    <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                      <Eye className="h-4 w-4 text-white" />
+                                    </div>
+                                  </div>
+                                ) : isPdf ? (
+                                  <div className="w-14 h-14 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 flex flex-col items-center justify-center shrink-0">
+                                    <FileText className="h-6 w-6" />
+                                    <span className="text-[9px] font-bold uppercase tracking-wider font-mono">
+                                      PDF
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div className="w-14 h-14 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 flex flex-col items-center justify-center shrink-0">
+                                    <FileText className="h-6 w-6" />
+                                    <span className="text-[9px] font-bold uppercase tracking-wider font-mono">
+                                      DOC
+                                    </span>
+                                  </div>
+                                )}
+
+                                <div className="space-y-1 min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="text-xs font-bold text-slate-900 truncate">
                                       {anexo.titulo || anexo.nome_original || 'Documento Anexo'}
@@ -1716,6 +1750,20 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
                               </div>
 
                               <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
+                                {isImg && fileUrl && (
+                                  <Button
+                                    size="sm"
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => setActivePhotoUrl(fileUrl)}
+                                    className="h-8 text-xs border-blue-200 text-blue-700 hover:bg-blue-50 gap-1"
+                                    title="Visualizar em tela cheia"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                    Ver Foto
+                                  </Button>
+                                )}
+
                                 {fileUrl && (
                                   <a
                                     href={fileUrl}
@@ -1723,12 +1771,17 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold shadow-xs"
                                   >
-                                    {isImg ? (
-                                      <Eye className="h-3.5 w-3.5 text-blue-600" />
+                                    {isPdf ? (
+                                      <>
+                                        <FileText className="h-3.5 w-3.5 text-rose-600" />
+                                        Abrir PDF
+                                      </>
                                     ) : (
-                                      <Download className="h-3.5 w-3.5 text-slate-600" />
+                                      <>
+                                        <Download className="h-3.5 w-3.5 text-slate-600" />
+                                        Baixar
+                                      </>
                                     )}
-                                    Abrir / Baixar
                                   </a>
                                 )}
 
@@ -1738,10 +1791,10 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
                                     type="button"
                                     variant="ghost"
                                     onClick={() => handleDeleteAnexo(anexo.id)}
-                                    className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
-                                    title="Remover anexo"
+                                    className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                    title="Remover anexo (restrito a gestores)"
                                   >
-                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <Trash2 className="h-4 w-4" />
                                   </Button>
                                 )}
                               </div>

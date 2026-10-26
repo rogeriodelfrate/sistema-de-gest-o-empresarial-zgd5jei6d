@@ -9,6 +9,7 @@ import {
   VehicleAvariaPonto,
   VehicleAvariaPessoaEnvolvida,
   VehicleAvariaVeiculoEnvolvido,
+  SinistroNaturezaTipo,
   CompanySettingsModel,
 } from '@/types/erp'
 import { sanitizeText } from '@/lib/pocketbase/payload'

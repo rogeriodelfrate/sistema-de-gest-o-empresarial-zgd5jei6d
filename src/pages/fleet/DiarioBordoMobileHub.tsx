@@ -28,6 +28,7 @@ import {
 } from '@/services/vehicleFleetService'
 import VehicleUsageLogDialog from '@/components/fleet/VehicleUsageLogDialog'
 import VehicleRefuelingDialog from '@/components/fleet/VehicleRefuelingDialog'
+import { RegisterSinistroModal } from '@/components/fleet/RegisterSinistroModal'
 import { BUILD_INFO } from '@/lib/pwa-register'
 import { AboutDialog } from '@/components/AboutDialog'
 import { FleetNavigationActions } from '@/components/fleet/FleetNavigationActions'
@@ -49,6 +50,7 @@ export default function DiarioBordoMobileHub() {
   const [usageDialogOpen, setUsageDialogOpen] = useState(false)
   const [usageDialogType, setUsageDialogType] = useState<VehicleUsageLogType>('Início de Trajeto')
   const [refuelDialogOpen, setRefuelDialogOpen] = useState(false)
+  const [sinistroModalOpen, setSinistroModalOpen] = useState(false)
 
   // Buscar logo oficial e configurações da empresa
   useEffect(() => {
@@ -124,6 +126,10 @@ export default function DiarioBordoMobileHub() {
 
   const handleOpenRefuel = () => {
     setRefuelDialogOpen(true)
+  }
+
+  const handleOpenSinistro = () => {
+    setSinistroModalOpen(true)
   }
 
   const handleLogSuccess = () => {
@@ -394,6 +400,23 @@ export default function DiarioBordoMobileHub() {
               Despesas &amp; Combustível
             </Button>
           </div>
+
+          {/* Atalho seguro e acessível para registrar sinistro/avaria pelo condutor em viagem */}
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={handleOpenSinistro}
+              className="w-full py-2.5 px-3 rounded-xl bg-rose-950/40 hover:bg-rose-950/70 border border-rose-500/30 text-rose-200 flex items-center justify-between text-xs transition-colors"
+            >
+              <span className="flex items-center gap-2 font-semibold">
+                <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
+                Registrar Sinistro ou Avaria da Viagem
+              </span>
+              <span className="text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/30 px-2 py-0.5 rounded-full font-mono">
+                Câmera / Fotos
+              </span>
+            </button>
+          </div>
         </div>
       </main>
 
@@ -418,6 +441,22 @@ export default function DiarioBordoMobileHub() {
         userId={user?.id || ''}
         selectedVehicleId={activeSession?.vehicle.id}
       />
+
+      {/* Modal de Registro de Sinistro / Avaria pelo Condutor / Gestão */}
+      {sinistroModalOpen && user?.id && (
+        <RegisterSinistroModal
+          open={sinistroModalOpen}
+          onOpenChange={setSinistroModalOpen}
+          vehicles={vehicles}
+          currentUser={{
+            id: user.id,
+            name: user.name || user.email || 'Condutor',
+            role: (user as any)?.role || 'Tecnico',
+          }}
+          preselectedVehicleId={activeSession?.vehicle?.id}
+          onSuccess={handleLogSuccess}
+        />
+      )}
 
       {/* Modal Sobre o Sistema */}
       <AboutDialog

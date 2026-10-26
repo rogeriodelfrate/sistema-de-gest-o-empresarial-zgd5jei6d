@@ -532,7 +532,13 @@ export interface VehicleUsageLogModel extends RecordModel {
 // -------------------------------------------------------------
 // GESTÃO DE SINISTROS & FICHA DE PROCEDIMENTOS (FROTA)
 // -------------------------------------------------------------
-export type SinistroSituacaoGeral = 'Aberta' | 'Em andamento' | 'Aguardando seguro' | 'Finalizada'
+export type SinistroSituacaoGeral =
+  | 'Aberta'
+  | 'Em andamento'
+  | 'Em análise'
+  | 'Aguardando seguro'
+  | 'Resolvida'
+  | 'Finalizada'
 
 export type SinistroResponsabilidade =
   | 'Culpa do motorista da empresa'
