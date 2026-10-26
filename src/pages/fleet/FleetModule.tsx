@@ -51,7 +51,6 @@ import {
   MOBILE_TOUCH_TARGET,
   MOBILE_INPUT_CLASS,
   MOBILE_CARD_CLASS,
-  MobileStickyBottomBar,
 } from '@/components/mobile/MobileErgonomics'
 import {
   listVehicles,
@@ -123,19 +122,24 @@ export default function FleetModule() {
 
   type FleetTab = 'diario' | 'veiculos' | 'despesas' | 'avarias'
 
-  const isValidTab = (tab: string | null): tab is FleetTab => {
-    return tab === 'diario' || tab === 'veiculos' || tab === 'despesas' || tab === 'avarias'
+  // Parsing robusto do parâmetro ?tab= com fallback padrão seguro para controle/diário
+  const parseTabParam = (tab: string | null): FleetTab => {
+    if (!tab) return 'diario'
+    const normalized = tab.trim().toLowerCase()
+    if (normalized === 'avarias' || normalized === 'sinistros') return 'avarias'
+    if (normalized === 'despesas' || normalized === 'gastos' || normalized === 'custos')
+      return 'despesas'
+    if (normalized === 'veiculos') return 'veiculos'
+    if (normalized === 'diario' || normalized === 'historico' || normalized === 'controle')
+      return 'diario'
+    return 'diario' // Fallback padrão: Diário de Bordo / Controle de Trajeto
   }
 
   const { isLoading: authLoading } = useAuth()
 
-  // (a) Inicialize a aba ativa a partir da URL preservando diário, veículos, despesas e avarias
+  // (a) Inicialize a aba ativa a partir da URL com fallback padrão correto para controle/diário
   const [activeTab, setActiveTab] = useState<FleetTab>(() => {
-    const tabParam = searchParams.get('tab')
-    if (isValidTab(tabParam)) {
-      return tabParam
-    }
-    return 'veiculos'
+    return parseTabParam(searchParams.get('tab'))
   })
 
   const [selectedVehicleFilter, setSelectedVehicleFilter] = useState<string>('todos')
@@ -146,7 +150,7 @@ export default function FleetModule() {
   }
 
   // (b) O guard de permissão SÓ roda depois de a autenticação e os papéis terminarem de hidratar
-  // (c) Idempotente: se tabParam já coincide com activeTab, NÃO chamar setSearchParams
+  // (c) Idempotente: se targetTab já coincide com activeTab, NÃO chamar setSearchParams
   // (d) Bloqueio real mantido para não-gestores, mas SEM apagar a URL com setSearchParams
   const rolesReady = !authLoading && Boolean(role || (user && userRolesList.length > 0) || !user)
 
@@ -154,19 +158,17 @@ export default function FleetModule() {
     if (authLoading || !rolesReady) return
 
     const tabParam = searchParams.get('tab')
-    if (isValidTab(tabParam)) {
-      if (!isGestao && (tabParam === 'diario' || tabParam === 'avarias')) {
-        // Permissão realmente insuficiente confirmada: bloqueia no estado local, sem apagar a URL
-        if (activeTab !== 'veiculos') {
-          setActiveTab('veiculos')
-        }
-      } else {
-        if (activeTab !== tabParam) {
-          setActiveTab(tabParam)
-        }
+    const targetTab = parseTabParam(tabParam)
+
+    if (!isGestao && (targetTab === 'diario' || targetTab === 'avarias')) {
+      // Permissão realmente insuficiente confirmada: bloqueia no estado local, sem apagar a URL
+      if (activeTab !== 'veiculos') {
+        setActiveTab('veiculos')
       }
-    } else if (!isGestao && (activeTab === 'diario' || activeTab === 'avarias')) {
-      setActiveTab('veiculos')
+    } else {
+      if (activeTab !== targetTab) {
+        setActiveTab(targetTab)
+      }
     }
   }, [searchParams, isGestao, authLoading, rolesReady, activeTab])
 
@@ -2620,61 +2622,6 @@ export default function FleetModule() {
           </form>
         </DialogContent>
       </Dialog>
-
-      {/* BARRA FIXA MOBILE NO RODAPÉ (<1024px) PARA AÇÃO PRINCIPAL CONTEXTUAL DO MOMENTO */}
-      <MobileStickyBottomBar>
-        {activeSession ? (
-          (() => {
-            const isChegadaLast = activeSession.lastLogType === 'Chegada a Destino'
-            return (
-              <div className="flex items-center gap-2">
-                {!isChegadaLast ? (
-                  <Button
-                    type="button"
-                    onClick={() =>
-                      handleOpenUsageDialog('Chegada a Destino', activeSession.vehicle.id)
-                    }
-                    className="flex-1 min-h-[52px] h-13 bg-amber-600 hover:bg-amber-500 text-white font-bold text-base shadow-lg rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-transform"
-                  >
-                    <Navigation className="h-5 w-5" />
-                    Registrar Chegada ({activeSession.vehicle.placa})
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    onClick={() =>
-                      handleOpenUsageDialog('Início de Trajeto', activeSession.vehicle.id)
-                    }
-                    className="flex-1 min-h-[52px] h-13 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-base shadow-lg rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-transform ring-2 ring-indigo-400 animate-pulse"
-                  >
-                    <Play className="h-5 w-5 fill-current" />
-                    Retomar Trajeto ({activeSession.vehicle.placa})
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleOpenUsageDialog('Fim de Trajeto', activeSession.vehicle.id)}
-                  className="min-h-[52px] h-13 px-4 bg-emerald-700 hover:bg-emerald-600 text-white border-emerald-600 font-bold text-base shadow-md rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
-                  title="Finalizar Trajeto"
-                >
-                  <CheckCircle2 className="h-5 w-5" />
-                  <span>Fim</span>
-                </Button>
-              </div>
-            )
-          })()
-        ) : (
-          <Button
-            type="button"
-            onClick={() => handleOpenUsageDialog('Início de Trajeto')}
-            className="w-full min-h-[52px] h-13 bg-blue-900 hover:bg-blue-800 text-white font-bold text-base shadow-lg rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-transform"
-          >
-            <Play className="h-5 w-5 fill-current" />
-            Iniciar Novo Trajeto
-          </Button>
-        )}
-      </MobileStickyBottomBar>
 
       {/* ITEM 3: Pop-up "ENTRANDO EM ÁREA DE RODÍZIO" — ciência obrigatória do apontamento
           em curso, registrada com origem 'monitoramento'. Sem re-disparo para o mesmo

@@ -475,7 +475,7 @@ export default function MobileMenuPage() {
     {
       label: 'Diário de Bordo',
       sublabel: 'Iniciar, Chegada, Fim, Abastecer',
-      path: '/frota?tab=diario',
+      path: '/diario-bordo',
       icon: Compass,
       module: 'frota',
       badge: 'Hub',
