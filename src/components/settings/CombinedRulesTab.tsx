@@ -154,6 +154,17 @@ export function CombinedRulesTab() {
           'Implementado no geolocationService (getFreshPosition), VehicleUsageLogDialog e timeClockService, eliminando divergências falsas causadas por cache de GPS do navegador/PWA.',
         ordem: 25,
       })
+      await upsertCombinedRuleBySlug('fornecedores-layout-mobile-2col-tipo-fornecimento-livre', {
+        titulo:
+          'Módulo Fornecedores: layout mobile em 2 colunas, Tipo de Fornecimento livre no rodapé do cartão',
+        descricao:
+          'No módulo Fornecedores (acessado via celular/bloco Operacional): 1) Layout mobile reorganizado em grade de 2 colunas com cartões escuros amplos (alvos >=48px, sem transbordo horizontal); 2) Rodapé de cada cartão exibe o Tipo de Fornecimento do fornecedor (ou "Tipo não informado" se vazio), em substituição ao contato/telefone anterior; 3) O campo no formulário e detalhes passa a ser denominado "TIPO DE FORNECIMENTO" e configurado como digitação livre (texto aberto), permitindo descrever fabricantes e produtos atendidos (ex.: Lâmpadas LED, reatores, luminárias). Desktop (>=1024px) permanece em formato tabular.',
+        status: 'ativo',
+        categoria: 'Ergonomia & Mobile',
+        observacao_pendente:
+          'Ativo em SuppliersList.tsx (grade grid-cols-2 no celular, rodapé com tipo de fornecimento, rótulo Tipo de Fornecimento e input de texto livre) e migração 1741500121.',
+        ordem: 34,
+      })
     } catch (err) {
       console.warn('Erro ao sincronizar regras permanentes:', err)
     }

@@ -62,7 +62,7 @@ export default function SuppliersList() {
     nome_razao: '',
     nome_fantasia: '',
     tipo: 'PJ' as 'PJ' | 'PF',
-    categoria: 'Produtos' as 'Produtos' | 'Serviços' | 'Ambos',
+    categoria: 'Produtos',
     documento: '',
     inscricao_estadual: '',
     email: '',
@@ -318,7 +318,8 @@ export default function SuppliersList() {
       (s) =>
         s.nome_razao?.toLowerCase().includes(search.toLowerCase()) ||
         s.nome_fantasia?.toLowerCase().includes(search.toLowerCase()) ||
-        s.documento?.includes(search),
+        s.documento?.includes(search) ||
+        (s.categoria && s.categoria.toLowerCase().includes(search.toLowerCase())),
     ),
     (s) => s.nome_razao,
   )
@@ -361,57 +362,82 @@ export default function SuppliersList() {
         </CardContent>
       </Card>
 
-      {/* Visão Mobile (<1024px): Cards verticais de linha inteira com nome + endereço/contato em 2 linhas, conforme o desenho */}
-      <div className="lg:hidden space-y-2.5">
-        {filtered.map((s) => {
-          const enderecoFormatado = [s.logradouro, s.numero, s.bairro, s.cidade, s.uf]
-            .filter(Boolean)
-            .join(', ')
+      {/* Visão Mobile (<1024px): Grade em 2 colunas com cards amplos e alvos >=48px */}
+      <div className="lg:hidden">
+        <div className="grid grid-cols-2 gap-2.5">
+          {filtered.map((s) => {
+            const enderecoFormatado = [s.logradouro, s.numero, s.bairro, s.cidade, s.uf]
+              .filter(Boolean)
+              .join(', ')
+            const tipoFornecimentoTexto = s.categoria?.trim() || 'Tipo não informado'
+            const temTipo = Boolean(s.categoria?.trim())
 
-          return (
-            <div
-              key={`mobile-supplier-${s.id}`}
-              onClick={() => handleOpenDialog(s)}
-              className="p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 active:scale-[0.99] text-white flex items-center justify-between gap-3 shadow-sm transition-all cursor-pointer"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="h-10 w-10 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
-                  <Truck className="h-5 w-5" />
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-white tracking-tight truncate">
-                      {s.nome_fantasia || s.nome_razao}
-                    </span>
+            return (
+              <div
+                key={`mobile-supplier-${s.id}`}
+                onClick={() => handleOpenDialog(s)}
+                role="button"
+                tabIndex={0}
+                className="min-h-[148px] p-3 rounded-xl border border-slate-700/80 bg-slate-800/85 hover:bg-slate-800 active:scale-[0.98] text-white flex flex-col justify-between gap-2.5 shadow-sm transition-all cursor-pointer overflow-hidden focus:outline-hidden"
+              >
+                {/* Topo do card: Ícone + Chip Tipo/Produtos + Seta discreta */}
+                <div className="flex items-start justify-between gap-1.5 w-full">
+                  <div className="h-9 w-9 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
+                    <Truck className="h-4 w-4" />
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0 min-w-0 max-w-[calc(100%-42px)] justify-end">
                     <Badge
                       variant="outline"
-                      className="text-[9px] px-1.5 py-0 border-teal-500/40 text-teal-300 bg-teal-950/40 shrink-0"
+                      className="text-[9px] px-1.5 py-0 border-teal-500/40 text-teal-300 bg-teal-950/40 truncate max-w-[85px]"
+                      title={tipoFornecimentoTexto}
                     >
-                      {s.categoria || 'Produtos'}
+                      {tipoFornecimentoTexto}
                     </Badge>
+                    <ChevronRight className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                   </div>
-                  <span className="text-xs text-slate-300 font-medium truncate mt-0.5">
+                </div>
+
+                {/* Corpo do card: Nome do Fornecedor + Endereço */}
+                <div className="flex-1 flex flex-col justify-start min-w-0 mt-0.5">
+                  <h3
+                    className="text-xs font-bold text-white tracking-tight leading-snug line-clamp-2"
+                    title={s.nome_fantasia || s.nome_razao}
+                  >
+                    {s.nome_fantasia || s.nome_razao}
+                  </h3>
+                  <p
+                    className="text-[11px] text-slate-400 font-normal line-clamp-2 mt-1 leading-tight"
+                    title={
+                      enderecoFormatado ||
+                      (s.cidade ? `${s.cidade}/${s.uf}` : 'Endereço não informado')
+                    }
+                  >
                     {enderecoFormatado ||
                       (s.cidade ? `${s.cidade}/${s.uf}` : 'Endereço não informado')}
-                  </span>
-                  <span className="text-[11px] text-slate-400 truncate">
-                    {s.contato_nome ? `${s.contato_nome} • ` : ''}
-                    {s.telefone
-                      ? formatPhone(s.telefone)
-                      : s.email || formatCPFCNPJ(s.documento || '')}
-                  </span>
+                  </p>
+                </div>
+
+                {/* Rodapé do card: TIPO DE FORNECIMENTO (conforme solicitação expressa do usuário) */}
+                <div className="pt-2 border-t border-slate-700/70 w-full min-w-0">
+                  <div className="flex items-center gap-1 text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                    <span>Tipo de Fornecimento:</span>
+                  </div>
+                  <div
+                    className={`text-[11px] leading-tight truncate mt-0.5 font-medium ${
+                      temTipo ? 'text-teal-300' : 'text-slate-400 italic'
+                    }`}
+                    title={tipoFornecimentoTexto}
+                  >
+                    {tipoFornecimentoTexto}
+                  </div>
                 </div>
               </div>
-
-              <div className="flex items-center gap-1 shrink-0">
-                <ChevronRight className="h-5 w-5 text-slate-500" />
-              </div>
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
 
         {!loading && filtered.length === 0 && (
-          <Card className="border-dashed border-slate-300 p-8 text-center bg-slate-50/50">
+          <Card className="border-dashed border-slate-300 p-8 text-center bg-slate-50/50 mt-2">
             <Truck className="h-8 w-8 text-slate-300 mx-auto mb-2" />
             <h4 className="text-xs font-semibold text-slate-700">Nenhum fornecedor encontrado</h4>
           </Card>
@@ -426,7 +452,7 @@ export default function SuppliersList() {
               <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                 <tr>
                   <th className="px-4 py-3">Fornecedor / Razão</th>
-                  <th className="px-4 py-3">Categoria</th>
+                  <th className="px-4 py-3">Tipo de Fornecimento</th>
                   <th className="px-4 py-3">CNPJ / CPF</th>
                   <th className="px-4 py-3">Contato & Cidade</th>
                   <th className="px-4 py-3 text-center">Status</th>
@@ -547,24 +573,21 @@ export default function SuppliersList() {
               </div>
 
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-slate-700">
-                  Categoria de Fornecimento
-                </Label>
-                <Select
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    TIPO DE FORNECIMENTO
+                  </Label>
+                  <span className="text-[10px] text-slate-400">Digitação livre</span>
+                </div>
+                <Input
                   value={formData.categoria}
-                  onValueChange={(val: 'Produtos' | 'Serviços' | 'Ambos') =>
-                    setFormData({ ...formData, categoria: val })
-                  }
-                >
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Produtos">Produtos / Peças</SelectItem>
-                    <SelectItem value="Serviços">Serviços / Terceirizados</SelectItem>
-                    <SelectItem value="Ambos">Ambos (Produtos & Serviços)</SelectItem>
-                  </SelectContent>
-                </Select>
+                  onChange={(e) => setFormData({ ...formData, categoria: e.target.value })}
+                  placeholder="Ex: Lâmpadas LED, reatores, luminárias, câmeras..."
+                  className="h-9 text-xs"
+                />
+                <p className="text-[10px] text-slate-500 leading-tight">
+                  Descreva os fabricantes, peças e tipos de produtos atendidos por este fornecedor.
+                </p>
               </div>
 
               <div className="space-y-1">
