@@ -717,10 +717,10 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
                 </div>
               )}
 
-              {/* ETAPA 2: ANEXOS (CÂMERA AO VIVO OU GALERIA / PDF) */}
+              {/* ETAPA 2: ANEXOS (CÂMERA AO VIVO E/OU GALERIA / PDF) */}
               {etapa === 2 && (
                 <div className="space-y-4">
-                  {/* Banners de ação para upload */}
+                  {/* Banners de ação para upload cumulativo */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {/* Botão Câmera ao Vivo */}
                     <button
@@ -735,7 +735,9 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
                         <span className="text-sm font-bold text-rose-950 block">
                           Tirar Foto ao Vivo
                         </span>
-                        <span className="text-xs text-rose-700">Câmera integrada do aparelho</span>
+                        <span className="text-xs text-rose-700">
+                          Câmera integrada do aparelho (e/ou)
+                        </span>
                       </div>
                     </button>
 
@@ -753,7 +755,7 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
                           Galeria / Documentos
                         </span>
                         <span className="text-xs text-indigo-700">
-                          Fotos ou BO em PDF (até 20MB)
+                          Fotos ou BO em PDF (até 20MB, múltiplos)
                         </span>
                       </div>
                     </button>
@@ -770,6 +772,10 @@ export const RegisterSinistroModal: React.FC<RegisterSinistroModalProps> = ({
                       className="hidden"
                     />
                   </div>
+                  <p className="text-[11px] text-slate-500 italic px-1">
+                    Modo e/ou: você pode tirar fotos pela câmera e também anexar arquivos da galeria
+                    no mesmo sinistro, acumulando sem exclusividade.
+                  </p>
 
                   {/* Resumo da lista de anexos */}
                   <div className="space-y-2">

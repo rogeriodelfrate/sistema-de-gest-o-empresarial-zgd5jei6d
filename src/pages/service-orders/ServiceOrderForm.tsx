@@ -255,10 +255,11 @@ export default function ServiceOrderForm() {
   const [assinaturaClienteNome, setAssinaturaClienteNome] = useState('')
   const [assinaturaClienteData, setAssinaturaClienteData] = useState('')
 
-  // Modais de câmera e assinatura
+  // Modais de câmera, assinatura e visualizador de fotos em tela cheia
   const [cameraModalOpen, setCameraModalOpen] = useState(false)
   const [signatureModalOpen, setSignatureModalOpen] = useState(false)
   const [activeSignerRole, setActiveSignerRole] = useState<'tecnico' | 'cliente'>('tecnico')
+  const [activePhotoPreviewUrl, setActivePhotoPreviewUrl] = useState<string | null>(null)
   const galleryInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -737,10 +738,11 @@ export default function ServiceOrderForm() {
     gps?: { latitude?: number; longitude?: number; addressText?: string; withoutGeo?: boolean },
     capturedTime?: string,
   ) => {
-    if (fotosGaleria.length >= 5) {
+    const MAX_PHOTOS = 10
+    if (fotosGaleria.length >= MAX_PHOTOS) {
       toast({
         title: 'Limite atingido',
-        description: 'Você pode incluir no máximo 5 fotos nesta Ordem de Serviço.',
+        description: `Você pode incluir no máximo ${MAX_PHOTOS} fotos nesta Ordem de Serviço.`,
         variant: 'destructive',
       })
       return
@@ -753,7 +755,7 @@ export default function ServiceOrderForm() {
         : ''
 
     const novoItem: OSFotoGaleriaItem = {
-      id: String(Date.now()),
+      id: `foto_cam_${Date.now()}`,
       url: dataUrl,
       timestamp: timeStr,
       gps_texto: gpsTxt,
@@ -762,7 +764,7 @@ export default function ServiceOrderForm() {
     }
 
     setFotosGaleria((prev) => {
-      const updated = [...prev, novoItem].slice(0, 5)
+      const updated = [...prev, novoItem].slice(0, MAX_PHOTOS)
       // Preservar primeira foto nos campos legados para retrocompatibilidade
       if (updated[0]) {
         setFotoUrl(updated[0].url)
@@ -773,16 +775,16 @@ export default function ServiceOrderForm() {
     })
 
     toast({
-      title: 'Foto adicionada à galeria!',
-      description: `Registro ${fotosGaleria.length + 1}/5 capturado com sucesso.`,
+      title: 'Foto capturada pela câmera!',
+      description: `Foto ${fotosGaleria.length + 1}/${MAX_PHOTOS} adicionada aos anexos.`,
     })
   }
 
   const handleOpenGalleryPicker = () => {
-    if (fotosGaleria.length >= 5) {
+    if (fotosGaleria.length >= 10) {
       toast({
         title: 'Limite atingido',
-        description: 'Você já incluiu o limite máximo de 5 fotos.',
+        description: 'Você já incluiu o limite máximo de 10 fotos nesta OS.',
         variant: 'destructive',
       })
       return
@@ -793,13 +795,16 @@ export default function ServiceOrderForm() {
   }
 
   const handleGalleryFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
+    const files = e.target.files
+    if (!files || files.length === 0) return
 
-    if (fotosGaleria.length >= 5) {
+    const MAX_PHOTOS = 10
+    const vagasDisponiveis = MAX_PHOTOS - fotosGaleria.length
+
+    if (vagasDisponiveis <= 0) {
       toast({
         title: 'Limite atingido',
-        description: 'Você já incluiu o limite máximo de 5 fotos.',
+        description: 'Você já atingiu o limite de 10 fotos nesta Ordem de Serviço.',
         variant: 'destructive',
       })
       e.target.value = ''
@@ -819,63 +824,101 @@ export default function ServiceOrderForm() {
       /* ignore */
     }
 
-    const reader = new FileReader()
-    reader.onload = (event) => {
-      const src = event.target?.result as string
-      if (!src) return
+    const filesToProcess = Array.from(files).slice(0, vagasDisponiveis)
+    const MAX_FILE_SIZE = 20 * 1024 * 1024 // 20 MB
 
-      const img = new Image()
-      img.onload = () => {
-        const canvas = document.createElement('canvas')
-        const MAX_WIDTH = 1280
-        const MAX_HEIGHT = 1280
-        let width = img.width
-        let height = img.height
-
-        if (width > height) {
-          if (width > MAX_WIDTH) {
-            height = Math.round((height * MAX_WIDTH) / width)
-            width = MAX_WIDTH
-          }
-        } else {
-          if (height > MAX_HEIGHT) {
-            width = Math.round((width * MAX_HEIGHT) / height)
-            height = MAX_HEIGHT
-          }
-        }
-
-        canvas.width = width
-        canvas.height = height
-        const ctx = canvas.getContext('2d')
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height)
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
-          const novoItem: OSFotoGaleriaItem = {
-            id: String(Date.now()),
-            url: dataUrl,
-            timestamp: new Date().toLocaleString('pt-BR'),
-            gps_texto: gpsTxt,
-            latitude: coordsObj?.latitude,
-            longitude: coordsObj?.longitude,
-          }
-          setFotosGaleria((prev) => {
-            const updated = [...prev, novoItem].slice(0, 5)
-            if (updated[0]) {
-              setFotoUrl(updated[0].url)
-              setFotoTimestamp(updated[0].timestamp || '')
-              setFotoGpsTexto(updated[0].gps_texto || '')
-            }
-            return updated
-          })
+    const processSingleFile = (file: File): Promise<OSFotoGaleriaItem | null> => {
+      return new Promise((resolve) => {
+        if (file.size > MAX_FILE_SIZE) {
           toast({
-            title: 'Foto da Galeria adicionada',
-            description: `Foto adicionada (${fotosGaleria.length + 1}/5).`,
+            title: 'Arquivo excede 20MB',
+            description: `A foto "${file.name}" ultrapassa o limite de 20MB.`,
+            variant: 'destructive',
           })
+          return resolve(null)
         }
-      }
-      img.src = src
+
+        const isImg = file.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(file.name)
+        if (!isImg) {
+          toast({
+            title: 'Formato não suportado',
+            description: `"${file.name}" deve ser JPG, PNG ou WEBP.`,
+            variant: 'destructive',
+          })
+          return resolve(null)
+        }
+
+        const reader = new FileReader()
+        reader.onload = (event) => {
+          const src = event.target?.result as string
+          if (!src) return resolve(null)
+
+          const img = new Image()
+          img.onload = () => {
+            const canvas = document.createElement('canvas')
+            const MAX_WIDTH = 1280
+            const MAX_HEIGHT = 1280
+            let width = img.width
+            let height = img.height
+
+            if (width > height) {
+              if (width > MAX_WIDTH) {
+                height = Math.round((height * MAX_WIDTH) / width)
+                width = MAX_WIDTH
+              }
+            } else {
+              if (height > MAX_HEIGHT) {
+                width = Math.round((width * MAX_HEIGHT) / height)
+                height = MAX_HEIGHT
+              }
+            }
+
+            canvas.width = width
+            canvas.height = height
+            const ctx = canvas.getContext('2d')
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, width, height)
+              const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
+              resolve({
+                id: `foto_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                url: dataUrl,
+                timestamp: new Date().toLocaleString('pt-BR'),
+                gps_texto: gpsTxt,
+                latitude: coordsObj?.latitude,
+                longitude: coordsObj?.longitude,
+              })
+            } else {
+              resolve(null)
+            }
+          }
+          img.onerror = () => resolve(null)
+          img.src = src
+        }
+        reader.onerror = () => resolve(null)
+        reader.readAsDataURL(file)
+      })
     }
-    reader.readAsDataURL(file)
+
+    const novosItens = (await Promise.all(filesToProcess.map(processSingleFile))).filter(
+      Boolean,
+    ) as OSFotoGaleriaItem[]
+
+    if (novosItens.length > 0) {
+      setFotosGaleria((prev) => {
+        const updated = [...prev, ...novosItens].slice(0, MAX_PHOTOS)
+        if (updated[0]) {
+          setFotoUrl(updated[0].url)
+          setFotoTimestamp(updated[0].timestamp || '')
+          setFotoGpsTexto(updated[0].gps_texto || '')
+        }
+        return updated
+      })
+      toast({
+        title: `${novosItens.length} foto(s) adicionada(s)`,
+        description: 'Anexos acumulados na OS (câmera e galeria podem ser combinados livremente).',
+      })
+    }
+
     e.target.value = ''
   }
 
@@ -2236,17 +2279,17 @@ export default function ServiceOrderForm() {
               </div>
             </div>
 
-            {/* SEÇÃO DE REGISTRO FOTOGRÁFICO: Câmera ao vivo OU Galeria de fotos */}
+            {/* SEÇÃO DE REGISTRO FOTOGRÁFICO: Câmera ao vivo E/OU Galeria de fotos (acumulativo) */}
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <Camera className="h-4 w-4 text-teal-700" />
-                    Registro Fotográfico da OS
+                    Registro Fotográfico da OS (Câmera e/ou Galeria)
                   </span>
                   <p className="text-[11px] text-slate-500">
-                    Tire uma foto ao vivo pela câmera em campo ou selecione da galeria para
-                    envio/edição posterior.
+                    Use a câmera ao vivo e/ou escolha arquivos da galeria livremente, sem
+                    exclusividade. Até 10 fotos (JPG, PNG, WEBP até 20 MB).
                   </p>
                 </div>
 
@@ -2266,44 +2309,52 @@ export default function ServiceOrderForm() {
                     onClick={handleOpenGalleryPicker}
                     className="border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold min-h-[44px] sm:min-h-8 h-auto bg-white flex-1 sm:flex-initial"
                   >
-                    <UploadCloud className="mr-1.5 h-4 w-4 text-blue-800" /> Enviar da Galeria
+                    <UploadCloud className="mr-1.5 h-4 w-4 text-blue-800" /> Adicionar da Galeria
                   </Button>
-                  {/* Input invisível para galeria (SEM capture para abrir seletor/arquivos) */}
+                  {/* Input invisível para galeria múltipla (SEM capture para abrir seletor/arquivos) */}
                   <input
                     ref={galleryInputRef}
                     type="file"
-                    accept="image/*"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp"
                     onChange={handleGalleryFileSelect}
                     className="hidden"
                   />
                 </div>
               </div>
 
-              {/* Contador de fotos (X/5) */}
+              {/* Contador de fotos (X/10) */}
               <div className="flex items-center justify-between text-xs px-1">
                 <span className="text-slate-600 font-medium">
-                  Fotos adicionadas:{' '}
-                  <strong className="text-teal-900">{fotosGaleria.length} de 5</strong>
+                  Fotos acumuladas:{' '}
+                  <strong className="text-teal-900">{fotosGaleria.length} de 10</strong>
+                  <span className="text-slate-400 font-normal ml-2 text-[11px]">
+                    (câmera e galeria acumulam juntas)
+                  </span>
                 </span>
-                {fotosGaleria.length >= 5 && (
+                {fotosGaleria.length >= 10 && (
                   <Badge
                     variant="outline"
                     className="bg-amber-50 text-amber-800 border-amber-300 text-[10px]"
                   >
-                    Limite máximo atingido (5 fotos)
+                    Limite atingido (10 fotos)
                   </Badge>
                 )}
               </div>
 
-              {/* Grid de miniaturas da galeria (até 5 fotos) com coordenadas e exclusão individual */}
+              {/* Grid de miniaturas da galeria (até 10 fotos) com coordenadas, tela cheia e exclusão individual */}
               {fotosGaleria.length > 0 ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {fotosGaleria.map((foto, idx) => (
                     <div
                       key={foto.id || idx}
-                      className="flex flex-col bg-white border border-slate-200 rounded-md overflow-hidden p-2 gap-2 shadow-xs"
+                      className="flex flex-col bg-white border border-slate-200 rounded-md overflow-hidden p-2 gap-2 shadow-xs group"
                     >
-                      <div className="relative h-32 w-full rounded bg-slate-900 overflow-hidden flex items-center justify-center">
+                      <div
+                        onClick={() => setActivePhotoPreviewUrl(foto.url)}
+                        className="relative h-32 w-full rounded bg-slate-900 overflow-hidden flex items-center justify-center cursor-pointer hover:opacity-95 transition-opacity"
+                        title="Clique para ver em tela cheia"
+                      >
                         <img
                           src={foto.url}
                           alt={`Foto ${idx + 1} da OS`}
@@ -2312,12 +2363,20 @@ export default function ServiceOrderForm() {
                         <span className="absolute top-1.5 left-1.5 bg-black/70 text-white font-mono text-[10px] px-1.5 py-0.5 rounded">
                           #{idx + 1}
                         </span>
+                        <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                          <span className="bg-black/60 text-white text-[10px] px-2 py-1 rounded">
+                            Ver tela cheia
+                          </span>
+                        </div>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
-                          onClick={() => handleRemoverFotoGaleria(idx)}
-                          className="absolute top-1 right-1 h-7 w-7 rounded-full bg-rose-600/90 text-white hover:bg-rose-700"
+                          onClick={(ev) => {
+                            ev.stopPropagation()
+                            handleRemoverFotoGaleria(idx)
+                          }}
+                          className="absolute top-1 right-1 h-7 w-7 rounded-full bg-rose-600/90 text-white hover:bg-rose-700 z-10"
                           title="Remover esta foto"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -2344,8 +2403,8 @@ export default function ServiceOrderForm() {
                 </div>
               ) : (
                 <div className="p-3 text-center text-xs text-slate-400 bg-white border border-dashed rounded-md">
-                  Nenhuma foto anexada ainda. Utilize "Tirar Foto" com a câmera traseira do celular
-                  ou "Enviar da Galeria" (limite de até 5 fotos).
+                  Nenhuma foto anexada ainda. Utilize "Tirar Foto (Câmera)" ou "Adicionar da
+                  Galeria" (podem ser combinados livremente, até 10 fotos).
                 </div>
               )}
             </div>
@@ -3531,6 +3590,50 @@ export default function ServiceOrderForm() {
             >
               <Receipt className="mr-1.5 h-3.5 w-3.5" /> Gerar Fatura Agora
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Visualizador de Foto em Tela Cheia */}
+      <Dialog
+        open={Boolean(activePhotoPreviewUrl)}
+        onOpenChange={(open) => !open && setActivePhotoPreviewUrl(null)}
+      >
+        <DialogContent className="max-w-3xl p-2 bg-black/95 border-slate-800 text-white">
+          <DialogHeader className="p-2 flex flex-row items-center justify-between">
+            <DialogTitle className="text-sm font-medium text-white">
+              Visualização da Foto
+            </DialogTitle>
+          </DialogHeader>
+          {activePhotoPreviewUrl && (
+            <div className="flex items-center justify-center max-h-[75vh] overflow-hidden p-1">
+              <img
+                src={activePhotoPreviewUrl}
+                alt="Foto em tela cheia"
+                className="max-h-[70vh] max-w-full object-contain rounded"
+              />
+            </div>
+          )}
+          <DialogFooter className="p-2 sm:justify-between">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setActivePhotoPreviewUrl(null)}
+              className="bg-slate-800 text-white border-slate-700 hover:bg-slate-700 text-xs"
+            >
+              Fechar
+            </Button>
+            {activePhotoPreviewUrl && (
+              <a
+                href={activePhotoPreviewUrl}
+                download="foto_os.jpg"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center rounded-md text-xs font-medium bg-blue-600 text-white hover:bg-blue-700 h-8 px-3"
+              >
+                Abrir Imagem Original
+              </a>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

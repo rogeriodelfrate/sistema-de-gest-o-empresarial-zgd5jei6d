@@ -1970,37 +1970,45 @@ export const SinistroProcedureModal: React.FC<SinistroProcedureModalProps> = ({
 
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-slate-700">
-                Selecione o Arquivo (PDF, Imagem, Word) *
+                Selecione o Arquivo (PDF, Imagem, Word) ou Capture Foto *
               </Label>
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="p-3 border-2 border-dashed border-indigo-200 rounded-lg bg-indigo-50/40 hover:bg-indigo-50 cursor-pointer text-center space-y-1 transition-colors"
-              >
-                <Upload className="h-5 w-5 mx-auto text-indigo-600" />
-                {novoAnexoFile ? (
-                  <div>
-                    <p className="text-xs font-bold text-indigo-950 truncate max-w-[280px] mx-auto">
-                      {novoAnexoFile.name}
-                    </p>
-                    <p className="text-[11px] text-slate-500 font-mono">
-                      {(novoAnexoFile.size / 1024).toFixed(0)} KB • Clique para trocar
-                    </p>
-                  </div>
-                ) : (
-                  <div>
-                    <p className="text-xs font-semibold text-indigo-900">
-                      Clique para escolher o arquivo
-                    </p>
-                    <p className="text-[10px] text-slate-500">
-                      PDF, JPG, PNG, WEBP, DOCX (até 20MB)
-                    </p>
-                  </div>
-                )}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="p-3 border-2 border-dashed border-indigo-200 rounded-lg bg-indigo-50/40 hover:bg-indigo-50 cursor-pointer text-center space-y-1 transition-colors flex flex-col items-center justify-center min-h-[70px]"
+                >
+                  <Upload className="h-4 w-4 text-indigo-600" />
+                  <span className="text-xs font-semibold text-indigo-900">Da Galeria / PC</span>
+                  <span className="text-[9px] text-slate-500">PDF, JPG, PNG até 20MB</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCameraModalOpen(true)}
+                  className="p-3 border-2 border-dashed border-rose-200 rounded-lg bg-rose-50/40 hover:bg-rose-50 cursor-pointer text-center space-y-1 transition-colors flex flex-col items-center justify-center min-h-[70px]"
+                >
+                  <Camera className="h-4 w-4 text-rose-600" />
+                  <span className="text-xs font-semibold text-rose-900">Tirar Foto (Câmera)</span>
+                  <span className="text-[9px] text-slate-500">Câmera integrada</span>
+                </button>
               </div>
+
+              {novoAnexoFile && (
+                <div className="p-2 bg-indigo-50 border border-indigo-200 rounded text-xs flex items-center justify-between">
+                  <span className="font-medium text-indigo-950 truncate max-w-[240px]">
+                    {novoAnexoFile.name}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-500">
+                    {(novoAnexoFile.size / 1024).toFixed(0)} KB
+                  </span>
+                </div>
+              )}
+
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="application/pdf,image/*,.doc,.docx"
+                accept="application/pdf,image/jpeg,image/png,image/webp,.doc,.docx"
                 onChange={(e) => {
                   const f = e.target.files?.[0]
                   if (f) {

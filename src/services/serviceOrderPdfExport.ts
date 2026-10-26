@@ -4,6 +4,7 @@ import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone, formatCEP } fro
 import { CustomerModel, ServiceOrderModel, CompanySettingsModel } from '@/types/erp'
 import { ServiceOrderDocItem } from '@/components/documents/ServiceOrderDocumentLayout'
 import { loadCompanyLogoForPdf } from '@/services/proposalPdfExport'
+import { resolveServiceOrderFileUrl } from '@/services/serviceOrderFiles'
 
 // Cores corporativas RD Engenharia & Segurança
 const COLORS = {
@@ -659,10 +660,185 @@ export class ServiceOrderPdfBuilder {
     }
 
     // =========================================================================
-    // 6. TERMO DE ACEITE & ASSINATURA
+    // 5.5. FOTOS DA EXECUÇÃO / GALERIA DE FOTOS DA OS
     // =========================================================================
-    checkBreakPage(90)
-    curY -= 10
+    // Extrai lista de fotos da OS a partir de fotos_galeria_json ou foto_arquivo / foto_url
+    const rawFotosList: Array<{
+      url: string
+      timestamp?: string
+      gps_texto?: string
+    }> = []
+
+    if (Array.isArray(order.fotos_galeria_json) && order.fotos_galeria_json.length > 0) {
+      order.fotos_galeria_json.forEach((f: any) => {
+        const u = f?.url || f?.arquivo || ''
+        const resolved = resolveServiceOrderFileUrl(order, u)
+        if (resolved) {
+          rawFotosList.push({
+            url: resolved,
+            timestamp: f.timestamp || '',
+            gps_texto: f.gps_texto || '',
+          })
+        }
+      })
+    } else {
+      const fallbackUrl = resolveServiceOrderFileUrl(
+        order,
+        order.foto_arquivo || order.foto_url || '',
+      )
+      if (fallbackUrl) {
+        rawFotosList.push({
+          url: fallbackUrl,
+          timestamp: order.foto_timestamp || '',
+          gps_texto: order.foto_gps_texto || '',
+        })
+      }
+    }
+
+    if (rawFotosList.length > 0) {
+      checkBreakPage(80)
+      currentPage.drawRectangle({
+        x: this.margin,
+        y: curY - 14,
+        width: this.contentWidth,
+        height: 16,
+        color: COLORS.slateLight,
+        borderColor: COLORS.slateBorder,
+        borderWidth: 0.6,
+      })
+      currentPage.drawText(
+        sanitizeWinAnsiText(
+          `REGISTRO FOTOGRÁFICO DA EXECUÇÃO (${rawFotosList.length} FOTO${rawFotosList.length > 1 ? 'S' : ''})`,
+        ),
+        {
+          x: this.margin + 6,
+          y: curY - 10,
+          size: 8.5,
+          font: this.fontBold,
+          color: COLORS.navyDark,
+        },
+      )
+      curY -= 22
+
+      // Processa fotos em grade de 2 colunas
+      const photoBoxWidth = (this.contentWidth - 14) / 2
+      const photoBoxHeight = 135
+      const photoImgHeight = 100
+
+      for (let i = 0; i < rawFotosList.length; i += 2) {
+        checkBreakPage(photoBoxHeight + 10)
+
+        const pair = [rawFotosList[i], rawFotosList[i + 1]].filter(Boolean)
+        for (let colIdx = 0; colIdx < pair.length; colIdx++) {
+          const item = pair[colIdx]
+          const photoIdx = i + colIdx + 1
+          const boxX = this.margin + colIdx * (photoBoxWidth + 14)
+          const boxY = curY - photoBoxHeight
+
+          // Moldura do card da foto
+          currentPage.drawRectangle({
+            x: boxX,
+            y: boxY,
+            width: photoBoxWidth,
+            height: photoBoxHeight,
+            color: COLORS.white,
+            borderColor: COLORS.slateBorder,
+            borderWidth: 0.5,
+          })
+
+          // Tenta carregar e embutir a imagem
+          let photoImg: PDFImage | null = null
+          try {
+            const loaded = await loadCompanyLogoForPdf(item.url)
+            if (loaded?.jpegBytes && loaded.jpegBytes.length > 0) {
+              photoImg = await this.pdfDoc.embedJpg(loaded.jpegBytes)
+            }
+          } catch (imgErr) {
+            console.warn(`[ServiceOrderPdf] Aviso ao embutir foto #${photoIdx}:`, imgErr)
+          }
+
+          const imgAreaX = boxX + 4
+          const imgAreaY = boxY + 30
+          const imgAreaW = photoBoxWidth - 8
+          const imgAreaH = photoImgHeight
+
+          if (photoImg) {
+            const aspect = photoImg.width / photoImg.height
+            let drawW = imgAreaW
+            let drawH = imgAreaH
+            if (aspect >= imgAreaW / imgAreaH) {
+              drawH = imgAreaW / aspect
+            } else {
+              drawW = imgAreaH * aspect
+            }
+            const drawX = imgAreaX + (imgAreaW - drawW) / 2
+            const drawY = imgAreaY + (imgAreaH - drawH) / 2
+
+            currentPage.drawImage(photoImg, {
+              x: drawX,
+              y: drawY,
+              width: drawW,
+              height: drawH,
+            })
+          } else {
+            // Placeholder indicativo caso imagem não responda ao fetch
+            currentPage.drawRectangle({
+              x: imgAreaX,
+              y: imgAreaY,
+              width: imgAreaW,
+              height: imgAreaH,
+              color: COLORS.slateLight,
+            })
+            currentPage.drawText(sanitizeWinAnsiText(`Foto #${photoIdx}`), {
+              x: imgAreaX + 10,
+              y: imgAreaY + imgAreaH / 2,
+              size: 8,
+              font: this.fontBold,
+              color: COLORS.slateMuted,
+            })
+          }
+
+          // Legenda da foto: índice, data/hora e coordenadas GPS
+          currentPage.drawText(sanitizeWinAnsiText(`Foto #${photoIdx}`), {
+            x: boxX + 6,
+            y: boxY + 18,
+            size: 7.5,
+            font: this.fontBold,
+            color: COLORS.navyDark,
+          })
+          if (item.timestamp) {
+            currentPage.drawText(sanitizeWinAnsiText(item.timestamp), {
+              x: boxX + 46,
+              y: boxY + 18,
+              size: 6.5,
+              font: this.fontRegular,
+              color: COLORS.slateMuted,
+            })
+          }
+          if (item.gps_texto) {
+            const gpsClean = sanitizeWinAnsiText(`GPS: ${item.gps_texto}`)
+            const truncatedGps = gpsClean.length > 50 ? `${gpsClean.slice(0, 48)}...` : gpsClean
+            currentPage.drawText(truncatedGps, {
+              x: boxX + 6,
+              y: boxY + 8,
+              size: 6.5,
+              font: this.fontRegular,
+              color: COLORS.navyMid,
+            })
+          }
+        }
+
+        curY -= photoBoxHeight + 8
+      }
+
+      curY -= 6
+    }
+
+    // =========================================================================
+    // 6. TERMO DE ACEITE & ASSINATURAS (TÉCNICO E CLIENTE)
+    // =========================================================================
+    checkBreakPage(125)
+    curY -= 6
     const termoStr =
       'Atesto a execução e entrega técnica dos serviços e materiais acima discriminados, em conformidade com as normas e padrões acordados.'
     currentPage.drawText(sanitizeWinAnsiText(termoStr), {
@@ -672,11 +848,109 @@ export class ServiceOrderPdfBuilder {
       font: this.fontRegular,
       color: COLORS.slateMuted,
     })
-    curY -= 30
+    curY -= 14
+
+    // Data de assinatura (conclusão ou abertura)
+    const dataTermoFmt = order.data_conclusao
+      ? formatDate(order.data_conclusao)
+      : order.data_abertura
+        ? formatDate(order.data_abertura)
+        : formatDate(new Date().toISOString())
+    currentPage.drawText(sanitizeWinAnsiText(`São Paulo - SP, ${dataTermoFmt}`), {
+      x: this.margin,
+      y: curY,
+      size: 7.5,
+      font: this.fontBold,
+      color: COLORS.navyDark,
+    })
+    curY -= 14
+
+    // Carrega assinaturas reais (desenhadas na tela ou gravadas no banco)
+    let sigTecnicoImg: PDFImage | null = null
+    let sigClienteImg: PDFImage | null = null
+
+    const resolvedSigTecnicoUrl = resolveServiceOrderFileUrl(
+      order,
+      order.assinatura_tecnico_arquivo || order.assinatura_tecnico || '',
+    )
+    if (resolvedSigTecnicoUrl) {
+      try {
+        const loaded = await loadCompanyLogoForPdf(resolvedSigTecnicoUrl)
+        if (loaded?.jpegBytes && loaded.jpegBytes.length > 0) {
+          sigTecnicoImg = await this.pdfDoc.embedJpg(loaded.jpegBytes)
+        }
+      } catch (errSig) {
+        console.warn('[ServiceOrderPdf] Aviso ao embutir assinatura do técnico:', errSig)
+      }
+    }
+
+    const resolvedSigClienteUrl = resolveServiceOrderFileUrl(
+      order,
+      order.assinatura_cliente_arquivo || order.assinatura_cliente || '',
+    )
+    if (resolvedSigClienteUrl) {
+      try {
+        const loaded = await loadCompanyLogoForPdf(resolvedSigClienteUrl)
+        if (loaded?.jpegBytes && loaded.jpegBytes.length > 0) {
+          sigClienteImg = await this.pdfDoc.embedJpg(loaded.jpegBytes)
+        }
+      } catch (errSig) {
+        console.warn('[ServiceOrderPdf] Aviso ao embutir assinatura do cliente:', errSig)
+      }
+    }
 
     const colWidth = (this.contentWidth - 40) / 2
     const col1X = this.margin
     const col2X = this.margin + colWidth + 40
+    const sigBoxHeight = 44
+
+    // Se houver assinatura desenhada do técnico, renderiza acima da linha
+    if (sigTecnicoImg) {
+      const maxSigW = colWidth - 20
+      const maxSigH = sigBoxHeight - 4
+      const aspect = sigTecnicoImg.width / sigTecnicoImg.height
+      let drawW = maxSigW
+      let drawH = maxSigH
+      if (aspect >= maxSigW / maxSigH) {
+        drawH = maxSigW / aspect
+      } else {
+        drawW = maxSigH * aspect
+      }
+      const drawX = col1X + (colWidth - drawW) / 2
+      const drawY = curY - drawH
+
+      currentPage.drawImage(sigTecnicoImg, {
+        x: drawX,
+        y: drawY,
+        width: drawW,
+        height: drawH,
+      })
+    }
+
+    // Se houver assinatura desenhada do cliente, renderiza acima da linha
+    if (sigClienteImg) {
+      const maxSigW = colWidth - 20
+      const maxSigH = sigBoxHeight - 4
+      const aspect = sigClienteImg.width / sigClienteImg.height
+      let drawW = maxSigW
+      let drawH = maxSigH
+      if (aspect >= maxSigW / maxSigH) {
+        drawH = maxSigW / aspect
+      } else {
+        drawW = maxSigH * aspect
+      }
+      const drawX = col2X + (colWidth - drawW) / 2
+      const drawY = curY - drawH
+
+      currentPage.drawImage(sigClienteImg, {
+        x: drawX,
+        y: drawY,
+        width: drawW,
+        height: drawH,
+      })
+    }
+
+    curY -= sigBoxHeight
 
     // Linha Técnico
     currentPage.drawLine({
@@ -687,7 +961,7 @@ export class ServiceOrderPdfBuilder {
     })
     currentPage.drawText(
       sanitizeWinAnsiText(
-        responsavelNome || order.expand?.responsavel?.name || 'Técnico Responsável',
+        responsavelNome || order.expand?.responsavel?.name || 'Técnico Responsável RD',
       ),
       {
         x: col1X + 4,
@@ -704,6 +978,18 @@ export class ServiceOrderPdfBuilder {
       font: this.fontRegular,
       color: COLORS.slateMuted,
     })
+    if (order.assinatura_tecnico_data) {
+      currentPage.drawText(
+        sanitizeWinAnsiText(`Assinado digitalmente em: ${order.assinatura_tecnico_data}`),
+        {
+          x: col1X + 4,
+          y: curY - 28,
+          size: 6.5,
+          font: this.fontRegular,
+          color: COLORS.navyMid,
+        },
+      )
+    }
 
     // Linha Cliente
     currentPage.drawLine({
@@ -731,6 +1017,23 @@ export class ServiceOrderPdfBuilder {
       font: this.fontRegular,
       color: COLORS.slateMuted,
     })
+    if (order.assinatura_cliente_data) {
+      currentPage.drawText(sanitizeWinAnsiText(`Assinado em: ${order.assinatura_cliente_data}`), {
+        x: col2X + 4,
+        y: curY - 28,
+        size: 6.5,
+        font: this.fontRegular,
+        color: COLORS.navyMid,
+      })
+    } else {
+      currentPage.drawText(sanitizeWinAnsiText('Data do Recebimento: _____/_____/202___'), {
+        x: col2X + 4,
+        y: curY - 28,
+        size: 6.5,
+        font: this.fontRegular,
+        color: COLORS.slateMuted,
+      })
+    }
 
     // =========================================================================
     // RODAPÉ INSTITUCIONAL EM TODAS AS PÁGINAS
