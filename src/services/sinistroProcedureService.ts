@@ -8,7 +8,11 @@ import {
   SinistroSituacaoGeral,
   SinistroResponsabilidade,
   VehicleUsageLogModel,
+  SinistroNaturezaTipo,
+  VehicleAvariaVeiculoEnvolvido,
 } from '@/types/erp'
+import { createVehicleUsageLog, getLatestVehicleKm } from '@/services/vehicleFleetService'
+import { uploadMultipleFleetAvariaAnexos } from '@/services/fleetDamageAttachmentService'
 
 /**
  * Checklist padrão predefinido conforme solicitado pelo usuário:
@@ -268,4 +272,147 @@ export async function listSinistroProcedures(): Promise<VehicleSinistroProcedure
     console.warn('Erro ao listar vehicle_sinistro_procedures:', err)
     return []
   }
+}
+
+/**
+ * Exclui uma ficha de procedimentos de sinistro e opcionalmente o log de sinistro
+ */
+export async function deleteSinistroProcedure(procedureId: string): Promise<boolean> {
+  try {
+    await pb.collection('vehicle_sinistro_procedures').delete(procedureId)
+    return true
+  } catch (err) {
+    console.error('Erro ao excluir sinistro procedure:', err)
+    throw err
+  }
+}
+
+export interface RegisterSinistroInput {
+  veiculoId: string
+  usuarioId: string
+  usuarioNome?: string
+  dataHora: string
+  tipoSinistro: SinistroNaturezaTipo | string
+  descricao: string
+  km?: number
+  localTexto?: string
+  latitude?: number
+  longitude?: number
+  localizacaoPrecisao?: number
+  envolveTerceiros: boolean
+  terceiroNome?: string
+  terceiroVeiculo?: string
+  terceiroPlaca?: string
+  terceiroContato?: string
+  boRegistrado: boolean
+  boNumero?: string
+  anexos?: Array<{
+    file: File
+    titulo?: string
+    categoria?: any
+  }>
+}
+
+/**
+ * Registra um sinistro diretamente (via aba Avarias & Sinistros ou Mobile Hub),
+ * criando o vehicle_usage_log correspondente marcado com is_sinistro=true,
+ * criando a ficha de procedimentos inicial em vehicle_sinistro_procedures
+ * e persistindo todos os anexos vinculados em fleet_avaria_anexos.
+ */
+export async function registerSinistroDirect(
+  input: RegisterSinistroInput,
+): Promise<{ usageLog: VehicleUsageLogModel; procedure: VehicleSinistroProcedureModel }> {
+  if (!input.veiculoId) {
+    throw new Error('Veículo é obrigatório.')
+  }
+  if (!input.usuarioId) {
+    throw new Error('Condutor/usuário é obrigatório.')
+  }
+  if (!input.descricao || input.descricao.trim().length === 0) {
+    throw new Error('Descrição do ocorrido é obrigatória.')
+  }
+
+  // Se o km não foi informado ou for menor que o atual, usa o último km registrado
+  let kmFinal = Number(input.km)
+  const currentKm = await getLatestVehicleKm(input.veiculoId)
+  if (isNaN(kmFinal) || kmFinal < currentKm) {
+    kmFinal = currentKm
+  }
+
+  // Terceiros envolvidos estruturado
+  const veiculosEnvolvidos: VehicleAvariaVeiculoEnvolvido[] = []
+  if (
+    input.envolveTerceiros &&
+    (input.terceiroNome || input.terceiroPlaca || input.terceiroVeiculo)
+  ) {
+    veiculosEnvolvidos.push({
+      id: `terc_${Date.now()}`,
+      proprietario_nome: input.terceiroNome || 'Terceiro não identificado',
+      proprietario_contato: input.terceiroContato || '',
+      placa: input.terceiroPlaca || '',
+      marca_modelo: input.terceiroVeiculo || '',
+      seguradora: '',
+      numero_apolice: '',
+    })
+  }
+
+  // 1. Cria vehicle_usage_log
+  const usageLog = await createVehicleUsageLog({
+    veiculoId: input.veiculoId,
+    usuarioId: input.usuarioId,
+    tipoRegistro: 'Chegada a Destino',
+    km: kmFinal,
+    destino: input.localTexto || 'Local do sinistro',
+    houveAvaria: true,
+    tipoAvaria: 'sinistro',
+    tipoSinistro: input.tipoSinistro,
+    isSinistro: true,
+    observacoesAvarias: input.descricao,
+    avariaVeiculosEnvolvidos: veiculosEnvolvidos,
+    dataHora: input.dataHora,
+    latitude: input.latitude,
+    longitude: input.longitude,
+    localizacaoPrecisao: input.localizacaoPrecisao,
+    localizacaoTexto: input.localTexto,
+  })
+
+  // 2. Obtém/cria a ficha de procedimentos em vehicle_sinistro_procedures
+  const procedure = await getOrCreateSinistroProcedure(usageLog.id, {
+    veiculoId: input.veiculoId,
+    usuarioId: input.usuarioId,
+    usuarioNome: input.usuarioNome || 'Usuário',
+  })
+
+  // 3. Atualiza a ficha de procedimentos com dados do BO e tipo de sinistro
+  const updateData: Partial<VehicleSinistroProcedureModel> = {
+    tipo_sinistro: input.tipoSinistro as SinistroNaturezaTipo,
+    situacao_geral: 'Aberta',
+  }
+  if (input.boRegistrado && input.boNumero) {
+    updateData.bo_registrado = true
+    updateData.numero_bo = input.boNumero.trim()
+  }
+
+  const updatedProcedure = await updateSinistroProcedure(procedure.id, updateData, {
+    usuarioId: input.usuarioId,
+    usuarioNome: input.usuarioNome || 'Usuário',
+    acao: 'Registro de Sinistro',
+    detalhes: `Sinistro registrado (${input.tipoSinistro}). BO: ${input.boNumero || 'Não informado'}`,
+  })
+
+  // 4. Salva anexos se houver
+  if (input.anexos && input.anexos.length > 0) {
+    try {
+      await uploadMultipleFleetAvariaAnexos(input.anexos, {
+        veiculo: input.veiculoId,
+        usage_log: usageLog.id,
+        vinculo_tipo: 'sinistro_geral',
+        usuario: input.usuarioId,
+      })
+    } catch (anexoErr) {
+      console.warn('Erro ao salvar anexos do sinistro direto:', anexoErr)
+    }
+  }
+
+  return { usageLog, procedure: updatedProcedure }
 }

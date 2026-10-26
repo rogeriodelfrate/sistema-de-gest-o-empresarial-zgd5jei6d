@@ -415,6 +415,13 @@ export type VehicleUsageLogType = 'Início de Trajeto' | 'Chegada a Destino' | '
 
 export type VehicleAvariaTipo = 'interna' | 'externa' | 'sinistro'
 
+export type SinistroNaturezaTipo =
+  | 'colisao'
+  | 'roubo_furto'
+  | 'avaria_terceiros'
+  | 'sinistro_carga'
+  | 'outro'
+
 export interface VehicleAvariaPessoaEnvolvida {
   id?: string
   nome: string
@@ -458,6 +465,7 @@ export interface VehicleUsageLogModel extends RecordModel {
   destino?: string
   houve_avaria?: boolean
   tipo_avaria?: VehicleAvariaTipo
+  tipo_sinistro?: SinistroNaturezaTipo | string
   avarias_pontos_json?: VehicleAvariaPonto[]
   observacoes_avarias?: string
   fotos_avarias?: string[]
@@ -589,6 +597,7 @@ export interface SinistroAuditTrailEntry {
 export interface VehicleSinistroProcedureModel extends RecordModel {
   usage_log: string
   veiculo?: string
+  tipo_sinistro?: SinistroNaturezaTipo | string
   situacao_geral: SinistroSituacaoGeral
   responsabilidade?: SinistroResponsabilidade
   responsabilidade_detalhe?: string

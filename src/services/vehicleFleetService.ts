@@ -22,6 +22,7 @@ export interface CreateUsageLogInput {
   destino?: string
   houveAvaria?: boolean
   tipoAvaria?: VehicleAvariaTipo
+  tipoSinistro?: SinistroNaturezaTipo | string
   isSinistro?: boolean
   avariaPessoasEnvolvidas?: VehicleAvariaPessoaEnvolvida[]
   avariaVeiculosEnvolvidos?: VehicleAvariaVeiculoEnvolvido[]
@@ -726,6 +727,9 @@ export async function createVehicleUsageLog(
   fd.append('houve_avaria', input.houveAvaria ? 'true' : 'false')
   if (input.tipoAvaria) {
     fd.append('tipo_avaria', input.tipoAvaria)
+  }
+  if (input.tipoSinistro) {
+    fd.append('tipo_sinistro', input.tipoSinistro)
   }
   if (input.isSinistro !== undefined) {
     fd.append('is_sinistro', input.isSinistro ? 'true' : 'false')

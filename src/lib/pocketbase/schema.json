@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-26T08:50:45.106Z",
+  "generatedAt": "2026-10-26T09:22:26.323Z",
   "collections": [
     {
       "name": "users",
@@ -7768,6 +7768,12 @@
           "type": "bool",
           "required": false,
           "system": false
+        },
+        {
+          "name": "tipo_sinistro",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -10778,6 +10784,12 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "tipo_sinistro",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
