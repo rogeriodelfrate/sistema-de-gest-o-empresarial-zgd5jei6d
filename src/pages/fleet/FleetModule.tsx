@@ -86,8 +86,17 @@ import { NavigationTarget } from '@/lib/fleetNavigation'
 import { KnownLocation, fetchAllKnownLocations } from '@/services/geolocationService'
 
 export default function FleetModule() {
-  const { user, role, isAdmin, isGestor, isSupervisor, isCoordenador, hasRole, hasPermission } =
-    useAuth()
+  const {
+    user,
+    role,
+    roles: userRolesList = [],
+    isAdmin,
+    isGestor,
+    isSupervisor,
+    isCoordenador,
+    hasRole,
+    hasPermission,
+  } = useAuth()
   const { toast } = useToast()
 
   // Gestão da Frota: Admin, Gestor, Supervisor, Coordenador (mesmo padrão DpRhPage, EmployeesModule e ServiceOrderForm)
@@ -134,24 +143,30 @@ export default function FleetModule() {
     setSearchParams({ tab: newTab }, { replace: true })
   }
 
-  // (b) O guard de permissão SÓ roda depois de a autenticação terminar (authLoading === false)
-  // (c) Removido qualquer reset que sobrescrevia a URL antes do perfil terminar de carregar
+  // (b) O guard de permissão SÓ roda depois de a autenticação e os papéis terminarem de hidratar
+  // (c) Idempotente: se tabParam já coincide com activeTab, NÃO chamar setSearchParams
+  // (d) Bloqueio real mantido para não-gestores, mas SEM apagar a URL com setSearchParams
+  const rolesReady = !authLoading && Boolean(role || (user && userRolesList.length > 0) || !user)
+
   useEffect(() => {
-    if (authLoading) return
+    if (authLoading || !rolesReady) return
 
     const tabParam = searchParams.get('tab')
     if (isValidTab(tabParam)) {
       if (!isGestao && (tabParam === 'diario' || tabParam === 'avarias')) {
-        setActiveTab('veiculos')
-        setSearchParams({ tab: 'veiculos' }, { replace: true })
+        // Permissão realmente insuficiente confirmada: bloqueia no estado local, sem apagar a URL
+        if (activeTab !== 'veiculos') {
+          setActiveTab('veiculos')
+        }
       } else {
-        setActiveTab(tabParam)
+        if (activeTab !== tabParam) {
+          setActiveTab(tabParam)
+        }
       }
     } else if (!isGestao && (activeTab === 'diario' || activeTab === 'avarias')) {
       setActiveTab('veiculos')
-      setSearchParams({ tab: 'veiculos' }, { replace: true })
     }
-  }, [searchParams, isGestao, authLoading])
+  }, [searchParams, isGestao, authLoading, rolesReady, activeTab])
 
   // Modais do Diário de Bordo (fluxo do funcionário)
   const [usageDialogOpen, setUsageDialogOpen] = useState(false)

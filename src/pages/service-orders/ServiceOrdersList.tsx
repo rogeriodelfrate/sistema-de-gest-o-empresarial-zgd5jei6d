@@ -260,7 +260,6 @@ export default function ServiceOrdersList() {
   const handleOpenPreview = async (o: ServiceOrderModel) => {
     setSelectedOrderForPreview(o)
     setPreviewLoading(true)
-    setPreviewOpen(true)
     try {
       const itemsRes = await pb.collection('service_order_items').getFullList({
         filter: `os = "${o.id}"`,
@@ -278,9 +277,11 @@ export default function ServiceOrdersList() {
           subtotal: i.subtotal || 0,
         })),
       )
+      setPreviewOpen(true)
     } catch (err) {
       console.error('Erro ao carregar itens da OS para preview:', err)
       setPreviewItems([])
+      setPreviewOpen(true)
     } finally {
       setPreviewLoading(false)
     }
@@ -1204,19 +1205,29 @@ export default function ServiceOrdersList() {
 
                     {/* Linha 8: Botões diretos no rodapé do card mobile (altura ≥48px, sem menu de 3 pontos) */}
                     <div className="pt-1 flex flex-wrap items-center gap-2">
-                      {/* (a) Ver PDF */}
+                      {/* (a) Ver PDF com estado explícito de carregamento */}
                       <Button
                         type="button"
                         variant="outline"
+                        disabled={previewLoading && selectedOrderForPreview?.id === o.id}
                         onClick={(e) => {
                           e.stopPropagation()
                           handleOpenPreview(o)
                         }}
-                        className="flex-1 min-h-[48px] px-3 text-blue-900 border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-xs font-bold gap-1.5"
+                        className="flex-1 min-h-[48px] px-3 text-blue-900 border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-xs font-bold gap-1.5 disabled:opacity-70"
                         title="Ver Documento / PDF da OS"
                       >
-                        <Eye className="h-4 w-4 text-blue-800" />
-                        <span>Ver PDF</span>
+                        {previewLoading && selectedOrderForPreview?.id === o.id ? (
+                          <>
+                            <Loader2 className="h-4 w-4 text-blue-800 animate-spin" />
+                            <span className="truncate">Carregando itens da OS...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="h-4 w-4 text-blue-800" />
+                            <span>Ver PDF</span>
+                          </>
+                        )}
                       </Button>
 
                       {/* (b) Gerar Fatura / Fatura Vinculada */}
