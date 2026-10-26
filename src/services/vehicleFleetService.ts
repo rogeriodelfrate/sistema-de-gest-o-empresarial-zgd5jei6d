@@ -372,6 +372,9 @@ export interface ActiveVehicleSession {
   lastLogDestino?: string
   lastLogDestinoLatitude?: number
   lastLogDestinoLongitude?: number
+  lastLogDestinoConhecidoId?: string
+  lastLogDestinoConhecidoTipo?: string
+  lastLogDestinoTexto?: string
   user: {
     id: string
     name: string
@@ -405,6 +408,9 @@ export async function getUserActiveVehicleSession(
       let lastLogDestino: string | undefined
       let lastLogDestinoLatitude: number | undefined
       let lastLogDestinoLongitude: number | undefined
+      let lastLogDestinoConhecidoId: string | undefined
+      let lastLogDestinoConhecidoTipo: string | undefined
+      let lastLogDestinoTexto: string | undefined
       try {
         const lastU = await pb
           .collection('vehicle_usage_logs')
@@ -413,10 +419,24 @@ export async function getUserActiveVehicleSession(
             sort: '-data_hora,-created',
           })
         if (lastU.items.length > 0) {
-          lastLogType = lastU.items[0].tipo_registro
-          lastLogDestino = lastU.items[0].destino || lastU.items[0].destino_texto
-          lastLogDestinoLatitude = lastU.items[0].destino_latitude
-          lastLogDestinoLongitude = lastU.items[0].destino_longitude
+          const item = lastU.items[0]
+          lastLogType = item.tipo_registro
+          lastLogDestino = item.destino || item.destino_texto
+          lastLogDestinoLatitude =
+            typeof item.destino_latitude === 'number' &&
+            !isNaN(item.destino_latitude) &&
+            item.destino_latitude !== 0
+              ? item.destino_latitude
+              : undefined
+          lastLogDestinoLongitude =
+            typeof item.destino_longitude === 'number' &&
+            !isNaN(item.destino_longitude) &&
+            item.destino_longitude !== 0
+              ? item.destino_longitude
+              : undefined
+          lastLogDestinoConhecidoId = item.destino_conhecido_id
+          lastLogDestinoConhecidoTipo = item.destino_conhecido_tipo
+          lastLogDestinoTexto = item.destino_texto
         }
       } catch {
         /* ignore */
@@ -432,6 +452,9 @@ export async function getUserActiveVehicleSession(
         lastLogDestino,
         lastLogDestinoLatitude,
         lastLogDestinoLongitude,
+        lastLogDestinoConhecidoId,
+        lastLogDestinoConhecidoTipo,
+        lastLogDestinoTexto,
         user: {
           id: userId,
           name: userName,
@@ -482,8 +505,21 @@ export async function getUserActiveVehicleSession(
               originLogId: v.uso_origem_log_id || lastLog.id,
               lastLogType: lastLog.tipo_registro,
               lastLogDestino: lastLog.destino || lastLog.destino_texto,
-              lastLogDestinoLatitude: lastLog.destino_latitude,
-              lastLogDestinoLongitude: lastLog.destino_longitude,
+              lastLogDestinoLatitude:
+                typeof lastLog.destino_latitude === 'number' &&
+                !isNaN(lastLog.destino_latitude) &&
+                lastLog.destino_latitude !== 0
+                  ? lastLog.destino_latitude
+                  : undefined,
+              lastLogDestinoLongitude:
+                typeof lastLog.destino_longitude === 'number' &&
+                !isNaN(lastLog.destino_longitude) &&
+                lastLog.destino_longitude !== 0
+                  ? lastLog.destino_longitude
+                  : undefined,
+              lastLogDestinoConhecidoId: lastLog.destino_conhecido_id,
+              lastLogDestinoConhecidoTipo: lastLog.destino_conhecido_tipo,
+              lastLogDestinoTexto: lastLog.destino_texto,
               user: {
                 id: userId,
                 name: userName,

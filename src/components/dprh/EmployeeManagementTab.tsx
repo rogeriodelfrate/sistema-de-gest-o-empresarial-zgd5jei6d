@@ -587,6 +587,40 @@ export function EmployeeManagementTab({
     }
 
     try {
+      let currentLat =
+        typeof empForm.latitude === 'number' && !isNaN(empForm.latitude) && empForm.latitude !== 0
+          ? empForm.latitude
+          : undefined
+      let currentLng =
+        typeof empForm.longitude === 'number' &&
+        !isNaN(empForm.longitude) &&
+        empForm.longitude !== 0
+          ? empForm.longitude
+          : undefined
+
+      // Geocodificação automática antes de salvar caso o funcionário tenha endereço mas falte coordenada
+      if (
+        (currentLat == null || currentLng == null) &&
+        (empForm.endereco_rua || empForm.endereco_cep || empForm.endereco_cidade)
+      ) {
+        try {
+          const autoGeo = await geocodeAddress({
+            logradouro: empForm.endereco_rua,
+            numero: empForm.endereco_numero,
+            bairro: empForm.endereco_bairro,
+            cidade: empForm.endereco_cidade || 'São Paulo',
+            uf: empForm.endereco_uf || 'SP',
+            cep: empForm.endereco_cep,
+          })
+          if (autoGeo && typeof autoGeo.latitude === 'number' && autoGeo.latitude !== 0) {
+            currentLat = autoGeo.latitude
+            currentLng = autoGeo.longitude
+          }
+        } catch (geoErr) {
+          console.warn('Geocodificação automática de funcionário falhou:', geoErr)
+        }
+      }
+
       let finalDataDesligamento = empForm.data_desligamento
       if (empForm.status === 'Desligado' && !finalDataDesligamento) {
         finalDataDesligamento = new Date().toISOString().split('T')[0]
@@ -627,8 +661,8 @@ export function EmployeeManagementTab({
         endereco_cidade: empForm.endereco_cidade.trim(),
         endereco_uf: empForm.endereco_uf.trim().toUpperCase(),
         endereco_cep: empForm.endereco_cep.trim(),
-        latitude: empForm.latitude,
-        longitude: empForm.longitude,
+        latitude: currentLat ?? null,
+        longitude: currentLng ?? null,
       }
 
       if (editingEmp) {

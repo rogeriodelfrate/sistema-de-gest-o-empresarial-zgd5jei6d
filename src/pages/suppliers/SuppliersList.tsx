@@ -245,11 +245,53 @@ export default function SuppliersList() {
     }
 
     try {
+      let currentLat =
+        typeof formData.latitude === 'number' &&
+        !isNaN(formData.latitude) &&
+        formData.latitude !== 0
+          ? formData.latitude
+          : undefined
+      let currentLng =
+        typeof formData.longitude === 'number' &&
+        !isNaN(formData.longitude) &&
+        formData.longitude !== 0
+          ? formData.longitude
+          : undefined
+
+      // Se não possui coordenadas válidas e tem dados de endereço, geocodifica automaticamente antes de salvar
+      if (
+        (currentLat == null || currentLng == null) &&
+        (formData.logradouro || formData.cep || formData.cidade)
+      ) {
+        try {
+          const autoGeo = await geocodeAddress({
+            logradouro: formData.logradouro,
+            numero: formData.numero,
+            bairro: formData.bairro,
+            cidade: formData.cidade || 'São Paulo',
+            uf: formData.uf || 'SP',
+            cep: formData.cep,
+          })
+          if (autoGeo && typeof autoGeo.latitude === 'number' && autoGeo.latitude !== 0) {
+            currentLat = autoGeo.latitude
+            currentLng = autoGeo.longitude
+          }
+        } catch (geoErr) {
+          console.warn('Geocodificação automática de fornecedor falhou:', geoErr)
+        }
+      }
+
+      const payload = {
+        ...formData,
+        latitude: currentLat ?? null,
+        longitude: currentLng ?? null,
+      }
+
       if (editingSupplier) {
-        await pb.collection('suppliers').update(editingSupplier.id, formData)
+        await pb.collection('suppliers').update(editingSupplier.id, payload)
         toast({ title: 'Fornecedor atualizado com sucesso!' })
       } else {
-        await pb.collection('suppliers').create(formData)
+        await pb.collection('suppliers').create(payload)
         toast({ title: 'Fornecedor cadastrado com sucesso!' })
       }
       setDialogOpen(false)

@@ -502,28 +502,35 @@ export default function CustomerForm() {
 
     setLoading(true)
     try {
-      // 1. Se o endereço possui cidade/logradouro ou CEP mas não tem coordenadas GPS,
-      // tenta geocodificação preventiva automática em segundo plano com timeout seguro.
+      // 1. Se o endereço possui cidade/logradouro ou CEP mas não tem coordenadas GPS válidas (ou 0,0),
+      // executa geocodificação preventiva automática antes de salvar (mesmo mecanismo de geolocationService)
       let currentLat =
-        typeof formData.latitude === 'number' && !isNaN(formData.latitude)
+        typeof formData.latitude === 'number' &&
+        !isNaN(formData.latitude) &&
+        formData.latitude !== 0
           ? formData.latitude
           : undefined
       let currentLon =
-        typeof formData.longitude === 'number' && !isNaN(formData.longitude)
+        typeof formData.longitude === 'number' &&
+        !isNaN(formData.longitude) &&
+        formData.longitude !== 0
           ? formData.longitude
           : undefined
 
-      if ((currentLat == null || currentLon == null) && (formData.logradouro || formData.cep)) {
+      if (
+        (currentLat == null || currentLon == null) &&
+        (formData.logradouro || formData.cep || formData.cidade)
+      ) {
         try {
           const autoGeo = await geocodeAddress({
             logradouro: formData.logradouro,
             numero: formData.numero,
             bairro: formData.bairro,
-            cidade: formData.cidade,
-            uf: formData.uf,
+            cidade: formData.cidade || 'São Paulo',
+            uf: formData.uf || 'SP',
             cep: formData.cep,
           })
-          if (autoGeo) {
+          if (autoGeo && typeof autoGeo.latitude === 'number' && autoGeo.latitude !== 0) {
             currentLat = autoGeo.latitude
             currentLon = autoGeo.longitude
             setFormData((prev) => ({
