@@ -74,6 +74,7 @@ interface SubModuleCard {
   module: string
   requiredAction?: 'consultar' | 'incluir' | 'editar' | 'excluir'
   badge?: string
+  badgeVariant?: 'default' | 'outline' | 'amber' | 'rose' | 'emerald'
   color?: string
 }
 
@@ -96,6 +97,13 @@ export default function MobileMenuPage() {
   const [companyName, setCompanyName] = useState<string>('RD ENGENHARIA E SEGURANÇA')
   const [tipoOperacao, setTipoOperacao] = useState<CompanyTipoOperacao>('Ambos')
   const [aboutOpen, setAboutOpen] = useState(false)
+
+  // Contadores reativos em tempo real para acervo e pendências
+  const [medicalCertsCount, setMedicalCertsCount] = useState<number>(0)
+  const [medicalCertsPendingCount, setMedicalCertsPendingCount] = useState<number>(0)
+  const [employeeDocsCount, setEmployeeDocsCount] = useState<number>(0)
+  const [corporateDocsCount, setCorporateDocsCount] = useState<number>(0)
+  const [rhDocumentsCount, setRhDocumentsCount] = useState<number>(0)
 
   // Bloco ativo vindo da URL (ex.: /inicio?bloco=administrativo)
   const currentBlock = (searchParams.get('bloco') as MobileBlockId | null) || null
@@ -146,6 +154,96 @@ export default function MobileMenuPage() {
     fetchCompanyData()
   }, [])
 
+  // Carregar contadores reativos do acervo (medical_certificates, employee_documents, rh_documents, corporate_documents)
+  // Consulta única e leve por coleção no carregamento e ao voltar para a tela (ou alterar bloco)
+  useEffect(() => {
+    let isCancelled = false
+
+    const loadCounts = async () => {
+      try {
+        // 1. Atestados médicos (medical_certificates)
+        // Se for gestor/admin: vê todo o acervo ativo
+        // Se for colaborador comum: vê seus próprios atestados
+        let certFilter: string | undefined = undefined
+        if (!isAdmin && nivelAcesso !== 'Gestor' && role !== 'Admin') {
+          // Busca o employeeId do usuário atual se não for gestor
+          if (user?.id) {
+            try {
+              const myEmp = await pb
+                .collection('employees')
+                .getFirstListItem(`user = "${user.id}" || email = "${user.email}"`)
+              if (myEmp) {
+                certFilter = `funcionario = "${myEmp.id}"`
+              }
+            } catch {
+              // fallback
+            }
+          }
+        }
+
+        const [medCerts, empDocs, rhDocs, corpDocs] = await Promise.all([
+          pb
+            .collection('medical_certificates')
+            .getFullList({
+              filter: certFilter,
+              sort: '-created',
+              requestKey: null,
+            })
+            .catch(() => []),
+          pb
+            .collection('employee_documents')
+            .getFullList({
+              filter: certFilter,
+              sort: '-created',
+              requestKey: null,
+            })
+            .catch(() => []),
+          pb
+            .collection('rh_documents')
+            .getFullList({
+              sort: '-created',
+              requestKey: null,
+            })
+            .catch(() => []),
+          pb
+            .collection('corporate_documents')
+            .getFullList({
+              sort: '-created',
+              requestKey: null,
+            })
+            .catch(() => []),
+        ])
+
+        if (!isCancelled) {
+          // Total de atestados ativos (aprovados + pendentes)
+          setMedicalCertsCount(medCerts.length)
+          // Pendências de visto gerencial
+          const pendingCerts = medCerts.filter((c: any) => !c.visto).length
+          setMedicalCertsPendingCount(pendingCerts)
+
+          setEmployeeDocsCount(empDocs.length)
+          setRhDocumentsCount(rhDocs.length)
+          setCorporateDocsCount(corpDocs.length)
+        }
+      } catch (err) {
+        console.warn('Erro ao carregar contagens reativas no menu mobile:', err)
+      }
+    }
+
+    loadCounts()
+
+    // Atualização leve ao retornar foco à janela/tela
+    const handleFocus = () => {
+      loadCounts()
+    }
+    window.addEventListener('focus', handleFocus)
+
+    return () => {
+      isCancelled = true
+      window.removeEventListener('focus', handleFocus)
+    }
+  }, [user, isAdmin, nivelAcesso, role, currentBlock])
+
   const isContratadoPerfil = (isContratado || isTecnicoContratado) && !isAdmin
   const userInitials = (user?.name || user?.email || 'U').slice(0, 2).toUpperCase()
 
@@ -182,6 +280,9 @@ export default function MobileMenuPage() {
   // DEFINIÇÕES EXATAS DOS BLOCOS E SUB-MÓDULOS (CONFORME OS TRÊS DESENHOS)
   // =========================================================================
 
+  // Total consolidado de documentos em DP/RH: atestados médicos + documentos de colaboradores
+  const totalDprhAcervo = medicalCertsCount + employeeDocsCount
+
   // ADMINISTRATIVO: Fiscal, Financeiro, DP / RH, Documentos
   const adminMainCards: SubModuleCard[] = [
     {
@@ -204,6 +305,8 @@ export default function MobileMenuPage() {
       path: 'block:dprh',
       icon: Briefcase,
       module: 'funcionarios',
+      badge: totalDprhAcervo > 0 ? String(totalDprhAcervo) : undefined,
+      badgeVariant: totalDprhAcervo > 0 ? 'emerald' : undefined,
     },
     {
       label: 'Documentos',
@@ -211,6 +314,11 @@ export default function MobileMenuPage() {
       path: 'block:documentos',
       icon: FolderLock,
       module: 'funcionarios',
+      badge:
+        corporateDocsCount + rhDocumentsCount > 0
+          ? String(corporateDocsCount + rhDocumentsCount)
+          : undefined,
+      badgeVariant: corporateDocsCount + rhDocumentsCount > 0 ? 'default' : undefined,
     },
   ]
 
@@ -272,7 +380,7 @@ export default function MobileMenuPage() {
     },
   ]
 
-  // DP / RH: Área de Colaboradores, Escalas de Trabalho, Ponto & Jornada, Contratos de Trabalho, Folha de Ponto, Benefícios, Departamentos
+  // DP / RH: Área de Colaboradores, Escalas de Trabalho, Ponto & Jornada, Contratos de Trabalho, Folha de Ponto, Benefícios, Departamentos, Atestados Médicos, Documentos Digitais
   const dprhCards: SubModuleCard[] = [
     {
       label: 'Área de Colaboradores',
@@ -280,6 +388,33 @@ export default function MobileMenuPage() {
       path: '/funcionarios',
       icon: Users,
       module: 'funcionarios',
+    },
+    {
+      label: 'Atestados Médicos',
+      sublabel:
+        medicalCertsPendingCount > 0
+          ? `${medicalCertsPendingCount} aguardando visto`
+          : 'acervo médico ocupacional',
+      path: '/dp-rh?section=dp&tab=epis-atestados',
+      icon: ShieldCheck,
+      module: 'funcionarios',
+      badge:
+        medicalCertsCount > 0
+          ? medicalCertsPendingCount > 0
+            ? `${medicalCertsCount} (${medicalCertsPendingCount} pend)`
+            : String(medicalCertsCount)
+          : undefined,
+      badgeVariant:
+        medicalCertsPendingCount > 0 ? 'amber' : medicalCertsCount > 0 ? 'emerald' : undefined,
+    },
+    {
+      label: 'Documentos do Colaborador',
+      sublabel: 'RG, CPF, CNH, ASO e certidões',
+      path: '/dp-rh?section=dp&tab=documentos',
+      icon: FileText,
+      module: 'funcionarios',
+      badge: employeeDocsCount > 0 ? String(employeeDocsCount) : undefined,
+      badgeVariant: employeeDocsCount > 0 ? 'default' : undefined,
     },
     {
       label: 'Escalas de Trabalho',
@@ -301,6 +436,8 @@ export default function MobileMenuPage() {
       path: '/dp-rh?section=dp&tab=contratos',
       icon: FileCheck2,
       module: 'funcionarios',
+      badge: rhDocumentsCount > 0 ? String(rhDocumentsCount) : undefined,
+      badgeVariant: rhDocumentsCount > 0 ? 'default' : undefined,
     },
     {
       label: 'Folha de Ponto',
@@ -325,8 +462,35 @@ export default function MobileMenuPage() {
     },
   ]
 
-  // DOCUMENTOS: Empresa, Segurança do Trabalho, Certidões, CREA
+  // DOCUMENTOS: Empresa, Segurança do Trabalho, Certidões, CREA + Documentos de Colaboradores
   const documentosCards: SubModuleCard[] = [
+    {
+      label: 'Documentos de Colaboradores',
+      sublabel: 'RG, CPF, CNH, ASO e certidões',
+      path: '/dp-rh?section=dp&tab=documentos',
+      icon: FileText,
+      module: 'funcionarios',
+      badge: employeeDocsCount > 0 ? String(employeeDocsCount) : undefined,
+      badgeVariant: employeeDocsCount > 0 ? 'default' : undefined,
+    },
+    {
+      label: 'Atestados Médicos',
+      sublabel:
+        medicalCertsPendingCount > 0
+          ? `${medicalCertsPendingCount} aguardando visto`
+          : 'acervo médico ocupacional',
+      path: '/dp-rh?section=dp&tab=epis-atestados',
+      icon: ShieldCheck,
+      module: 'funcionarios',
+      badge:
+        medicalCertsCount > 0
+          ? medicalCertsPendingCount > 0
+            ? `${medicalCertsCount} (${medicalCertsPendingCount} pend)`
+            : String(medicalCertsCount)
+          : undefined,
+      badgeVariant:
+        medicalCertsPendingCount > 0 ? 'amber' : medicalCertsCount > 0 ? 'emerald' : undefined,
+    },
     {
       label: 'CREA',
       sublabel: 'responsável técnico & certidões',
@@ -512,6 +676,19 @@ export default function MobileMenuPage() {
     // Checagem de permissão
     if (!canAccessModule(item.module)) return null
 
+    const getBadgeClass = (variant?: 'default' | 'outline' | 'amber' | 'rose' | 'emerald') => {
+      switch (variant) {
+        case 'emerald':
+          return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+        case 'amber':
+          return 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+        case 'rose':
+          return 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+        default:
+          return 'bg-teal-500/20 text-teal-300 border-teal-500/30'
+      }
+    }
+
     const content = (
       <div className="flex flex-col items-start justify-between min-h-[92px] p-3.5 rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 hover:border-slate-600 active:scale-[0.98] transition-all text-left shadow-sm w-full">
         <div className="flex items-center justify-between w-full">
@@ -519,7 +696,11 @@ export default function MobileMenuPage() {
             <Icon className="h-4 w-4" />
           </div>
           {item.badge ? (
-            <span className="text-[10px] bg-teal-500/20 text-teal-300 px-1.5 py-0.5 rounded font-mono font-semibold border border-teal-500/30">
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold border ${getBadgeClass(
+                item.badgeVariant,
+              )}`}
+            >
               {item.badge}
             </span>
           ) : (
@@ -888,9 +1069,16 @@ export default function MobileMenuPage() {
                   <DollarSign className="h-5 w-5" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-bold text-white tracking-tight">
-                    Administrativo
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-white tracking-tight">
+                      Administrativo
+                    </span>
+                    {totalDprhAcervo > 0 && (
+                      <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-mono font-semibold border border-emerald-500/30">
+                        {totalDprhAcervo} doc{totalDprhAcervo > 1 ? 's' : ''}
+                      </span>
+                    )}
+                  </div>
                   <span className="text-[11px] text-slate-400 font-medium truncate">
                     Fiscal, Financeiro, DP/RH e Documentos
                   </span>
