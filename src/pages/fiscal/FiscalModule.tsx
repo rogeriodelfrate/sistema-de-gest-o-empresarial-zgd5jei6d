@@ -31,12 +31,7 @@ import {
   ShieldCheck,
   RefreshCw,
   Hash,
-  Sparkles,
-  Eye,
-  EyeOff,
-  Search,
 } from 'lucide-react'
-import { Switch } from '@/components/ui/switch'
 
 export default function FiscalModule() {
   const { isAdmin, isGestor } = useAuth()
@@ -80,26 +75,9 @@ export default function FiscalModule() {
     serie_nfe: '1',
     proximo_numero_nfe: 1,
     ultimo_numero_nfe_autorizado: 0,
-    verificacao_automatica_numeracao: true,
+    verificacao_automatica_numeracao: false,
   })
   const [novoCnae, setNovoCnae] = useState('')
-  const [showAccountToken, setShowAccountToken] = useState(false)
-  const [verifyingNumbering, setVerifyingNumbering] = useState(false)
-  const [numberingCheckResult, setNumberingCheckResult] = useState<{
-    ok: boolean
-    http_status?: number
-    modo_usado?: string
-    divergencia?: boolean
-    avanco_aplicado?: boolean
-    detalhes_avanco?: string[]
-    proximo_numero_nfe_focus?: number | null
-    serie_nfe_focus?: string | null
-    proximo_numero_nfse_focus?: number | null
-    serie_nfse_focus?: string | null
-    mensagem?: string
-    proximo_passo?: string
-    timestamp?: string
-  } | null>(null)
 
   const loadData = async () => {
     setLoading(true)
@@ -132,7 +110,7 @@ export default function FiscalModule() {
           token_nuvem_fiscal: s.token_nuvem_fiscal || '',
           token_homologacao_focus: s.token_homologacao_focus || '',
           token_producao_focus: s.token_producao_focus || s.client_id_focus || '',
-          focus_account_token: s.focus_account_token || s.client_id_focus || '',
+          focus_account_token: '',
           client_id_focus: s.client_id_focus || '',
           client_secret_focus: s.client_secret_focus || '',
           token_enotas: s.token_enotas || '',
@@ -152,7 +130,7 @@ export default function FiscalModule() {
           serie_nfe: s.serie_nfe || '1',
           proximo_numero_nfe: s.proximo_numero_nfe ?? 1,
           ultimo_numero_nfe_autorizado: s.ultimo_numero_nfe_autorizado ?? 0,
-          verificacao_automatica_numeracao: s.verificacao_automatica_numeracao !== false,
+          verificacao_automatica_numeracao: false,
         })
       }
       setDraftInvoices(draftsRes)
@@ -224,68 +202,6 @@ export default function FiscalModule() {
       loadData()
     } finally {
       setTestingConnection(false)
-    }
-  }
-
-  const handleVerifyNumbering = async () => {
-    // Salva as credenciais atuais antes de consultar para garantir que o backend use o valor mais recente
-    await handleSaveSettings()
-
-    setVerifyingNumbering(true)
-    try {
-      const res = await pb.send('/backend/v1/fiscal/verificar-numeracao', {
-        method: 'GET',
-      })
-
-      const now = new Date().toLocaleTimeString('pt-BR')
-      setNumberingCheckResult({
-        ...res,
-        timestamp: now,
-      })
-
-      if (res.ok) {
-        if (res.divergencia || res.avanco_aplicado) {
-          toast({
-            title: 'Avanço de Numeração Aplicado!',
-            description:
-              res.mensagem || 'Numeração local atualizada com sucesso para refletir a Focus NFe.',
-          })
-        } else {
-          toast({
-            title: 'Numeração Sincronizada!',
-            description:
-              res.mensagem || 'Numeração local está alinhada com a Focus NFe / SEFAZ / Prefeitura.',
-          })
-        }
-        loadData()
-      } else {
-        toast({
-          title: 'Verificação Indisponível (Focus NFe)',
-          description:
-            res.mensagem ||
-            'Não foi possível consultar a numeração na Focus NFe com o token atual.',
-          variant: 'destructive',
-        })
-      }
-    } catch (err: any) {
-      const errMsg =
-        err?.data?.error ||
-        err?.response?.data?.error ||
-        err?.message ||
-        'Erro ao consultar numeração na Focus NFe.'
-      setNumberingCheckResult({
-        ok: false,
-        http_status: 500,
-        mensagem: errMsg,
-        timestamp: new Date().toLocaleTimeString('pt-BR'),
-      })
-      toast({
-        title: 'Falha na verificação de numeração',
-        description: errMsg,
-        variant: 'destructive',
-      })
-    } finally {
-      setVerifyingNumbering(false)
     }
   }
 
@@ -568,50 +484,6 @@ export default function FiscalModule() {
                       </p>
                     </div>
                   </div>
-
-                  {/* Campo de Token da Conta (Focus) - Opção A para consulta online /v2/empresas */}
-                  <div className="space-y-1.5 p-3 rounded-lg border border-teal-200 bg-teal-50/40">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <Key className="h-3.5 w-3.5 text-teal-700" />
-                        <Label className="text-xs font-semibold text-teal-950">
-                          Token da Conta (Focus NFe) — Verificação Online SEFAZ/Prefeitura
-                        </Label>
-                      </div>
-                      <span className="text-[10px] font-semibold text-teal-800 bg-teal-100 px-2 py-0.5 rounded">
-                        Opção A (Recomendado)
-                      </span>
-                    </div>
-                    <div className="relative">
-                      <Input
-                        type={showAccountToken ? 'text' : 'password'}
-                        value={formData.focus_account_token}
-                        onChange={(e) =>
-                          setFormData({ ...formData, focus_account_token: e.target.value })
-                        }
-                        placeholder="Token da Conta Focus (Painel API > Tokens da Conta)..."
-                        className="h-9 text-xs font-mono pr-9 bg-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowAccountToken(!showAccountToken)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                        title={showAccountToken ? 'Ocultar token' : 'Exibir token'}
-                      >
-                        {showAccountToken ? (
-                          <EyeOff className="h-4 w-4" />
-                        ) : (
-                          <Eye className="h-4 w-4" />
-                        )}
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-teal-900 leading-relaxed">
-                      Token gerado no <strong>Painel Focus NFe &gt; Painel API &gt; Conta</strong>{' '}
-                      (escopo da conta contratada). Permite que o sistema consulte o endpoint{' '}
-                      <code>/v2/empresas</code> para validar a numeração em tempo real na SEFAZ e
-                      Prefeitura. Se deixado vazio, o sistema tenta usar o token da empresa.
-                    </p>
-                  </div>
                 </div>
               )}
 
@@ -700,32 +572,22 @@ export default function FiscalModule() {
                   2. Séries e Numeração Fiscal Oficial (NFS-e e NF-e)
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
-                  Gerencie as séries e a contagem sequencial para emissões durante o período de
-                  migração de sistemas.
+                  Gerencie as séries e a contagem sequencial para emissões fiscais. Os campos de
+                  próxima nota são a fonte da verdade oficial e devem ser conferidos manualmente
+                  antes de cada emissão.
                 </CardDescription>
-              </div>
-              <div className="flex items-center gap-2 bg-blue-50/80 px-3 py-1.5 rounded-lg border border-blue-200">
-                <Sparkles className="h-4 w-4 text-blue-700 shrink-0" />
-                <div className="text-xs font-semibold text-blue-950">Verificação Automática</div>
-                <Switch
-                  checked={formData.verificacao_automatica_numeracao}
-                  onCheckedChange={(checked) =>
-                    setFormData({ ...formData, verificacao_automatica_numeracao: checked })
-                  }
-                  className="data-[state=checked]:bg-teal-600 ml-1"
-                />
               </div>
             </div>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 leading-relaxed">
-              <strong className="text-slate-800 font-semibold block mb-0.5">
-                Regra de Blindagem e Período de Convivência:
+            <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-lg text-xs text-amber-950 leading-relaxed">
+              <strong className="text-amber-900 font-semibold block mb-0.5">
+                Conferência Manual de Numeração (Decisão Operacional):
               </strong>
-              Quando a verificação automática está ativa, antes de cada envio o sistema consulta a
-              Focus NFe / Prefeitura / SEFAZ. Se um número planejado já tiver sido consumido (por
-              exemplo, nota emitida no sistema legado ou no portal oficial), o sistema avança
-              automaticamente para o próximo número livre sem duplicar numeração.
+              A verificação automática prévia de numeração na Focus/SEFAZ foi desativada por decisão
+              do usuário em 27/10/2026. A conferência do próximo número sequencial (NFS-e e NF-e) é
+              feita manualmente pelo usuário aqui antes de cada emissão. Ao autorizar cada nota com
+              sucesso, o sistema avança o próximo número automaticamente.
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -858,104 +720,7 @@ export default function FiscalModule() {
               </div>
             </div>
 
-            {/* Resultado do Teste de Verificação Online de Numeração */}
-            {numberingCheckResult && (
-              <div
-                className={`p-3.5 rounded-lg border text-xs space-y-2 ${
-                  numberingCheckResult.ok && !numberingCheckResult.divergencia
-                    ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950'
-                    : numberingCheckResult.ok && numberingCheckResult.divergencia
-                      ? 'bg-amber-50/80 border-amber-300 text-amber-950'
-                      : 'bg-rose-50/80 border-rose-300 text-rose-950'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 font-bold text-xs">
-                    {numberingCheckResult.ok && !numberingCheckResult.divergencia && (
-                      <>
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                        <span>Numeração Sincronizada com SEFAZ/Prefeitura</span>
-                      </>
-                    )}
-                    {numberingCheckResult.ok && numberingCheckResult.divergencia && (
-                      <>
-                        <Sparkles className="h-4 w-4 text-amber-600 shrink-0" />
-                        <span>Avanço Automático de Numeração Aplicado</span>
-                      </>
-                    )}
-                    {!numberingCheckResult.ok && (
-                      <>
-                        <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
-                        <span>
-                          Verificação Online Indisponível (HTTP{' '}
-                          {numberingCheckResult.http_status || 'Erro'})
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Badge
-                      variant="outline"
-                      className={`text-[10px] font-mono ${
-                        numberingCheckResult.modo_usado === 'token_conta'
-                          ? 'border-teal-500 bg-teal-100/70 text-teal-900'
-                          : 'border-slate-300 bg-white text-slate-700'
-                      }`}
-                    >
-                      {numberingCheckResult.modo_usado === 'token_conta'
-                        ? 'Token da Conta'
-                        : 'Token da Empresa'}
-                    </Badge>
-                    {numberingCheckResult.timestamp && (
-                      <span className="text-[10px] text-slate-500">
-                        {numberingCheckResult.timestamp}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <p className="text-xs leading-relaxed font-medium">
-                  {numberingCheckResult.mensagem}
-                </p>
-
-                {numberingCheckResult.detalhes_avanco &&
-                  numberingCheckResult.detalhes_avanco.length > 0 && (
-                    <ul className="list-disc list-inside text-[11px] font-mono space-y-0.5 bg-amber-100/50 p-2 rounded border border-amber-200">
-                      {numberingCheckResult.detalhes_avanco.map((det, idx) => (
-                        <li key={idx}>{det}</li>
-                      ))}
-                    </ul>
-                  )}
-
-                {numberingCheckResult.proximo_passo && (
-                  <div className="pt-1 border-t border-rose-200 text-[11px] leading-relaxed text-rose-900">
-                    <strong>Próximo passo:</strong> {numberingCheckResult.proximo_passo}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-1 border-t border-slate-100">
-              <Button
-                type="button"
-                onClick={handleVerifyNumbering}
-                disabled={verifyingNumbering || formData.provedor !== 'focus_nfe'}
-                variant="outline"
-                className="text-xs border-blue-300 text-blue-900 bg-blue-50/60 hover:bg-blue-100 font-semibold gap-1.5"
-                title="Consulta a API /v2/empresas da Focus NFe com o Token da Conta ou Empresa para conferir a numeração oficial"
-              >
-                {verifyingNumbering ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Verificando na Focus/SEFAZ...
-                  </>
-                ) : (
-                  <>
-                    <Search className="h-3.5 w-3.5 text-blue-700" />
-                    Verificar numeração na SEFAZ/Prefeitura
-                  </>
-                )}
-              </Button>
-
+            <div className="flex items-center justify-end pt-1 border-t border-slate-100">
               <Button
                 type="submit"
                 disabled={saving}

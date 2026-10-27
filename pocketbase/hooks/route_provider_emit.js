@@ -463,9 +463,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     )
 
     // =========================================================================
-    // VERIFICAÇÃO AUTOMÁTICA DE NUMERAÇÃO FISCAL (NFS-e e NF-e)
-    // Sincroniza com a Focus NFe / Prefeitura / SEFAZ antes de emitir,
-    // avançando automaticamente números já consumidos em outros sistemas/portais.
+    // NUMERAÇÃO FISCAL (NFS-e e NF-e) — FONTE DA VERDADE MANUAL
+    // A verificação automática prévia via Focus/SEFAZ foi desativada definitivamente
+    // por decisão explícita do usuário (27/10/2026). A emissão usa DIRETAMENTE
+    // proximo_numero_nfe / proximo_numero_nfse e avança atomicamente no banco após
+    // a confirmação oficial da autorização (updateFiscalSettingsAfterSuccess).
     // =========================================================================
     // Sempre recarrega fiscal_settings fresco do banco para ler o número mais recente
     try {
@@ -473,193 +475,22 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       if (freshFs) fs = freshFs
     } catch (_) {}
 
-    const autoNumberingEnabled = fs.getBool('verificacao_automatica_numeracao') !== false
-    let nfseNumberingInfo = {
+    const nfseNumberingInfo = {
       usedRpsNumero: fs.getInt('proximo_numero_nfse') || 1,
       usedRpsSerie: fs.getString('serie_nfse') || '1',
       avancoMensagem: '',
       avancou: false,
     }
-    let nfeNumberingInfo = {
+    const nfeNumberingInfo = {
       usedNfeNumero: fs.getInt('proximo_numero_nfe') || 1,
       usedNfeSerie: fs.getString('serie_nfe') || '1',
       avancoMensagem: '',
       avancou: false,
     }
 
-    if (autoNumberingEnabled) {
-      try {
-        console.log(
-          '[route_provider_emit] Verificação de numeração: consultando Focus NFe (timeout 10s, max 1 repetição)...',
-        )
-        const empUrl = baseUrl + '/v2/empresas/' + encodeURIComponent(cnpjEmitente)
-
-        // Se houver token de conta específico cadastrado (focus_account_token com fallback para client_id_focus),
-        // usamos ele; caso contrário ou vazio, usa o authHeader padrão de emissão (token da empresa).
-        const accountToken = (
-          fs.getString('focus_account_token') ||
-          fs.getString('client_id_focus') ||
-          ''
-        ).trim()
-        const empAuthHeader =
-          accountToken && accountToken !== token
-            ? 'Basic ' + encodeBase64(accountToken + ':')
-            : authHeader
-
-        let empRes = null
-        const maxAttempts = 2 // 1 tentativa inicial + no máximo 1 repetição
-        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-          try {
-            empRes = $http.send({
-              url: empUrl,
-              method: 'GET',
-              headers: {
-                Authorization: empAuthHeader,
-                Accept: 'application/json',
-                'User-Agent': 'RD-Gestao-ERP/1.0 (AutoNumbering Check)',
-              },
-              timeout: 10,
-            })
-            if (empRes) {
-              break // Resposta recebida, encerra loop
-            }
-          } catch (errNetCheck) {
-            console.warn(
-              `[route_provider_emit] Tentativa ${attempt}/${maxAttempts} de consulta à Focus falhou ou deu timeout:`,
-              errNetCheck,
-            )
-            if (attempt === maxAttempts) {
-              console.log(
-                `[route_provider_emit] Focus NFe não respondeu após ${maxAttempts} tentativas. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${nfseNumberingInfo.usedRpsNumero}, NF-e: ${nfeNumberingInfo.usedNfeNumero}) — sem empurra-empurra nem bloqueio.`,
-              )
-            }
-          }
-        }
-
-        if (empRes) {
-          if (empRes.statusCode === 401 || empRes.statusCode === 403) {
-            const proxNfse = fs.getInt('proximo_numero_nfse') || 1
-            const serieNfse = fs.getString('serie_nfse') || '1'
-            const proxNfe = fs.getInt('proximo_numero_nfe') || 1
-            const serieNfe = fs.getString('serie_nfe') || '1'
-
-            const avisoMsg =
-              `Verificação de numeração indisponível na Focus (HTTP ${empRes.statusCode}). ` +
-              `Emissão SEGUE normalmente com a numeração configurada no sistema (NFS-e série ${serieNfse}, nº ${proxNfse}; NF-e série ${serieNfe}, nº ${proxNfe}).`
-
-            console.log(
-              `[route_provider_emit] API /v2/empresas da Focus retornou HTTP ${empRes.statusCode}. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${proxNfse}, NF-e: ${proxNfe}) — sem travar nem empurrar.`,
-            )
-
-            // Registra aviso informativo no histórico da fatura sem abortar a emissão
-            registrarFalhaFatura(invoice, 'Verificação de Numeração', avisoMsg, false)
-          } else if (empRes.statusCode === 200) {
-            let empData = null
-            try {
-              empData = JSON.parse(empRes.raw)
-            } catch (_) {
-              empData = empRes.json || {}
-            }
-
-            if (empData) {
-              // --- 1. Verificação NFS-e ---
-              const focusNextNfseRaw = isProducao
-                ? empData.proximo_numero_nfse_producao || empData.proximo_numero_nfse
-                : empData.proximo_numero_nfse_homologacao || empData.proximo_numero_nfse
-              const focusSerieNfseRaw = isProducao
-                ? empData.serie_nfse_producao || empData.serie_nfse
-                : empData.serie_nfse_homologacao || empData.serie_nfse
-
-              const focusNextNfse = parseInt(focusNextNfseRaw, 10) || 0
-              const localNextNfse = fs.getInt('proximo_numero_nfse') || 1
-              const serieNfseFinal = (focusSerieNfseRaw || fs.getString('serie_nfse') || '1').trim()
-
-              if (focusNextNfse > localNextNfse) {
-                const msgAvancoNfse = `NFS-e: número ${localNextNfse} já utilizado/consumido — avançando automaticamente para o RPS/número ${focusNextNfse} (Série ${serieNfseFinal}).`
-                console.log('[route_provider_emit] ' + msgAvancoNfse)
-                nfseNumberingInfo = {
-                  usedRpsNumero: focusNextNfse,
-                  usedRpsSerie: serieNfseFinal,
-                  avancoMensagem: msgAvancoNfse,
-                  avancou: true,
-                }
-                fs.set('proximo_numero_nfse', focusNextNfse)
-                fs.set('serie_nfse', serieNfseFinal)
-                if (focusNextNfse > 1) {
-                  fs.set('ultimo_numero_nfse_autorizado', focusNextNfse - 1)
-                }
-              } else {
-                nfseNumberingInfo.usedRpsNumero = localNextNfse
-                nfseNumberingInfo.usedRpsSerie = serieNfseFinal
-                if (serieNfseFinal && !fs.getString('serie_nfse')) {
-                  fs.set('serie_nfse', serieNfseFinal)
-                }
-              }
-
-              // --- 2. Verificação NF-e ---
-              const focusNextNfeRaw = isProducao
-                ? empData.proximo_numero_nfe_producao || empData.proximo_numero_nfe
-                : empData.proximo_numero_nfe_homologacao || empData.proximo_numero_nfe
-              const focusSerieNfeRaw = isProducao
-                ? empData.serie_nfe_producao || empData.serie_nfe
-                : empData.serie_nfe_homologacao || empData.serie_nfe
-
-              const focusNextNfe = parseInt(focusNextNfeRaw, 10) || 0
-              const localNextNfe = fs.getInt('proximo_numero_nfe') || 1
-              const serieNfeFinal = (focusSerieNfeRaw || fs.getString('serie_nfe') || '1').trim()
-
-              if (focusNextNfe > localNextNfe) {
-                const msgAvancoNfe = `NF-e: número ${localNextNfe} já utilizado/consumido — avançando automaticamente para o número ${focusNextNfe} (Série ${serieNfeFinal}).`
-                console.log('[route_provider_emit] ' + msgAvancoNfe)
-                nfeNumberingInfo = {
-                  usedNfeNumero: focusNextNfe,
-                  usedNfeSerie: serieNfeFinal,
-                  avancoMensagem: msgAvancoNfe,
-                  avancou: true,
-                }
-                fs.set('proximo_numero_nfe', focusNextNfe)
-                fs.set('serie_nfe', serieNfeFinal)
-                if (focusNextNfe > 1) {
-                  fs.set('ultimo_numero_nfe_autorizado', focusNextNfe - 1)
-                }
-              } else {
-                nfeNumberingInfo.usedNfeNumero = localNextNfe
-                nfeNumberingInfo.usedNfeSerie = serieNfeFinal
-                if (serieNfeFinal && !fs.getString('serie_nfe')) {
-                  fs.set('serie_nfe', serieNfeFinal)
-                }
-              }
-
-              // Salva fiscal_settings se houve avanço ou atualização de séries
-              try {
-                $app.save(fs)
-              } catch (errSaveFs) {
-                console.warn(
-                  '[route_provider_emit] Falha ao persistir avanço de numeração em fiscal_settings:',
-                  errSaveFs,
-                )
-              }
-            }
-          } else {
-            console.log(
-              `[route_provider_emit] Consulta à Focus retornou HTTP ${empRes.statusCode}. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${nfseNumberingInfo.usedRpsNumero}, NF-e: ${nfeNumberingInfo.usedNfeNumero}).`,
-            )
-          }
-        } else {
-          console.log(
-            `[route_provider_emit] Sem resposta da Focus NFe. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${nfseNumberingInfo.usedRpsNumero}, NF-e: ${nfeNumberingInfo.usedNfeNumero}).`,
-          )
-        }
-      } catch (errNumCheck) {
-        console.log(
-          `[route_provider_emit] Exceção na verificação da Focus: ${String(errNumCheck)}. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${nfseNumberingInfo.usedRpsNumero}, NF-e: ${nfeNumberingInfo.usedNfeNumero}).`,
-        )
-      }
-    } else {
-      console.log(
-        `[route_provider_emit] Verificação automática desativada. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${nfseNumberingInfo.usedRpsNumero}, NF-e: ${nfeNumberingInfo.usedNfeNumero}).`,
-      )
-    }
+    console.log(
+      `[route_provider_emit] Numeração direta configurada no sistema (manual): NFS-e RPS ${nfseNumberingInfo.usedRpsNumero} (Série ${nfseNumberingInfo.usedRpsSerie}), NF-e Nº ${nfeNumberingInfo.usedNfeNumero} (Série ${nfeNumberingInfo.usedNfeSerie}).`,
+    )
 
     // Helper para atualizar fiscal_settings após autorização de nota
     // Recarrega fiscal_settings fresco do banco para evitar race conditions ou sobrescrita
