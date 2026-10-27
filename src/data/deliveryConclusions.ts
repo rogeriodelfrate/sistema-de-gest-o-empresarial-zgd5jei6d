@@ -9,6 +9,16 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
+    id: 'v0-0-381',
+    version: 'v0.0.381',
+    title:
+      'Conclusões por Áudio em pt-BR com Leitura Contínua, Botão Ergonômico Mobile, Fallback de Texto e Auto-Cura de Cache PWA',
+    conclusion:
+      'Estabilização e entrega oficial da central de Conclusões por Áudio (/conclusoes-audio): 1) Player de voz pt-BR baseado na Web Speech API com seleção prioritária de voz nativa brasileira, chunking em sentenças curtas para contornar travamentos de 10-15s do Chrome/Safari e retomada automática; 2) Botões grandes ergonômicos (h-52px) para operação segura no trânsito e volante, com ação rápida para ouvir todas as conclusões em sequência ou versão individual; 3) Garantia de texto completo e visível na tela em todos os cartões, servindo de fallback quando a síntese de voz não estiver disponível ou for pausada; 4) Acesso facilitado no Menu Mobile em blocos (/inicio) e no drawer lateral para usuários de smartphone; 5) Sincronização rigorosa do PWA (sw.js com network-first e bypass de cache para delivery-conclusions.json e version.json, header no-store, script inline de auto-cura e registro de versão v0.0.381).',
+    date: '2026-10-27',
+    category: 'Áudio & Usabilidade Mobile',
+  },
+  {
     id: 'v0-0-353',
     version: 'v0.0.353',
     title:
@@ -1064,4 +1074,4 @@ export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
 ]
 
 export const LAST_DELIVERY_UPDATE = '27 de outubro de 2026'
-export const CURRENT_BUILD_VERSION = 'v0.0.380'
+export const CURRENT_BUILD_VERSION = 'v0.0.381'
