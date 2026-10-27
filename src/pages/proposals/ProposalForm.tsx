@@ -84,6 +84,7 @@ import {
   Truck,
   CalendarDays,
   Calculator,
+  FileSpreadsheet,
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'

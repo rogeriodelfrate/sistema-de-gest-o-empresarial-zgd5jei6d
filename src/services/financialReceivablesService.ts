@@ -434,9 +434,9 @@ export async function generateReceivablesForProposal(
       accP += valProd
 
       const valServ = isLast
-        ? Math.round((orcServicosTotal - accServ) * 100) / 100
+        ? Math.round((orcServicosTotal - accS) * 100) / 100
         : Math.round(item.value * ratioServ * 100) / 100
-      accServ += valServ
+      accS += valServ
 
       if (valProd > 0) {
         const seqP = await getNextSequence('invoices', 'REC')

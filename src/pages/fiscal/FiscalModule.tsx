@@ -31,6 +31,7 @@ import {
   ShieldCheck,
   RefreshCw,
   Hash,
+  CreditCard,
 } from 'lucide-react'
 
 export default function FiscalModule() {
