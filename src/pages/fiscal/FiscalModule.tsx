@@ -75,6 +75,13 @@ export default function FiscalModule() {
     serie_nfe: '1',
     proximo_numero_nfe: 1,
     ultimo_numero_nfe_autorizado: 0,
+    banco_nome: 'Banco Itaú',
+    banco_agencia: '0765',
+    banco_conta: '38017-5',
+    banco_chave_pix: '34.324.237/0001-40',
+    banco_favorecido: 'RDE de Almeida Engenharia e Seguranca',
+    dados_pagamento_nfe:
+      'Dados para Pagamento: Bco Itau Ag 0765 C/C 38017-5 RDE de Almeida Engenharia e Seguranca CNPJ / PIX 34.324.237/0001-40',
     verificacao_automatica_numeracao: false,
   })
   const [novoCnae, setNovoCnae] = useState('')
@@ -130,6 +137,14 @@ export default function FiscalModule() {
           serie_nfe: s.serie_nfe || '1',
           proximo_numero_nfe: s.proximo_numero_nfe ?? 1,
           ultimo_numero_nfe_autorizado: s.ultimo_numero_nfe_autorizado ?? 0,
+          banco_nome: (s as any).banco_nome || 'Banco Itaú',
+          banco_agencia: (s as any).banco_agencia || '0765',
+          banco_conta: (s as any).banco_conta || '38017-5',
+          banco_chave_pix: (s as any).banco_chave_pix || '34.324.237/0001-40',
+          banco_favorecido: (s as any).banco_favorecido || 'RDE de Almeida Engenharia e Seguranca',
+          dados_pagamento_nfe:
+            (s as any).dados_pagamento_nfe ||
+            'Dados para Pagamento: Bco Itau Ag 0765 C/C 38017-5 RDE de Almeida Engenharia e Seguranca CNPJ / PIX 34.324.237/0001-40',
           verificacao_automatica_numeracao: false,
         })
       }
@@ -740,9 +755,24 @@ export default function FiscalModule() {
         {/* Dados da Empresa Emissora */}
         <Card className="border-slate-200 shadow-sm">
           <CardHeader className="pb-3 border-b border-slate-100">
-            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <Building className="h-4 w-4 text-teal-700" />
-              3. Dados Fiscais da Empresa Emissora
+            <CardTitle className="text-sm font-semibold text-slate-900 flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <Building className="h-4 w-4 text-teal-700" />
+                3. Dados Fiscais &amp; Bancários da Empresa Emissora
+              </span>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={saving}
+                className="bg-teal-700 hover:bg-teal-800 text-white text-xs h-7"
+              >
+                {saving ? (
+                  <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                ) : (
+                  <Save className="h-3 w-3 mr-1" />
+                )}
+                Salvar Dados
+              </Button>
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -892,6 +922,91 @@ export default function FiscalModule() {
                 }
                 className="h-9 text-xs"
               />
+            </div>
+
+            {/* Dados Bancários & PIX para Informações Complementares da NF-e */}
+            <div className="md:col-span-3 space-y-3 pt-4 border-t border-slate-100 bg-slate-50/60 p-3.5 rounded-lg border border-slate-200">
+              <div>
+                <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <CreditCard className="h-3.5 w-3.5 text-teal-700" />
+                  Dados Bancários &amp; PIX para Pagamento no DANFE (NF-e de Materiais)
+                </Label>
+                <p className="text-[11px] text-slate-500">
+                  Esses dados são impressos automaticamente nas{' '}
+                  <strong>Informações Complementares</strong> do DANFE da NF-e junto aos vencimentos
+                  (modelo aprovado da NF-e 24689).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-700">Banco</Label>
+                  <Input
+                    value={formData.banco_nome}
+                    onChange={(e) => setFormData({ ...formData, banco_nome: e.target.value })}
+                    placeholder="Ex: Banco Itaú"
+                    className="h-8 text-xs bg-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-700">Agência</Label>
+                  <Input
+                    value={formData.banco_agencia}
+                    onChange={(e) => setFormData({ ...formData, banco_agencia: e.target.value })}
+                    placeholder="Ex: 0765"
+                    className="h-8 text-xs font-mono bg-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-700">Conta Corrente</Label>
+                  <Input
+                    value={formData.banco_conta}
+                    onChange={(e) => setFormData({ ...formData, banco_conta: e.target.value })}
+                    placeholder="Ex: 38017-5"
+                    className="h-8 text-xs font-mono bg-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-700">
+                    Chave PIX / CNPJ
+                  </Label>
+                  <Input
+                    value={formData.banco_chave_pix}
+                    onChange={(e) => setFormData({ ...formData, banco_chave_pix: e.target.value })}
+                    placeholder="Ex: 34.324.237/0001-40"
+                    className="h-8 text-xs font-mono bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] font-semibold text-slate-700">
+                  Favorecido / Titular
+                </Label>
+                <Input
+                  value={formData.banco_favorecido}
+                  onChange={(e) => setFormData({ ...formData, banco_favorecido: e.target.value })}
+                  placeholder="Ex: RDE de Almeida Engenharia e Seguranca"
+                  className="h-8 text-xs bg-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px] font-semibold text-slate-700 flex items-center justify-between">
+                  <span>Texto Personalizado para o DANFE (opcional)</span>
+                  <span className="text-[10px] text-slate-400 font-normal">
+                    Se vazio, será montado automaticamente com os campos acima
+                  </span>
+                </Label>
+                <Input
+                  value={formData.dados_pagamento_nfe}
+                  onChange={(e) =>
+                    setFormData({ ...formData, dados_pagamento_nfe: e.target.value })
+                  }
+                  placeholder="Ex: Dados para Pagamento: Bco Itau Ag 0765 C/C 38017-5 RDE de Almeida Engenharia e Seguranca CNPJ / PIX 34.324.237/0001-40"
+                  className="h-8 text-xs font-mono text-slate-700 bg-white"
+                />
+              </div>
             </div>
 
             {/* CNAEs da Empresa Emissora para vinculação nos Serviços */}

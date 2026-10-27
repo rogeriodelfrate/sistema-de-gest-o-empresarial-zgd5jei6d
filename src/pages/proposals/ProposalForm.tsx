@@ -219,6 +219,10 @@ export default function ProposalForm() {
     forma_pagamento_tipo: '50% Sinal + 50% ao Término',
     // Detalhe da forma (dias de faturamento, parcelas, etc.)
     forma_pagamento_detalhe: '',
+    modo_pagamento_fiscal: 'juntas' as 'juntas' | 'separadas',
+    cartao_modalidade: 'parcelado' as 'parcelado' | 'antecipado',
+    taxa_antecipacao_percentual: 0,
+    valor_antecipado_liquido: 0,
     condicoes_garantia_texto: '',
     observacoes_padrao_texto: '',
     prazo_execucao: '',
@@ -414,6 +418,14 @@ export default function ProposalForm() {
                   : ['Boleto', 'Transferência Bancária'],
               forma_pagamento_tipo: rec.forma_pagamento_tipo || '50% Sinal + 50% ao Término',
               forma_pagamento_detalhe: rec.forma_pagamento_detalhe || '',
+              modo_pagamento_fiscal: ((rec as any).modo_pagamento_fiscal || 'juntas') as
+                | 'juntas'
+                | 'separadas',
+              cartao_modalidade: ((rec as any).cartao_modalidade || 'parcelado') as
+                | 'parcelado'
+                | 'antecipado',
+              taxa_antecipacao_percentual: Number((rec as any).taxa_antecipacao_percentual) || 0,
+              valor_antecipado_liquido: Number((rec as any).valor_antecipado_liquido) || 0,
               condicoes_garantia_texto: rec.condicoes_garantia_texto || '',
               observacoes_padrao_texto: rec.observacoes_padrao_texto || '',
               prazo_execucao: rec.prazo_execucao || '',
@@ -490,6 +502,10 @@ export default function ProposalForm() {
                   : ['Boleto', 'Transferência Bancária'],
               forma_pagamento_tipo: q.forma_pagamento_tipo || '50% Sinal + 50% ao Término',
               forma_pagamento_detalhe: q.forma_pagamento_detalhe || '',
+              modo_pagamento_fiscal: 'juntas' as 'juntas' | 'separadas',
+              cartao_modalidade: 'parcelado' as 'parcelado' | 'antecipado',
+              taxa_antecipacao_percentual: 0,
+              valor_antecipado_liquido: 0,
               contato_aos_cuidados: q.contato_aos_cuidados || '',
               vendedor: (q as any).vendedor || '',
               condicoes_garantia_texto: '',
@@ -2798,6 +2814,135 @@ export default function ProposalForm() {
                   })}
                 </div>
               </div>
+
+              {/* CONTROLES DO NOVO MODELO FINANCEIRO (FRENTE C) */}
+              {/* Controle de Liquidação Fiscal: NF-e + NFS-e juntas ou separadas */}
+              <div className="space-y-2.5 p-3.5 bg-indigo-50/60 rounded-lg border border-indigo-200">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <Label className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                      <FileSpreadsheet className="h-4 w-4 text-indigo-700" />
+                      Liquidação Fiscal das Faturas (NF-e Materiais + NFS-e Serviços)
+                    </Label>
+                    <p className="text-[11px] text-indigo-800/80">
+                      Defina como as faturas de produtos e serviços serão pagas pelo cliente no
+                      fluxo financeiro.
+                    </p>
+                  </div>
+                  <Select
+                    value={formData.modo_pagamento_fiscal}
+                    onValueChange={(val: 'juntas' | 'separadas') =>
+                      setFormData({ ...formData, modo_pagamento_fiscal: val })
+                    }
+                  >
+                    <SelectTrigger className="h-8 text-xs bg-white border-indigo-300 w-full sm:w-64 font-semibold text-indigo-950">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="juntas">NF-e + NFS-e JUNTAS (Um só pagamento)</SelectItem>
+                      <SelectItem value="separadas">
+                        NF-e + NFS-e SEPARADAS (Registros individuais)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {/* Opções específicas para Cartão de Crédito (se selecionado) */}
+              {formData.meios_pagamento.includes('Cartão de Crédito') && (
+                <div className="space-y-3 p-3.5 bg-amber-50/60 rounded-lg border border-amber-200">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                      <CreditCard className="h-4 w-4 text-amber-700" />
+                      Regras de Cartão de Crédito &amp; Antecipação
+                    </Label>
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] bg-white border-amber-300 text-amber-900 font-semibold"
+                    >
+                      Fluxo Financeiro
+                    </Badge>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-semibold text-amber-900">
+                        Modalidade de Recebimento
+                      </Label>
+                      <Select
+                        value={formData.cartao_modalidade}
+                        onValueChange={(val: 'parcelado' | 'antecipado') =>
+                          setFormData({ ...formData, cartao_modalidade: val })
+                        }
+                      >
+                        <SelectTrigger className="h-8 text-xs bg-white border-amber-300">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="parcelado">
+                            Vencimentos Individuais por Parcela
+                          </SelectItem>
+                          <SelectItem value="antecipado">
+                            Antecipação Total (Data Única com Taxa)
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {formData.cartao_modalidade === 'antecipado' ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <Label className="text-[11px] font-semibold text-amber-900">
+                            Taxa de Antecipação (%)
+                          </Label>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max="100"
+                            value={formData.taxa_antecipacao_percentual || ''}
+                            onChange={(e) => {
+                              const taxa = parseFloat(e.target.value) || 0
+                              const tot = summary.totalGeral
+                              const liq = Math.round(tot * (1 - taxa / 100) * 100) / 100
+                              setFormData({
+                                ...formData,
+                                taxa_antecipacao_percentual: taxa,
+                                valor_antecipado_liquido: liq,
+                              })
+                            }}
+                            placeholder="Ex: 3.5"
+                            className="h-8 text-xs bg-white font-mono"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[11px] font-semibold text-amber-900">
+                            Valor Líquido
+                          </Label>
+                          <div className="h-8 px-2 flex items-center bg-white border border-amber-300 rounded text-xs font-bold font-mono text-emerald-800">
+                            {formatCurrency(
+                              formData.taxa_antecipacao_percentual > 0
+                                ? Math.round(
+                                    summary.totalGeral *
+                                      (1 - formData.taxa_antecipacao_percentual / 100) *
+                                      100,
+                                  ) / 100
+                                : summary.totalGeral,
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center text-xs text-amber-800 pt-5">
+                        <span>
+                          As parcelas serão alocadas no fluxo em suas datas de vencimento
+                          individuais.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* ESPAÇO 2: FORMAS DE PAGAMENTO (UMA OPÇÃO) */}
               <div className="space-y-2 pt-2 border-t border-slate-100">

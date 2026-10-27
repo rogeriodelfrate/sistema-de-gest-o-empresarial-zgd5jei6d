@@ -701,6 +701,68 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       const tomadorEnvio = getTomadorPayloadFor('produto')
 
+      // Construção de Faturas/Duplicatas e Dados de Pagamento (FRENTE B)
+      // 1. Duplicatas
+      let duplicatasList = []
+      let rawDuplicatas = null
+      try {
+        const rawDupStr = invoice.getString('duplicatas_json')
+        if (rawDupStr) rawDuplicatas = JSON.parse(rawDupStr)
+      } catch (_) {}
+
+      if (Array.isArray(rawDuplicatas) && rawDuplicatas.length > 0) {
+        duplicatasList = rawDuplicatas.map((d, dIdx) => ({
+          numero: String(d.numero || (dIdx + 1).toString().padStart(3, '0')),
+          data_vencimento: String(d.data_vencimento || d.vencimento).slice(0, 10),
+          valor: Number(d.valor || 0),
+        }))
+      } else {
+        // Se não possui duplicatas salvas, gerar duplicata padrão única com o vencimento da fatura
+        const vencPadrao =
+          invoice.getString('data_vencimento_produto') ||
+          invoice.getString('data_vencimento') ||
+          new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+        duplicatasList = [
+          {
+            numero: '001',
+            data_vencimento: vencPadrao.slice(0, 10),
+            valor: valorTotalProd,
+          },
+        ]
+      }
+
+      // 2. Informações adicionais do contribuinte (Dados bancários + vencimentos)
+      // Padrão solicitado no anexo NF-e 24689:
+      // "Dados para Pagamento: Bco Itau Ag 0765 C/C 38017-5 RDE de Almeida Engenharia e Seguranca CNPJ / PIX 34.324.237/0001-40 - Vencimento: DD/MM/AAAA"
+      let dadosBancariosStr = fs.getString('dados_pagamento_nfe')
+      if (!dadosBancariosStr) {
+        const bco = fs.getString('banco_nome') || 'Bco Itau'
+        const ag = fs.getString('banco_agencia') || '0765'
+        const cc = fs.getString('banco_conta') || '38017-5'
+        const fav = fs.getString('banco_favorecido') || 'RDE de Almeida Engenharia e Seguranca'
+        const pix = fs.getString('banco_chave_pix') || cnpjEmitente || '34.324.237/0001-40'
+        dadosBancariosStr = `Dados para Pagamento: ${bco} Ag ${ag} C/C ${cc} ${fav} CNPJ / PIX ${pix}`
+      }
+
+      // Formatar vencimentos para a observação
+      const vencFormatados = duplicatasList
+        .map((d) => {
+          const parts = (d.data_vencimento || '').split('-')
+          const brDate =
+            parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : d.data_vencimento
+          return duplicatasList.length > 1
+            ? `${d.numero}: ${brDate} (R$ ${Number(d.valor).toFixed(2)})`
+            : brDate
+        })
+        .join(' | ')
+
+      const vencimentoTexto =
+        duplicatasList.length > 1
+          ? ` - Vencimentos: ${vencFormatados}`
+          : ` - Vencimento: ${vencFormatados}`
+
+      const infoComplementarCompleta = `${dadosBancariosStr}${vencimentoTexto}`
+
       const endpoint = '/v2/nfe?ref=' + encodeURIComponent(refNota)
       const payload = {
         natureza_operacao: 'Venda de mercadoria',
@@ -737,6 +799,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         valor_total: valorTotalProd,
         valor_produtos: valorTotalProd,
         modalidade_frete: 9,
+        duplicatas: duplicatasList,
+        informacoes_adicionais_contribuinte: infoComplementarCompleta,
         formas_pagamento: [
           {
             forma_pagamento: '99',

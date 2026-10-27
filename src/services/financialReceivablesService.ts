@@ -315,43 +315,133 @@ export async function generateReceivablesForProposal(
   let createdCount = 0
   const totalInstallments = installments.length
 
-  if (isMisto) {
-    // PROPOSTA MISTA (PRODUTOS + SERVIÇOS):
-    // Gerar DOIS blocos independentes de recebíveis:
-    // Bloco 1: "Recebimento NF-e Materiais" (desdobrada_produto, tipo='produto') sobre valor_produtos
-    // Bloco 2: "Recebimento NFS-e Serviços" (desdobrada_servico, tipo='servico') sobre valor_servicos
-    // Proporção de cada bloco para que a soma = total da fatura
-    const ratioProd =
-      totalValue > 0 ? orcProdutosTotal / (orcProdutosTotal + orcServicosTotal) : 0.5
-    const ratioServ = 1 - ratioProd
+  // NOVO MODELO FINANCEIRO (FRENTE C):
+  // 1. Geração de Notas Fiscais no valor INTEGRAL por natureza:
+  //    - NF-e de materiais para o valor integral de PRODUTOS (orcProdutosTotal)
+  //    - NFS-e de serviços para o valor integral de SERVIÇOS (orcServicosTotal)
+  //    NUNCA dividir o total pelo número de faturas!
+  // 2. Contas a Receber (vencimentos) gerados SEPARADAMENTE das notas fiscais,
+  //    conforme as condições comerciais descritas na proposta (ex: 3x Cartão de Crédito).
+  // 3. Controle de pagamento: NF-e + NFS-e pagas juntas ou separadas.
+  const modoPagamento = (proposal as any).modo_pagamento_fiscal || 'juntas'
+  const cartaoModo = (proposal as any).cartao_modalidade || 'parcelado'
+  const taxaAntecipacao = (proposal as any).taxa_antecipacao_percentual || 0
 
-    let accProd = 0
-    let accServ = 0
+  let nfeNotaId: string | null = null
+  let nfseNotaId: string | null = null
+
+  // A) NOTA FISCAL DE MATERIAIS (VALOR INTEGRAL DE PRODUTOS)
+  if (orcProdutosTotal > 0) {
+    const seqNfe = await getNextSequence('invoices', 'REC')
+    const duplicatasNfe = installments.map((inst, di) => {
+      const prop = inst.value / totalValue
+      const isL = di === totalInstallments - 1
+      const val = isL
+        ? Math.round((orcProdutosTotal - inst.value * prop * di) * 100) / 100
+        : Math.round(orcProdutosTotal * prop * 100) / 100
+      return {
+        numero: String(di + 1).padStart(3, '0'),
+        data_vencimento: inst.dueDate,
+        valor: val > 0 ? val : orcProdutosTotal,
+      }
+    })
+
+    const nfeRec = await pb.collection('invoices').create({
+      numero: seqNfe,
+      cliente: proposal.cliente,
+      tipo: 'produto',
+      data_emissao: acceptanceDate.toISOString().slice(0, 10),
+      data_vencimento: installments[0]?.dueDate || acceptanceDate.toISOString().slice(0, 10),
+      status: 'Emitida',
+      valor: orcProdutosTotal,
+      valor_produtos: orcProdutosTotal,
+      valor_servicos: 0,
+      custo_total: 0,
+      margem: 100,
+      provedor: 'manual',
+      link_proposta: proposal.id,
+      link_orcamento: proposal.orcamento_origem || null,
+      nota_divisao: 'desdobrada_produto',
+      tipo_documento_financeiro: 'nota_fiscal',
+      modo_pagamento_fiscal: modoPagamento,
+      duplicatas_json: duplicatasNfe,
+      observacoes:
+        `NF-e de Materiais no valor integral dos produtos (R$ ${orcProdutosTotal.toFixed(2)}) — Proposta ${proposal.numero}. ${proposal.descricao ? `Assunto: ${proposal.descricao}` : ''}`.trim(),
+      historico_status: [
+        {
+          data: new Date().toISOString(),
+          status_anterior: '',
+          novo_status: 'Emitida',
+          motivo: `Nota fiscal de materiais gerada no valor integral dos produtos (R$ ${orcProdutosTotal.toFixed(2)}) conforme novo modelo fiscal`,
+        },
+      ],
+    })
+    nfeNotaId = nfeRec.id
+    createdCount++
+  }
+
+  // B) NOTA FISCAL DE SERVIÇOS (VALOR INTEGRAL DE SERVIÇOS)
+  if (orcServicosTotal > 0) {
+    const seqNfse = await getNextSequence('invoices', 'REC')
+    const nfseRec = await pb.collection('invoices').create({
+      numero: seqNfse,
+      cliente: proposal.cliente,
+      tipo: 'servico',
+      data_emissao: acceptanceDate.toISOString().slice(0, 10),
+      data_vencimento: installments[0]?.dueDate || acceptanceDate.toISOString().slice(0, 10),
+      status: 'Emitida',
+      valor: orcServicosTotal,
+      valor_produtos: 0,
+      valor_servicos: orcServicosTotal,
+      custo_total: 0,
+      margem: 100,
+      provedor: 'manual',
+      link_proposta: proposal.id,
+      link_orcamento: proposal.orcamento_origem || null,
+      nota_divisao: 'desdobrada_servico',
+      tipo_documento_financeiro: 'nota_fiscal',
+      modo_pagamento_fiscal: modoPagamento,
+      observacoes:
+        `NFS-e de Serviços no valor integral da mão de obra (R$ ${orcServicosTotal.toFixed(2)}) — Proposta ${proposal.numero}. ${proposal.descricao ? `Assunto: ${proposal.descricao}` : ''}`.trim(),
+      historico_status: [
+        {
+          data: new Date().toISOString(),
+          status_anterior: '',
+          novo_status: 'Emitida',
+          motivo: `Nota fiscal de serviços gerada no valor integral da mão de obra (R$ ${orcServicosTotal.toFixed(2)}) conforme novo modelo fiscal`,
+        },
+      ],
+    })
+    nfseNotaId = nfseRec.id
+    createdCount++
+  }
+
+  // C) CONTAS A RECEBER (VENCIMENTOS) SEPARADOS DAS NOTAS
+  if (isMisto && modoPagamento === 'separadas') {
+    // Modo separado: parcelas separadas para produtos e serviços
+    let accP = 0
+    let accS = 0
+    const ratioProd = orcProdutosTotal / (orcProdutosTotal + orcServicosTotal)
+    const ratioServ = 1 - ratioProd
 
     for (let idx = 0; idx < totalInstallments; idx++) {
       const item = installments[idx]
       const isLast = idx === totalInstallments - 1
 
       const valProd = isLast
-        ? Math.round((orcProdutosTotal - accProd) * 100) / 100
+        ? Math.round((orcProdutosTotal - accP) * 100) / 100
         : Math.round(item.value * ratioProd * 100) / 100
-      accProd += valProd
+      accP += valProd
 
       const valServ = isLast
         ? Math.round((orcServicosTotal - accServ) * 100) / 100
         : Math.round(item.value * ratioServ * 100) / 100
       accServ += valServ
 
-      // 3.1 Bloco NF-e Materiais
       if (valProd > 0) {
-        const seqProd = await getNextSequence('invoices', 'REC')
-        const obsProd =
-          `Recebimento NF-e Materiais — Proposta ${proposal.numero} — ${item.label} (${idx + 1}/${totalInstallments}). ${
-            proposal.descricao ? `Assunto: ${proposal.descricao}` : ''
-          }`.trim()
-
+        const seqP = await getNextSequence('invoices', 'REC')
         await pb.collection('invoices').create({
-          numero: seqProd,
+          numero: seqP,
           cliente: proposal.cliente,
           tipo: 'produto',
           data_emissao: acceptanceDate.toISOString().slice(0, 10),
@@ -363,31 +453,29 @@ export async function generateReceivablesForProposal(
           provedor: 'manual',
           link_proposta: proposal.id,
           link_orcamento: proposal.orcamento_origem || null,
-          observacoes: obsProd,
-          nota_divisao: 'desdobrada_produto',
-          valor_produtos: valProd,
+          tipo_documento_financeiro: 'recebivel',
+          fatura_pai: nfeNotaId || undefined,
+          modo_pagamento_fiscal: 'separadas',
+          cartao_modalidade: cartaoModo,
+          parcela_numero: idx + 1,
+          parcelas_total: totalInstallments,
+          observacoes: `Contas a Receber (Produtos) — ${item.label} (${idx + 1}/${totalInstallments}) — Proposta ${proposal.numero}. Vencimento: ${item.dueDate}`,
           historico_status: [
             {
               data: new Date().toISOString(),
               status_anterior: '',
               novo_status: 'Emitida',
-              motivo: `Programação Recebimento NF-e Materiais — Proposta ${proposal.numero} (${item.label})`,
+              motivo: `Recebível de produtos ${idx + 1}/${totalInstallments} alocado no fluxo financeiro`,
             },
           ],
         })
         createdCount++
       }
 
-      // 3.2 Bloco NFS-e Serviços
       if (valServ > 0) {
-        const seqServ = await getNextSequence('invoices', 'REC')
-        const obsServ =
-          `Recebimento NFS-e Serviços — Proposta ${proposal.numero} — ${item.label} (${idx + 1}/${totalInstallments}). ${
-            proposal.descricao ? `Assunto: ${proposal.descricao}` : ''
-          }`.trim()
-
+        const seqS = await getNextSequence('invoices', 'REC')
         await pb.collection('invoices').create({
-          numero: seqServ,
+          numero: seqS,
           cliente: proposal.cliente,
           tipo: 'servico',
           data_emissao: acceptanceDate.toISOString().slice(0, 10),
@@ -399,15 +487,19 @@ export async function generateReceivablesForProposal(
           provedor: 'manual',
           link_proposta: proposal.id,
           link_orcamento: proposal.orcamento_origem || null,
-          observacoes: obsServ,
-          nota_divisao: 'desdobrada_servico',
-          valor_servicos: valServ,
+          tipo_documento_financeiro: 'recebivel',
+          fatura_pai: nfseNotaId || undefined,
+          modo_pagamento_fiscal: 'separadas',
+          cartao_modalidade: cartaoModo,
+          parcela_numero: idx + 1,
+          parcelas_total: totalInstallments,
+          observacoes: `Contas a Receber (Serviços) — ${item.label} (${idx + 1}/${totalInstallments}) — Proposta ${proposal.numero}. Vencimento: ${item.dueDate}`,
           historico_status: [
             {
               data: new Date().toISOString(),
               status_anterior: '',
               novo_status: 'Emitida',
-              motivo: `Programação Recebimento NFS-e Serviços — Proposta ${proposal.numero} (${item.label})`,
+              motivo: `Recebível de serviços ${idx + 1}/${totalInstallments} alocado no fluxo financeiro`,
             },
           ],
         })
@@ -419,17 +511,19 @@ export async function generateReceivablesForProposal(
       generated: true,
       count: createdCount,
       total: totalValue,
-      message: `Financeiro gerado com separação fiscal: ${createdCount} parcelas criadas (NF-e Materiais R$ ${orcProdutosTotal.toFixed(2)} e NFS-e Serviços R$ ${orcServicosTotal.toFixed(2)}).`,
+      message: `Novo modelo financeiro aplicado: Notas integrais (NF-e R$ ${orcProdutosTotal.toFixed(2)} e NFS-e R$ ${orcServicosTotal.toFixed(2)}) + Recebíveis separados criados com sucesso!`,
     }
   }
 
-  // FLUXO UNIFICADO (apenas produtos OU apenas serviços)
+  // RECEBÍVEIS UNIFICADOS (modoPagamento === 'juntas' ou proposta só de produtos ou só de serviços)
+  const isCartaoAntecipado = cartaoModo === 'antecipado'
   for (let idx = 0; idx < totalInstallments; idx++) {
     const item = installments[idx]
     const seq = await getNextSequence('invoices', 'REC')
-    const obs = `Proposta ${proposal.numero} — ${item.label} (${idx + 1}/${totalInstallments}). ${
-      proposal.descricao ? `Assunto: ${proposal.descricao}` : ''
-    }`.trim()
+    const obs =
+      `Contas a Receber — Proposta ${proposal.numero} — ${item.label} (${idx + 1}/${totalInstallments}). Cobre as notas juntas. Vencimento: ${item.dueDate}. ${
+        proposal.descricao ? `Assunto: ${proposal.descricao}` : ''
+      }`.trim()
 
     await pb.collection('invoices').create({
       numero: seq,
@@ -437,23 +531,30 @@ export async function generateReceivablesForProposal(
       tipo: defaultTipo,
       data_emissao: acceptanceDate.toISOString().slice(0, 10),
       data_vencimento: item.dueDate,
-      status: 'Emitida', // Status ativo de conta a receber ("Emitida (Aguardando Pagamento)")
+      status: 'Emitida',
       valor: item.value,
       custo_total: 0,
       margem: 100,
       provedor: 'manual',
       link_proposta: proposal.id,
       link_orcamento: proposal.orcamento_origem || null,
+      tipo_documento_financeiro: 'recebivel',
+      fatura_pai: nfeNotaId || nfseNotaId || undefined,
+      modo_pagamento_fiscal: 'juntas',
+      cartao_modalidade: cartaoModo,
+      parcela_numero: idx + 1,
+      parcelas_total: totalInstallments,
+      taxa_antecipacao_percentual: isCartaoAntecipado ? taxaAntecipacao : undefined,
+      valor_antecipado_liquido: isCartaoAntecipado ? item.value : undefined,
+      data_antecipacao: isCartaoAntecipado ? acceptanceDate.toISOString().slice(0, 10) : undefined,
       observacoes: obs,
       nota_divisao: 'unica',
-      valor_produtos: orcProdutosTotal > 0 ? orcProdutosTotal : undefined,
-      valor_servicos: orcServicosTotal > 0 ? orcServicosTotal : undefined,
       historico_status: [
         {
           data: new Date().toISOString(),
           status_anterior: '',
           novo_status: 'Emitida',
-          motivo: `Gerada automaticamente na aceitação da Proposta ${proposal.numero} (${item.label})`,
+          motivo: `Recebível ${idx + 1}/${totalInstallments} alocado no fluxo financeiro conforme condições da Proposta ${proposal.numero}`,
         },
       ],
     })

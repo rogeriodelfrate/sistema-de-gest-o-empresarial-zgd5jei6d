@@ -47,6 +47,7 @@ import {
   updateCombinedRule,
   createCombinedRule,
   upsertCombinedRuleBySlug,
+  syncCoreCombinedRules,
 } from '@/services/combinedRulesService'
 import { formatDate } from '@/lib/formatters'
 
@@ -77,6 +78,10 @@ export function CombinedRulesTab() {
   // Garantir as regras permanentes de forma automática e idempotente
   const ensurePermanentRules = async () => {
     try {
+      // 1. Sincronizar regras centrais e novas regras fiscais/financeiras
+      await syncCoreCombinedRules()
+
+      // 2. Regras operacionais históricas mantidas
       await upsertCombinedRuleBySlug('frota-avarias-sinistros-anexos-documentos', {
         titulo:
           'Avarias e sinistros comportam anexos de documentos (BO, orçamentos, vistoria, laudos, comprovantes)',

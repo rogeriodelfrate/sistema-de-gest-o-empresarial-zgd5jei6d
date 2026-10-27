@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-27T13:28:43.240Z",
+  "generatedAt": "2026-10-27T14:41:03.357Z",
   "collections": [
     {
       "name": "users",
@@ -1447,6 +1447,32 @@
           "type": "json",
           "required": false,
           "system": false
+        },
+        {
+          "name": "modo_pagamento_fiscal",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["juntas", "separadas"]
+        },
+        {
+          "name": "cartao_modalidade",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["parcelado", "antecipado"]
+        },
+        {
+          "name": "taxa_antecipacao_percentual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_antecipado_liquido",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -2458,6 +2484,63 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "tipo_documento_financeiro",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["nota_fiscal", "recebivel", "fatura_mae"]
+        },
+        {
+          "name": "modo_pagamento_fiscal",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["juntas", "separadas"]
+        },
+        {
+          "name": "cartao_modalidade",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["parcelado", "antecipado"]
+        },
+        {
+          "name": "taxa_antecipacao_percentual",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_antecipado_liquido",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_antecipacao",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parcela_numero",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "parcelas_total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "duplicatas_json",
+          "type": "json",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -2958,6 +3041,42 @@
         },
         {
           "name": "focus_account_token",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_agencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_conta",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_chave_pix",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "banco_favorecido",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dados_pagamento_nfe",
           "type": "text",
           "required": false,
           "system": false

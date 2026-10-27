@@ -25,6 +25,76 @@ export interface UpdateCombinedRuleData {
 }
 
 /**
+ * Regras fixas consolidadas do sistema para auto-sincronização no painel Combinados & Regras
+ */
+export const CORE_COMBINED_RULES: Array<CreateCombinedRuleData & { slug: string }> = [
+  {
+    slug: 'nota-valor-integral-uma-vez',
+    titulo: 'Nota fiscal no valor integral, uma única vez por natureza (sem divisão por parcelas)',
+    descricao:
+      'A nota fiscal é gerada uma vez só no valor integral por natureza de operação: NF-e de materiais para o valor integral dos produtos e NFS-e de serviços para o valor integral da mão de obra. Nunca dividir o valor total das notas pelo número de faturas/parcelas nem gerar metades divididas.',
+    categoria: 'Fiscal',
+    status: 'ativo',
+    ordem: 20,
+    observacao_pendente: 'Regra ativa no fluxo de faturamento e aprovação de propostas.',
+  },
+  {
+    slug: 'contas-a-receber-separados-das-notas',
+    titulo: 'Contas a receber (vencimentos) separados das notas fiscais',
+    descricao:
+      'O contas a receber (vencimentos e parcelas) não é a mesma coisa que as notas fiscais e deve ser gerado separadamente no fluxo financeiro, rigorosamente conforme as condições e prazos acordados na proposta comercial, garantindo controle independente e conciliação bancária precisa.',
+    categoria: 'Financeiro',
+    status: 'ativo',
+    ordem: 21,
+    observacao_pendente: 'Regra ativa no módulo Financeiro e recebíveis.',
+  },
+  {
+    slug: 'controle-pagamento-juntas-ou-separadas',
+    titulo: 'Controle de pagamento de faturas: NF-e + NFS-e juntas ou separadas',
+    descricao:
+      'Controle formal de como as notas fiscais serão liquidadas pelo cliente: NF-e + NFS-e pagas juntas no mesmo recebível/pagamento ou separadas, cada qual com seu registro financeiro independente alocado nas datas de vencimento correspondentes.',
+    categoria: 'Financeiro',
+    status: 'ativo',
+    ordem: 22,
+    observacao_pendente: 'Opção selecionável na proposta e no financeiro.',
+  },
+  {
+    slug: 'cartao-parcelas-ou-antecipacao-com-taxa',
+    titulo:
+      'Cartão de crédito no financeiro: parcelas individuais ou antecipação com taxa descontada',
+    descricao:
+      'No faturamento com cartão de crédito, o sistema abre escolha entre: (a) indicação de vencimentos individuais de cada parcela ou (b) antecipação total de todas as parcelas em uma data única, com campo para informar a taxa de antecipação (%) a ser descontada do total bruto gerando o valor líquido a receber.',
+    categoria: 'Financeiro',
+    status: 'ativo',
+    ordem: 23,
+    observacao_pendente: 'Campos ativos na proposta e no contas a receber.',
+  },
+  {
+    slug: 'nfe-materiais-faturas-duplicatas-dados-bancarios',
+    titulo: 'NF-e de materiais com faturas/duplicatas e dados de pagamento bancário/PIX no DANFE',
+    descricao:
+      'Na emissão de NF-e via Focus NFe, incluir obrigatoriamente: (1) o bloco FATURA/DUPLICATA com número sequencial (001, 002...), vencimento e valor de cada parcela acordada, e (2) os dados bancários completos da empresa (Banco, Agência, Conta Corrente, CNPJ e PIX) mais o vencimento nas Informações Complementares do DANFE.',
+    categoria: 'Fiscal',
+    status: 'ativo',
+    ordem: 24,
+    observacao_pendente: 'Implementado no hook Focus NF-e e Configurações Fiscais.',
+  },
+]
+
+/**
+ * Garante que todas as regras fiscais/financeiras obrigatórias existam no banco com status 'ativo'
+ */
+export async function syncCoreCombinedRules(): Promise<void> {
+  for (const rule of CORE_COMBINED_RULES) {
+    try {
+      await upsertCombinedRuleBySlug(rule.slug, rule)
+    } catch (e) {
+      console.warn('[combinedRulesService] Erro ao sincronizar regra core:', rule.slug, e)
+    }
+  }
+}
+
+/**
  * Listar todos os combinados e regras acordados com o usuário
  */
 export async function getCombinedRules(): Promise<CombinedRuleModel[]> {

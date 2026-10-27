@@ -1226,7 +1226,14 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     } catch (_) {}
   }
 
-  // Gerar contas a receber completas no módulo Financeiro (invoices)
+  // NOVO MODELO FINANCEIRO (FRENTE C):
+  // 1. Geração de Notas Fiscais no valor INTEGRAL por natureza:
+  //    - NF-e de materiais para o valor integral de PRODUTOS
+  //    - NFS-e de serviços para o valor integral de SERVIÇOS
+  //    NUNCA dividir o total pelo número de faturas!
+  // 2. Contas a Receber (vencimentos) gerados SEPARADAMENTE das notas fiscais,
+  //    conforme as condições comerciais descritas na proposta (ex: 3x Cartão de Crédito).
+  // 3. Controle de pagamento: NF-e + NFS-e pagas juntas ou separadas.
   let generatedInvoicesCount = 0
   let valorSinal = 0
   let invoiceSinalCriada = null
@@ -1236,6 +1243,9 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     proposal.getString('forma_pagamento_tipo') || '50% Sinal + 50% ao Término'
   const formaPagamentoDetalhe = proposal.getString('forma_pagamento_detalhe') || ''
   const prazoExecucao = proposal.getString('prazo_execucao') || ''
+  const modoPagamento = proposal.getString('modo_pagamento_fiscal') || 'juntas'
+  const cartaoModo = proposal.getString('cartao_modalidade') || 'parcelado'
+  const taxaAntecipacao = proposal.getFloat('taxa_antecipacao_percentual') || 0
 
   try {
     const colInvoices = app.findCollectionByNameOrId('invoices')
@@ -1248,6 +1258,62 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
     )
 
     if (existingInvoices.length === 0 && clienteId && valorTotal > 0) {
+      // 1. Calcular separação de produtos e serviços do orçamento de origem
+      let valorProdutosIntegral = 0
+      let valorServicosIntegral = 0
+      let totalItensLidos = 0
+
+      if (quoteId) {
+        try {
+          const qItems = app.findRecordsByFilter(
+            'quote_items',
+            `orcamento = "${quoteId}"`,
+            '',
+            500,
+            0,
+          )
+          for (let qi = 0; qi < qItems.length; qi++) {
+            const it = qItems[qi]
+            const sub =
+              it.getFloat('subtotal') ||
+              it.getFloat('quantidade') * it.getFloat('preco_unitario') ||
+              0
+            const ncm = it.getString('ncm') || ''
+            const lc116 = it.getString('lc116') || ''
+            const codMun = it.getString('codigo_servico_municipal') || ''
+            const tipoFiscal = it.getString('tipo_item_fiscal') || ''
+
+            const isSrv =
+              tipoFiscal === 'servico' ||
+              Boolean(lc116) ||
+              Boolean(codMun) ||
+              (!ncm && (it.getString('nome_item') || '').toLowerCase().includes('serviço'))
+            if (isSrv) {
+              valorServicosIntegral += sub
+            } else {
+              valorProdutosIntegral += sub
+            }
+            totalItensLidos++
+          }
+        } catch (eQi) {
+          console.warn('[route_public_proposals] Erro ao ler quote_items:', eQi)
+        }
+      }
+
+      // Se não havia itens discriminados ou o total zerou, tratar tudo conforme o total da proposta
+      if (totalItensLidos === 0 || (valorProdutosIntegral === 0 && valorServicosIntegral === 0)) {
+        valorServicosIntegral = valorTotal
+      } else {
+        // Ajuste proporcional para bater com o valor da proposta caso haja descontos na proposta
+        const somaItens = valorProdutosIntegral + valorServicosIntegral
+        if (somaItens > 0 && Math.abs(somaItens - valorTotal) > 0.05) {
+          const fator = valorTotal / somaItens
+          valorProdutosIntegral = Math.round(valorProdutosIntegral * fator * 100) / 100
+          valorServicosIntegral = Math.round((valorTotal - valorProdutosIntegral) * 100) / 100
+        }
+      }
+
+      // 2. Calcular parcelas / vencimentos do Contas a Receber
       const parseDays = function (text, fallback) {
         if (!text) return fallback
         const m = String(text).match(/\d+/)
@@ -1268,7 +1334,21 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
 
       const installments = []
 
-      if (formaPagamentoTipo === 'À Vista') {
+      // Checar se é cartão de crédito antecipado
+      const isCartaoAntecipado = cartaoModo === 'antecipado'
+      if (isCartaoAntecipado) {
+        const vBruto = valorTotal
+        const vLiq =
+          taxaAntecipacao > 0
+            ? Math.round(vBruto * (1 - taxaAntecipacao / 100) * 100) / 100
+            : vBruto
+        installments.push({
+          dueDate: todayDate,
+          value: vLiq,
+          valorBruto: vBruto,
+          label: `Cartão Antecipação Total (${taxaAntecipacao}% taxa desc.)`,
+        })
+      } else if (formaPagamentoTipo === 'À Vista') {
         installments.push({
           dueDate: todayDate,
           value: valorTotal,
@@ -1356,6 +1436,7 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         })
       }
 
+      // Próximo número sequencial
       let nextSeqNum = 1
       try {
         const lastInvs = app.findRecordsByFilter('invoices', '', '-created', 10, 0)
@@ -1369,63 +1450,251 @@ routerAdd('POST', '/backend/v1/rd/public/propostas/{token}/responder', (e) => {
         }
       } catch (_) {}
 
-      const totalInst = installments.length
-      for (let idx = 0; idx < totalInst; idx++) {
-        const item = installments[idx]
-        const invoiceNumero = 'REC-' + String(nextSeqNum++).padStart(4, '0')
-        const obs =
-          'Proposta ' +
-          proposal.getString('numero') +
-          ' — ' +
-          item.label +
-          ' (' +
-          (idx + 1) +
-          '/' +
-          totalInst +
-          '). ' +
-          (proposal.getString('descricao') ? 'Assunto: ' + proposal.getString('descricao') : '') +
-          ' [Aprovado por: ' +
-          nomeAprovador +
-          ' (' +
-          emailAprovador +
-          ')]'
+      // Montar duplicatas para a NF-e se houver produtos
+      const duplicatasNfe = []
+      if (valorProdutosIntegral > 0) {
+        const nInst = installments.length
+        let accProd = 0
+        for (let di = 0; di < nInst; di++) {
+          const isL = di === nInst - 1
+          const proporcao = installments[di].value / valorTotal
+          const vDup = isL
+            ? Math.round((valorProdutosIntegral - accProd) * 100) / 100
+            : Math.round(valorProdutosIntegral * proporcao * 100) / 100
+          accProd += vDup
+          duplicatasNfe.push({
+            numero: String(di + 1).padStart(3, '0'),
+            data_vencimento: installments[di].dueDate,
+            valor: vDup,
+          })
+        }
+      }
 
-        const inv = new Record(colInvoices)
-        inv.set('numero', invoiceNumero)
-        inv.set('cliente', clienteId)
-        inv.set('tipo', 'servico')
-        inv.set('data_emissao', todayDate)
-        inv.set('data_vencimento', item.dueDate)
-        inv.set('status', 'Emitida')
-        inv.set('valor', item.value)
-        inv.set('custo_total', 0)
-        inv.set('margem', 100)
-        inv.set('provedor', 'manual')
-        inv.set('link_proposta', proposal.id)
-        if (quoteId) inv.set('link_orcamento', quoteId)
-        inv.set('observacoes', obs.trim())
-        inv.set('historico_status', [
+      let createdNfeId = null
+      let createdNfseId = null
+
+      // A) GERAR NOTA FISCAL DE PRODUTOS (se houver valor de produtos)
+      if (valorProdutosIntegral > 0) {
+        const nfeNum = 'REC-' + String(nextSeqNum++).padStart(4, '0')
+        const nfeInv = new Record(colInvoices)
+        nfeInv.set('numero', nfeNum)
+        nfeInv.set('cliente', clienteId)
+        nfeInv.set('tipo', 'produto')
+        nfeInv.set('data_emissao', todayDate)
+        nfeInv.set('data_vencimento', installments[0].dueDate)
+        nfeInv.set('status', 'Emitida')
+        nfeInv.set('valor', valorProdutosIntegral)
+        nfeInv.set('valor_produtos', valorProdutosIntegral)
+        nfeInv.set('valor_servicos', 0)
+        nfeInv.set('custo_total', 0)
+        nfeInv.set('margem', 100)
+        nfeInv.set('provedor', 'manual')
+        nfeInv.set('link_proposta', proposal.id)
+        if (quoteId) nfeInv.set('link_orcamento', quoteId)
+        nfeInv.set('nota_divisao', 'desdobrada_produto')
+        nfeInv.set('tipo_documento_financeiro', 'nota_fiscal')
+        nfeInv.set('modo_pagamento_fiscal', modoPagamento)
+        nfeInv.set('duplicatas_json', duplicatasNfe)
+        nfeInv.set(
+          'observacoes',
+          `NF-e de Materiais no valor integral dos produtos (R$ ${valorProdutosIntegral.toFixed(2)}) — Proposta ${proposal.getString('numero')}. [Aprovado por: ${nomeAprovador}]`,
+        )
+        nfeInv.set('historico_status', [
           {
             data: nowIso,
             status_anterior: '',
             novo_status: 'Emitida',
-            motivo:
-              'Gerada automaticamente via aceite público da Proposta ' +
-              proposal.getString('numero') +
-              ' por ' +
-              nomeAprovador,
+            motivo: `Nota fiscal de materiais gerada no valor integral dos produtos (R$ ${valorProdutosIntegral.toFixed(2)}) conforme novo modelo fiscal`,
           },
         ])
-        app.save(inv)
+        app.save(nfeInv)
+        createdNfeId = nfeInv.id
         generatedInvoicesCount++
+      }
 
-        if (idx === 0) {
-          valorSinal = item.value
-          invoiceSinalCriada = {
-            id: inv.id,
-            numero: invoiceNumero,
-            valor: item.value,
-            data_vencimento: item.dueDate,
+      // B) GERAR NOTA FISCAL DE SERVIÇOS (se houver valor de serviços)
+      if (valorServicosIntegral > 0) {
+        const nfseNum = 'REC-' + String(nextSeqNum++).padStart(4, '0')
+        const nfseInv = new Record(colInvoices)
+        nfseInv.set('numero', nfseNum)
+        nfseInv.set('cliente', clienteId)
+        nfseInv.set('tipo', 'servico')
+        nfseInv.set('data_emissao', todayDate)
+        nfseInv.set('data_vencimento', installments[0].dueDate)
+        nfseInv.set('status', 'Emitida')
+        nfseInv.set('valor', valorServicosIntegral)
+        nfseInv.set('valor_produtos', 0)
+        nfseInv.set('valor_servicos', valorServicosIntegral)
+        nfseInv.set('custo_total', 0)
+        nfseInv.set('margem', 100)
+        nfseInv.set('provedor', 'manual')
+        nfseInv.set('link_proposta', proposal.id)
+        if (quoteId) nfseInv.set('link_orcamento', quoteId)
+        nfseInv.set('nota_divisao', 'desdobrada_servico')
+        nfseInv.set('tipo_documento_financeiro', 'nota_fiscal')
+        nfseInv.set('modo_pagamento_fiscal', modoPagamento)
+        nfseInv.set(
+          'observacoes',
+          `NFS-e de Serviços no valor integral da mão de obra (R$ ${valorServicosIntegral.toFixed(2)}) — Proposta ${proposal.getString('numero')}. [Aprovado por: ${nomeAprovador}]`,
+        )
+        nfseInv.set('historico_status', [
+          {
+            data: nowIso,
+            status_anterior: '',
+            novo_status: 'Emitida',
+            motivo: `Nota fiscal de serviços gerada no valor integral da mão de obra (R$ ${valorServicosIntegral.toFixed(2)}) conforme novo modelo fiscal`,
+          },
+        ])
+        app.save(nfseInv)
+        createdNfseId = nfseInv.id
+        generatedInvoicesCount++
+      }
+
+      // C) GERAR CONTAS A RECEBER (RECEBÍVEIS) SEPARADOS DAS NOTAS
+      // Se modoPagamento === 'separadas' e existirem ambas as notas, gerar recebíveis separados para produtos e para serviços!
+      // Se modoPagamento === 'juntas', gerar recebíveis únicos que cobrem ambas as notas.
+      const totalInst = installments.length
+
+      if (modoPagamento === 'separadas' && valorProdutosIntegral > 0 && valorServicosIntegral > 0) {
+        // Gerar parcelas separadas para produtos
+        let accP = 0
+        for (let pi = 0; pi < totalInst; pi++) {
+          const isL = pi === totalInst - 1
+          const prop = installments[pi].value / valorTotal
+          const vP = isL
+            ? Math.round((valorProdutosIntegral - accP) * 100) / 100
+            : Math.round(valorProdutosIntegral * prop * 100) / 100
+          accP += vP
+
+          const recPNum = 'REC-' + String(nextSeqNum++).padStart(4, '0')
+          const recP = new Record(colInvoices)
+          recP.set('numero', recPNum)
+          recP.set('cliente', clienteId)
+          recP.set('tipo', 'produto')
+          recP.set('data_emissao', todayDate)
+          recP.set('data_vencimento', installments[pi].dueDate)
+          recP.set('status', 'Emitida')
+          recP.set('valor', vP)
+          recP.set('custo_total', 0)
+          recP.set('margem', 100)
+          recP.set('provedor', 'manual')
+          recP.set('link_proposta', proposal.id)
+          if (quoteId) recP.set('link_orcamento', quoteId)
+          recP.set('tipo_documento_financeiro', 'recebivel')
+          if (createdNfeId) recP.set('fatura_pai', createdNfeId)
+          recP.set('modo_pagamento_fiscal', 'separadas')
+          recP.set('cartao_modalidade', cartaoModo)
+          recP.set('parcela_numero', pi + 1)
+          recP.set('parcelas_total', totalInst)
+          recP.set(
+            'observacoes',
+            `Contas a Receber (Produtos) — ${installments[pi].label} (${pi + 1}/${totalInst}) — Proposta ${proposal.getString('numero')}. Vencimento: ${installments[pi].dueDate}`,
+          )
+          app.save(recP)
+          generatedInvoicesCount++
+        }
+
+        // Gerar parcelas separadas para serviços
+        let accS = 0
+        for (let si = 0; si < totalInst; si++) {
+          const isL = si === totalInst - 1
+          const prop = installments[si].value / valorTotal
+          const vS = isL
+            ? Math.round((valorServicosIntegral - accS) * 100) / 100
+            : Math.round(valorServicosIntegral * prop * 100) / 100
+          accS += vS
+
+          const recSNum = 'REC-' + String(nextSeqNum++).padStart(4, '0')
+          const recS = new Record(colInvoices)
+          recS.set('numero', recSNum)
+          recS.set('cliente', clienteId)
+          recS.set('tipo', 'servico')
+          recS.set('data_emissao', todayDate)
+          recS.set('data_vencimento', installments[si].dueDate)
+          recS.set('status', 'Emitida')
+          recS.set('valor', vS)
+          recS.set('custo_total', 0)
+          recS.set('margem', 100)
+          recS.set('provedor', 'manual')
+          recS.set('link_proposta', proposal.id)
+          if (quoteId) recS.set('link_orcamento', quoteId)
+          recS.set('tipo_documento_financeiro', 'recebivel')
+          if (createdNfseId) recS.set('fatura_pai', createdNfseId)
+          recS.set('modo_pagamento_fiscal', 'separadas')
+          recS.set('cartao_modalidade', cartaoModo)
+          recS.set('parcela_numero', si + 1)
+          recS.set('parcelas_total', totalInst)
+          recS.set(
+            'observacoes',
+            `Contas a Receber (Serviços) — ${installments[si].label} (${si + 1}/${totalInst}) — Proposta ${proposal.getString('numero')}. Vencimento: ${installments[si].dueDate}`,
+          )
+          app.save(recS)
+          generatedInvoicesCount++
+        }
+      } else {
+        // modoPagamento === 'juntas' (ou proposta puramente de produto ou serviço)
+        for (let idx = 0; idx < totalInst; idx++) {
+          const item = installments[idx]
+          const invoiceNumero = 'REC-' + String(nextSeqNum++).padStart(4, '0')
+          const obs =
+            'Contas a Receber — ' +
+            proposal.getString('numero') +
+            ' — ' +
+            item.label +
+            ' (' +
+            (idx + 1) +
+            '/' +
+            totalInst +
+            '). Cobre NF-e + NFS-e juntas. Vencimento: ' +
+            item.dueDate +
+            ' [Aprovado por: ' +
+            nomeAprovador +
+            ']'
+
+          const rec = new Record(colInvoices)
+          rec.set('numero', invoiceNumero)
+          rec.set('cliente', clienteId)
+          rec.set('tipo', 'servico')
+          rec.set('data_emissao', todayDate)
+          rec.set('data_vencimento', item.dueDate)
+          rec.set('status', 'Emitida')
+          rec.set('valor', item.value)
+          rec.set('custo_total', 0)
+          rec.set('margem', 100)
+          rec.set('provedor', 'manual')
+          rec.set('link_proposta', proposal.id)
+          if (quoteId) rec.set('link_orcamento', quoteId)
+          rec.set('tipo_documento_financeiro', 'recebivel')
+          if (createdNfeId) rec.set('fatura_pai', createdNfeId)
+          rec.set('modo_pagamento_fiscal', 'juntas')
+          rec.set('cartao_modalidade', cartaoModo)
+          rec.set('parcela_numero', idx + 1)
+          rec.set('parcelas_total', totalInst)
+          if (isCartaoAntecipado) {
+            rec.set('taxa_antecipacao_percentual', taxaAntecipacao)
+            rec.set('valor_antecipado_liquido', item.value)
+            rec.set('data_antecipacao', todayDate)
+          }
+          rec.set('observacoes', obs.trim())
+          rec.set('historico_status', [
+            {
+              data: nowIso,
+              status_anterior: '',
+              novo_status: 'Emitida',
+              motivo: `Recebível ${idx + 1}/${totalInst} gerado separadamente no fluxo financeiro conforme condições comerciais da Proposta ${proposal.getString('numero')}`,
+            },
+          ])
+          app.save(rec)
+          generatedInvoicesCount++
+
+          if (idx === 0) {
+            valorSinal = item.value
+            invoiceSinalCriada = {
+              id: rec.id,
+              numero: invoiceNumero,
+              valor: item.value,
+              data_vencimento: item.dueDate,
+            }
           }
         }
       }

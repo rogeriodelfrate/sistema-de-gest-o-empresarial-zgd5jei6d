@@ -1284,14 +1284,26 @@ export default function InvoicesList() {
                           )}
                           <span>{inv.numero}</span>
                         </div>
+                        {(inv as any).tipo_documento_financeiro === 'recebivel' ? (
+                          <Badge className="bg-indigo-100 text-indigo-900 text-[10px] font-bold border border-indigo-300">
+                            Contas a Receber{' '}
+                            {(inv as any).parcela_numero
+                              ? `(${(inv as any).parcela_numero}/${(inv as any).parcelas_total || '?'})`
+                              : ''}
+                          </Badge>
+                        ) : (inv as any).tipo_documento_financeiro === 'nota_fiscal' ? (
+                          <Badge className="bg-emerald-100 text-emerald-900 text-[10px] font-bold border border-emerald-300">
+                            Nota Fiscal (Valor Integral)
+                          </Badge>
+                        ) : null}
                         {inv.nota_divisao === 'desdobrada_produto' && (
                           <Badge className="bg-amber-100 text-amber-800 text-[10px] font-semibold border border-amber-300">
-                            NF-e Materiais (1/2)
+                            NF-e Materiais
                           </Badge>
                         )}
                         {inv.nota_divisao === 'desdobrada_servico' && (
                           <Badge className="bg-blue-100 text-blue-800 text-[10px] font-semibold border border-blue-300">
-                            NFS-e Serviços (2/2)
+                            NFS-e Serviços
                           </Badge>
                         )}
                         {inv.nota_divisao === 'mae' && (
