@@ -628,12 +628,23 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const tomadorEnvio = getTomadorPayloadFor('servico')
 
       const endpoint = '/v2/nfse?ref=' + encodeURIComponent(refNota)
+      // Avaliação de regras tributárias do cliente para serviços (ex: tomador Órgão Público -> ISS retido)
+      const regimeTomadorCliente = cliente
+        ? (cliente.getString('regime_tributario_tomador') || '').trim()
+        : ''
+      const isOrgaoPublico = regimeTomadorCliente === 'orgao_publico'
+
       const servicoPayload = {
         valor_servicos: valorTotalSrv,
-        iss_retido: false,
+        iss_retido: isOrgaoPublico,
         item_lista_servico: itemListaServicoEnvio,
         codigo_tributario_municipio: codMunTribEnvio,
-        discriminacao: discriminacao.substring(0, 2000),
+        discriminacao: (
+          discriminacao +
+          (isOrgaoPublico
+            ? '\n\n[RETENÇÃO TRIBUTÁRIA] Tomador enquadrado como Órgão Público: retenção de ISS na fonte aplicável conforme legislação municipal.'
+            : '')
+        ).substring(0, 2000),
         codigo_municipio:
           (tomadorEnvio && tomadorEnvio.endereco && tomadorEnvio.endereco.codigo_municipio) ||
           '3550308',
@@ -679,25 +690,83 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
     // FUNÇÃO AUXILIAR DE EMISSÃO DE NF-e (PRODUTOS) NA FOCUS
     function emitirNfeFocus(refNota, valorTotalProd, listaProd) {
-      const itemsNfe = listaProd.map((it, idx) => ({
-        numero_item: idx + 1,
-        codigo_produto: 'PROD-' + (idx + 1),
-        descricao: it.item.substring(0, 120),
-        cfop: cleanDigits(it.cfop) || '5102',
-        quantidade_comercial: it.quantidade,
-        quantidade_tributavel: it.quantidade,
-        valor_unitario_comercial: it.preco_unitario,
-        valor_unitario_tributavel: it.preco_unitario,
-        unidade_comercial: 'UN',
-        unidade_tributavel: 'UN',
-        valor_bruto: it.subtotal,
-        codigo_ncm: cleanDigits(it.ncm) || '85258019',
-        inclui_no_total: 1,
-        icms_origem: 0,
-        icms_situacao_tributaria: '102', // Simples Nacional sem crédito
-        pis_situacao_tributaria: '07',
-        cofins_situacao_tributaria: '07',
-      }))
+      const ufEmitente = (fs.getString('empresa_uf') || 'SP').substring(0, 2).toUpperCase()
+      const ufDestinatario = (cliente ? cliente.getString('uf') || 'SP' : 'SP')
+        .substring(0, 2)
+        .toUpperCase()
+      const isInterestadual = ufEmitente !== ufDestinatario
+
+      // Obter tipo de contribuinte ICMS do cliente com fallback seguro
+      let tipoContribuinteIcms = cliente
+        ? (cliente.getString('tipo_contribuinte_icms') || '').trim()
+        : ''
+      const semIeCliente = cliente ? cliente.getBool('sem_ie') : false
+      const ieClienteClean = cliente ? cleanDigits(cliente.getString('inscricao_estadual')) : ''
+
+      if (!tipoContribuinteIcms) {
+        if (semIeCliente) {
+          tipoContribuinteIcms = 'nao_contribuinte'
+        } else if (ieClienteClean && !semIeCliente) {
+          tipoContribuinteIcms = 'contribuinte'
+        } else {
+          tipoContribuinteIcms = 'nao_contribuinte'
+        }
+      }
+
+      // Regras SEFAZ para indicador_inscricao_estadual_destinatario (indIEDest):
+      // 1 = Contribuinte ICMS
+      // 2 = Contribuinte isento de Inscrição no cadastro de Contribuintes
+      // 9 = Não Contribuinte
+      let indIeDestinatario = 9
+      if (tipoContribuinteIcms === 'contribuinte') {
+        indIeDestinatario = 1
+      } else if (tipoContribuinteIcms === 'isento') {
+        indIeDestinatario = 2
+      } else {
+        indIeDestinatario = 9
+      }
+
+      // CFOP e DIFAL por item:
+      // Intraestadual -> 5102
+      // Interestadual + Contribuinte -> 6102 (ICMS 12% interestadual sem DIFAL consumidor final)
+      // Interestadual + Não Contribuinte / Isento -> 6108 (Consumidor final com DIFAL partilha EC 87/2015)
+      const defaultCfop = isInterestadual
+        ? tipoContribuinteIcms === 'contribuinte'
+          ? '6102'
+          : '6108'
+        : '5102'
+
+      const itemsNfe = listaProd.map((it, idx) => {
+        const itemCfopRaw = cleanDigits(it.cfop)
+        const finalCfop = itemCfopRaw || defaultCfop
+
+        const itemObj = {
+          numero_item: idx + 1,
+          codigo_produto: 'PROD-' + (idx + 1),
+          descricao: it.item.substring(0, 120),
+          cfop: finalCfop,
+          quantidade_comercial: it.quantidade,
+          quantidade_tributavel: it.quantidade,
+          valor_unitario_comercial: it.preco_unitario,
+          valor_unitario_tributavel: it.preco_unitario,
+          unidade_comercial: 'UN',
+          unidade_tributavel: 'UN',
+          valor_bruto: it.subtotal,
+          codigo_ncm: cleanDigits(it.ncm) || '85258019',
+          inclui_no_total: 1,
+          icms_origem: 0,
+          icms_situacao_tributaria: '102', // Simples Nacional sem crédito
+          pis_situacao_tributaria: '07',
+          cofins_situacao_tributaria: '07',
+        }
+
+        // Se interestadual com contribuinte, alíquota de 12%
+        if (isInterestadual && tipoContribuinteIcms === 'contribuinte') {
+          itemObj.aliquota_icms = 12
+        }
+
+        return itemObj
+      })
 
       const tomadorEnvio = getTomadorPayloadFor('produto')
 
@@ -779,17 +848,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         nome_destinatario: tomadorEnvio.razao_social,
         cnpj_destinatario: tomadorEnvio.cnpj,
         cpf_destinatario: tomadorEnvio.cpf,
-        inscricao_estadual_destinatario: cliente
-          ? cleanDigits(cliente.getString('inscricao_estadual'))
-          : '',
-        indicador_inscricao_estadual_destinatario:
-          cliente &&
-          cleanDigits(cliente.getString('inscricao_estadual')) &&
-          !cliente.getBool('sem_ie')
-            ? 1
-            : cliente && cliente.getBool('sem_ie')
-              ? 2
-              : 9,
+        inscricao_estadual_destinatario:
+          tipoContribuinteIcms === 'contribuinte' ? ieClienteClean : '',
+        indicador_inscricao_estadual_destinatario: indIeDestinatario,
         logradouro_destinatario: tomadorEnvio.endereco.logradouro,
         numero_destinatario: tomadorEnvio.endereco.numero,
         bairro_destinatario: tomadorEnvio.endereco.bairro,

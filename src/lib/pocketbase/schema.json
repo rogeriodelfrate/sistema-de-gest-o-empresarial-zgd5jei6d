@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-27T18:18:48.618Z",
+  "generatedAt": "2026-10-27T21:51:16.801Z",
   "collections": [
     {
       "name": "users",
@@ -369,6 +369,26 @@
           "required": false,
           "system": false,
           "collectionRef": "users"
+        },
+        {
+          "name": "tipo_contribuinte_icms",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["contribuinte", "isento", "nao_contribuinte"]
+        },
+        {
+          "name": "regime_tributario_tomador",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "empresa_lucro_real",
+            "empresa_presumido",
+            "simples",
+            "orgao_publico",
+            "nao_aplicavel"
+          ]
         }
       ],
       "indexes": [

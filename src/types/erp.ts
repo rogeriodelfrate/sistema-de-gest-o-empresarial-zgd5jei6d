@@ -54,6 +54,15 @@ export const CUSTOMER_CLASSIFICATION_OPTIONS: Array<{
 
 export type CustomerStatus = 'Ativo' | 'Inativo' | 'Lead' | 'Negociação'
 
+export type CustomerTipoContribuinteIcms = 'contribuinte' | 'isento' | 'nao_contribuinte'
+
+export type CustomerRegimeTributarioTomador =
+  | 'empresa_lucro_real'
+  | 'empresa_presumido'
+  | 'simples'
+  | 'orgao_publico'
+  | 'nao_aplicavel'
+
 export interface CustomerModel extends RecordModel {
   nome_razao: string
   nome_fantasia?: string
@@ -77,6 +86,8 @@ export interface CustomerModel extends RecordModel {
   pais?: string
   nota_email?: string
   sem_ie?: boolean
+  tipo_contribuinte_icms?: CustomerTipoContribuinteIcms
+  regime_tributario_tomador?: CustomerRegimeTributarioTomador
   status?: CustomerStatus
   vendedor_responsavel?: string
   contato_nome?: string // Item 3

@@ -6,6 +6,8 @@ import {
   CustomerClassification,
   CUSTOMER_CLASSIFICATION_OPTIONS,
   CustomerStatus,
+  CustomerTipoContribuinteIcms,
+  CustomerRegimeTributarioTomador,
   UserModel,
 } from '@/types/erp'
 import { lookupCnpj } from '@/services/cnpjService'
@@ -121,6 +123,8 @@ export default function CustomerForm() {
     pais: 'Brasil',
     nota_email: '',
     sem_ie: false,
+    tipo_contribuinte_icms: 'nao_contribuinte' as CustomerTipoContribuinteIcms,
+    regime_tributario_tomador: 'nao_aplicavel' as CustomerRegimeTributarioTomador,
     status: 'Ativo' as CustomerStatus,
     vendedor_responsavel: '',
     contato_nome: '',
@@ -202,6 +206,14 @@ export default function CustomerForm() {
             pais: rec.pais || 'Brasil',
             nota_email: rec.nota_email || '',
             sem_ie: Boolean(rec.sem_ie),
+            tipo_contribuinte_icms: (rec.tipo_contribuinte_icms ||
+              (rec.sem_ie
+                ? 'nao_contribuinte'
+                : rec.inscricao_estadual
+                  ? 'contribuinte'
+                  : 'nao_contribuinte')) as CustomerTipoContribuinteIcms,
+            regime_tributario_tomador: (rec.regime_tributario_tomador ||
+              'nao_aplicavel') as CustomerRegimeTributarioTomador,
             status: (rec.status || 'Ativo') as CustomerStatus,
             vendedor_responsavel: (rec as any).vendedor_responsavel || '',
             contato_nome: rec.contato_nome || '',
@@ -568,6 +580,8 @@ export default function CustomerForm() {
         pais: (formData.pais || 'Brasil').trim(),
         nota_email: (formData.nota_email || '').trim(),
         sem_ie: Boolean(formData.sem_ie),
+        tipo_contribuinte_icms: formData.tipo_contribuinte_icms || 'nao_contribuinte',
+        regime_tributario_tomador: formData.regime_tributario_tomador || 'nao_aplicavel',
         status: formData.status || 'Ativo',
         vendedor_responsavel: formData.vendedor_responsavel || undefined,
         contato_nome: (formData.contato_nome || '').trim(),
@@ -1858,9 +1872,16 @@ export default function CustomerForm() {
                 <Checkbox
                   id="sem_ie"
                   checked={formData.sem_ie}
-                  onCheckedChange={(checked) =>
-                    setFormData({ ...formData, sem_ie: Boolean(checked) })
-                  }
+                  onCheckedChange={(checked) => {
+                    const isChecked = Boolean(checked)
+                    setFormData((prev) => ({
+                      ...prev,
+                      sem_ie: isChecked,
+                      tipo_contribuinte_icms: isChecked
+                        ? 'nao_contribuinte'
+                        : prev.tipo_contribuinte_icms,
+                    }))
+                  }}
                 />
                 <Label
                   htmlFor="sem_ie"
@@ -1868,6 +1889,81 @@ export default function CustomerForm() {
                 >
                   Cliente sem Inscrição Estadual (não-contribuinte ou isento de ICMS)
                 </Label>
+              </div>
+
+              {/* Novos campos fiscais do tomador/cliente */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Tipo de contribuinte (ICMS)
+                    </Label>
+                    <span className="text-[10px] text-slate-500 font-medium">
+                      Operações com mercadorias
+                    </span>
+                  </div>
+                  <Select
+                    value={formData.tipo_contribuinte_icms}
+                    onValueChange={(val: CustomerTipoContribuinteIcms) =>
+                      setFormData({ ...formData, tipo_contribuinte_icms: val })
+                    }
+                  >
+                    <SelectTrigger className="h-9 text-xs bg-white">
+                      <SelectValue placeholder="Selecione o tipo de contribuinte..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="contribuinte">
+                        Contribuinte (possui IE e recolhe ICMS)
+                      </SelectItem>
+                      <SelectItem value="isento">
+                        Isento de ICMS (tem cadastro estadual dispensado)
+                      </SelectItem>
+                      <SelectItem value="nao_contribuinte">
+                        Não contribuinte (consumidor final)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[10px] text-slate-500">
+                    Consumidor final (não contribuinte) com entrega em outra UF aciona cálculo
+                    automático de DIFAL na NF-e de materiais.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold text-slate-700">
+                      Regime tributário do tomador
+                    </Label>
+                    <span className="text-[10px] text-slate-500 font-medium">
+                      Tributação do cliente
+                    </span>
+                  </div>
+                  <Select
+                    value={formData.regime_tributario_tomador}
+                    onValueChange={(val: CustomerRegimeTributarioTomador) =>
+                      setFormData({ ...formData, regime_tributario_tomador: val })
+                    }
+                  >
+                    <SelectTrigger className="h-9 text-xs bg-white">
+                      <SelectValue placeholder="Selecione o regime tributário..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="empresa_lucro_real">Empresa - Lucro Real</SelectItem>
+                      <SelectItem value="empresa_presumido">Empresa - Lucro Presumido</SelectItem>
+                      <SelectItem value="simples">Simples Nacional / MEI</SelectItem>
+                      <SelectItem value="orgao_publico">
+                        Órgão Público (Federal / Estadual / Municipal)
+                      </SelectItem>
+                      <SelectItem value="nao_aplicavel">
+                        Não aplicável (Pessoa Física / Outros)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[10px] text-slate-500">
+                    Órgão público aciona retenção automática de ISS e tributos na fonte na NFS-e de
+                    prestação de serviços.
+                  </p>
+                </div>
               </div>
             </CardContent>
           </Card>

@@ -1,8 +1,16 @@
 {
-  "version": "v0.0.381",
+  "version": "v0.0.382",
   "lastUpdate": "27 de outubro de 2026",
-  "updatedAt": "2026-10-27T18:36:22.035Z",
+  "updatedAt": "2026-10-27T21:54:09.892Z",
   "items": [
+    {
+      "id": "v0-0-382",
+      "version": "v0.0.382",
+      "title": "Cadastro de Clientes: Tipo de Contribuinte ICMS e Regime Tributário do Tomador com Decisão Automática de DIFAL, ICMS 12% e Retenção de ISS",
+      "conclusion": "Atendimento integral aos requisitos fiscais e de cadastro solicitados pelo usuário: 1) Migração PocketBase 1741500125 adicionando os campos tipo_contribuinte_icms (contribuinte | isento | nao_contribuinte) e regime_tributario_tomador (empresa_lucro_real | empresa_presumido | simples | orgao_publico | nao_aplicavel) na coleção customers, com backfill idempotente nos registros existentes e semeadura automática no painel Combinados & Regras; 2) Tipagem atualizada em CustomerModel (src/types/erp.ts); 3) Formulário de Clientes (CustomerForm.tsx) enriquecido na seção de Critérios Fiscais com rótulos claros em pt-BR, textos de ajuda sobre DIFAL e retenção, e pré-seleção inteligente de não-contribuinte ao marcar a opção sem_ie; 4) Integração fiscal em src/lib/classifyFiscal.ts e pocketbase/hooks/route_provider_emit.js aplicando as regras da legislação: tomador não contribuinte ou isento em operação interestadual gera DIFAL (CFOP 6108 e partilha de ICMS consumidor final); tomador contribuinte em outra UF aplica alíquota interestadual direta de 12% (CFOP 6102) sem DIFAL; e tomador enquadrado como Órgão Público ativa automaticamente a retenção de ISS na fonte na NFS-e de prestação de serviços. Operações com clientes antigos preservam o comportamento validado.",
+      "date": "2026-10-27",
+      "category": "Cadastros & Fiscal"
+    },
     {
       "id": "v0-0-381",
       "version": "v0.0.381",

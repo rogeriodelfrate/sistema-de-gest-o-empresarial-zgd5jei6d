@@ -19,6 +19,143 @@ export interface ServiceFiscalClassification {
   matchedPrefix?: string
 }
 
+export type TipoContribuinteIcms = 'contribuinte' | 'isento' | 'nao_contribuinte'
+export type RegimeTributarioTomador =
+  | 'empresa_lucro_real'
+  | 'empresa_presumido'
+  | 'simples'
+  | 'orgao_publico'
+  | 'nao_aplicavel'
+
+export interface FiscalOperationRulesInput {
+  ufEmitente?: string
+  ufDestinatario?: string
+  tipoContribuinteIcms?: TipoContribuinteIcms | string
+  regimeTributarioTomador?: RegimeTributarioTomador | string
+  semIe?: boolean
+  inscricaoEstadual?: string
+  aliquotaInternaDestino?: number // Default: 18% para a maioria dos estados
+}
+
+export interface FiscalOperationRulesResult {
+  isInterestadual: boolean
+  tipoContribuinte: TipoContribuinteIcms
+  regimeTomador: RegimeTributarioTomador
+  // NF-e Materiais
+  exigeDifal: boolean
+  aliquotaIcmsInterestadual: number // ex: 12 (interestadual padrão SP->outros estados exceto sul/sudeste) ou 0
+  cfopSugerido: string // ex: "5102" intraestadual, "6102" interestadual revenda, "6108" interestadual consumidor final não contribuinte
+  indicadorIeDestinatario: 1 | 2 | 9 // 1: Contribuinte, 2: Isento, 9: Não Contribuinte
+  mensagemFiscalNfe: string
+  // NFS-e Serviços
+  issRetido: boolean
+  motivoRetencaoIss?: string
+  mensagemFiscalNfse: string
+}
+
+export function determineFiscalOperationRules(
+  input: FiscalOperationRulesInput,
+): FiscalOperationRulesResult {
+  const ufEmit = (input.ufEmitente || 'SP').trim().toUpperCase()
+  const ufDest = (input.ufDestinatario || 'SP').trim().toUpperCase()
+  const isInterestadual = ufEmit !== ufDest
+
+  // Tipo de contribuinte com fallback para semIe e inscricaoEstadual
+  let tipoContr: TipoContribuinteIcms = 'nao_contribuinte'
+  if (
+    input.tipoContribuinteIcms === 'contribuinte' ||
+    input.tipoContribuinteIcms === 'isento' ||
+    input.tipoContribuinteIcms === 'nao_contribuinte'
+  ) {
+    tipoContr = input.tipoContribuinteIcms as TipoContribuinteIcms
+  } else if (input.semIe) {
+    tipoContr = 'nao_contribuinte'
+  } else if (input.inscricaoEstadual && input.inscricaoEstadual.trim().length > 0) {
+    tipoContr = 'contribuinte'
+  }
+
+  // Regime tributário do tomador
+  let regimeTomador: RegimeTributarioTomador = 'nao_aplicavel'
+  if (
+    input.regimeTributarioTomador === 'empresa_lucro_real' ||
+    input.regimeTributarioTomador === 'empresa_presumido' ||
+    input.regimeTributarioTomador === 'simples' ||
+    input.regimeTributarioTomador === 'orgao_publico' ||
+    input.regimeTributarioTomador === 'nao_aplicavel'
+  ) {
+    regimeTomador = input.regimeTributarioTomador as RegimeTributarioTomador
+  }
+
+  // Indicador de IE na SEFAZ (indIEDest)
+  // 1 = Contribuinte ICMS
+  // 2 = Contribuinte isento de Inscrição no cadastro de Contribuintes
+  // 9 = Não Contribuinte, que pode ou não possuir Inscrição Estadual no Cadastro de Contribuintes do ICMS
+  let indicadorIeDestinatario: 1 | 2 | 9 = 9
+  if (tipoContr === 'contribuinte') {
+    indicadorIeDestinatario = 1
+  } else if (tipoContr === 'isento') {
+    indicadorIeDestinatario = 2
+  } else {
+    indicadorIeDestinatario = 9
+  }
+
+  // Regra DIFAL: interestadual + consumidor final não contribuinte (ou isento)
+  // Alíquota interestadual saindo de SP: 12% para estados do Sul/Sudeste (exceto ES) ou 7% Norte/Nordeste/CO/ES.
+  // Regra padrão solicitada: interestadual para contribuinte aplica ICMS interestadual 12% sem DIFAL;
+  // não contribuinte para outra UF gera DIFAL (EC 87/2015).
+  let exigeDifal = false
+  let aliquotaIcmsInterestadual = 0
+  let cfopSugerido = isInterestadual ? '6102' : '5102'
+  let mensagemFiscalNfe = ''
+
+  if (isInterestadual) {
+    if (tipoContr === 'nao_contribuinte') {
+      exigeDifal = true
+      cfopSugerido = '6108' // Venda de mercadoria adquirida ou recebida de terceiros, destinada a não contribuinte
+      mensagemFiscalNfe = `Operação interestadual (${ufEmit} -> ${ufDest}) para destinatário Não Contribuinte: incidência de DIFAL (partilha de ICMS consumidor final - EC 87/2015).`
+    } else if (tipoContr === 'isento') {
+      exigeDifal = true
+      cfopSugerido = '6108'
+      mensagemFiscalNfe = `Operação interestadual (${ufEmit} -> ${ufDest}) para destinatário Isento de ICMS: aplicação de regras de consumidor final com DIFAL.`
+    } else {
+      // Contribuinte do ICMS em outra UF
+      exigeDifal = false
+      aliquotaIcmsInterestadual = 12
+      cfopSugerido = '6102' // Venda de mercadoria adquirida ou recebida de terceiros para contribuinte
+      mensagemFiscalNfe = `Operação interestadual (${ufEmit} -> ${ufDest}) para Contribuinte do ICMS: alíquota interestadual 12% sem DIFAL consumidor final.`
+    }
+  } else {
+    mensagemFiscalNfe = `Operação interna (${ufEmit}): CFOP 5102 / tributação estadual normal sem DIFAL.`
+  }
+
+  // Regra de ISS (NFS-e de Serviços): Órgão Público exige retenção na fonte do ISS
+  let issRetido = false
+  let motivoRetencaoIss: string | undefined = undefined
+  let mensagemFiscalNfse = 'Prestação de serviços tributada no município do prestador.'
+
+  if (regimeTomador === 'orgao_publico') {
+    issRetido = true
+    motivoRetencaoIss =
+      'Tomador é órgão da Administração Pública Direta ou Indireta: retenção de ISS e tributos federais obrigatória na fonte conforme legislação municipal e federal.'
+    mensagemFiscalNfse =
+      'Tomador Órgão Público: NFS-e com indicação de ISS Retido na fonte pelo tomador.'
+  }
+
+  return {
+    isInterestadual,
+    tipoContribuinte: tipoContr,
+    regimeTomador,
+    exigeDifal,
+    aliquotaIcmsInterestadual,
+    cfopSugerido,
+    indicadorIeDestinatario,
+    mensagemFiscalNfe,
+    issRetido,
+    motivoRetencaoIss,
+    mensagemFiscalNfse,
+  }
+}
+
 export function normalizeServicePrefix(text: string): string {
   return (text || '')
     .normalize('NFD')
