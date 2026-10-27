@@ -25,9 +25,14 @@ import {
   DELIVERY_CONCLUSIONS,
   DeliveryConclusionItem,
   LAST_DELIVERY_UPDATE,
-  CURRENT_BUILD_VERSION,
 } from '@/data/deliveryConclusions'
-import { forceAppUpdate } from '@/lib/pwa-register'
+import {
+  BUILD_INFO,
+  APP_VERSION,
+  forceAppUpdate,
+  activateNewServiceWorker,
+  fetchRemoteVersion,
+} from '@/lib/pwa-register'
 
 type PlaybackMode = 'idle' | 'playing_all' | 'playing_single' | 'paused'
 
@@ -42,11 +47,15 @@ export default function ConclusoesAudioPage() {
 
   // Estado dos dados dinâmicos do servidor com fallback para o bundle embutido
   const [itemsList, setItemsList] = useState<DeliveryConclusionItem[]>(DELIVERY_CONCLUSIONS)
-  const [displayVersion, setDisplayVersion] = useState<string>(CURRENT_BUILD_VERSION)
+  const [displayVersion, setDisplayVersion] = useState<string>(
+    `v${APP_VERSION || BUILD_INFO.version}`,
+  )
   const [displayLastUpdate, setDisplayLastUpdate] = useState<string>(LAST_DELIVERY_UPDATE)
+  const [remoteVersionFound, setRemoteVersionFound] = useState<string | null>(null)
   const [isFetchingRemote, setIsFetchingRemote] = useState<boolean>(false)
   const [isForcingUpdate, setIsForcingUpdate] = useState<boolean>(false)
   const [dataSource, setDataSource] = useState<'server' | 'fallback'>('fallback')
+  const [audioErrorNotice, setAudioErrorNotice] = useState<string | null>(null)
 
   // Interface interna para um chunk na fila de reprodução
   interface QueuedChunk {
@@ -101,9 +110,23 @@ export default function ConclusoesAudioPage() {
   }, [stopWatchdog])
 
   // Carregar dados de conclusões do servidor a cada abertura da tela (busca com cache-busting rigoroso)
+  // e verificar paralelamente a versão real remota do aplicativo
   const fetchRemoteConclusions = useCallback(async () => {
     setIsFetchingRemote(true)
     try {
+      // Notificar service worker para saltar espera e purgar cache antigo nesta rota
+      activateNewServiceWorker().catch(() => {})
+
+      // Consulta de versão remota oficial em paralelo
+      fetchRemoteVersion()
+        .then((remote) => {
+          if (remote?.version) {
+            const clean = remote.version.startsWith('v') ? remote.version : `v${remote.version}`
+            setRemoteVersionFound(clean)
+          }
+        })
+        .catch(() => {})
+
       // 1. Tenta buscar endpoint /delivery-conclusions.json com cache-busting estrito ?t=Date.now()
       const url = `/delivery-conclusions.json?t=${Date.now()}`
       const resp = await fetch(url, {
@@ -121,26 +144,16 @@ export default function ConclusoesAudioPage() {
           if (data.version) setDisplayVersion(data.version)
           if (data.lastUpdate) setDisplayLastUpdate(data.lastUpdate)
           setDataSource('server')
-          console.log(
-            `[Conclusões] ${data.items.length} conclusões sincronizadas do servidor com sucesso (?t=${Date.now()}).`,
-          )
           return
         }
       }
-      console.warn(
-        '[Conclusões] Servidor não retornou itens válidos, usando conteúdo embutido como fallback.',
-      )
       setItemsList(DELIVERY_CONCLUSIONS)
-      setDisplayVersion(CURRENT_BUILD_VERSION)
+      setDisplayVersion(`v${APP_VERSION || BUILD_INFO.version}`)
       setDisplayLastUpdate(LAST_DELIVERY_UPDATE)
       setDataSource('fallback')
-    } catch (err) {
-      console.warn(
-        '[Conclusões] Falha de rede ao buscar do servidor, caindo no conteúdo embutido como fallback:',
-        err,
-      )
+    } catch {
       setItemsList(DELIVERY_CONCLUSIONS)
-      setDisplayVersion(CURRENT_BUILD_VERSION)
+      setDisplayVersion(`v${APP_VERSION || BUILD_INFO.version}`)
       setDisplayLastUpdate(LAST_DELIVERY_UPDATE)
       setDataSource('fallback')
     } finally {
@@ -181,10 +194,11 @@ export default function ConclusoesAudioPage() {
       const voices = window.speechSynthesis.getVoices()
       if (voices.length > 0) {
         setAvailableVoices(voices)
-        // Preferir voz em português (pt-BR ou pt-PT)
-        const ptBr = voices.find(
-          (v) => v.lang.toLowerCase() === 'pt-br' || v.lang.toLowerCase().startsWith('pt'),
-        )
+        // Preferir voz em português nativa do aparelho (pt-BR ou pt)
+        const ptBr = voices.find((v) => {
+          const l = v.lang.toLowerCase()
+          return l === 'pt-br' || l === 'pt_br' || l.startsWith('pt')
+        })
         if (ptBr && !selectedVoiceUri) {
           setSelectedVoiceUri(ptBr.voiceURI)
         }
@@ -194,7 +208,14 @@ export default function ConclusoesAudioPage() {
     updateVoices()
     window.speechSynthesis.onvoiceschanged = updateVoices
 
+    // Safari iOS e Chrome Android às vezes demoram para carregar vozes;
+    // disparamos tentativas adicionais nos primeiros segundos
+    const timer1 = setTimeout(updateVoices, 300)
+    const timer2 = setTimeout(updateVoices, 1000)
+
     return () => {
+      clearTimeout(timer1)
+      clearTimeout(timer2)
       stopSpeech()
     }
   }, [selectedVoiceUri, stopSpeech])
@@ -206,10 +227,15 @@ export default function ConclusoesAudioPage() {
       const found = availableVoices.find((v) => v.voiceURI === selectedVoiceUri)
       if (found) return found
     }
-    const pt = availableVoices.find(
-      (v) => v.lang.toLowerCase() === 'pt-br' || v.lang.toLowerCase().startsWith('pt'),
-    )
-    return pt || availableVoices[0] || null
+    // Prioridade estrita para voz pt-BR no celular
+    const ptBr = availableVoices.find((v) => {
+      const l = v.lang.toLowerCase()
+      return l === 'pt-br' || l === 'pt_br'
+    })
+    if (ptBr) return ptBr
+
+    const ptGeneric = availableVoices.find((v) => v.lang.toLowerCase().startsWith('pt'))
+    return ptGeneric || availableVoices[0] || null
   }, [availableVoices, selectedVoiceUri])
 
   /**
@@ -398,12 +424,16 @@ export default function ConclusoesAudioPage() {
     const utterance = new SpeechSynthesisUtterance(chunk.text)
 
     utterance.lang = 'pt-BR'
-    utterance.rate = speechRateRef.current
+    utterance.rate = Math.max(0.7, Math.min(1.5, speechRateRef.current))
     utterance.pitch = 1.0
 
     const voice = getSelectedVoice()
     if (voice) {
       utterance.voice = voice
+      // Em alguns celulares iOS/Android, utterance.lang deve espelhar exatamente a voz
+      if (voice.lang) {
+        utterance.lang = voice.lang
+      }
     }
 
     let chunkEnded = false
@@ -479,19 +509,41 @@ export default function ConclusoesAudioPage() {
     // Iniciar vigia se ainda não estiver ativo
     startWatchdog()
 
+    // No celular, certificar-se de despausar antes de falar
     try {
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume()
+      }
       window.speechSynthesis.speak(utterance)
-    } catch (err) {
+      setAudioErrorNotice(null)
+    } catch (err: any) {
       console.warn('[SpeechSynthesis] Falha ao disparar speak():', err)
+      setAudioErrorNotice(
+        'O navegador móvel restringiu a reprodução de áudio. O texto completo permanece visível abaixo.',
+      )
       handleChunkFinish()
     }
   }, [getSelectedVoice, startWatchdog, stopSpeech])
 
   // Iniciar "Ouvir todas as conclusões" com chunking
+  // Disparado diretamente no evento de clique/toque (user gesture) para destravar o sintetizador no mobile
   const handlePlayAll = () => {
     if (!hasSpeechSupport) return
+    setAudioErrorNotice(null)
 
     stopSpeech()
+
+    // Warm-up de segurança para desbloquear Web Audio / Speech no iOS e Android
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel()
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume()
+        }
+      } catch {
+        // ignore
+      }
+    }
 
     const chunks = buildChunksQueue(itemsList)
     if (!chunks.length) return
@@ -512,6 +564,7 @@ export default function ConclusoesAudioPage() {
   // Ouvir apenas uma conclusão individual com chunking
   const handlePlaySingle = (item: DeliveryConclusionItem) => {
     if (!hasSpeechSupport) return
+    setAudioErrorNotice(null)
 
     // Se já estiver tocando esta mesma conclusão no modo single, parar
     if (activeItemId === item.id && playbackMode === 'playing_single') {
@@ -520,6 +573,18 @@ export default function ConclusoesAudioPage() {
     }
 
     stopSpeech()
+
+    // Warm-up de segurança para desbloquear Web Audio / Speech no iOS e Android
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel()
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume()
+        }
+      } catch {
+        // ignore
+      }
+    }
 
     const chunks = buildChunksQueue([item])
     if (!chunks.length) return
@@ -642,10 +707,21 @@ export default function ConclusoesAudioPage() {
           <Badge
             variant="outline"
             className="border-slate-300 bg-white text-slate-700 px-2.5 py-1 flex items-center gap-1.5 shadow-2xs font-mono"
+            title="Versão do bundle e da compilação em execução"
           >
             <Layers className="h-3.5 w-3.5 text-teal-600" />
-            <span>Versão: {displayVersion}</span>
+            <span>Build atual: v{APP_VERSION || BUILD_INFO.version}</span>
           </Badge>
+          {remoteVersionFound && remoteVersionFound !== `v${APP_VERSION}` && (
+            <Badge
+              variant="outline"
+              className="border-amber-400 bg-amber-50 text-amber-900 px-2.5 py-1 flex items-center gap-1 shadow-2xs animate-pulse"
+              title="Nova versão detectada no servidor"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+              <span>Nova build: {remoteVersionFound}</span>
+            </Badge>
+          )}
           <Badge
             variant="outline"
             className="border-slate-300 bg-white text-slate-700 px-2.5 py-1 flex items-center gap-1.5 shadow-2xs"
@@ -688,17 +764,29 @@ export default function ConclusoesAudioPage() {
         </div>
       </div>
 
-      {/* AVISO SE SPEECHSYNTHESIS NÃO ESTIVER DISPONÍVEL */}
+      {/* AVISO SE SPEECHSYNTHESIS NÃO ESTIVER DISPONÍVEL (COM FALLBACK VISÍVEL GARANTIDO) */}
       {!hasSpeechSupport && (
-        <Alert variant="destructive" className="border-rose-300 bg-rose-50 text-rose-900">
-          <AlertCircle className="h-4 w-4 text-rose-600" />
-          <AlertTitle className="font-semibold text-rose-900">
-            Recurso de voz indisponível
-          </AlertTitle>
-          <AlertDescription className="text-xs text-rose-700">
-            Seu navegador não suporta leitura em voz alta (Web Speech API). Recomendamos utilizar o
-            Google Chrome, Microsoft Edge, Safari ou Firefox atualizados.
-          </AlertDescription>
+        <Alert variant="destructive" className="border-amber-300 bg-amber-50 text-amber-950">
+          <AlertCircle className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+          <div>
+            <AlertTitle className="font-bold text-amber-900 text-sm">
+              Síntese de voz não suportada neste navegador
+            </AlertTitle>
+            <AlertDescription className="text-xs text-amber-800 mt-1 leading-relaxed">
+              O recurso de fala automática não está disponível neste dispositivo/navegador, mas
+              todos os textos completos das conclusões estão{' '}
+              <strong>visíveis na íntegra abaixo</strong> para leitura direta no celular sem tela
+              vazia.
+            </AlertDescription>
+          </div>
+        </Alert>
+      )}
+
+      {/* AVISO DE ERRO DE ÁUDIO CASO O SISTEMA OPERACIONAL BLOQUEIE */}
+      {audioErrorNotice && (
+        <Alert className="border-amber-300 bg-amber-50 text-amber-900">
+          <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+          <AlertDescription className="text-xs text-amber-800">{audioErrorNotice}</AlertDescription>
         </Alert>
       )}
 
@@ -736,55 +824,59 @@ export default function ConclusoesAudioPage() {
         <CardContent className="space-y-4 pt-1">
           {/* BOTÕES DE CONTROLE PRINCIPAIS */}
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* BOTÃO PRINCIPAL: OUVIR TODAS */}
+            {/* BOTÃO PRINCIPAL ERGONÔMICO (≥50px: h-[52px], PADRÃO MOBILE DO APP): OUVIR TODAS */}
             <Button
               type="button"
               size="lg"
               disabled={!hasSpeechSupport}
               onClick={handlePlayAll}
-              className={`h-11 px-5 font-semibold text-sm shadow-sm transition-all ${
+              className={`min-h-[52px] h-[52px] px-6 font-bold text-sm sm:text-base rounded-xl shadow-md transition-all active:scale-[0.98] ${
                 playbackMode === 'playing_all'
-                  ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 ring-2 ring-amber-300'
+                  ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 ring-4 ring-amber-300/60'
                   : 'bg-teal-600 hover:bg-teal-700 text-white'
               }`}
             >
-              <Volume2 className="h-4.5 w-4.5 mr-2" />
-              <span>Ouvir todas as conclusões</span>
+              <Volume2 className="h-5 w-5 mr-2.5 shrink-0 animate-pulse" />
+              <span>
+                {playbackMode === 'playing_all'
+                  ? 'Reiniciar leitura de todas'
+                  : 'Ouvir todas as conclusões'}
+              </span>
             </Button>
 
-            {/* PAUSAR / RETOMAR */}
+            {/* PAUSAR / RETOMAR (≥50px: h-[52px]) */}
             {isBusy && (
               <Button
                 type="button"
                 variant="outline"
                 size="lg"
                 onClick={handleTogglePause}
-                className="h-11 px-4 text-xs sm:text-sm font-medium border-slate-300 bg-white text-slate-800 hover:bg-slate-100"
+                className="min-h-[52px] h-[52px] px-5 text-sm font-semibold border-slate-300 bg-white text-slate-800 hover:bg-slate-100 rounded-xl shadow-xs active:scale-[0.98]"
               >
                 {playbackMode === 'paused' ? (
                   <>
-                    <Play className="h-4 w-4 mr-1.5 text-teal-600 fill-teal-600" />
+                    <Play className="h-4.5 w-4.5 mr-2 text-teal-600 fill-teal-600" />
                     <span>Retomar</span>
                   </>
                 ) : (
                   <>
-                    <Pause className="h-4 w-4 mr-1.5 text-amber-600 fill-amber-600" />
+                    <Pause className="h-4.5 w-4.5 mr-2 text-amber-600 fill-amber-600" />
                     <span>Pausar</span>
                   </>
                 )}
               </Button>
             )}
 
-            {/* PARAR */}
+            {/* PARAR (≥50px: h-[52px]) */}
             {isBusy && (
               <Button
                 type="button"
                 variant="outline"
                 size="lg"
                 onClick={stopSpeech}
-                className="h-11 px-4 text-xs sm:text-sm font-medium border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                className="min-h-[52px] h-[52px] px-5 text-sm font-semibold border-rose-300 text-rose-700 hover:bg-rose-50 hover:text-rose-800 rounded-xl shadow-xs active:scale-[0.98]"
               >
-                <Square className="h-3.5 w-3.5 mr-1.5 fill-rose-600" />
+                <Square className="h-4 w-4 mr-2 fill-rose-600" />
                 <span>Parar áudio</span>
               </Button>
             )}
@@ -921,19 +1013,19 @@ export default function ConclusoesAudioPage() {
                     </CardTitle>
                   </div>
 
-                  {/* BOTÃO DE PLAY INDIVIDUAL POR CARTÃO */}
+                  {/* BOTÃO DE PLAY INDIVIDUAL POR CARTÃO — ERGONÔMICO MOBILE (≥50px: h-[50px] w-[50px]) */}
                   <Button
                     type="button"
-                    size="sm"
+                    size="icon"
                     variant={isActive ? 'default' : 'outline'}
                     disabled={!hasSpeechSupport}
                     onClick={() => handlePlaySingle(item)}
-                    className={`h-9 w-9 p-0 rounded-full shrink-0 transition-transform active:scale-95 ${
+                    className={`min-h-[50px] min-w-[50px] h-[50px] w-[50px] p-0 rounded-full shrink-0 transition-transform active:scale-90 shadow-xs ${
                       isItemPlaying
-                        ? 'bg-teal-600 text-white hover:bg-teal-700 ring-2 ring-teal-300 animate-pulse'
+                        ? 'bg-teal-600 text-white hover:bg-teal-700 ring-4 ring-teal-300 animate-pulse'
                         : isItemPaused
-                          ? 'bg-amber-500 text-slate-950 hover:bg-amber-600'
-                          : 'border-slate-200 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-300 text-slate-600'
+                          ? 'bg-amber-500 text-slate-950 hover:bg-amber-600 ring-2 ring-amber-300'
+                          : 'border-slate-300 bg-slate-50 hover:bg-teal-50 hover:text-teal-700 hover:border-teal-400 text-slate-700'
                     }`}
                     title={
                       isItemPlaying
@@ -942,11 +1034,11 @@ export default function ConclusoesAudioPage() {
                     }
                   >
                     {isItemPlaying ? (
-                      <Volume2 className="h-4 w-4" />
+                      <Volume2 className="h-5 w-5" />
                     ) : isItemPaused ? (
-                      <Pause className="h-4 w-4 fill-current" />
+                      <Pause className="h-5 w-5 fill-current" />
                     ) : (
-                      <Play className="h-4 w-4 ml-0.5 fill-current" />
+                      <Play className="h-5 w-5 ml-0.5 fill-current" />
                     )}
                   </Button>
                 </div>
