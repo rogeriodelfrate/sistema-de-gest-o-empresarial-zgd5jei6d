@@ -490,7 +490,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     if (autoNumberingEnabled) {
       try {
         console.log(
-          '[route_provider_emit] Verificação automática de numeração ativada. Consultando Focus NFe empresa...',
+          '[route_provider_emit] Verificação de numeração: consultando Focus NFe (timeout 10s, max 1 repetição)...',
         )
         const empUrl = baseUrl + '/v2/empresas/' + encodeURIComponent(cnpjEmitente)
 
@@ -507,22 +507,33 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             : authHeader
 
         let empRes = null
-        try {
-          empRes = $http.send({
-            url: empUrl,
-            method: 'GET',
-            headers: {
-              Authorization: empAuthHeader,
-              Accept: 'application/json',
-              'User-Agent': 'RD-Gestao-ERP/1.0 (AutoNumbering Check)',
-            },
-            timeout: 10,
-          })
-        } catch (errNetCheck) {
-          console.warn(
-            '[route_provider_emit] Erro de rede/timeout ao consultar numeração na Focus — seguindo em contingência:',
-            errNetCheck,
-          )
+        const maxAttempts = 2 // 1 tentativa inicial + no máximo 1 repetição
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          try {
+            empRes = $http.send({
+              url: empUrl,
+              method: 'GET',
+              headers: {
+                Authorization: empAuthHeader,
+                Accept: 'application/json',
+                'User-Agent': 'RD-Gestao-ERP/1.0 (AutoNumbering Check)',
+              },
+              timeout: 10,
+            })
+            if (empRes) {
+              break // Resposta recebida, encerra loop
+            }
+          } catch (errNetCheck) {
+            console.warn(
+              `[route_provider_emit] Tentativa ${attempt}/${maxAttempts} de consulta à Focus falhou ou deu timeout:`,
+              errNetCheck,
+            )
+            if (attempt === maxAttempts) {
+              console.log(
+                `[route_provider_emit] Focus NFe não respondeu após ${maxAttempts} tentativas. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${nfseNumberingInfo.usedRpsNumero}, NF-e: ${nfeNumberingInfo.usedNfeNumero}) — sem empurra-empurra nem bloqueio.`,
+              )
+            }
+          }
         }
 
         if (empRes) {
@@ -533,21 +544,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             const serieNfe = fs.getString('serie_nfe') || '1'
 
             const avisoMsg =
-              `Verificação de numeração indisponível (autenticação da API de empresas da Focus retornou HTTP ${empRes.statusCode} com o token da empresa). ` +
-              `Emissão segue com a numeração local (NFS-e série ${serieNfse}, próximo nº ${proxNfse}; NF-e série ${serieNfe}, próximo nº ${proxNfe}). ` +
-              `Configure um token de conta na Focus em Configurações > Fiscal para habilitar a verificação automática.`
+              `Verificação de numeração indisponível na Focus (HTTP ${empRes.statusCode}). ` +
+              `Emissão SEGUE normalmente com a numeração configurada no sistema (NFS-e série ${serieNfse}, nº ${proxNfse}; NF-e série ${serieNfe}, nº ${proxNfe}).`
 
-            console.warn(
-              '[route_provider_emit] API /v2/empresas da Focus retornou ' +
-                empRes.statusCode +
-                ' (token da empresa não tem escopo de conta multi-empresa). Seguindo em contingência com numeração local segura.',
+            console.log(
+              `[route_provider_emit] API /v2/empresas da Focus retornou HTTP ${empRes.statusCode}. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${proxNfse}, NF-e: ${proxNfe}) — sem travar nem empurrar.`,
             )
 
             // Registra aviso informativo no histórico da fatura sem abortar a emissão
             registrarFalhaFatura(invoice, 'Verificação de Numeração', avisoMsg, false)
-          }
-
-          if (empRes.statusCode === 200) {
+          } else if (empRes.statusCode === 200) {
             let empData = null
             try {
               empData = JSON.parse(empRes.raw)
@@ -635,19 +641,24 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               }
             }
           } else {
-            console.warn(
-              '[route_provider_emit] Consulta de empresa na Focus retornou HTTP ' +
-                empRes.statusCode +
-                ' — contingência: seguindo com numeração local segura.',
+            console.log(
+              `[route_provider_emit] Consulta à Focus retornou HTTP ${empRes.statusCode}. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${nfseNumberingInfo.usedRpsNumero}, NF-e: ${nfeNumberingInfo.usedNfeNumero}).`,
             )
           }
+        } else {
+          console.log(
+            `[route_provider_emit] Sem resposta da Focus NFe. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${nfseNumberingInfo.usedRpsNumero}, NF-e: ${nfeNumberingInfo.usedNfeNumero}).`,
+          )
         }
       } catch (errNumCheck) {
-        console.warn(
-          '[route_provider_emit] Erro na verificação automática de numeração — contingência: seguindo com numeração local segura:',
-          errNumCheck,
+        console.log(
+          `[route_provider_emit] Exceção na verificação da Focus: ${String(errNumCheck)}. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${nfseNumberingInfo.usedRpsNumero}, NF-e: ${nfeNumberingInfo.usedNfeNumero}).`,
         )
       }
+    } else {
+      console.log(
+        `[route_provider_emit] Verificação automática desativada. SEGUINDO COM NÚMERO CONFIGURADO NO SISTEMA (NFS-e: ${nfseNumberingInfo.usedRpsNumero}, NF-e: ${nfeNumberingInfo.usedNfeNumero}).`,
+      )
     }
 
     // Helper para atualizar fiscal_settings após autorização de nota

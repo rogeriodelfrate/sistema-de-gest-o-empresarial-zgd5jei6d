@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useToast } from '@/hooks/use-toast'
+import { useAuth } from '@/contexts/AuthContext'
 import {
   Receipt,
   CheckCircle2,
@@ -38,6 +39,8 @@ import {
 import { Switch } from '@/components/ui/switch'
 
 export default function FiscalModule() {
+  const { isAdmin, isGestor } = useAuth()
+  const canEditFiscal = Boolean(isAdmin || isGestor)
   const [settings, setSettings] = useState<FiscalSettingsModel | null>(null)
   const [draftInvoices, setDraftInvoices] = useState<InvoiceModel[]>([])
   const [loading, setLoading] = useState(true)
@@ -744,17 +747,24 @@ export default function FiscalModule() {
                   <div className="space-y-1">
                     <Label className="text-[11px] font-semibold text-slate-700">Série RPS</Label>
                     <Input
+                      disabled={!canEditFiscal}
                       value={formData.serie_nfse}
                       onChange={(e) => setFormData({ ...formData, serie_nfse: e.target.value })}
                       placeholder="Ex: 1 ou NFS"
-                      className="h-8 text-xs font-mono font-bold"
+                      className="h-8 text-xs font-mono font-bold disabled:opacity-60 disabled:bg-slate-100"
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-[11px] font-semibold text-slate-700">Próximo RPS</Label>
+                    <Label className="text-[11px] font-semibold text-slate-700 flex items-center justify-between">
+                      <span>Próxima NFS-e (serviço)</span>
+                      {!canEditFiscal && (
+                        <span className="text-[9px] text-slate-400 font-normal">Apenas Admin</span>
+                      )}
+                    </Label>
                     <Input
                       type="number"
                       min={1}
+                      disabled={!canEditFiscal}
                       value={formData.proximo_numero_nfse}
                       onChange={(e) =>
                         setFormData({
@@ -762,7 +772,12 @@ export default function FiscalModule() {
                           proximo_numero_nfse: parseInt(e.target.value, 10) || 1,
                         })
                       }
-                      className="h-8 text-xs font-mono font-bold text-blue-900"
+                      title={
+                        canEditFiscal
+                          ? 'Defina a numeração da próxima NFS-e (fonte da verdade para continuidade de sistema anterior)'
+                          : 'Apenas administradores e gestores podem editar'
+                      }
+                      className="h-8 text-xs font-mono font-bold text-blue-900 disabled:opacity-60 disabled:bg-slate-100"
                     />
                   </div>
                   <div className="space-y-1">
@@ -796,19 +811,24 @@ export default function FiscalModule() {
                   <div className="space-y-1">
                     <Label className="text-[11px] font-semibold text-slate-700">Série NF-e</Label>
                     <Input
+                      disabled={!canEditFiscal}
                       value={formData.serie_nfe}
                       onChange={(e) => setFormData({ ...formData, serie_nfe: e.target.value })}
                       placeholder="Ex: 1"
-                      className="h-8 text-xs font-mono font-bold"
+                      className="h-8 text-xs font-mono font-bold disabled:opacity-60 disabled:bg-slate-100"
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-[11px] font-semibold text-slate-700">
-                      Próximo Número
+                    <Label className="text-[11px] font-semibold text-slate-700 flex items-center justify-between">
+                      <span>Próxima NF-e (materiais)</span>
+                      {!canEditFiscal && (
+                        <span className="text-[9px] text-slate-400 font-normal">Apenas Admin</span>
+                      )}
                     </Label>
                     <Input
                       type="number"
                       min={1}
+                      disabled={!canEditFiscal}
                       value={formData.proximo_numero_nfe}
                       onChange={(e) =>
                         setFormData({
@@ -816,7 +836,12 @@ export default function FiscalModule() {
                           proximo_numero_nfe: parseInt(e.target.value, 10) || 1,
                         })
                       }
-                      className="h-8 text-xs font-mono font-bold text-amber-900"
+                      title={
+                        canEditFiscal
+                          ? 'Defina a numeração da próxima NF-e (fonte da verdade para continuidade de sistema anterior)'
+                          : 'Apenas administradores e gestores podem editar'
+                      }
+                      className="h-8 text-xs font-mono font-bold text-amber-900 disabled:opacity-60 disabled:bg-slate-100"
                     />
                   </div>
                   <div className="space-y-1">
