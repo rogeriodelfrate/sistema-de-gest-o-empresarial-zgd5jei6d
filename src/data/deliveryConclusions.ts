@@ -9,8 +9,8 @@ export interface DeliveryConclusionItem {
 
 export const DELIVERY_CONCLUSIONS: DeliveryConclusionItem[] = [
   {
-    id: 'v0-0-382',
-    version: 'v0.0.382',
+    id: 'v0-0-383',
+    version: 'v0.0.383',
     title:
       'Cadastro de Clientes: Tipo de Contribuinte ICMS e Regime Tributário do Tomador com Decisão Automática de DIFAL, ICMS 12% e Retenção de ISS',
     conclusion:
