@@ -63,6 +63,7 @@ export default function CustomersList() {
       // Isso garante que a busca multi-termo, filtros e ordenação pt-BR funcionem em 100% dos registros
       const res = await pb.collection('customers').getFullList<CustomerModel>({
         sort: 'nome_razao',
+        expand: 'vendedor_responsavel',
       })
       // Ordenação alfabética pt-BR sensível a acentos (prioriza fantasia ou razão)
       const sorted = sortByNome(res, (c) => c.nome_fantasia || c.nome_razao || '')
@@ -404,6 +405,12 @@ export default function CustomersList() {
                           A/C: {c.contato_nome}
                         </p>
                       )}
+                      {c.expand?.vendedor_responsavel?.name && (
+                        <p className="text-[10px] text-emerald-800 font-medium mt-0.5 flex items-center gap-1">
+                          <span className="text-emerald-600">👤 Vendedor:</span>
+                          {c.expand.vendedor_responsavel.name}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -541,6 +548,11 @@ export default function CustomersList() {
                           {c.contato_nome && (
                             <span className="text-[11px] text-blue-700 font-semibold block">
                               A/C: {c.contato_nome}
+                            </span>
+                          )}
+                          {c.expand?.vendedor_responsavel?.name && (
+                            <span className="text-[10px] text-emerald-700 font-medium block">
+                              Vendedor: {c.expand.vendedor_responsavel.name}
                             </span>
                           )}
                         </div>

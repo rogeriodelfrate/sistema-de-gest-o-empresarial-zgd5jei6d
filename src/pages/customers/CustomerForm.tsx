@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
-import { ArrowLeft, Save, Loader2, Search, MapPin, Navigation } from 'lucide-react'
+import { ArrowLeft, Save, Loader2, Search, MapPin, Navigation, RefreshCw } from 'lucide-react'
 import { geocodeAddress } from '@/services/geolocationService'
 import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { CepSmartInput } from '@/components/common/CepSmartInput'
@@ -99,6 +99,11 @@ export default function CustomerForm() {
   const [unidadesExtras, setUnidadesExtras] = useState<ClientAddressInput[]>([])
 
   const [vendedores, setVendedores] = useState<UserModel[]>([])
+  const [vendedoresLoading, setVendedoresLoading] = useState(false)
+  const [vendedoresError, setVendedoresError] = useState<string | null>(null)
+  const [fallbackVendedor, setFallbackVendedor] = useState<{ id: string; name: string } | null>(
+    null,
+  )
 
   const [formData, setFormData] = useState({
     nome_razao: '',
@@ -133,20 +138,78 @@ export default function CustomerForm() {
     longitude: undefined as number | undefined,
   })
 
-  useEffect(() => {
-    // Carregar lista de usuários comerciais
-    pb.collection('users')
-      .getFullList<UserModel>({ sort: 'name' })
-      .then((uList) => setVendedores(uList))
-      .catch((err) => console.warn('Erro ao carregar vendedores:', err))
+  // Carregamento resiliente da lista de vendedores com retry automático (1 tentativa extra)
+  const carregarVendedores = async () => {
+    setVendedoresLoading(true)
+    setVendedoresError(null)
 
-    if (id) {
-      const load = async () => {
+    const fetchUsers = () => pb.collection('users').getFullList<UserModel>({ sort: 'name' })
+
+    try {
+      const uList = await fetchUsers()
+      setVendedores(uList)
+      setVendedoresError(null)
+      return uList
+    } catch (primeiroErro) {
+      console.warn(
+        'Primeira tentativa de carregar vendedores falhou, tentando novamente...',
+        primeiroErro,
+      )
+      try {
+        const uListRetry = await fetchUsers()
+        setVendedores(uListRetry)
+        setVendedoresError(null)
+        return uListRetry
+      } catch (segundoErro: any) {
+        console.error('Falha persistente ao carregar lista de vendedores:', segundoErro)
+        const msg = 'Não foi possível carregar a lista de vendedores. Verifique sua conexão.'
+        setVendedoresError(msg)
+        return []
+      }
+    } finally {
+      setVendedoresLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    let isMounted = true
+
+    const loadAll = async () => {
+      // 1. Dispara busca da lista de vendedores de forma garantida
+      const vendedoresPromise = carregarVendedores()
+
+      if (id) {
         try {
-          const [rec, addresses] = await Promise.all([
-            pb.collection('customers').getOne(id),
+          // 2. Carrega o cliente com expand: 'vendedor_responsavel' e endereços em paralelo
+          const [rec, addresses, uList] = await Promise.all([
+            pb.collection('customers').getOne(id, { expand: 'vendedor_responsavel' }),
             listClientAddresses(id),
+            vendedoresPromise,
           ])
+
+          if (!isMounted) return
+
+          // Fallback para vendedor gravado: se houver expand ou id gravado
+          const savedVendedorId = (rec as any).vendedor_responsavel || ''
+          const expandedVendedor = (rec as any).expand?.vendedor_responsavel
+
+          if (savedVendedorId) {
+            const vendedorEncontradoNaLista = (uList || []).find((v) => v.id === savedVendedorId)
+            if (!vendedorEncontradoNaLista) {
+              const fallbackNome =
+                expandedVendedor?.name ||
+                expandedVendedor?.email ||
+                `Vendedor (${savedVendedorId.slice(0, 8)}...)`
+              setFallbackVendedor({
+                id: savedVendedorId,
+                name: fallbackNome,
+              })
+            } else {
+              setFallbackVendedor(null)
+            }
+          } else {
+            setFallbackVendedor(null)
+          }
 
           if (addresses.length > 0) {
             const principal = addresses.find((a) => a.e_principal) || addresses[0]
@@ -215,7 +278,7 @@ export default function CustomerForm() {
             regime_tributario_tomador: (rec.regime_tributario_tomador ||
               'nao_aplicavel') as CustomerRegimeTributarioTomador,
             status: (rec.status || 'Ativo') as CustomerStatus,
-            vendedor_responsavel: (rec as any).vendedor_responsavel || '',
+            vendedor_responsavel: savedVendedorId,
             contato_nome: rec.contato_nome || '',
             codigo_municipio_ibge: rec.codigo_municipio_ibge || '',
             latitude: typeof rec.latitude === 'number' ? rec.latitude : undefined,
@@ -223,10 +286,24 @@ export default function CustomerForm() {
           })
         } catch (err) {
           console.error(err)
-          toast({ title: 'Erro', description: 'Erro ao carregar cliente.', variant: 'destructive' })
+          if (isMounted) {
+            toast({
+              title: 'Erro',
+              description: 'Erro ao carregar cliente.',
+              variant: 'destructive',
+            })
+          }
         }
+      } else {
+        // Novo cadastro: aguarda vendedores
+        await vendedoresPromise
       }
-      load()
+    }
+
+    loadAll()
+
+    return () => {
+      isMounted = false
     }
   }, [id])
 
@@ -955,24 +1032,66 @@ export default function CustomerForm() {
                     <Label className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
                       Vendedor Responsável (Comissão e Carteira)
                     </Label>
-                    <span className="text-[10px] text-emerald-800 font-medium">
-                      Titular da Carteira
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {vendedoresLoading && (
+                        <span className="text-[10px] text-emerald-700 flex items-center gap-1">
+                          <Loader2 className="h-3 w-3 animate-spin text-emerald-600" />
+                          Carregando...
+                        </span>
+                      )}
+                      <span className="text-[10px] text-emerald-800 font-medium">
+                        Titular da Carteira
+                      </span>
+                    </div>
                   </div>
+
+                  {vendedoresError && (
+                    <div className="flex items-center justify-between bg-amber-50 border border-amber-300 rounded p-2 text-[11px] text-amber-900">
+                      <span>{vendedoresError}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={carregarVendedores}
+                        disabled={vendedoresLoading}
+                        className="h-6 text-[10px] text-amber-900 hover:bg-amber-100 px-2"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 mr-1 ${vendedoresLoading ? 'animate-spin' : ''}`}
+                        />
+                        Tentar novamente
+                      </Button>
+                    </div>
+                  )}
+
                   <Select
                     value={formData.vendedor_responsavel || 'none'}
-                    onValueChange={(val) =>
+                    onValueChange={(val) => {
                       setFormData({
                         ...formData,
                         vendedor_responsavel: val === 'none' ? '' : val,
                       })
-                    }
+                      // Se selecionar outro vendedor da lista ou nenhum, limpa o fallback temporário se não coincidir
+                      if (fallbackVendedor && val !== fallbackVendedor.id) {
+                        // mantém o fallback se ainda precisar
+                      }
+                    }}
                   >
                     <SelectTrigger className="h-9 text-xs bg-white border-emerald-300">
                       <SelectValue placeholder="Selecione o vendedor responsável..." />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">Nenhum vendedor atribuído</SelectItem>
+
+                      {/* Fallback extra se o vendedor salvo não estiver na lista uList */}
+                      {fallbackVendedor &&
+                        formData.vendedor_responsavel === fallbackVendedor.id &&
+                        !vendedores.some((v) => v.id === fallbackVendedor.id) && (
+                          <SelectItem key={fallbackVendedor.id} value={fallbackVendedor.id}>
+                            {fallbackVendedor.name} (Atual)
+                          </SelectItem>
+                        )}
+
                       {vendedores.map((v) => (
                         <SelectItem key={v.id} value={v.id}>
                           {v.name || v.email}
