@@ -1446,13 +1446,14 @@ class ProposalPdfDocumentBuilder {
         // Friso âmbar
         p.addRect(this.margin, fY + 30, this.contentWidth, 2, PALETTE.amber, PALETTE.amber)
 
-        const empNome = data.empresa?.nome || 'RD ENGENHARIA E SEGURANCA LTDA'
-        const empCnpj = data.empresa?.cnpj || '34.324.237/0001-40'
+        const empNome = data.empresa?.nome?.trim() || 'RD ENGENHARIA E SEGURANÇA LTDA'
+        const empCnpj = data.empresa?.cnpj?.trim() || '34.324.237/0001-40'
         const empEnd =
-          data.empresa?.endereco ||
-          'Rua Antonio de Souza Campos, 22 - Sala 03 - Vila Matilde - Sao Paulo/SP'
-        const empTel = data.empresa?.telefone || '11 2638-3215'
-        const empCrea = data.empresa?.crea_responsavel || 'CREA-SP 5069874521'
+          data.empresa?.endereco?.trim() ||
+          'Rua Antônio de Souza Campos, 22 - Sala 03, Vila Matilde - São Paulo/SP - CEP: 03511-010'
+        const empTel = data.empresa?.telefone?.trim() || '11 2638-3215'
+        const empEmail = data.empresa?.email?.trim() || 'contato@rd-engseg.com'
+        const empCrea = data.empresa?.crea_responsavel?.trim() || 'CREA-SP 5069874521'
 
         p.addText(
           this.margin + 8,
@@ -1465,7 +1466,7 @@ class ProposalPdfDocumentBuilder {
         p.addText(
           this.margin + 8,
           fY + 8,
-          `${empEnd}  |  Fone: ${empTel}  |  contato@rd-engseg.com`,
+          `${empEnd}  |  Fone: ${empTel}  |  ${empEmail}`,
           6.5,
           '/F1',
           PALETTE.slateHeaderBg,
@@ -1485,7 +1486,7 @@ class ProposalPdfDocumentBuilder {
         p.addRect(this.margin, fY, this.contentWidth, 18, PALETTE.navyDark, PALETTE.navyDark)
         p.addRect(this.margin, fY + 16.5, this.contentWidth, 1.5, PALETTE.amber, PALETTE.amber)
 
-        const empNome = data.empresa?.nome || 'RD ENGENHARIA E SEGURANCA LTDA'
+        const empNome = data.empresa?.nome?.trim() || 'RD ENGENHARIA E SEGURANÇA LTDA'
         p.addText(
           this.margin + 8,
           fY + 6,
@@ -1850,16 +1851,16 @@ export async function generateProposalPdfBlob(
     ocultarValoresServicos: proposal.ocultar_valores_servicos || false,
     logoImage,
     empresa: {
-      nome: company?.nome || 'RD ENGENHARIA E SEGURANCA LTDA',
-      cnpj: company?.cnpj || '34.324.237/0001-40',
-      ie: company?.ie || '126.453.909.116',
+      nome: company?.nome?.trim() || 'RD ENGENHARIA E SEGURANÇA LTDA',
+      cnpj: company?.cnpj?.trim() || '34.324.237/0001-40',
+      ie: company?.ie?.trim() || '126.453.909.116',
       endereco:
-        company?.endereco ||
-        'Rua Antonio de Souza Campos, 22 - Sala 03, Vila Matilde - Sao Paulo/SP',
-      telefone: company?.telefone || '11 2638-3215',
-      email: company?.email_contato || 'contato@rd-engseg.com',
-      responsavel_tecnico: company?.responsavel_tecnico || 'Rogerio Delfrate',
-      crea_responsavel: company?.crea_responsavel || 'CREA-SP 5069874521',
+        company?.endereco?.trim() ||
+        'Rua Antônio de Souza Campos, 22 - Sala 03, Vila Matilde - São Paulo/SP - CEP: 03511-010',
+      telefone: company?.telefone?.trim() || '11 2638-3215',
+      email: company?.email_contato?.trim() || 'contato@rd-engseg.com',
+      responsavel_tecnico: company?.responsavel_tecnico?.trim() || 'Rogério Delfrate',
+      crea_responsavel: company?.crea_responsavel?.trim() || 'CREA-SP 5069874521',
     },
   })
 

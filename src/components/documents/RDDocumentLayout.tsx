@@ -318,16 +318,23 @@ export default function RDDocumentLayout({
         : ''
 
   // Identificação e Dados Completos da Empresa (RD ENGENHARIA E SEGURANÇA LTDA)
-  const empresaRazao = company?.nome || 'RD ENGENHARIA E SEGURANÇA LTDA'
+  // Valores padrão com fallback robusto para garantir que os dados da empresa NUNCA sumam,
+  // mesmo se o cadastro da empresa não tiver carregado ou se campos individuais vierem vazios.
+  const DEFAULT_EMPRESA_RAZAO = 'RD ENGENHARIA E SEGURANÇA LTDA'
+  const DEFAULT_EMPRESA_CNPJ = '34.324.237/0001-40'
+  const DEFAULT_EMPRESA_ENDERECO =
+    'Rua Antônio de Souza Campos, 22 - Sala 03, Vila Matilde - São Paulo/SP - CEP: 03511-010'
+  const DEFAULT_EMPRESA_TELEFONE = '11 2638-3215'
+  const DEFAULT_EMPRESA_EMAIL = 'contato@rd-engseg.com'
+
+  const empresaRazao = company?.nome?.trim() || DEFAULT_EMPRESA_RAZAO
   const empresaFantasia = 'RD Engenharia e Segurança'
-  const empresaCnpj = company?.cnpj || '34.324.237/0001-40'
-  const empresaEndereco =
-    company?.endereco ||
-    'Rua Rosa-de-Jerico, 250, A - Jardim Pedro José Nunes, São Paulo-SP - CEP 08061-060'
-  const empresaTelefone = company?.telefone || '11 2638-3215'
-  const empresaWhatsapp = company?.telefone || '11 2638-3215'
-  const empresaEmail = company?.email_contato || 'rogerio.delfrate@rd-engseg.com'
-  const empresaSlogan = company?.slogan || 'Experiência em segurança'
+  const empresaCnpj = company?.cnpj?.trim() || DEFAULT_EMPRESA_CNPJ
+  const empresaEndereco = company?.endereco?.trim() || DEFAULT_EMPRESA_ENDERECO
+  const empresaTelefone = company?.telefone?.trim() || DEFAULT_EMPRESA_TELEFONE
+  const empresaWhatsapp = company?.telefone?.trim() || DEFAULT_EMPRESA_TELEFONE
+  const empresaEmail = company?.email_contato?.trim() || DEFAULT_EMPRESA_EMAIL
+  const empresaSlogan = company?.slogan?.trim() || 'Experiência em segurança'
   const empresaLogo = resolveCompanyLogoUrl(company?.logo_url)
   // Assinatura oficial: se explicitamente vazia string "none" oculta; caso contrário usa o configurado na empresa ou fallback no asset oficial rdAssinaturaUrl
   const empresaAssinatura =
@@ -1557,7 +1564,16 @@ export default function RDDocumentLayout({
         {/* Em 1 a 2 linhas, sem cor laranja/âmbar, dados essenciais: */}
         {/* Razão social, CNPJ, Contatos, Endereço resumido, Web/Redes */}
         {/* ======================================================== */}
-        <div className="document-page-footer mt-8 pt-2.5 border-t border-slate-300 text-slate-600 text-[9px] leading-tight select-none">
+        <div
+          data-page-footer="true"
+          className="document-page-footer mt-8 pt-2.5 border-t border-slate-300 text-slate-600 text-[9px] leading-tight select-none print:block print:opacity-100 print:visible"
+          style={{
+            breakInside: 'avoid',
+            pageBreakInside: 'avoid',
+            WebkitPrintColorAdjust: 'exact',
+            printColorAdjust: 'exact',
+          }}
+        >
           {/* Linha 1: Razão Social, CNPJ, Telefone/WhatsApp e E-mail */}
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
             <div className="flex items-center flex-wrap gap-x-1.5 text-slate-700">
@@ -1589,7 +1605,7 @@ export default function RDDocumentLayout({
 
           {/* Linha 2: Endereço resumido, Site e Redes sociais (tudo em tons neutros, sem laranja) */}
           <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-slate-500 border-t border-slate-100 pt-1">
-            <span className="truncate max-w-[550px] text-[8.5px]">{empresaEndereco}</span>
+            <span className="max-w-[550px] text-[8.5px] break-words">{empresaEndereco}</span>
             <div className="flex items-center gap-2 text-[8.5px] text-slate-500 shrink-0">
               {empresaSite && <span>{empresaSite}</span>}
               {empresaRedes && (
