@@ -126,97 +126,100 @@ cronAdd('dfe_inbound_daily_sync', '0 3 * * *', () => {
     const erros = []
 
     // 1. Busca NF-e (produtos/mercadorias) emitidas contra a empresa
-    // Janela de datas no fuso horário de São Paulo (UTC-3) para garantir que notas emitidas
-    // na tarde/noite do dia anterior (mesmo no fuso local) sejam sempre capturadas.
-    // Consultamos também paginação se houver muitas notas.
+    // Padrão oficial Focus NFe: paginação incremental por versão (campo `versao` e cabeçalho `X-Max-Version`).
+    // O endpoint devolve até 100 registros ordenados por versão.
+    // Iteramos com ?cnpj=...&versao=currentVersao até que não haja mais itens novos (ou lote < 100).
     const hojeSp = getSaoPauloYmd(startTime)
-    const dataInicioSp = getSaoPauloYmd(new Date(startTime.getTime() - 15 * 24 * 60 * 60 * 1000))
 
     let nfesRecebidas = []
     const seenChaves = {}
+    let currentNfeVersion = 0
+    let keepPagingNfe = true
+    let pageNfeCount = 0
 
-    // Tentativa com paginação e parâmetros de janela de data e consulta ampla
-    const urlCandidatesNfe = [
-      baseUrl +
+    while (keepPagingNfe && pageNfeCount < 10) {
+      pageNfeCount++
+      const targetUrl =
+        baseUrl +
         '/v2/nfes_recebidas?cnpj=' +
         encodeURIComponent(rawCnpj) +
-        '&data_inicio=' +
-        encodeURIComponent(dataInicioSp) +
-        '&data_fim=' +
-        encodeURIComponent(hojeSp),
-      baseUrl + '/v2/nfes_recebidas?cnpj=' + encodeURIComponent(rawCnpj),
-    ]
+        (currentNfeVersion > 0 ? '&versao=' + encodeURIComponent(currentNfeVersion) : '')
 
-    for (let cIdx = 0; cIdx < urlCandidatesNfe.length; cIdx++) {
-      const targetUrlCandidate = urlCandidatesNfe[cIdx]
-      let offset = 0
-      const limit = 50
-      let keepPaging = true
+      try {
+        const resNfe = $http.send({
+          url: targetUrl,
+          method: 'GET',
+          headers: {
+            Authorization: authHeader,
+            Accept: 'application/json',
+            'User-Agent': 'RD-Gestao-ERP/1.0 (Inbound Invoices Daily Cron)',
+          },
+          timeout: 30,
+        })
 
-      while (keepPaging && offset <= 200) {
-        const paginatedUrl =
-          targetUrlCandidate +
-          (targetUrlCandidate.indexOf('?') >= 0 ? '&' : '?') +
-          'offset=' +
-          offset +
-          '&limite=' +
-          limit
-        try {
-          const resNfe = $http.send({
-            url: paginatedUrl,
-            method: 'GET',
-            headers: {
-              Authorization: authHeader,
-              Accept: 'application/json',
-              'User-Agent': 'RD-Gestao-ERP/1.0 (Inbound Invoices Daily Cron)',
-            },
-            timeout: 30,
-          })
-
-          if (resNfe.statusCode === 200) {
-            let pageItems = []
-            try {
-              pageItems = JSON.parse(resNfe.raw)
-            } catch (_) {
-              pageItems = resNfe.json || []
-            }
-            if (Array.isArray(pageItems) && pageItems.length > 0) {
-              for (let pi = 0; pi < pageItems.length; pi++) {
-                const itemChave = (pageItems[pi].chave_nfe || '').replace(/\D/g, '').trim()
-                if (itemChave && !seenChaves[itemChave]) {
-                  seenChaves[itemChave] = true
-                  nfesRecebidas.push(pageItems[pi])
-                }
-              }
-              if (pageItems.length < limit) {
-                keepPaging = false
-              } else {
-                offset += limit
-              }
-            } else {
-              keepPaging = false
-            }
-          } else if (resNfe.statusCode === 404) {
-            keepPaging = false
-          } else {
-            erros.push(
-              'Focus NFe retornou status HTTP ' +
-                resNfe.statusCode +
-                ' ao consultar NF-e (offset ' +
-                offset +
-                ').',
-            )
-            keepPaging = false
+        if (resNfe.statusCode === 200) {
+          let pageItems = []
+          try {
+            pageItems = JSON.parse(resNfe.raw)
+          } catch (_) {
+            pageItems = resNfe.json || []
           }
-        } catch (netErrNfe) {
-          erros.push('Erro de rede na consulta Focus NF-e: ' + String(netErrNfe))
-          keepPaging = false
-        }
-      }
 
-      // Se já achou notas no primeiro padrão com data, não precisa repetir sem filtro
-      if (nfesRecebidas.length > 0) {
-        break
+          if (Array.isArray(pageItems) && pageItems.length > 0) {
+            let maxVerInPage = currentNfeVersion
+            for (let pi = 0; pi < pageItems.length; pi++) {
+              const item = pageItems[pi]
+              const itemChave = (item.chave_nfe || '').replace(/\D/g, '').trim()
+              const ver = parseInt(item.versao, 10) || 0
+              if (ver > maxVerInPage) {
+                maxVerInPage = ver
+              }
+              if (itemChave && !seenChaves[itemChave]) {
+                seenChaves[itemChave] = true
+                nfesRecebidas.push(item)
+              }
+            }
+
+            // Usar o header X-Max-Version se presente
+            const headerMaxVer =
+              resNfe.headers &&
+              (resNfe.headers['X-Max-Version'] ||
+                resNfe.headers['x-max-version'] ||
+                (Array.isArray(resNfe.headers['X-Max-Version']) &&
+                  resNfe.headers['X-Max-Version'][0]) ||
+                (Array.isArray(resNfe.headers['x-max-version']) &&
+                  resNfe.headers['x-max-version'][0]))
+            if (headerMaxVer) {
+              const parsedHMax =
+                parseInt(Array.isArray(headerMaxVer) ? headerMaxVer[0] : headerMaxVer, 10) || 0
+              if (parsedHMax > maxVerInPage) {
+                maxVerInPage = parsedHMax
+              }
+            }
+
+            if (pageItems.length < 100 || maxVerInPage <= currentNfeVersion) {
+              keepPagingNfe = false
+            } else {
+              currentNfeVersion = maxVerInPage
+            }
+          } else {
+            keepPagingNfe = false
+          }
+        } else if (resNfe.statusCode === 404) {
+          keepPagingNfe = false
+        } else {
+          erros.push(
+            'Focus NFe retornou status HTTP ' +
+              resNfe.statusCode +
+              ' ao consultar NF-e (versao ' +
+              currentNfeVersion +
+              ').',
+          )
+          keepPagingNfe = false
+        }
+      } catch (netErrNfe) {
+        erros.push('Erro de rede na consulta Focus NF-e: ' + String(netErrNfe))
+        keepPagingNfe = false
       }
     }
     nfeFound = nfesRecebidas.length
@@ -380,29 +383,86 @@ cronAdd('dfe_inbound_daily_sync', '0 3 * * *', () => {
 
     // 2. Busca NFS-e (serviços tomados)
     let nfsesRecebidas = []
-    try {
-      const urlNfse = baseUrl + '/v2/nfsens_recebidas?cnpj=' + encodeURIComponent(rawCnpj)
-      const resNfse = $http.send({
-        url: urlNfse,
-        method: 'GET',
-        headers: {
-          Authorization: authHeader,
-          Accept: 'application/json',
-          'User-Agent': 'RD-Gestao-ERP/1.0 (Inbound NFSe Daily Cron)',
-        },
-        timeout: 30,
-      })
+    const seenChavesNfse = {}
+    let currentNfseVersion = 0
+    let keepPagingNfse = true
+    let pageNfseCount = 0
 
-      if (resNfse.statusCode === 200) {
-        try {
-          nfsesRecebidas = JSON.parse(resNfse.raw)
-        } catch (_) {
-          nfsesRecebidas = resNfse.json || []
+    while (keepPagingNfse && pageNfseCount < 10) {
+      pageNfseCount++
+      const targetNfseUrl =
+        baseUrl +
+        '/v2/nfsens_recebidas?cnpj=' +
+        encodeURIComponent(rawCnpj) +
+        (currentNfseVersion > 0 ? '&versao=' + encodeURIComponent(currentNfseVersion) : '')
+
+      try {
+        const resNfse = $http.send({
+          url: targetNfseUrl,
+          method: 'GET',
+          headers: {
+            Authorization: authHeader,
+            Accept: 'application/json',
+            'User-Agent': 'RD-Gestao-ERP/1.0 (Inbound NFSe Daily Cron)',
+          },
+          timeout: 30,
+        })
+
+        if (resNfse.statusCode === 200) {
+          let pageNfseItems = []
+          try {
+            pageNfseItems = JSON.parse(resNfse.raw)
+          } catch (_) {
+            pageNfseItems = resNfse.json || []
+          }
+
+          if (Array.isArray(pageNfseItems) && pageNfseItems.length > 0) {
+            let maxVerInPage = currentNfseVersion
+            for (let pj = 0; pj < pageNfseItems.length; pj++) {
+              const item = pageNfseItems[pj]
+              const chave = (item.chave_nfse || '').replace(/\D/g, '').trim()
+              const ver = parseInt(item.versao, 10) || 0
+              if (ver > maxVerInPage) {
+                maxVerInPage = ver
+              }
+              if (chave && !seenChavesNfse[chave]) {
+                seenChavesNfse[chave] = true
+                nfsesRecebidas.push(item)
+              }
+            }
+
+            const headerMaxVer =
+              resNfse.headers &&
+              (resNfse.headers['X-Max-Version'] ||
+                resNfse.headers['x-max-version'] ||
+                (Array.isArray(resNfse.headers['X-Max-Version']) &&
+                  resNfse.headers['X-Max-Version'][0]) ||
+                (Array.isArray(resNfse.headers['x-max-version']) &&
+                  resNfse.headers['x-max-version'][0]))
+            if (headerMaxVer) {
+              const parsedHMax =
+                parseInt(Array.isArray(headerMaxVer) ? headerMaxVer[0] : headerMaxVer, 10) || 0
+              if (parsedHMax > maxVerInPage) {
+                maxVerInPage = parsedHMax
+              }
+            }
+
+            if (pageNfseItems.length < 100 || maxVerInPage <= currentNfseVersion) {
+              keepPagingNfse = false
+            } else {
+              currentNfseVersion = maxVerInPage
+            }
+          } else {
+            keepPagingNfse = false
+          }
+        } else {
+          keepPagingNfse = false
         }
-        if (!Array.isArray(nfsesRecebidas)) nfsesRecebidas = []
-        nfseFound = nfsesRecebidas.length
+      } catch (_) {
+        keepPagingNfse = false
       }
-    } catch (_) {}
+    }
+    nfseFound = nfsesRecebidas.length
 
     for (let j = 0; j < nfsesRecebidas.length; j++) {
       const s = nfsesRecebidas[j]
