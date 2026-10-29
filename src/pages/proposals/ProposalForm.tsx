@@ -53,6 +53,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
 import {
@@ -583,10 +591,6 @@ export default function ProposalForm() {
         }
 
         const rawSysName = (it.sistema_nome || it.grupo_nome || '').trim()
-        const hasExplicitSystem = Boolean(
-          it.sistema_id || (rawSysName && rawSysName.toLowerCase() !== 'geral'),
-        )
-
         const formItem: FormItem = {
           id: it.id,
           produtoId: it.produto || '',
@@ -604,25 +608,9 @@ export default function ProposalForm() {
             (rawSysName && rawSysName.toLowerCase() !== 'geral' ? rawSysName : ''),
         }
 
-        if (!hasExplicitSystem) {
-          // Item livre por ambiente (sem sistema obrigatório)
-          envMap[envName].directItems = envMap[envName].directItems || []
-          envMap[envName].directItems!.push(formItem)
-        } else {
-          // Item estruturado dentro de um sistema
-          const sysName = rawSysName || 'Sistema'
-          let sys = envMap[envName].systems.find((s) => s.sistemaNome === sysName)
-          if (!sys) {
-            sys = {
-              sistemaId: it.sistema_id || '',
-              sistemaNome: sysName,
-              sistemaCor: '#0284c7',
-              items: [],
-            }
-            envMap[envName].systems.push(sys)
-          }
-          sys.items.push(formItem)
-        }
+        // Todos os itens do ambiente ficam em lista única e plana (directItems)
+        envMap[envName].directItems = envMap[envName].directItems || []
+        envMap[envName].directItems!.push(formItem)
       })
 
       const reconstructed = Object.values(envMap)

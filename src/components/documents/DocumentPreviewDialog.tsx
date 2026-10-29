@@ -78,6 +78,25 @@ export default function DocumentPreviewDialog({
   const [includeCover, setIncludeCover] = useState(false)
   const [selectedCoverModel, setSelectedCoverModel] = useState<string>('Sem Capa')
   const [emailModalOpen, setEmailModalOpen] = useState(false)
+  const [localOcultarServicos, setLocalOcultarServicos] = useState<boolean>(() => {
+    return Boolean(
+      ocultarValoresServicos ??
+      proposal?.ocultar_valores_servicos ??
+      quote?.ocultar_valores_servicos ??
+      false,
+    )
+  })
+
+  // Sincroniza quando as props externas mudam
+  useEffect(() => {
+    const resolved = Boolean(
+      ocultarValoresServicos ??
+      proposal?.ocultar_valores_servicos ??
+      quote?.ocultar_valores_servicos ??
+      false,
+    )
+    setLocalOcultarServicos(resolved)
+  }, [ocultarValoresServicos, proposal?.ocultar_valores_servicos, quote?.ocultar_valores_servicos])
 
   useEffect(() => {
     if (open) {
@@ -135,7 +154,24 @@ export default function DocumentPreviewDialog({
             </DialogTitle>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
+            {/* Toggle direto para ocultar/mostrar valores de serviço na proposta impressa / PDF */}
+            <div className="flex items-center gap-2 bg-slate-100 hover:bg-slate-200/80 px-2.5 py-1 rounded-md border border-slate-200 transition-colors">
+              <Switch
+                id="doc-preview-ocultar-servicos"
+                checked={localOcultarServicos}
+                onCheckedChange={setLocalOcultarServicos}
+                className="data-[state=checked]:bg-blue-900 h-4 w-7"
+              />
+              <Label
+                htmlFor="doc-preview-ocultar-servicos"
+                className="text-xs font-semibold text-slate-700 cursor-pointer select-none whitespace-nowrap"
+                title="Ocultar os preços unitários e subtotais dos serviços na tabela do documento impresso"
+              >
+                Ocultar valores de serviço
+              </Label>
+            </div>
+
             {proposal && (
               <Button
                 size="sm"
@@ -185,7 +221,7 @@ export default function DocumentPreviewDialog({
               formaPagamentoDetalhe={formaPagamentoDetalhe}
               contatoAosCuidados={contatoAosCuidados}
               prazoExecucao={prazoExecucao}
-              ocultarValoresServicos={ocultarValoresServicos}
+              ocultarValoresServicos={localOcultarServicos}
               enderecoExecucao={enderecoExecucao}
             />
           )}

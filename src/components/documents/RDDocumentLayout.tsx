@@ -281,11 +281,26 @@ export default function RDDocumentLayout({
     proposal?.valor || discountsCalculated.totalGeral || totalProdutos + totalServicos || 0
 
   // Item 3: Opção de ocultar valores por serviço no documento / impressão
-  const deveOcultarValoresServicos =
-    ocultarValoresServicos ??
-    proposal?.ocultar_valores_servicos ??
-    quote?.ocultar_valores_servicos ??
-    false
+  const [localOcultarServicos, setLocalOcultarServicos] = useState<boolean>(() => {
+    return Boolean(
+      ocultarValoresServicos ??
+      proposal?.ocultar_valores_servicos ??
+      quote?.ocultar_valores_servicos ??
+      false,
+    )
+  })
+
+  useEffect(() => {
+    const resolved = Boolean(
+      ocultarValoresServicos ??
+      proposal?.ocultar_valores_servicos ??
+      quote?.ocultar_valores_servicos ??
+      false,
+    )
+    setLocalOcultarServicos(resolved)
+  }, [ocultarValoresServicos, proposal?.ocultar_valores_servicos, quote?.ocultar_valores_servicos])
+
+  const deveOcultarValoresServicos = localOcultarServicos
 
   // Resolução da Versão do Documento (Ex: "PRO-124 · ver 1.1")
   const versaoDoc = proposal?.versao || quote?.versao || ''
@@ -540,13 +555,32 @@ export default function RDDocumentLayout({
           </div>
         </div>
 
-        <Button
-          size="sm"
-          onClick={handlePrint}
-          className="bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold h-8 shadow-sm transition-all"
-        >
-          <Printer className="mr-1.5 h-3.5 w-3.5" /> Imprimir / Salvar PDF
-        </Button>
+        <div className="flex items-center gap-3">
+          {/* Toggle de ocultar valores de serviço na barra superior de visualização impressa */}
+          <div className="flex items-center gap-2 bg-white px-2.5 py-1 rounded-md border border-slate-300 shadow-2xs">
+            <Switch
+              id="rd-doc-ocultar-servicos"
+              checked={localOcultarServicos}
+              onCheckedChange={setLocalOcultarServicos}
+              className="data-[state=checked]:bg-blue-900 h-4 w-7"
+            />
+            <Label
+              htmlFor="rd-doc-ocultar-servicos"
+              className="text-xs font-semibold text-slate-700 cursor-pointer select-none whitespace-nowrap"
+              title="Ocultar os preços unitários e subtotais dos serviços na impressão"
+            >
+              Ocultar valores de serviço
+            </Label>
+          </div>
+
+          <Button
+            size="sm"
+            onClick={handlePrint}
+            className="bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold h-8 shadow-sm transition-all"
+          >
+            <Printer className="mr-1.5 h-3.5 w-3.5" /> Imprimir / Salvar PDF
+          </Button>
+        </div>
       </div>
 
       {/* DOCUMENTO PRINCIPAL (Estilo Executivo RD - A4 Fiel ao Modelo Impresso) */}
