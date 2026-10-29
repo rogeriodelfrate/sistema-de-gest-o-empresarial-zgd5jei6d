@@ -1556,22 +1556,22 @@ export default function RDDocumentLayout({
           </div>
         </div>
 
-        {/* Espaçador de final de documento na tela para não colar no rodapé fixo se houver */}
-        <div className="print-doc-bottom-spacer print:h-3" />
-
         {/* ======================================================== */}
-        {/* 10. RODAPÉ INSTITUCIONAL RD (COMPACTO, NEUTRO, TODAS AS PÁGINAS) */}
-        {/* Em 1 a 2 linhas, sem cor laranja/âmbar, dados essenciais: */}
-        {/* Razão social, CNPJ, Contatos, Endereço resumido, Web/Redes */}
+        {/* 10. RODAPÉ INSTITUCIONAL RD (DADOS OFICIAIS DA EMPRESA)   */}
+        {/* Bloco NORMAL no fluxo do documento, ao final do conteúdo */}
+        {/* (renderiza com 100% de confiabilidade em qualquer         */}
+        {/* navegador desktop e mobile/Android, sem position: fixed). */}
+        {/* Protegido com break-inside: avoid para não quebrar.       */}
         {/* ======================================================== */}
         <div
           data-page-footer="true"
-          className="document-page-footer mt-8 pt-2.5 border-t border-slate-300 text-slate-600 text-[9px] leading-tight select-none print:block print:opacity-100 print:visible"
+          className="document-page-footer mt-8 pt-3 border-t border-slate-300 text-slate-600 text-[9px] leading-tight select-none print:block print:static print:opacity-100 print:visible print:mt-6 print:pt-2.5"
           style={{
             breakInside: 'avoid',
             pageBreakInside: 'avoid',
             WebkitPrintColorAdjust: 'exact',
             printColorAdjust: 'exact',
+            position: 'static',
           }}
         >
           {/* Linha 1: Razão Social, CNPJ, Telefone/WhatsApp e E-mail */}

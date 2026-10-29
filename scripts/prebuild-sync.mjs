@@ -8,7 +8,7 @@ import path from 'node:path'
  * 3. index.html (placeholders __APP_VERSION__ e query params de cache-busting)
  * 4. public/version.json (version e buildTime)
  */
-function syncAppVersion() {
+async function syncAppVersion() {
   const rootDir = process.cwd()
   const pkgPath = path.join(rootDir, 'package.json')
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
@@ -140,3 +140,17 @@ function syncAppVersion() {
 }
 
 syncAppVersion()
+
+// 4. Executar verificação estrita do rodapé de impressão
+try {
+  const currentRoot = process.cwd()
+  const printVerifyPath = path.join(currentRoot, 'scripts/verify-print-footer.mjs')
+  if (fs.existsSync(printVerifyPath)) {
+    console.log('[prebuild-sync] Executando scripts/verify-print-footer.mjs...')
+    const { execSync } = await import('node:child_process')
+    execSync('node scripts/verify-print-footer.mjs', { stdio: 'inherit' })
+  }
+} catch (err) {
+  console.error('[prebuild-sync] Falha na verificação do rodapé de impressão:', err)
+  process.exit(1)
+}
