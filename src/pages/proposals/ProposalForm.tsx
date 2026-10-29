@@ -1157,10 +1157,6 @@ export default function ProposalForm() {
   const [envDirectItemTabs, setEnvDirectItemTabs] = useState<
     Record<number, 'produtos' | 'servicos'>
   >({})
-  // Seletor de sistema opcional ativo no cabeçalho do ambiente para novo item direto: Record<envIdx, string> (sistemaId ou 'nenhum')
-  const [envSelectedSystemForDirect, setEnvSelectedSystemForDirect] = useState<
-    Record<number, string>
-  >({})
 
   const getActiveTabForSystem = useCallback(
     (envIdx: number, sysIdx: number): 'produtos' | 'servicos' => {
@@ -2641,11 +2637,10 @@ export default function ProposalForm() {
                           </div>
                         ))}
 
-                        {/* BARRA DE ADICIONAR NOVO ITEM DIRETO AO AMBIENTE COM SELETOR DE SISTEMA OPCIONAL */}
+                        {/* BARRA DE ADICIONAR NOVO ITEM DIRETO AO AMBIENTE */}
                         {(() => {
                           const currentDirectTab = getActiveTabForEnvDirect(envIdx)
                           const showBothTabs = tipoOperacao === 'Ambos'
-                          const selectedOptionalSystemId = envSelectedSystemForDirect[envIdx] || ''
 
                           // Produtos filtrados por natureza
                           const directPhysicalProducts = allPhysicalProducts
@@ -2692,44 +2687,6 @@ export default function ProposalForm() {
                                     </div>
                                   </div>
                                 )}
-
-                                {/* Seletor OPCIONAL de sistema antes da inclusão direta */}
-                                <div className="flex items-center gap-2 w-full sm:w-auto">
-                                  <span className="text-[11px] text-slate-500 whitespace-nowrap">
-                                    Sistema (opcional):
-                                  </span>
-                                  <Select
-                                    value={selectedOptionalSystemId || 'sem_sistema'}
-                                    onValueChange={(val) => {
-                                      setEnvSelectedSystemForDirect((prev) => ({
-                                        ...prev,
-                                        [envIdx]: val === 'sem_sistema' ? '' : val,
-                                      }))
-                                    }}
-                                  >
-                                    <SelectTrigger className="h-9 sm:h-8 text-xs bg-white border-slate-300 w-full sm:w-48 text-slate-800">
-                                      <SelectValue placeholder="Nenhum (Livre / Geral)" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="sem_sistema">
-                                        <span className="text-slate-500 italic">
-                                          Nenhum (Livre / Geral)
-                                        </span>
-                                      </SelectItem>
-                                      {systemsList.map((s) => (
-                                        <SelectItem key={s.id} value={s.id}>
-                                          <div className="flex items-center gap-2">
-                                            <span
-                                              className="h-2 w-2 rounded-full inline-block"
-                                              style={{ backgroundColor: s.cor || '#0284c7' }}
-                                            />
-                                            <span className="font-semibold">{s.nome}</span>
-                                          </div>
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
-                                </div>
                               </div>
 
                               {/* Combobox de inclusão direta ergonômica (alvo de toque confortável) */}
@@ -2738,13 +2695,7 @@ export default function ProposalForm() {
                                   key={`direct-combobox-${envIdx}-${currentDirectTab}`}
                                   products={activeDirectProducts}
                                   allProducts={activeDirectProducts}
-                                  onSelectProduct={(pId) =>
-                                    addDirectItemToEnv(
-                                      envIdx,
-                                      pId,
-                                      selectedOptionalSystemId || undefined,
-                                    )
-                                  }
+                                  onSelectProduct={(pId) => addDirectItemToEnv(envIdx, pId)}
                                   placeholder={
                                     currentDirectTab === 'servicos'
                                       ? `+ Adicionar serviço diretamente em ${env.nome}...`
@@ -2760,7 +2711,6 @@ export default function ProposalForm() {
                                       addManualDirectItemToEnv(
                                         envIdx,
                                         currentDirectTab === 'servicos' ? 'servico' : 'produto',
-                                        selectedOptionalSystemId || undefined,
                                       ),
                                   }}
                                 />
