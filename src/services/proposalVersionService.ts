@@ -164,6 +164,9 @@ export async function restoreProposalVersion(params: {
     contato_aos_cuidados:
       restoredData.contato_aos_cuidados || currentProposal.contato_aos_cuidados || '',
     prazo_execucao: restoredData.prazo_execucao || currentProposal.prazo_execucao || '',
+    prazos_agrupamento:
+      restoredData.prazos_agrupamento || currentProposal.prazos_agrupamento || 'ambiente',
+    prazos_por_grupo: restoredData.prazos_por_grupo ?? currentProposal.prazos_por_grupo ?? null,
   }
 
   const createdQuote = await pb.collection('quotes').create(newQuotePayload)
@@ -263,6 +266,9 @@ export async function restoreProposalVersion(params: {
     observacoes_padrao_texto:
       restoredData.observacoes_padrao_texto ?? currentProposal.observacoes_padrao_texto ?? '',
     prazo_execucao: restoredData.prazo_execucao ?? currentProposal.prazo_execucao ?? '',
+    prazos_agrupamento:
+      restoredData.prazos_agrupamento ?? currentProposal.prazos_agrupamento ?? 'ambiente',
+    prazos_por_grupo: restoredData.prazos_por_grupo ?? currentProposal.prazos_por_grupo ?? null,
     ocultar_valores_servicos:
       restoredData.ocultar_valores_servicos ?? currentProposal.ocultar_valores_servicos ?? false,
     public_token:
@@ -565,6 +571,16 @@ export async function createProposalVariation(
       originalProposal.prazo_execucao ??
       originalQuote?.prazo_execucao ??
       '',
+    prazos_agrupamento:
+      customFormData?.prazos_agrupamento ??
+      originalProposal.prazos_agrupamento ??
+      (originalQuote as any)?.prazos_agrupamento ??
+      'ambiente',
+    prazos_por_grupo:
+      customFormData?.prazos_por_grupo ??
+      originalProposal.prazos_por_grupo ??
+      (originalQuote as any)?.prazos_por_grupo ??
+      null,
   }
 
   const newQuote = await pb.collection('quotes').create(newQuotePayload)
@@ -680,6 +696,9 @@ export async function createProposalVariation(
     observacoes_padrao_texto:
       customFormData?.observacoes_padrao_texto ?? originalProposal.observacoes_padrao_texto ?? '',
     prazo_execucao: customFormData?.prazo_execucao ?? originalProposal.prazo_execucao ?? '',
+    prazos_agrupamento:
+      customFormData?.prazos_agrupamento ?? originalProposal.prazos_agrupamento ?? 'ambiente',
+    prazos_por_grupo: customFormData?.prazos_por_grupo ?? originalProposal.prazos_por_grupo ?? null,
     ocultar_valores_servicos:
       customFormData?.ocultar_valores_servicos ??
       originalProposal.ocultar_valores_servicos ??

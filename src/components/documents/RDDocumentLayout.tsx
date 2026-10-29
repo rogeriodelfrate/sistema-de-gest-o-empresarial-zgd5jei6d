@@ -17,12 +17,10 @@ import pb from '@/lib/pocketbase/client'
 import { formatCurrency, formatDate, formatCPFCNPJ, formatPhone, formatCEP } from '@/lib/formatters'
 import { calculateProposalTotals } from '@/lib/proposalDiscounts'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
-import { formatHorasMinutos } from '@/lib/proposalExecutionEstimator'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
-import { Clock } from 'lucide-react'
 import {
   Printer,
   ArrowLeft,
@@ -63,6 +61,8 @@ export interface RDDocumentLayoutProps {
   formaPagamentoDetalhe?: string
   contatoAosCuidados?: string
   prazoExecucao?: string
+  prazosAgrupamento?: 'ambiente' | 'sistema'
+  prazosPorGrupo?: Array<{ nome: string; prazo: string; dias?: number }>
   ocultarValoresServicos?: boolean
   onOcultarValoresServicosChange?: (checked: boolean) => void
   enderecoExecucao?: ClientAddressModel | null
@@ -86,6 +86,8 @@ export default function RDDocumentLayout({
   formaPagamentoDetalhe,
   contatoAosCuidados,
   prazoExecucao,
+  prazosAgrupamento: propPrazosAgrupamento,
+  prazosPorGrupo: propPrazosPorGrupo,
   ocultarValoresServicos,
   onOcultarValoresServicosChange,
   enderecoExecucao: propEnderecoExecucao,
@@ -384,13 +386,62 @@ export default function RDDocumentLayout({
   const observacoesGeraisEmpresa =
     company?.texto_padrao_observacoes || template?.observacoes_gerais || ''
 
-  // Prazo de Execução (Item 2): campo editável pela proposta + texto fixo "Início: A combinar"
+  // Prazo de Execução: campo editável pela proposta + texto fixo "Início: A combinar"
+  // Suporte a agrupamento por Ambiente ou Sistema com soma total dos prazos
+  const prazosAgrupamentoResolvido = (propPrazosAgrupamento ||
+    proposal?.prazos_agrupamento ||
+    (quote as any)?.prazos_agrupamento ||
+    'ambiente') as 'ambiente' | 'sistema'
+
+  const prazosPorGrupoResolvidos = (propPrazosPorGrupo ||
+    proposal?.prazos_por_grupo ||
+    (quote as any)?.prazos_por_grupo ||
+    null) as Array<{ nome: string; prazo: string; dias?: number }> | null
+
+  // Itens válidos com prazo preenchido
+  const prazosGruposValidos = useMemo(() => {
+    if (!Array.isArray(prazosPorGrupoResolvidos)) return []
+    return prazosPorGrupoResolvidos.filter(
+      (g) => g && g.nome && String(g.prazo || '').trim() !== '',
+    )
+  }, [prazosPorGrupoResolvidos])
+
+  // Cálculo da soma total caso haja grupos informados
+  const prazoTotalSomaInfo = useMemo(() => {
+    if (prazosGruposValidos.length === 0) return null
+    // Somar dias quando informados numericamente
+    const temNumerico = prazosGruposValidos.every(
+      (g) => typeof g.dias === 'number' && !isNaN(g.dias) && g.dias > 0,
+    )
+    if (temNumerico) {
+      const soma = prazosGruposValidos.reduce((acc, g) => acc + (g.dias || 0), 0)
+      return `${soma} ${soma === 1 ? 'dia útil' : 'dias úteis'}`
+    }
+    // Tenta extrair número de dias do texto de cada grupo se não tiver dias explícito
+    let somaDiasExtraidos = 0
+    let todosExtraiveis = true
+    for (const g of prazosGruposValidos) {
+      const match = String(g.prazo || '').match(/(\d+)/)
+      if (match) {
+        somaDiasExtraidos += parseInt(match[1], 10)
+      } else {
+        todosExtraiveis = false
+        break
+      }
+    }
+    if (todosExtraiveis && somaDiasExtraidos > 0) {
+      return `${somaDiasExtraidos} ${somaDiasExtraidos === 1 ? 'dia útil' : 'dias úteis'}`
+    }
+    // Fallback: junta os textos dos prazos se não forem exclusivamente numéricos
+    return prazosGruposValidos.map((g) => g.prazo).join(' + ')
+  }, [prazosGruposValidos])
+
   const prazoExecucaoResolvido =
-    prazoExecucao || proposal?.prazo_execucao || quote?.prazo_execucao || ''
-  const tempoEstimadoHoras = Number(proposal?.tempo_estimado_horas) || 0
-  const tempoEstimadoEditado = Boolean(proposal?.tempo_estimado_editado)
-  const estruturaEquipeResolvida =
-    proposal?.estrutura_equipe_manual || proposal?.estrutura_equipe_sugerida || ''
+    (prazosGruposValidos.length > 0 && prazoTotalSomaInfo) ||
+    prazoExecucao ||
+    proposal?.prazo_execucao ||
+    quote?.prazo_execucao ||
+    ''
 
   // Meios de Pagamento Selecionados
   const meiosResolvidos = selectedMeiosPagamento ||
@@ -1202,103 +1253,99 @@ export default function RDDocumentLayout({
         </div>
 
         {/* ======================================================== */}
-        {/* 6.1. PRAZO & TEMPO DE EXECUÇÃO (POSICIONADO ACIMA DAS     */}
-        {/* CONDIÇÕES COMERCIAIS)                                     */}
+        {/* 6.1. PRAZO DE EXECUÇÃO & PREVISÃO DE INÍCIO                */}
         {/* Padrão visual executivo RD (azul corporativo + âmbar)     */}
-        {/* com: a) Prazo de Execução (editável)                      */}
-        {/*      b) Tempo estimado somado (Xh Ymin) + equipe sugerida */}
-        {/*      c) Início: A combinar (texto fixo)                   */}
+        {/* Conforme solicitação do cliente:                         */}
+        {/* - REMOVIDO: tempo estimado de execução e equipe sugerida  */}
+        {/* - MANTIDO: apenas Prazo de Execução e Previsão de Início  */}
+        {/* - Separado por Ambiente ou Sistema (um ou outro) com      */}
+        {/*   prazo total sendo a soma de cada grupo                   */}
         {/* ======================================================== */}
-        {(prazoExecucaoResolvido || tempoEstimadoHoras > 0 || estruturaEquipeResolvida) && (
-          <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid">
-            <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-2.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-amber-400" />
-                <Calendar className="h-3.5 w-3.5 text-amber-400" />
-                <h2 className="text-xs font-black uppercase tracking-wider text-white">
-                  Prazo de Execução & Cronograma
-                </h2>
-              </div>
-              <span className="text-[10px] text-blue-200 font-semibold uppercase tracking-wider">
-                Execução Técnica RD
-              </span>
+        <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid">
+          <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-2.5 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-amber-400" />
+              <Calendar className="h-3.5 w-3.5 text-amber-400" />
+              <h2 className="text-xs font-black uppercase tracking-wider text-white">
+                Prazo de Execução & Cronograma
+              </h2>
             </div>
-
-            <div className="p-4 border-l-4 border-amber-500 bg-gradient-to-r from-amber-50/20 via-white to-white space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-                {/* Elemento A: Prazo de Execução preenchido */}
-                {prazoExecucaoResolvido && (
-                  <div className="flex items-start sm:items-center gap-2.5">
-                    <div className="h-8 w-8 rounded-md bg-blue-100/80 border border-blue-200 flex items-center justify-center text-blue-950 shrink-0">
-                      <CheckCircle2 className="h-4 w-4 text-blue-900" />
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-black uppercase tracking-wider text-blue-950 block">
-                        Prazo de Execução:
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-slate-900 tracking-tight">
-                        {prazoExecucaoResolvido}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Elemento B: Início: A combinar (texto fixo institucional) */}
-                <div
-                  className={`flex items-start sm:items-center gap-2.5 ${prazoExecucaoResolvido ? 'sm:border-l sm:border-slate-200 sm:pl-4' : ''}`}
-                >
-                  <div className="h-8 w-8 rounded-md bg-amber-100/80 border border-amber-300 flex items-center justify-center text-amber-900 shrink-0">
-                    <Calendar className="h-4 w-4 text-amber-700" />
-                  </div>
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
-                      Previsão de Início:
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 font-bold text-xs sm:text-sm text-amber-950 bg-amber-50/90 border border-amber-300 px-2.5 py-0.5 rounded-sm">
-                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
-                      Início: A combinar
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Bloco de Tempo Estimado de Execução e Equipe */}
-              {(tempoEstimadoHoras > 0 || estruturaEquipeResolvida) && (
-                <div className="pt-2.5 mt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2">
-                    <div className="h-7 w-7 rounded bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-800">
-                      <Clock className="h-3.5 w-3.5" />
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block">
-                        Tempo Estimado de Execução:
-                      </span>
-                      <span className="font-extrabold text-slate-900 font-mono text-xs sm:text-sm">
-                        {formatHorasMinutos(tempoEstimadoHoras)} ({tempoEstimadoHoras}h)
-                      </span>
-                      {tempoEstimadoEditado && (
-                        <span className="ml-2 text-[9px] bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded font-semibold">
-                          editado manualmente
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {estruturaEquipeResolvida && (
-                    <div className="text-right sm:text-left">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block">
-                        Estrutura de Equipe Sugerida:
-                      </span>
-                      <span className="font-bold text-teal-950 text-xs">
-                        {estruturaEquipeResolvida}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            <span className="text-[10px] text-blue-200 font-semibold uppercase tracking-wider">
+              Execução Técnica RD
+            </span>
           </div>
-        )}
+
+          <div className="p-4 border-l-4 border-amber-500 bg-gradient-to-r from-amber-50/20 via-white to-white space-y-3.5">
+            {/* Linha superior: Prazo Total e Previsão de Início */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+              {/* Elemento A: Prazo de Execução Total */}
+              <div className="flex items-start sm:items-center gap-2.5">
+                <div className="h-8 w-8 rounded-md bg-blue-100/80 border border-blue-200 flex items-center justify-center text-blue-950 shrink-0">
+                  <CheckCircle2 className="h-4 w-4 text-blue-900" />
+                </div>
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-blue-950 block">
+                    {prazosGruposValidos.length > 0
+                      ? 'Prazo Total de Execução:'
+                      : 'Prazo de Execução:'}
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 tracking-tight">
+                    {prazoExecucaoResolvido || 'A combinar'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Elemento B: Início: A combinar (texto fixo institucional) */}
+              <div className="flex items-start sm:items-center gap-2.5 sm:border-l sm:border-slate-200 sm:pl-4">
+                <div className="h-8 w-8 rounded-md bg-amber-100/80 border border-amber-300 flex items-center justify-center text-amber-900 shrink-0">
+                  <Calendar className="h-4 w-4 text-amber-700" />
+                </div>
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
+                    Previsão de Início:
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-bold text-xs sm:text-sm text-amber-950 bg-amber-50/90 border border-amber-300 px-2.5 py-0.5 rounded-sm">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+                    Início: A combinar
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Elemento C: Detalhamento por grupo (Ambiente ou Sistema) quando informado */}
+            {prazosGruposValidos.length > 0 && (
+              <div className="pt-2.5 border-t border-slate-200/80">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">
+                    Prazo por {prazosAgrupamentoResolvido === 'sistema' ? 'Sistema' : 'Ambiente'}:
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    Soma dos prazos:{' '}
+                    <strong className="text-blue-950 font-bold">{prazoExecucaoResolvido}</strong>
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                  {prazosGruposValidos.map((g, idx) => (
+                    <div
+                      key={idx}
+                      className="bg-white/90 border border-slate-200 rounded px-2.5 py-1.5 flex items-center justify-between text-xs shadow-2xs"
+                    >
+                      <span
+                        className="font-semibold text-slate-800 truncate mr-2 text-[11px]"
+                        title={g.nome}
+                      >
+                        {g.nome}
+                      </span>
+                      <span className="font-mono font-bold text-blue-950 text-[11px] whitespace-nowrap bg-blue-50 border border-blue-200/60 px-1.5 py-0.5 rounded">
+                        {g.prazo}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
 
         {/* ======================================================== */}
         {/* 7. CONDIÇÕES COMERCIAIS: CARDS MODERNOS                   */}

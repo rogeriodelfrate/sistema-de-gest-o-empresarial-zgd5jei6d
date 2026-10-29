@@ -237,6 +237,8 @@ export default function ProposalForm() {
     condicoes_garantia_texto: '',
     observacoes_padrao_texto: '',
     prazo_execucao: '',
+    prazos_agrupamento: 'ambiente' as 'ambiente' | 'sistema',
+    prazos_por_grupo: [] as Array<{ nome: string; prazo: string; dias?: number }>,
     tempo_estimado_horas: 0,
     tempo_estimado_editado: false,
     tempo_estimado_manual_horas: 0,
@@ -441,6 +443,8 @@ export default function ProposalForm() {
               condicoes_garantia_texto: rec.condicoes_garantia_texto || '',
               observacoes_padrao_texto: rec.observacoes_padrao_texto || '',
               prazo_execucao: rec.prazo_execucao || '',
+              prazos_agrupamento: (rec.prazos_agrupamento || 'ambiente') as 'ambiente' | 'sistema',
+              prazos_por_grupo: Array.isArray(rec.prazos_por_grupo) ? rec.prazos_por_grupo : [],
               tempo_estimado_horas: Number(rec.tempo_estimado_horas) || 0,
               tempo_estimado_editado: Boolean(rec.tempo_estimado_editado),
               tempo_estimado_manual_horas: Number(rec.tempo_estimado_manual_horas) || 0,
@@ -502,6 +506,12 @@ export default function ProposalForm() {
               status: 'Rascunho' as ProposalStatus,
               observacoes_padrao_texto: q.observacoes || '',
               prazo_execucao: (q as any).prazo_execucao || '',
+              prazos_agrupamento: ((q as any).prazos_agrupamento || 'ambiente') as
+                | 'ambiente'
+                | 'sistema',
+              prazos_por_grupo: Array.isArray((q as any).prazos_por_grupo)
+                ? (q as any).prazos_por_grupo
+                : [],
               tempo_estimado_horas: Number((q as any).tempo_estimado_horas) || 0,
               tempo_estimado_editado: Boolean((q as any).tempo_estimado_editado),
               tempo_estimado_manual_horas: Number((q as any).tempo_estimado_manual_horas) || 0,
@@ -1437,6 +1447,8 @@ export default function ProposalForm() {
           forma_pagamento_detalhe: formData.forma_pagamento_detalhe,
           contato_aos_cuidados: formData.contato_aos_cuidados,
           prazo_execucao: formData.prazo_execucao,
+          prazos_agrupamento: formData.prazos_agrupamento,
+          prazos_por_grupo: formData.prazos_por_grupo,
           tempo_estimado_horas: formData.tempo_estimado_editado
             ? Number(formData.tempo_estimado_manual_horas) || 0
             : executionEstimate.totalHoras,
@@ -1615,6 +1627,8 @@ export default function ProposalForm() {
           condicoes_garantia_texto: formData.condicoes_garantia_texto,
           observacoes_padrao_texto: formData.observacoes_padrao_texto,
           prazo_execucao: formData.prazo_execucao,
+          prazos_agrupamento: formData.prazos_agrupamento,
+          prazos_por_grupo: formData.prazos_por_grupo,
           tempo_estimado_horas: formData.tempo_estimado_editado
             ? Number(formData.tempo_estimado_manual_horas) || 0
             : executionEstimate.totalHoras,
@@ -2901,34 +2915,203 @@ export default function ProposalForm() {
               </div>
 
               {/* Prazo de Execução & Cronograma */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center pt-2 border-t border-slate-100">
-                <div className="space-y-1.5">
-                  <Label className="text-xs sm:text-xs font-semibold text-slate-700">
-                    Prazo de Execução (Dias / Texto)
-                  </Label>
-                  <Input
-                    value={formData.prazo_execucao}
-                    onChange={(e) => setFormData({ ...formData, prazo_execucao: e.target.value })}
-                    placeholder="Ex: 30 dias corridos após a aprovação"
-                    className="h-12 sm:h-9 text-sm sm:text-xs font-medium"
-                  />
-                  <p className="text-[11px] sm:text-[10px] text-slate-500">
-                    Se preenchido, renderiza no documento oficial e PDF junto com a estimativa.
-                  </p>
+              <div className="pt-2 border-t border-slate-100 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs sm:text-xs font-semibold text-slate-700">
+                        {formData.prazos_por_grupo && formData.prazos_por_grupo.length > 0
+                          ? 'Prazo Total de Execução (Soma Automática ou Livre)'
+                          : 'Prazo de Execução (Dias / Texto)'}
+                      </Label>
+                      {formData.prazos_por_grupo && formData.prazos_por_grupo.length > 0 && (
+                        <span className="text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-1.5 py-0.2 rounded">
+                          Por {formData.prazos_agrupamento === 'sistema' ? 'Sistemas' : 'Ambientes'}
+                        </span>
+                      )}
+                    </div>
+                    <Input
+                      value={formData.prazo_execucao}
+                      onChange={(e) => setFormData({ ...formData, prazo_execucao: e.target.value })}
+                      placeholder={
+                        formData.prazos_por_grupo && formData.prazos_por_grupo.length > 0
+                          ? 'Calculado pela soma dos grupos ou digite aqui'
+                          : 'Ex: 30 dias corridos após a aprovação'
+                      }
+                      className="h-12 sm:h-9 text-sm sm:text-xs font-medium"
+                    />
+                    <p className="text-[11px] sm:text-[10px] text-slate-500">
+                      Exibido no documento oficial e PDF. Se houver prazos por grupo abaixo, o total
+                      é a soma deles.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5 bg-amber-50/70 border border-amber-200 p-3.5 sm:p-3 rounded-xl sm:rounded-md">
+                    <Label className="text-xs sm:text-xs font-semibold text-amber-950 block">
+                      Previsão de Início (Texto Fixo Oficial)
+                    </Label>
+                    <div className="text-sm sm:text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 sm:h-2 sm:w-2 rounded-full bg-amber-500 inline-block" />
+                      Início: A combinar
+                    </div>
+                    <p className="text-[11px] sm:text-[10px] text-amber-800/80">
+                      Este texto é exibido automaticamente ao lado do prazo no documento oficial.
+                    </p>
+                  </div>
                 </div>
 
-                <div className="space-y-1.5 bg-amber-50/70 border border-amber-200 p-3.5 sm:p-3 rounded-xl sm:rounded-md">
-                  <Label className="text-xs sm:text-xs font-semibold text-amber-950 block">
-                    Previsão de Início (Texto Fixo Oficial)
-                  </Label>
-                  <div className="text-sm sm:text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 sm:h-2 sm:w-2 rounded-full bg-amber-500 inline-block" />
-                    Início: A combinar
-                  </div>
-                  <p className="text-[11px] sm:text-[10px] text-amber-800/80">
-                    Este texto é exibido automaticamente ao lado do prazo no documento oficial.
-                  </p>
-                </div>
+                {/* Seção discreta e compacta: Prazo por Ambiente ou Sistema */}
+                {(() => {
+                  // Descobre os nomes únicos de ambientes e de sistemas a partir dos itens do formulário
+                  const ambientesDisponiveis: string[] = []
+                  const sistemasDisponiveis: string[] = []
+
+                  environments.forEach((env) => {
+                    const eNome = (env.nome || '').trim() || 'Geral'
+                    if (!ambientesDisponiveis.includes(eNome)) ambientesDisponiveis.push(eNome)
+                    ;(env.directItems || []).forEach((it) => {
+                      const sNome = (it.sistema_nome || '').trim()
+                      if (sNome && !sistemasDisponiveis.includes(sNome))
+                        sistemasDisponiveis.push(sNome)
+                    })
+                    ;(env.systems || []).forEach((sys) => {
+                      const sNome = (sys.sistemaNome || '').trim()
+                      if (sNome && !sistemasDisponiveis.includes(sNome))
+                        sistemasDisponiveis.push(sNome)
+                    })
+                  })
+
+                  const tipoAgrup = formData.prazos_agrupamento || 'ambiente'
+                  const listaNomes =
+                    tipoAgrup === 'sistema' ? sistemasDisponiveis : ambientesDisponiveis
+                  const gruposAtuais = Array.isArray(formData.prazos_por_grupo)
+                    ? formData.prazos_por_grupo
+                    : []
+
+                  const handleMudarTipoAgrup = (novoTipo: 'ambiente' | 'sistema') => {
+                    const novosNomes =
+                      novoTipo === 'sistema' ? sistemasDisponiveis : ambientesDisponiveis
+                    // Mantém valores existentes quando os nomes baterem
+                    const mapeados = novosNomes.map((nome) => {
+                      const anterior = gruposAtuais.find((g) => g.nome === nome)
+                      return anterior || { nome, prazo: '', dias: 0 }
+                    })
+                    setFormData((prev) => ({
+                      ...prev,
+                      prazos_agrupamento: novoTipo,
+                      prazos_por_grupo: mapeados,
+                    }))
+                  }
+
+                  const handleAtualizarPrazoGrupo = (nome: string, prazoTexto: string) => {
+                    // Extrai número de dias se presente
+                    const match = prazoTexto.match(/(\d+)/)
+                    const diasNum = match ? parseInt(match[1], 10) : 0
+
+                    const novosGrupos = listaNomes.map((n) => {
+                      if (n === nome) {
+                        return { nome: n, prazo: prazoTexto, dias: diasNum }
+                      }
+                      const existente = gruposAtuais.find((g) => g.nome === n)
+                      return existente || { nome: n, prazo: '', dias: 0 }
+                    })
+
+                    // Recalcula o prazo total somando os grupos
+                    const preenchidos = novosGrupos.filter((g) => g.prazo && g.prazo.trim() !== '')
+                    let novoTotal = formData.prazo_execucao
+                    if (preenchidos.length > 0) {
+                      const temNum = preenchidos.every(
+                        (g) => typeof g.dias === 'number' && g.dias > 0,
+                      )
+                      if (temNum) {
+                        const soma = preenchidos.reduce((acc, g) => acc + (g.dias || 0), 0)
+                        novoTotal = `${soma} ${soma === 1 ? 'dia útil' : 'dias úteis'}`
+                      } else {
+                        novoTotal = preenchidos.map((g) => g.prazo).join(' + ')
+                      }
+                    }
+
+                    setFormData((prev) => ({
+                      ...prev,
+                      prazo_execucao: novoTotal,
+                      prazos_por_grupo: novosGrupos,
+                    }))
+                  }
+
+                  return (
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Label className="text-xs font-bold text-slate-800">
+                            Prazo por Etapas:
+                          </Label>
+                          <span className="text-[11px] text-slate-500">
+                            (escolha agrupar por Ambiente ou por Sistema)
+                          </span>
+                        </div>
+
+                        {/* Seletor simples e compacto Ambiente | Sistema */}
+                        <div className="inline-flex items-center rounded-md border border-slate-300 bg-white p-0.5 text-xs shadow-2xs">
+                          <button
+                            type="button"
+                            onClick={() => handleMudarTipoAgrup('ambiente')}
+                            className={`px-2.5 py-1 rounded text-xs font-bold transition-all ${
+                              tipoAgrup === 'ambiente'
+                                ? 'bg-blue-900 text-white shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                            }`}
+                          >
+                            Ambiente
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMudarTipoAgrup('sistema')}
+                            className={`px-2.5 py-1 rounded text-xs font-bold transition-all ${
+                              tipoAgrup === 'sistema'
+                                ? 'bg-blue-900 text-white shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                            }`}
+                          >
+                            Sistema
+                          </button>
+                        </div>
+                      </div>
+
+                      {listaNomes.length === 0 ? (
+                        <p className="text-[11px] text-slate-500 italic">
+                          Nenhum {tipoAgrup === 'sistema' ? 'sistema' : 'ambiente'} identificado nos
+                          itens da proposta.
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 pt-1">
+                          {listaNomes.map((nome) => {
+                            const grupoVal = gruposAtuais.find((g) => g.nome === nome)
+                            const valPrazo = grupoVal?.prazo || ''
+                            return (
+                              <div
+                                key={nome}
+                                className="bg-white border border-slate-200 rounded-md p-2 flex flex-col gap-1 shadow-2xs"
+                              >
+                                <span
+                                  className="text-[11px] font-bold text-slate-800 truncate"
+                                  title={nome}
+                                >
+                                  {nome}
+                                </span>
+                                <Input
+                                  value={valPrazo}
+                                  onChange={(e) => handleAtualizarPrazoGrupo(nome, e.target.value)}
+                                  placeholder="Ex: 5 dias úteis"
+                                  className="h-7 text-xs bg-slate-50 font-medium"
+                                />
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
               </div>
             </CardContent>
           </Card>
@@ -4114,6 +4297,8 @@ export default function ProposalForm() {
         formaPagamentoDetalhe={formData.forma_pagamento_detalhe}
         contatoAosCuidados={formData.contato_aos_cuidados}
         prazoExecucao={formData.prazo_execucao}
+        prazosAgrupamento={formData.prazos_agrupamento}
+        prazosPorGrupo={formData.prazos_por_grupo}
         ocultarValoresServicos={formData.ocultar_valores_servicos}
         enderecoExecucao={selectedEnderecoExecucaoObj}
       />

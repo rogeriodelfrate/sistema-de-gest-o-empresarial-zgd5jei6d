@@ -1643,6 +1643,8 @@ export interface QuoteModel extends RecordModel {
   forma_pagamento_detalhe?: string
   contato_aos_cuidados?: string
   prazo_execucao?: string
+  prazos_agrupamento?: 'ambiente' | 'sistema'
+  prazos_por_grupo?: Array<{ nome: string; prazo: string; dias?: number }>
   tempo_estimado_horas?: number
   tempo_estimado_editado?: boolean
   tempo_estimado_manual_horas?: number
@@ -1741,6 +1743,8 @@ export interface ProposalModel extends RecordModel {
   forma_pagamento_detalhe?: string
   contato_aos_cuidados?: string
   prazo_execucao?: string
+  prazos_agrupamento?: 'ambiente' | 'sistema'
+  prazos_por_grupo?: Array<{ nome: string; prazo: string; dias?: number }>
   ocultar_valores_servicos?: boolean
   vendedor?: string
   desconto_servicos_valor?: number

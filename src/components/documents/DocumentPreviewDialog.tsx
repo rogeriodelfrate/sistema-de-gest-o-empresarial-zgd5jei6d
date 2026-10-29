@@ -45,6 +45,8 @@ interface DocumentPreviewDialogProps {
   formaPagamentoDetalhe?: string
   contatoAosCuidados?: string
   prazoExecucao?: string
+  prazosAgrupamento?: 'ambiente' | 'sistema'
+  prazosPorGrupo?: Array<{ nome: string; prazo: string; dias?: number }>
   ocultarValoresServicos?: boolean
   enderecoExecucao?: ClientAddressModel | null
 }
@@ -68,6 +70,8 @@ export default function DocumentPreviewDialog({
   formaPagamentoDetalhe,
   contatoAosCuidados,
   prazoExecucao,
+  prazosAgrupamento,
+  prazosPorGrupo,
   ocultarValoresServicos,
   enderecoExecucao,
 }: DocumentPreviewDialogProps) {
@@ -221,6 +225,8 @@ export default function DocumentPreviewDialog({
               formaPagamentoDetalhe={formaPagamentoDetalhe}
               contatoAosCuidados={contatoAosCuidados}
               prazoExecucao={prazoExecucao}
+              prazosAgrupamento={prazosAgrupamento}
+              prazosPorGrupo={prazosPorGrupo}
               ocultarValoresServicos={localOcultarServicos}
               onOcultarValoresServicosChange={setLocalOcultarServicos}
               enderecoExecucao={enderecoExecucao}

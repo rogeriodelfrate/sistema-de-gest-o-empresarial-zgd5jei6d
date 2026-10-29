@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-29T15:17:59.923Z",
+  "generatedAt": "2026-10-29T16:06:43.624Z",
   "collections": [
     {
       "name": "users",
@@ -936,6 +936,19 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "prazos_por_grupo",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prazos_agrupamento",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["ambiente", "sistema"]
         }
       ],
       "indexes": [
@@ -1493,6 +1506,19 @@
           "type": "number",
           "required": false,
           "system": false
+        },
+        {
+          "name": "prazos_por_grupo",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prazos_agrupamento",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["ambiente", "sistema"]
         }
       ],
       "indexes": [

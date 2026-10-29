@@ -1817,7 +1817,33 @@ export async function generateProposalPdfBlob(
       return raw
     })(),
     formaPagamentoDetalhe: proposal.forma_pagamento_detalhe || '',
-    prazoExecucao: proposal.prazo_execucao || '',
+    prazoExecucao: (() => {
+      const grupos = proposal.prazos_por_grupo
+      if (Array.isArray(grupos) && grupos.length > 0) {
+        const validos = grupos.filter((g) => g && g.nome && String(g.prazo || '').trim() !== '')
+        if (validos.length > 0) {
+          const temNum = validos.every(
+            (g) => typeof g.dias === 'number' && !isNaN(g.dias) && g.dias > 0,
+          )
+          if (temNum) {
+            const soma = validos.reduce((acc, g) => acc + (g.dias || 0), 0)
+            return `${soma}`
+          }
+          let somaExtraida = 0
+          let todosExtr = true
+          for (const g of validos) {
+            const m = String(g.prazo || '').match(/(\d+)/)
+            if (m) somaExtraida += parseInt(m[1], 10)
+            else {
+              todosExtr = false
+              break
+            }
+          }
+          if (todosExtr && somaExtraida > 0) return `${somaExtraida}`
+        }
+      }
+      return proposal.prazo_execucao || ''
+    })(),
     observacoes: proposal.observacoes_padrao_texto || '',
     garantia: proposal.condicoes_garantia_texto || '12 meses para equipamentos e serviços',
     publicUrl,
