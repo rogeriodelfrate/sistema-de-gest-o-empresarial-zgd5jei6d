@@ -38,6 +38,22 @@ export interface FocusReceivedNfeItem {
   justificativa_cancelamento?: string
 }
 
+export interface DfeSyncReport {
+  executed_at?: string
+  duracao_ms?: number
+  provedor?: string
+  ambiente?: string
+  cnpj_consultado?: string
+  nfe_encontradas?: number
+  nfse_encontradas?: number
+  novas_importadas?: number
+  atualizadas?: number
+  manifestadas?: number
+  xmls_baixados?: number
+  erros?: string[]
+  resumo?: string
+}
+
 export interface DfeFetchResult {
   ok: boolean
   disponivel: boolean
@@ -49,6 +65,7 @@ export interface DfeFetchResult {
   total?: number
   notas: FocusReceivedNfeItem[]
   statusCode?: number
+  syncReport?: DfeSyncReport
 }
 
 export interface ManifestResult {
@@ -73,6 +90,35 @@ export interface AutomationExecutionReport {
   motivo_manual?: string
   itens_ignorados_estoque_flag: string[]
   detalhes: string[]
+}
+
+/**
+ * Dispara a sincronização ativa no backend contra o provedor (Focus NFe)
+ * Chamada pelo botão "Buscar Novas Notas Agora" na tela de Notas Recebidas
+ */
+export async function syncReceivedNfesBackend(): Promise<{
+  ok: boolean
+  report?: DfeSyncReport
+  error?: string
+}> {
+  try {
+    const res = await pb.send<{ ok: boolean; report?: DfeSyncReport; error?: string }>(
+      '/backend/v1/fiscal/dfe/sync',
+      {
+        method: 'POST',
+        requestKey: null,
+      },
+    )
+    return res
+  } catch (err: any) {
+    return {
+      ok: false,
+      error:
+        err?.message ||
+        err?.data?.error ||
+        'Falha de comunicação com o backend durante a sincronização de DF-e.',
+    }
+  }
 }
 
 /**

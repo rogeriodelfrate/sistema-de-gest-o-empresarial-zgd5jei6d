@@ -55,6 +55,7 @@ import { formatCurrency, formatDate, formatCPFCNPJ } from '@/lib/formatters'
 import { useToast } from '@/hooks/use-toast'
 import {
   fetchReceivedNfes,
+  syncReceivedNfesBackend,
   manifestNfe,
   getFiscalSettings,
   updateAutomationRules,
@@ -345,6 +346,18 @@ export function ReceivedInvoicesPage() {
   const handlePollNewNotes = async () => {
     setPolling(true)
     try {
+      // 1. Dispara primeiro a sincronização ativa no backend (/backend/v1/fiscal/dfe/sync)
+      const syncResult = await syncReceivedNfesBackend()
+
+      if (!syncResult.ok && syncResult.error) {
+        toast({
+          title: 'Aviso na sincronização do servidor',
+          description: syncResult.error,
+          variant: 'destructive',
+        })
+      }
+
+      // 2. Consulta o backend para obter os detalhes atualizados e notas remotas
       const result = await fetchReceivedNfes()
 
       const amb = result.ambiente || fiscalSettings?.ambiente || 'homologacao'
@@ -359,53 +372,7 @@ export function ReceivedInvoicesPage() {
         ultimaConsulta: new Date().toLocaleTimeString('pt-BR'),
       })
 
-      if (!result.disponivel) {
-        toast({
-          title: 'Integração Fiscal Inativa ou Indisponível',
-          description:
-            result.motivo ||
-            'Não foi possível consultar notas. Configure as credenciais em Configurações > Fiscal ou use a importação manual de XML.',
-          variant: 'destructive',
-        })
-        return
-      }
-
-      setDetectedRemote(result.notas)
-
-      if (result.notas.length === 0) {
-        const descMsg = isHomolog
-          ? 'Consulta realizada com sucesso na Focus NFe no ambiente de HOMOLOGAÇÃO (testes). Nenhuma nota de teste foi emitida contra o CNPJ da empresa. Se esperava notas reais de compras/fornecedores, ative o ambiente de Produção com o token oficial em Configurações > Fiscal.'
-          : result.mensagem ||
-            'A Focus NFe / SEFAZ respondeu com sucesso: nenhuma nova nota fiscal emitida contra o CNPJ da empresa no período.'
-
-        toast({
-          title: 'Nenhuma nota nova encontrada',
-          description: descMsg,
-        })
-        return
-      }
-
-      toast({
-        title: `${result.notas.length} nota(s) localizada(s) (${isHomolog ? 'Homologação' : 'Produção'})`,
-        description: 'Verificando regras de automação ativas para cada nota...',
-      })
-
-      // Se houver notas detectadas, carregar dados de apoio para automação
-      const [allProds, links] = await Promise.all([
-        pb.collection('products').getFullList<ProductModel>(),
-        getAllNfeItemLinks(),
-      ])
-
-      const execReports = await processAutomationsForInboundNfes({
-        rules,
-        detectedNotes: result.notas,
-        catalogProducts: allProds,
-        links,
-      })
-
-      setExecutionReports(execReports)
-
-      // Recarregar lista do banco
+      // Recarregar lista do banco atualizada imediatamente
       const refreshedInvoices = await pb
         .collection('inbound_invoices')
         .getFullList<InboundInvoiceModel>({
@@ -413,10 +380,72 @@ export function ReceivedInvoicesPage() {
         })
       setInvoices(refreshedInvoices)
 
-      toast({
-        title: 'Rastreamento concluído!',
-        description: `Processadas ${execReports.length} nota(s). Confira o status detalhado de cada regra.`,
-      })
+      if (syncResult.ok && syncResult.report) {
+        const rep = syncResult.report
+        const msg =
+          rep.resumo ||
+          `${rep.novas_importadas || 0} nova(s) nota(s) importada(s), ${rep.manifestadas || 0} manifestada(s).`
+        toast({
+          title: 'Sincronização DF-e concluída com sucesso',
+          description: msg,
+        })
+      }
+
+      if (!result.disponivel) {
+        if (!syncResult.ok) {
+          toast({
+            title: 'Integração Fiscal Inativa ou Indisponível',
+            description:
+              result.motivo ||
+              'Não foi possível consultar notas. Configure as credenciais em Configurações > Fiscal ou use a importação manual de XML.',
+            variant: 'destructive',
+          })
+        }
+        return
+      }
+
+      setDetectedRemote(result.notas)
+
+      if (
+        result.notas.length === 0 &&
+        (!syncResult.report || syncResult.report.novas_importadas === 0)
+      ) {
+        const descMsg = isHomolog
+          ? 'Consulta realizada com sucesso na Focus NFe no ambiente de HOMOLOGAÇÃO (testes). Nenhuma nota de teste foi emitida contra o CNPJ da empresa. Se esperava notas reais de compras/fornecedores, ative o ambiente de Produção com o token oficial em Configurações > Fiscal.'
+          : result.mensagem ||
+            'A Focus NFe / SEFAZ respondeu com sucesso: nenhuma nova nota fiscal emitida contra o CNPJ da empresa no período.'
+
+        toast({
+          title: 'Nenhuma nota nova pendente',
+          description: descMsg,
+        })
+        return
+      }
+
+      // Se houver notas detectadas, carregar dados de apoio para automação
+      if (result.notas.length > 0) {
+        const [allProds, links] = await Promise.all([
+          pb.collection('products').getFullList<ProductModel>(),
+          getAllNfeItemLinks(),
+        ])
+
+        const execReports = await processAutomationsForInboundNfes({
+          rules,
+          detectedNotes: result.notas,
+          catalogProducts: allProds,
+          links,
+        })
+
+        setExecutionReports(execReports)
+
+        // Atualiza novamente após pós-processamento
+        const finalInvoices = await pb
+          .collection('inbound_invoices')
+          .getFullList<InboundInvoiceModel>({
+            sort: '-created',
+          })
+        setInvoices(finalInvoices)
+      }
     } catch (err: any) {
       console.error('Erro no polling:', err)
       toast({
