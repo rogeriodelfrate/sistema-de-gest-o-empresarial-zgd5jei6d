@@ -2996,10 +2996,41 @@ export default function ProposalForm() {
                       const anterior = gruposAtuais.find((g) => g.nome === nome)
                       return anterior || { nome, prazo: '', dias: 0 }
                     })
+
+                    // Recalcula total com os grupos preservados para o novo agrupamento
+                    const preenchidos = mapeados.filter((g) => g.prazo && g.prazo.trim() !== '')
+                    let novoTotal = formData.prazo_execucao
+                    if (preenchidos.length > 0) {
+                      const temNum = preenchidos.every(
+                        (g) => typeof g.dias === 'number' && g.dias > 0,
+                      )
+                      if (temNum) {
+                        const soma = preenchidos.reduce((acc, g) => acc + (g.dias || 0), 0)
+                        novoTotal = `${soma} ${soma === 1 ? 'dia útil' : 'dias úteis'}`
+                      } else {
+                        let somaExtraida = 0
+                        let todosExtraidos = true
+                        for (const g of preenchidos) {
+                          const m = String(g.prazo || '').match(/(\d+)/)
+                          if (m) somaExtraida += parseInt(m[1], 10)
+                          else {
+                            todosExtraidos = false
+                            break
+                          }
+                        }
+                        if (todosExtraidos && somaExtraida > 0) {
+                          novoTotal = `${somaExtraida} ${somaExtraida === 1 ? 'dia útil' : 'dias úteis'}`
+                        } else {
+                          novoTotal = preenchidos.map((g) => g.prazo).join(' + ')
+                        }
+                      }
+                    }
+
                     setFormData((prev) => ({
                       ...prev,
                       prazos_agrupamento: novoTipo,
                       prazos_por_grupo: mapeados,
+                      prazo_execucao: novoTotal,
                     }))
                   }
 
@@ -3027,7 +3058,21 @@ export default function ProposalForm() {
                         const soma = preenchidos.reduce((acc, g) => acc + (g.dias || 0), 0)
                         novoTotal = `${soma} ${soma === 1 ? 'dia útil' : 'dias úteis'}`
                       } else {
-                        novoTotal = preenchidos.map((g) => g.prazo).join(' + ')
+                        let somaExtraida = 0
+                        let todosExtraidos = true
+                        for (const g of preenchidos) {
+                          const m = String(g.prazo || '').match(/(\d+)/)
+                          if (m) somaExtraida += parseInt(m[1], 10)
+                          else {
+                            todosExtraidos = false
+                            break
+                          }
+                        }
+                        if (todosExtraidos && somaExtraida > 0) {
+                          novoTotal = `${somaExtraida} ${somaExtraida === 1 ? 'dia útil' : 'dias úteis'}`
+                        } else {
+                          novoTotal = preenchidos.map((g) => g.prazo).join(' + ')
+                        }
                       }
                     }
 
