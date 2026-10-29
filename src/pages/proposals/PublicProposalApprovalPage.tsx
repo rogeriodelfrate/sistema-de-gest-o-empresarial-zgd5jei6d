@@ -504,6 +504,7 @@ export const PublicProposalApprovalPage: React.FC = () => {
     forma_pagamento_tipo,
     forma_pagamento_detalhe,
     prazo_execucao,
+    ocultar_valores_servicos,
     vendedor,
     endereco_execucao,
     aprovador_nome,
@@ -515,6 +516,50 @@ export const PublicProposalApprovalPage: React.FC = () => {
   const servicos = items.filter((i) => i.tipo_item === 'servico')
   const totalProdutos = produtos.reduce((acc, it) => acc + (it.subtotal || 0), 0)
   const totalServicos = servicos.reduce((acc, it) => acc + (it.subtotal || 0), 0)
+
+  // Agrupamento por Ambiente (Fases do Projeto)
+  // Cada ambiente é uma seção visível independente com subtotais próprios e resumo no quadro de valores
+  interface PublicAmbienteGroup {
+    nome: string
+    itens: typeof items
+    produtos: typeof items
+    servicos: typeof items
+    subtotal: number
+    subtotalProdutos: number
+    subtotalServicos: number
+  }
+
+  // Agrupamento direto dos itens por ambiente
+  const ambMap = new Map<string, typeof items>()
+  const ambOrdem: string[] = []
+
+  items.forEach((it) => {
+    const ambNome = (it.ambiente && it.ambiente.trim()) || 'Geral'
+    if (!ambMap.has(ambNome)) {
+      ambMap.set(ambNome, [])
+      ambOrdem.push(ambNome)
+    }
+    ambMap.get(ambNome)!.push(it)
+  })
+
+  const ambientesAgrupados: PublicAmbienteGroup[] = ambOrdem.map((nome) => {
+    const itList = ambMap.get(nome) || []
+    const prods = itList.filter((i) => i.tipo_item === 'produto')
+    const srvs = itList.filter((i) => i.tipo_item === 'servico')
+    const subProd = prods.reduce((acc, i) => acc + (i.subtotal || i.preco_unitario || 0), 0)
+    const subSrv = srvs.reduce((acc, i) => acc + (i.subtotal || i.preco_unitario || 0), 0)
+    const subTotal = itList.reduce((acc, i) => acc + (i.subtotal || i.preco_unitario || 0), 0)
+
+    return {
+      nome,
+      itens: itList,
+      produtos: prods,
+      servicos: srvs,
+      subtotal: subTotal,
+      subtotalProdutos: subProd,
+      subtotalServicos: subSrv,
+    }
+  })
 
   const descServicosValor = Number(proposalData.desconto_servicos_valor) || 0
   const descServicosTipo = proposalData.desconto_servicos_tipo || 'percentual'
@@ -829,137 +874,220 @@ export const PublicProposalApprovalPage: React.FC = () => {
           </section>
         )}
 
-        {/* Tabela de Produtos e Equipamentos */}
-        {produtos.length > 0 && (
-          <section className="mb-6">
-            <h3 className="text-xs font-bold text-blue-950 uppercase tracking-wider mb-2 border-b border-blue-950/20 pb-1 flex items-center justify-between">
-              <span>Equipamentos e Materiais</span>
-              <span className="text-[11px] font-mono text-slate-600">
-                Subtotal: {formatCurrency(totalProdutos)}
-              </span>
-            </h3>
-            <div className="border border-slate-200 rounded overflow-x-auto">
-              <table className="w-full text-left text-xs min-w-[320px]">
-                <thead className="bg-slate-100 border-b border-slate-200 text-slate-700 font-semibold">
-                  <tr>
-                    <th className="p-2 sm:p-2.5">Item / Descrição</th>
-                    <th className="p-2 sm:p-2.5 text-center w-16">Qtd</th>
-                    <th className="p-2 sm:p-2.5 text-right w-24">Unitário</th>
-                    <th className="p-2 sm:p-2.5 text-right w-24">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {produtos.map((item, idx) => (
-                    <tr key={item.id || idx} className="hover:bg-slate-50">
-                      <td className="p-2 sm:p-2.5 font-medium text-slate-800">
-                        {item.nome_item}
-                        {item.ambiente && item.ambiente !== 'Geral' && (
-                          <span className="block text-[10px] text-slate-400">
-                            Local: {item.ambiente}
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-2 sm:p-2.5 text-center font-mono">{item.quantidade}</td>
-                      <td className="p-2 sm:p-2.5 text-right font-mono text-slate-600">
-                        {formatCurrency(item.preco_unitario)}
-                      </td>
-                      <td className="p-2 sm:p-2.5 text-right font-mono font-semibold text-slate-900">
-                        {formatCurrency(item.subtotal)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
+        {/* ======================================================== */}
+        {/* SEÇÕES POR AMBIENTE (FASES DO PROJETO)                    */}
+        {/* Sempre visível como seção com cabeçalho, mesmo sem sistema */}
+        {/* Cada seção termina com subtotal daquele ambiente           */}
+        {/* ======================================================== */}
+        {ambientesAgrupados.map((amb, ambIdx) => {
+          const hasMultipleAmbs = ambientesAgrupados.length > 1
+          const isFaseLabel =
+            amb.nome.toLowerCase().includes('fase') ||
+            amb.nome.toLowerCase().includes('etapa') ||
+            hasMultipleAmbs
 
-        {/* Tabela de Serviços Especializados */}
-        {servicos.length > 0 && (
-          <section className="mb-6">
-            <h3 className="text-xs font-bold text-blue-950 uppercase tracking-wider mb-2 border-b border-blue-950/20 pb-1 flex items-center justify-between">
-              <span>Mão de Obra e Serviços Especializados</span>
-              <span className="text-[11px] font-mono text-slate-600">
-                Subtotal: {formatCurrency(totalServicos)}
-              </span>
-            </h3>
-            <div className="border border-slate-200 rounded overflow-x-auto">
-              <table className="w-full text-left text-xs min-w-[320px]">
-                <thead className="bg-slate-100 border-b border-slate-200 text-slate-700 font-semibold">
-                  <tr>
-                    <th className="p-2 sm:p-2.5">Descrição do Serviço</th>
-                    <th className="p-2 sm:p-2.5 text-center w-16">Qtd</th>
-                    <th className="p-2 sm:p-2.5 text-right w-24">Unitário</th>
-                    <th className="p-2 sm:p-2.5 text-right w-24">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {servicos.map((item, idx) => (
-                    <tr key={item.id || idx} className="hover:bg-slate-50">
-                      <td className="p-2 sm:p-2.5 font-medium text-slate-800">{item.nome_item}</td>
-                      <td className="p-2 sm:p-2.5 text-center font-mono">{item.quantidade}</td>
-                      <td className="p-2 sm:p-2.5 text-right font-mono text-slate-600">
-                        {formatCurrency(item.preco_unitario)}
-                      </td>
-                      <td className="p-2 sm:p-2.5 text-right font-mono font-semibold text-slate-900">
-                        {formatCurrency(item.subtotal)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
+          return (
+            <div
+              key={amb.nome || ambIdx}
+              className="mb-6 rounded-lg border-2 border-slate-200 bg-white shadow-2xs overflow-hidden"
+            >
+              {/* Cabeçalho da Seção do Ambiente / Fase */}
+              <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-slate-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b-2 border-amber-400">
+                <div className="flex items-center gap-2.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400 shrink-0" />
+                  <div>
+                    <div className="text-[10px] font-black uppercase tracking-widest text-amber-300">
+                      {isFaseLabel ? 'FASE / AMBIENTE' : 'AMBIENTE'}{' '}
+                      {hasMultipleAmbs ? `${ambIdx + 1}` : ''}
+                    </div>
+                    <h3 className="text-sm font-black uppercase tracking-wide text-white">
+                      {amb.nome}
+                    </h3>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-blue-200 font-semibold uppercase bg-blue-950/60 px-2 py-0.5 rounded border border-blue-800/80">
+                    {amb.itens.length} {amb.itens.length === 1 ? 'item' : 'itens'}
+                  </span>
+                  <span className="text-xs font-mono font-black text-amber-300 bg-blue-950/90 px-2.5 py-0.5 rounded border border-amber-400/40">
+                    Subtotal: {formatCurrency(amb.subtotal)}
+                  </span>
+                </div>
+              </div>
 
-        {/* Totalizador Comercial e Detalhamento de Descontos */}
-        {hasDescontos && (
-          <div className="mb-4 bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs space-y-1.5">
-            <div className="text-slate-700 font-bold uppercase text-[11px] border-b border-slate-200 pb-1 mb-2">
-              Resumo Financeiro & Descontos Concedidos
+              {/* Tabela de Serviços deste Ambiente */}
+              {amb.servicos.length > 0 && (
+                <div className="border-b border-slate-200">
+                  <div className="bg-slate-100/90 text-slate-800 px-4 py-1.5 flex items-center justify-between border-b border-slate-200">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-blue-950 flex items-center gap-1.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-blue-900" />
+                      Serviços e Mão de Obra Técnica
+                    </span>
+                    <span className="text-[10px] text-slate-600 font-semibold">
+                      {amb.servicos.length} {amb.servicos.length === 1 ? 'item' : 'itens'}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left min-w-[320px]">
+                      <thead className="bg-slate-50 text-slate-700 border-b border-slate-200 font-bold text-[11px]">
+                        <tr>
+                          <th className="py-2 px-3 text-slate-900">Descrição do Serviço</th>
+                          <th className="py-2 px-2 text-center w-16 text-slate-900">Qtd</th>
+                          {!ocultar_valores_servicos && (
+                            <>
+                              <th className="py-2 px-2 text-right w-24 text-slate-900">Unitário</th>
+                              <th className="py-2 px-3 text-right w-24 text-slate-900">Total</th>
+                            </>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {amb.servicos.map((s, idx) => (
+                          <tr key={s.id || idx} className="hover:bg-slate-50">
+                            <td className="py-2 px-3 font-medium text-slate-800">{s.nome_item}</td>
+                            <td className="py-2 px-2 text-center font-mono">{s.quantidade}</td>
+                            {!ocultar_valores_servicos && (
+                              <>
+                                <td className="py-2 px-2 text-right font-mono text-slate-600">
+                                  {formatCurrency(s.preco_unitario)}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">
+                                  {formatCurrency(s.subtotal)}
+                                </td>
+                              </>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Tabela de Produtos deste Ambiente */}
+              {amb.produtos.length > 0 && (
+                <div>
+                  <div className="bg-slate-100/90 text-slate-800 px-4 py-1.5 flex items-center justify-between border-b border-slate-200">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-blue-950 flex items-center gap-1.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                      Equipamentos e Materiais
+                    </span>
+                    <span className="text-[10px] text-slate-600 font-semibold">
+                      {amb.produtos.length} {amb.produtos.length === 1 ? 'item' : 'itens'}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs min-w-[320px]">
+                      <thead className="bg-slate-50 text-slate-700 border-b border-slate-200 font-bold text-[11px]">
+                        <tr>
+                          <th className="py-2 px-3 text-slate-900">Item / Descrição</th>
+                          <th className="py-2 px-2 text-center w-16 text-slate-900">Qtd</th>
+                          <th className="py-2 px-2 text-right w-24 text-slate-900">Unitário</th>
+                          <th className="py-2 px-3 text-right w-24 text-slate-900">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {amb.produtos.map((p, idx) => (
+                          <tr key={p.id || idx} className="hover:bg-slate-50">
+                            <td className="py-2 px-3 font-medium text-slate-800">{p.nome_item}</td>
+                            <td className="py-2 px-2 text-center font-mono">{p.quantidade}</td>
+                            <td className="py-2 px-2 text-right font-mono text-slate-600">
+                              {formatCurrency(p.preco_unitario)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">
+                              {formatCurrency(p.subtotal)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Subtotal da Seção do Ambiente */}
+              <div className="bg-gradient-to-r from-slate-100 via-slate-50 to-blue-50/50 border-t-2 border-slate-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs text-slate-600">
+                  <span className="font-bold uppercase text-slate-700">
+                    Custo da Fase / {amb.nome}:
+                  </span>
+                  {amb.servicos.length > 0 && amb.produtos.length > 0 && (
+                    <span className="text-[11px] text-slate-500">
+                      (Serviços: {formatCurrency(amb.subtotalServicos)} | Materiais:{' '}
+                      {formatCurrency(amb.subtotalProdutos)})
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-600 uppercase">
+                    Subtotal {amb.nome}:
+                  </span>
+                  <span className="text-sm font-black font-mono text-blue-950 bg-white px-3 py-1 rounded border border-slate-300 shadow-2xs">
+                    {formatCurrency(amb.subtotal)}
+                  </span>
+                </div>
+              </div>
             </div>
-            {servicos.length > 0 && (
-              <div className="flex justify-between text-slate-600">
-                <span>Subtotal Serviços:</span>
-                <span className="font-mono font-semibold">{formatCurrency(totalServicos)}</span>
-              </div>
-            )}
-            {hasDescontoServicos && (
-              <div className="flex justify-between text-rose-700 font-medium">
-                <span>
-                  Desconto Serviços (
-                  {descServicosTipo === 'percentual' ? `${descServicosValor}%` : 'R$'}):
-                </span>
-                <span className="font-mono font-bold">
-                  -{formatCurrency(discountsCalc.descontoServicosCalculado)}
-                </span>
-              </div>
-            )}
-            {produtos.length > 0 && (
-              <div className="flex justify-between text-slate-600">
-                <span>Subtotal Materiais & Equipamentos:</span>
-                <span className="font-mono font-semibold">{formatCurrency(totalProdutos)}</span>
-              </div>
-            )}
-            {hasDescontoMateriais && (
-              <div className="flex justify-between text-rose-700 font-medium">
-                <span>
-                  Desconto Materiais/Mão de Obra (
-                  {descMateriaisTipo === 'percentual' ? `${descMateriaisValor}%` : 'R$'}):
-                </span>
-                <span className="font-mono font-bold">
-                  -{formatCurrency(discountsCalc.descontoMateriaisCalculado)}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between text-emerald-800 font-bold pt-1.5 border-t border-slate-200">
-              <span>Economia Total em Descontos:</span>
-              <span className="font-mono text-emerald-700">
-                -{formatCurrency(discountsCalc.totalDescontos)}
-              </span>
-            </div>
+          )
+        })}
+
+        {/* Resumo do Quadro de Valores (Uma linha por ambiente + descontos) */}
+        <div className="mb-4 bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs space-y-2">
+          <div className="text-slate-800 font-bold uppercase text-[11px] border-b border-slate-200 pb-1 mb-2 flex items-center justify-between">
+            <span>Resumo do Quadro de Valores por Ambiente / Fase</span>
+            <span className="text-[10px] text-slate-500 font-normal">BRL</span>
           </div>
-        )}
+
+          {/* Uma linha por ambiente */}
+          <div className="divide-y divide-slate-100">
+            {ambientesAgrupados.map((amb, idx) => (
+              <div key={amb.nome || idx} className="flex justify-between py-1.5 text-slate-700">
+                <span className="font-semibold flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-blue-900" />
+                  {amb.nome}
+                </span>
+                <span className="font-mono font-bold text-slate-900">
+                  {formatCurrency(amb.subtotal)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {hasDescontos && (
+            <div className="pt-2 border-t border-slate-200 space-y-1.5">
+              {hasDescontoServicos && (
+                <div className="flex justify-between text-rose-700 font-medium">
+                  <span>
+                    Desconto Serviços (
+                    {descServicosTipo === 'percentual' ? `${descServicosValor}%` : 'R$'}):
+                  </span>
+                  <span className="font-mono font-bold">
+                    -{formatCurrency(discountsCalc.descontoServicosCalculado)}
+                  </span>
+                </div>
+              )}
+              {hasDescontoMateriais && (
+                <div className="flex justify-between text-rose-700 font-medium">
+                  <span>
+                    Desconto Materiais/Mão de Obra (
+                    {descMateriaisTipo === 'percentual' ? `${descMateriaisValor}%` : 'R$'}):
+                  </span>
+                  <span className="font-mono font-bold">
+                    -{formatCurrency(discountsCalc.descontoMateriaisCalculado)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between text-emerald-800 font-bold pt-1 border-t border-slate-200">
+                <span>Economia Total em Descontos:</span>
+                <span className="font-mono text-emerald-700">
+                  -{formatCurrency(discountsCalc.totalDescontos)}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="mb-8 p-4 rounded-lg bg-blue-950 text-white flex flex-col sm:flex-row items-center justify-between gap-3 shadow-sm">
           <div>

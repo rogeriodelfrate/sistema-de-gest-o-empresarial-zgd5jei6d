@@ -705,48 +705,52 @@ class ProposalPdfDocumentBuilder {
     // TABELA DE ITENS E SERVIÇOS (PAGINAÇÃO CONTÍNUA — TODOS OS ITENS)
     // =========================================================================
     // Colunas da tabela
-    const colItemW = 240
-    const colAmbW = 85
-    const colQtdW = 40
-    const colUnitW = 75
+    const colItemW = 310
+    const colQtdW = 45
+    const colUnitW = 85
     const colTotalW = 83.28
 
-    const colItemX = this.margin + 6
-    const colAmbX = this.margin + colItemW + 4
-    const colQtdX = this.margin + colItemW + colAmbW + 20
-    const colUnitX = this.margin + colItemW + colAmbW + colQtdW + colUnitW - 6
-    const colTotalX = this.margin + this.contentWidth - 6
+    const colItemX = this.margin + 8
+    const colQtdX = this.margin + colItemW + 18
+    const colUnitX = this.margin + colItemW + colQtdW + colUnitW - 8
+    const colTotalX = this.margin + this.contentWidth - 8
 
-    const tableHeaderHeight = 16
-    const itemRowHeight = 15
+    const tableHeaderHeight = 15
+    const itemRowHeight = 14
+    const sectionHeaderHeight = 18
+    const subtotalFooterHeight = 16
 
-    // Helper para desenhar o cabeçalho da tabela de itens
-    const drawTableHeader = (page: PdfPageBuffer, y: number, isContinuation = false) => {
+    // Helper para desenhar o cabeçalho das colunas
+    const drawTableColumnsHeader = (page: PdfPageBuffer, y: number) => {
       page.addRect(
         this.margin,
         y - tableHeaderHeight,
         this.contentWidth,
         tableHeaderHeight,
-        PALETTE.navyPrimary,
+        PALETTE.slateHeaderBg,
+        PALETTE.slateBorder,
+        0.4,
+      )
+      page.addText(
+        colItemX,
+        y - 10.5,
+        'DESCRICAO DO ITEM / SERVICO',
+        7.2,
+        '/F2',
         PALETTE.navyPrimary,
       )
-      const title = isContinuation
-        ? 'ITENS E SERVICOS INCLUSOS (CONTINUACAO)'
-        : 'ITENS E SERVICOS INCLUSOS NA PROPOSTA'
-      page.addText(colItemX, y - 11.5, title, 7.8, '/F2', PALETTE.white)
-      page.addText(colAmbX, y - 11.5, 'AMBIENTE', 7.5, '/F2', PALETTE.amberLight)
-      page.addText(this.margin + colItemW + colAmbW + 6, y - 11.5, 'QTD', 7.5, '/F2', PALETTE.white)
-      page.addTextRight(colUnitX, y - 11.5, 'VL UNIT', 7.5, '/F2', PALETTE.white)
-      page.addTextRight(colTotalX, y - 11.5, 'SUBTOTAL', 7.5, '/F2', PALETTE.amberLight)
+      page.addText(colQtdX, y - 10.5, 'QTD', 7.2, '/F2', PALETTE.navyPrimary)
+      page.addTextRight(colUnitX, y - 10.5, 'VALOR UNIT', 7.2, '/F2', PALETTE.navyPrimary)
+      page.addTextRight(colTotalX, y - 10.5, 'SUBTOTAL', 7.2, '/F2', PALETTE.navyPrimary)
     }
 
     // Helper para criar nova página de continuação com cabeçalho compacto
-    const startNextPage = (): PdfPageBuffer => {
+    const startNextPage = (continuationSectionName?: string): PdfPageBuffer => {
       const newPage = this.createNewPage()
       let nextY = this.pageHeight - this.margin
 
       // Mini-cabeçalho de continuação
-      const miniH = 26
+      const miniH = 24
       newPage.addRect(
         this.margin,
         nextY - miniH,
@@ -765,35 +769,80 @@ class ProposalPdfDocumentBuilder {
       )
       newPage.addText(
         this.margin + 8,
-        nextY - 17,
+        nextY - 16,
         'RD ENGENHARIA & SEGURANCA — PROPOSTA COMERCIAL',
-        8.5,
+        8,
         '/F2',
         PALETTE.white,
       )
       newPage.addTextRight(
         this.margin + this.contentWidth - 8,
-        nextY - 17,
-        `Proposta ${data.numero} · Cliente: ${data.clienteNome.slice(0, 30)}`,
-        8,
+        nextY - 16,
+        `Proposta ${data.numero} · ${data.clienteNome.slice(0, 30)}`,
+        7.5,
         '/F1',
         PALETTE.amberLight,
       )
 
-      nextY = nextY - miniH - 8
-      drawTableHeader(newPage, nextY, true)
+      nextY = nextY - miniH - 6
+
+      if (continuationSectionName) {
+        // Faixa de continuação da seção
+        newPage.addRect(
+          this.margin,
+          nextY - sectionHeaderHeight,
+          this.contentWidth,
+          sectionHeaderHeight,
+          PALETTE.navyPrimary,
+          PALETTE.navyPrimary,
+        )
+        newPage.addRect(
+          this.margin,
+          nextY - sectionHeaderHeight,
+          this.contentWidth,
+          1.5,
+          PALETTE.amber,
+          PALETTE.amber,
+        )
+        newPage.addText(
+          this.margin + 8,
+          nextY - 12,
+          `SECAO: ${continuationSectionName.toUpperCase()} (CONTINUACAO)`,
+          7.5,
+          '/F2',
+          PALETTE.white,
+        )
+        nextY -= sectionHeaderHeight
+      }
+
+      drawTableColumnsHeader(newPage, nextY)
       curY = nextY - tableHeaderHeight
       return newPage
     }
 
-    // Desenha cabeçalho inicial da tabela
-    drawTableHeader(currentPage, curY, false)
-    curY = curY - tableHeaderHeight
-
-    // Se a proposta não tiver itens cadastrados, imprime linha indicando
+    // Agrupamento por Ambiente (Fases do Projeto)
     const itemsToPrint = data.itens && data.itens.length > 0 ? data.itens : []
+    const ambMap = new Map<string, QuoteItemModel[]>()
+    const ambOrder: string[] = []
 
-    if (itemsToPrint.length === 0) {
+    itemsToPrint.forEach((it) => {
+      const ambNome = (it.ambiente && it.ambiente.trim()) || 'Geral'
+      if (!ambMap.has(ambNome)) {
+        ambMap.set(ambNome, [])
+        ambOrder.push(ambNome)
+      }
+      ambMap.get(ambNome)!.push(it)
+    })
+
+    const ambientesAgrupadosPdf = ambOrder.map((nome) => {
+      const itList = ambMap.get(nome) || []
+      const subTotal = itList.reduce((acc, i) => acc + (i.subtotal || i.preco_unitario || 0), 0)
+      return { nome, itens: itList, subtotal: subTotal }
+    })
+
+    if (ambientesAgrupadosPdf.length === 0) {
+      drawTableColumnsHeader(currentPage, curY)
+      curY = curY - tableHeaderHeight
       currentPage.addRect(
         this.margin,
         curY - itemRowHeight,
@@ -805,7 +854,7 @@ class ProposalPdfDocumentBuilder {
       )
       currentPage.addText(
         colItemX,
-        curY - 11,
+        curY - 10,
         'Escopo global conforme descricao acima e condicoes comerciais acordadas.',
         7.5,
         '/F1',
@@ -813,75 +862,137 @@ class ProposalPdfDocumentBuilder {
       )
       curY -= itemRowHeight
     } else {
-      // Loop por TODOS os itens sem limite de corte
-      for (let idx = 0; idx < itemsToPrint.length; idx++) {
-        // Verifica se há espaço nesta página para a linha do item
-        // Espaço necessário: a linha do item + reserva mínima para rodapé
-        const spaceRemaining = curY - this.margin - this.footerHeightNormal
-        if (spaceRemaining < itemRowHeight + 5) {
-          // Quebra de página
+      // Loop por cada Ambiente (Fase)
+      for (let ambIdx = 0; ambIdx < ambientesAgrupadosPdf.length; ambIdx++) {
+        const amb = ambientesAgrupadosPdf[ambIdx]
+        const hasMultiple = ambientesAgrupadosPdf.length > 1
+        const isFase =
+          amb.nome.toLowerCase().includes('fase') ||
+          amb.nome.toLowerCase().includes('etapa') ||
+          hasMultiple
+        const secaoRotulo = isFase
+          ? `FASE / AMBIENTE ${hasMultiple ? ambIdx + 1 : ''}: ${amb.nome.toUpperCase()}`
+          : `AMBIENTE: ${amb.nome.toUpperCase()}`
+
+        // Espaço necessário para cabeçalho da seção + colunas + ao menos 1 item
+        const neededForSectionStart = sectionHeaderHeight + tableHeaderHeight + itemRowHeight + 10
+        if (curY - this.margin - this.footerHeightNormal < neededForSectionStart) {
           currentPage = startNextPage()
         }
 
-        const it = itemsToPrint[idx]
-        const bg = idx % 2 === 0 ? PALETTE.white : PALETTE.slateLight
+        // 1. Cabeçalho Visível da Seção do Ambiente / Fase
         currentPage.addRect(
           this.margin,
-          curY - itemRowHeight,
+          curY - sectionHeaderHeight,
           this.contentWidth,
-          itemRowHeight,
-          bg,
-          PALETTE.slateBorder,
-          0.3,
+          sectionHeaderHeight,
+          PALETTE.navyDark,
+          PALETTE.navyDark,
         )
-
-        const itemName = it.nome_item || 'Item'
-        const itemAmb = it.ambiente || 'Geral'
-        const itemQtd = `${it.quantidade || 1}`
-
-        const isServico = it.tipo_item === 'servico'
-        const hideServicePrice = Boolean(data.ocultarValoresServicos && isServico)
-
-        const unitText = hideServicePrice ? '—' : formatCurrency(it.preco_unitario || 0)
-        const subtotalText = hideServicePrice ? 'Incluso' : formatCurrency(it.subtotal || 0)
-
-        // Nome do item (truncado com cuidado se for muito longo)
-        currentPage.addText(
-          colItemX,
-          curY - 10.5,
-          itemName.slice(0, 48),
-          7.5,
-          '/F1',
-          PALETTE.slateDark,
+        // Friso âmbar no cabeçalho da seção
+        currentPage.addRect(
+          this.margin,
+          curY - sectionHeaderHeight,
+          this.contentWidth,
+          1.8,
+          PALETTE.amber,
+          PALETTE.amber,
         )
-        // Ambiente
-        currentPage.addText(
-          colAmbX,
-          curY - 10.5,
-          itemAmb.slice(0, 15),
-          7,
-          '/F1',
-          PALETTE.slateMuted,
-        )
-        // Quantidade centralizada
-        currentPage.addText(colQtdX, curY - 10.5, itemQtd, 7.5, '/F1', PALETTE.slateDark)
-        // Unitário
-        currentPage.addTextRight(colUnitX, curY - 10.5, unitText, 7.2, '/F1', PALETTE.slateMuted)
-        // Subtotal em negrito
+        currentPage.addText(this.margin + 8, curY - 12.5, secaoRotulo, 8, '/F2', PALETTE.white)
         currentPage.addTextRight(
-          colTotalX,
-          curY - 10.5,
-          subtotalText,
+          this.margin + this.contentWidth - 8,
+          curY - 12.5,
+          `${amb.itens.length} ${amb.itens.length === 1 ? 'item' : 'itens'}  |  Subtotal: ${formatCurrency(amb.subtotal)}`,
           7.5,
           '/F2',
-          PALETTE.slateDark,
+          PALETTE.amberLight,
         )
+        curY -= sectionHeaderHeight
 
-        curY -= itemRowHeight
+        // 2. Cabeçalho das Colunas
+        drawTableColumnsHeader(currentPage, curY)
+        curY -= tableHeaderHeight
+
+        // 3. Linhas de itens deste ambiente
+        for (let idx = 0; idx < amb.itens.length; idx++) {
+          const spaceRemaining = curY - this.margin - this.footerHeightNormal
+          if (spaceRemaining < itemRowHeight + subtotalFooterHeight + 5) {
+            currentPage = startNextPage(amb.nome)
+          }
+
+          const it = amb.itens[idx]
+          const bg = idx % 2 === 0 ? PALETTE.white : PALETTE.slateLight
+          currentPage.addRect(
+            this.margin,
+            curY - itemRowHeight,
+            this.contentWidth,
+            itemRowHeight,
+            bg,
+            PALETTE.slateBorder,
+            0.3,
+          )
+
+          const itemName = it.nome_item || 'Item'
+          const itemQtd = `${it.quantidade || 1}`
+          const isServico = it.tipo_item === 'servico'
+          const hideServicePrice = Boolean(data.ocultarValoresServicos && isServico)
+
+          const unitText = hideServicePrice ? '—' : formatCurrency(it.preco_unitario || 0)
+          const subtotalText = hideServicePrice ? 'Incluso' : formatCurrency(it.subtotal || 0)
+
+          currentPage.addText(
+            colItemX,
+            curY - 10,
+            itemName.slice(0, 62),
+            7.2,
+            '/F1',
+            PALETTE.slateDark,
+          )
+          currentPage.addText(colQtdX, curY - 10, itemQtd, 7.2, '/F1', PALETTE.slateDark)
+          currentPage.addTextRight(colUnitX, curY - 10, unitText, 7.2, '/F1', PALETTE.slateMuted)
+          currentPage.addTextRight(
+            colTotalX,
+            curY - 10,
+            subtotalText,
+            7.2,
+            '/F2',
+            PALETTE.slateDark,
+          )
+
+          curY -= itemRowHeight
+        }
+
+        // 4. Rodapé da Seção com Subtotal do Ambiente
+        currentPage.addRect(
+          this.margin,
+          curY - subtotalFooterHeight,
+          this.contentWidth,
+          subtotalFooterHeight,
+          PALETTE.slateHeaderBg,
+          PALETTE.slateBorder,
+          0.4,
+        )
+        currentPage.addText(
+          this.margin + 8,
+          curY - 11.5,
+          `SUBTOTAL DA SECAO (${amb.nome.toUpperCase()}):`,
+          7.2,
+          '/F2',
+          PALETTE.navyPrimary,
+        )
+        currentPage.addTextRight(
+          this.margin + this.contentWidth - 8,
+          curY - 11.5,
+          formatCurrency(amb.subtotal),
+          8,
+          '/F2',
+          PALETTE.navyDark,
+        )
+        curY -= subtotalFooterHeight + 6
       }
     }
 
-    curY -= 6
+    curY -= 4
 
     // =========================================================================
     // BLOCOS FINAIS: TOTAIS, CONDIÇÕES DE PAGAMENTO, PRAZO, OBSERVAÇÕES E ASSINATURA
@@ -931,7 +1042,7 @@ class ProposalPdfDocumentBuilder {
       curY = curY - miniH - 12
     }
 
-    // 1. Bloco de Total da Proposta e Descontos em destaque
+    // 1. Quadro de Valores com Resumo por Ambiente + Descontos + TOTAL GERAL
     const hasDescServ = Boolean(
       data.descontoServicosCalculado && data.descontoServicosCalculado > 0,
     )
@@ -940,208 +1051,156 @@ class ProposalPdfDocumentBuilder {
     )
     const hasDescontos = hasDescServ || hasDescMat
 
-    // Se houver descontos, desenha caixa detalhada de subtotais e deduções
-    if (hasDescontos) {
-      const summaryBoxW = 270
-      const summaryBoxX = this.margin + this.contentWidth - summaryBoxW
-      let numLinhasDesc = 0
-      if (hasDescServ) numLinhasDesc += 2 // linha desconto + subtotal líquido
-      if (hasDescMat) numLinhasDesc += 2
-      const descCardH = 18 + numLinhasDesc * 13 + 34
+    const summaryBoxW = 280
+    const summaryBoxX = this.margin + this.contentWidth - summaryBoxW
 
-      currentPage.addRect(
-        summaryBoxX,
-        curY - descCardH,
-        summaryBoxW,
-        descCardH,
-        PALETTE.white,
-        PALETTE.slateBorder,
-        0.5,
-      )
+    // Altura calculada conforme número de ambientes e linhas de desconto
+    const numLinhasAmbs = Math.max(ambientesAgrupadosPdf.length, 1)
+    let numLinhasDesc = 0
+    if (hasDescServ) numLinhasDesc += 1
+    if (hasDescMat) numLinhasDesc += 1
+    const finalTotalBarH = 32
+    const totalBoxCalcH = 16 + (numLinhasAmbs + numLinhasDesc) * 12.5 + finalTotalBarH + 6
 
-      // Cabeçalho da caixinha
-      currentPage.addRect(
-        summaryBoxX,
-        curY - 14,
-        summaryBoxW,
-        14,
-        PALETTE.slateHeaderBg,
-        PALETTE.slateBorder,
-        0.5,
-      )
+    currentPage.addRect(
+      summaryBoxX,
+      curY - totalBoxCalcH,
+      summaryBoxW,
+      totalBoxCalcH,
+      PALETTE.white,
+      PALETTE.slateBorder,
+      0.5,
+    )
+
+    // Cabeçalho do Quadro de Valores
+    currentPage.addRect(
+      summaryBoxX,
+      curY - 14,
+      summaryBoxW,
+      14,
+      PALETTE.slateHeaderBg,
+      PALETTE.slateBorder,
+      0.5,
+    )
+    currentPage.addText(
+      summaryBoxX + 8,
+      curY - 10.5,
+      'RESUMO DO QUADRO DE VALORES',
+      7.2,
+      '/F2',
+      PALETTE.navyPrimary,
+    )
+    currentPage.addTextRight(
+      summaryBoxX + summaryBoxW - 8,
+      curY - 10.5,
+      'BRL',
+      6.8,
+      '/F1',
+      PALETTE.slateMuted,
+    )
+
+    let lineY = curY - 24
+
+    // Uma linha por ambiente somando no TOTAL
+    for (const amb of ambientesAgrupadosPdf) {
       currentPage.addText(
         summaryBoxX + 8,
-        curY - 10.5,
-        'RESUMO DE SUBTOTAIS E DESCONTOS',
+        lineY,
+        amb.nome.slice(0, 26),
         7.2,
-        '/F2',
-        PALETTE.navyPrimary,
-      )
-
-      let lineY = curY - 25
-
-      if (hasDescServ && typeof data.subtotalServicos === 'number') {
-        currentPage.addText(
-          summaryBoxX + 8,
-          lineY,
-          'Subtotal Servicos:',
-          7.2,
-          '/F1',
-          PALETTE.slateDark,
-        )
-        currentPage.addTextRight(
-          summaryBoxX + summaryBoxW - 8,
-          lineY,
-          formatCurrency(data.subtotalServicos),
-          7.2,
-          '/F2',
-          PALETTE.slateDark,
-        )
-        lineY -= 12
-
-        const rotuloServ =
-          data.descontoServicosTipo === 'percentual'
-            ? `Desconto Servicos (${data.descontoServicosValor}%):`
-            : 'Desconto Servicos (R$):'
-        currentPage.addText(summaryBoxX + 8, lineY, rotuloServ, 7.2, '/F1', PALETTE.roseDark)
-        currentPage.addTextRight(
-          summaryBoxX + summaryBoxW - 8,
-          lineY,
-          `-${formatCurrency(data.descontoServicosCalculado || 0)}`,
-          7.2,
-          '/F2',
-          PALETTE.roseDark,
-        )
-        lineY -= 12
-      }
-
-      if (hasDescMat && typeof data.subtotalMateriais === 'number') {
-        currentPage.addText(
-          summaryBoxX + 8,
-          lineY,
-          'Subtotal Materiais/Mao de Obra:',
-          7.2,
-          '/F1',
-          PALETTE.slateDark,
-        )
-        currentPage.addTextRight(
-          summaryBoxX + summaryBoxW - 8,
-          lineY,
-          formatCurrency(data.subtotalMateriais),
-          7.2,
-          '/F2',
-          PALETTE.slateDark,
-        )
-        lineY -= 12
-
-        const rotuloMat =
-          data.descontoMateriaisTipo === 'percentual'
-            ? `Desconto Materiais/Mao de Obra (${data.descontoMateriaisValor}%):`
-            : 'Desconto Materiais/Mao de Obra (R$):'
-        currentPage.addText(summaryBoxX + 8, lineY, rotuloMat, 7.2, '/F1', PALETTE.roseDark)
-        currentPage.addTextRight(
-          summaryBoxX + summaryBoxW - 8,
-          lineY,
-          `-${formatCurrency(data.descontoMateriaisCalculado || 0)}`,
-          7.2,
-          '/F2',
-          PALETTE.roseDark,
-        )
-        lineY -= 12
-      }
-
-      // Totalizador final destacado
-      const finalBarH = 30
-      currentPage.addRect(
-        summaryBoxX,
-        curY - descCardH,
-        summaryBoxW,
-        finalBarH,
-        PALETTE.navyDark,
-        PALETTE.amber,
-        1,
-      )
-      currentPage.addRect(
-        summaryBoxX,
-        curY - descCardH + finalBarH - 2,
-        summaryBoxW,
-        2,
-        PALETTE.amber,
-        PALETTE.amber,
-      )
-      currentPage.addText(
-        summaryBoxX + 8,
-        curY - descCardH + 17,
-        'VALOR TOTAL LIQUIDO:',
-        8,
-        '/F2',
-        PALETTE.amberLight,
-      )
-      currentPage.addText(
-        summaryBoxX + 8,
-        curY - descCardH + 7,
-        'Impostos e descontos deduzidos',
-        6.5,
         '/F1',
-        PALETTE.slateHeaderBg,
+        PALETTE.slateDark,
       )
       currentPage.addTextRight(
         summaryBoxX + summaryBoxW - 8,
-        curY - descCardH + 11,
-        formatCurrency(data.valorTotal),
-        12,
+        lineY,
+        formatCurrency(amb.subtotal),
+        7.2,
         '/F2',
-        PALETTE.white,
+        PALETTE.slateDark,
       )
-
-      curY = curY - descCardH - 10
-    } else {
-      const totalBoxH = 34
-      currentPage.addRect(
-        this.margin + this.contentWidth - 250,
-        curY - totalBoxH,
-        250,
-        totalBoxH,
-        PALETTE.navyDark,
-        PALETTE.amber,
-        1,
-      )
-      // Friso âmbar no totalizador
-      currentPage.addRect(
-        this.margin + this.contentWidth - 250,
-        curY - 2.5,
-        250,
-        2.5,
-        PALETTE.amber,
-        PALETTE.amber,
-      )
-      currentPage.addText(
-        this.margin + this.contentWidth - 240,
-        curY - 15,
-        'INVESTIMENTO TOTAL:',
-        8.5,
-        '/F2',
-        PALETTE.amberLight,
-      )
-      currentPage.addText(
-        this.margin + this.contentWidth - 240,
-        curY - 27,
-        'Materiais, equipamentos e servicos inclusos',
-        6.8,
-        '/F1',
-        PALETTE.slateHeaderBg,
-      )
-      currentPage.addTextRight(
-        this.margin + this.contentWidth - 10,
-        curY - 22,
-        formatCurrency(data.valorTotal),
-        13,
-        '/F2',
-        PALETTE.white,
-      )
-
-      curY = curY - totalBoxH - 10
+      lineY -= 12.5
     }
+
+    // Linhas de descontos se houver
+    if (hasDescServ) {
+      const rotuloServ =
+        data.descontoServicosTipo === 'percentual'
+          ? `Desconto Servicos (${data.descontoServicosValor}%):`
+          : 'Desconto Servicos:'
+      currentPage.addText(summaryBoxX + 8, lineY, rotuloServ, 7, '/F1', PALETTE.roseDark)
+      currentPage.addTextRight(
+        summaryBoxX + summaryBoxW - 8,
+        lineY,
+        `-${formatCurrency(data.descontoServicosCalculado || 0)}`,
+        7,
+        '/F2',
+        PALETTE.roseDark,
+      )
+      lineY -= 12.5
+    }
+
+    if (hasDescMat) {
+      const rotuloMat =
+        data.descontoMateriaisTipo === 'percentual'
+          ? `Desconto Materiais (${data.descontoMateriaisValor}%):`
+          : 'Desconto Materiais:'
+      currentPage.addText(summaryBoxX + 8, lineY, rotuloMat, 7, '/F1', PALETTE.roseDark)
+      currentPage.addTextRight(
+        summaryBoxX + summaryBoxW - 8,
+        lineY,
+        `-${formatCurrency(data.descontoMateriaisCalculado || 0)}`,
+        7,
+        '/F2',
+        PALETTE.roseDark,
+      )
+      lineY -= 12.5
+    }
+
+    // Barra de TOTAL GERAL no rodapé do quadro
+    currentPage.addRect(
+      summaryBoxX,
+      curY - totalBoxCalcH,
+      summaryBoxW,
+      finalTotalBarH,
+      PALETTE.navyDark,
+      PALETTE.amber,
+      1,
+    )
+    currentPage.addRect(
+      summaryBoxX,
+      curY - totalBoxCalcH + finalTotalBarH - 2,
+      summaryBoxW,
+      2,
+      PALETTE.amber,
+      PALETTE.amber,
+    )
+    currentPage.addText(
+      summaryBoxX + 8,
+      curY - totalBoxCalcH + 18,
+      'VALOR TOTAL GERAL:',
+      8,
+      '/F2',
+      PALETTE.amberLight,
+    )
+    currentPage.addText(
+      summaryBoxX + 8,
+      curY - totalBoxCalcH + 8,
+      'Soma de todas as fases / ambientes',
+      6.5,
+      '/F1',
+      PALETTE.slateHeaderBg,
+    )
+    currentPage.addTextRight(
+      summaryBoxX + summaryBoxW - 8,
+      curY - totalBoxCalcH + 12,
+      formatCurrency(data.valorTotal),
+      12,
+      '/F2',
+      PALETTE.white,
+    )
+
+    curY = curY - totalBoxCalcH - 10
 
     // 2. Condições de Pagamento e Prazo de Execução (em duas colunas elegantes)
     const conditionsH = 46

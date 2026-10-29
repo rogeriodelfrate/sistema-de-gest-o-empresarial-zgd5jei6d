@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react'
+import React, { useRef, useState, useEffect, useMemo } from 'react'
 import { rdLogoUrl } from '@/assets/logo'
 import { rdAssinaturaUrl } from '@/assets/assinatura'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
@@ -165,17 +165,17 @@ export default function RDDocumentLayout({
   // serviços e total daquele ambiente, mesmo que os itens não possuam sistema vinculado.
   interface SistemaGroup {
     nome: string
-    itens: DocumentItem[]
-    servicos: DocumentItem[]
-    produtos: DocumentItem[]
+    itens: QuoteItemModel[]
+    servicos: QuoteItemModel[]
+    produtos: QuoteItemModel[]
     subtotal: number
   }
 
   interface AmbienteGroup {
     nome: string
-    itens: DocumentItem[]
-    servicos: DocumentItem[]
-    produtos: DocumentItem[]
+    itens: QuoteItemModel[]
+    servicos: QuoteItemModel[]
+    produtos: QuoteItemModel[]
     subtotal: number
     subtotalServicos: number
     subtotalProdutos: number
@@ -183,7 +183,7 @@ export default function RDDocumentLayout({
   }
 
   const ambientesAgrupados = useMemo<AmbienteGroup[]>(() => {
-    const map = new Map<string, DocumentItem[]>()
+    const map = new Map<string, QuoteItemModel[]>()
     const ordem: string[] = []
 
     items.forEach((it) => {
@@ -208,7 +208,7 @@ export default function RDDocumentLayout({
       const subTotal = itList.reduce((acc, i) => acc + (i.subtotal || i.preco_unitario || 0), 0)
 
       // Subgrupos por sistema dentro do ambiente (quando houver)
-      const sysMap = new Map<string, DocumentItem[]>()
+      const sysMap = new Map<string, QuoteItemModel[]>()
       const sysOrder: string[] = []
       itList.forEach((it) => {
         const sysNome = (it.sistema_nome || it.grupo_nome || '').trim()
