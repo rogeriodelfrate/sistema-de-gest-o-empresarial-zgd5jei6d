@@ -79,6 +79,18 @@ export const CORE_COMBINED_RULES: Array<CreateCombinedRuleData & { slug: string 
     ordem: 24,
     observacao_pendente: 'Implementado no hook Focus NF-e e Configurações Fiscais.',
   },
+  {
+    slug: 'proposta-ambientes-fases-visiveis',
+    titulo:
+      'Proposta: ambientes (fases) sempre visíveis como seções, com subtotal por ambiente e resumo por ambiente no quadro de valores',
+    descricao:
+      'Ambientes cadastrados na proposta funcionam como fases e devem sempre aparecer como seções explícitas no documento impresso/PDF e visualização (mesmo sem sistema). Cada seção de ambiente exibe seu subtotal de custos e o quadro de valores consolida as linhas por ambiente antes do total geral.',
+    categoria: 'Comercial',
+    status: 'ativo',
+    ordem: 25,
+    observacao_pendente:
+      'Ambientes sempre visíveis como fases com subtotais e resumo no quadro de valores.',
+  },
 ]
 
 /**

@@ -160,6 +160,97 @@ export default function RDDocumentLayout({
   const totalProdutos = produtos.reduce((acc, it) => acc + (it.subtotal || 0), 0)
   const totalServicos = servicos.reduce((acc, it) => acc + (it.subtotal || 0), 0)
 
+  // Agrupamento por Ambiente (Fases do Projeto)
+  // Cada ambiente representa uma seção independente com seus subtotais de produtos,
+  // serviços e total daquele ambiente, mesmo que os itens não possuam sistema vinculado.
+  interface SistemaGroup {
+    nome: string
+    itens: DocumentItem[]
+    servicos: DocumentItem[]
+    produtos: DocumentItem[]
+    subtotal: number
+  }
+
+  interface AmbienteGroup {
+    nome: string
+    itens: DocumentItem[]
+    servicos: DocumentItem[]
+    produtos: DocumentItem[]
+    subtotal: number
+    subtotalServicos: number
+    subtotalProdutos: number
+    sistemas: SistemaGroup[]
+  }
+
+  const ambientesAgrupados = useMemo<AmbienteGroup[]>(() => {
+    const map = new Map<string, DocumentItem[]>()
+    const ordem: string[] = []
+
+    items.forEach((it) => {
+      const ambNome = (it.ambiente && it.ambiente.trim()) || 'Geral'
+      if (!map.has(ambNome)) {
+        map.set(ambNome, [])
+        ordem.push(ambNome)
+      }
+      map.get(ambNome)!.push(it)
+    })
+
+    return ordem.map((nome) => {
+      const itList = map.get(nome) || []
+      const srvs = itList.filter(
+        (i) => i.tipo_item === 'servico' || i.expand?.produto?.tipo === 'Serviço',
+      )
+      const prods = itList.filter(
+        (i) => i.tipo_item === 'produto' || i.expand?.produto?.tipo === 'Produto',
+      )
+      const subSrv = srvs.reduce((acc, i) => acc + (i.subtotal || i.preco_unitario || 0), 0)
+      const subProd = prods.reduce((acc, i) => acc + (i.subtotal || i.preco_unitario || 0), 0)
+      const subTotal = itList.reduce((acc, i) => acc + (i.subtotal || i.preco_unitario || 0), 0)
+
+      // Subgrupos por sistema dentro do ambiente (quando houver)
+      const sysMap = new Map<string, DocumentItem[]>()
+      const sysOrder: string[] = []
+      itList.forEach((it) => {
+        const sysNome = (it.sistema_nome || it.grupo_nome || '').trim()
+        const chave = sysNome || ''
+        if (!sysMap.has(chave)) {
+          sysMap.set(chave, [])
+          sysOrder.push(chave)
+        }
+        sysMap.get(chave)!.push(it)
+      })
+
+      const sistemas: SistemaGroup[] = sysOrder.map((sysNome) => {
+        const sItens = sysMap.get(sysNome) || []
+        const sSrvs = sItens.filter(
+          (i) => i.tipo_item === 'servico' || i.expand?.produto?.tipo === 'Serviço',
+        )
+        const sProds = sItens.filter(
+          (i) => i.tipo_item === 'produto' || i.expand?.produto?.tipo === 'Produto',
+        )
+        const sSub = sItens.reduce((acc, i) => acc + (i.subtotal || i.preco_unitario || 0), 0)
+        return {
+          nome: sysNome,
+          itens: sItens,
+          servicos: sSrvs,
+          produtos: sProds,
+          subtotal: sSub,
+        }
+      })
+
+      return {
+        nome,
+        itens: itList,
+        servicos: srvs,
+        produtos: prods,
+        subtotal: subTotal,
+        subtotalServicos: subSrv,
+        subtotalProdutos: subProd,
+        sistemas,
+      }
+    })
+  }, [items])
+
   // Descontos de Serviços e Materiais
   const discountsCalculated = calculateProposalTotals(totalServicos, totalProdutos, {
     desconto_servicos_valor:
@@ -720,281 +811,304 @@ export default function RDDocumentLayout({
         )}
 
         {/* ======================================================== */}
-        {/* 4. TABELA DE SERVIÇOS E MÃO DE OBRA                      */}
-        {/* Visual corporativo, cabeçalho azul, linhas zebradas      */}
+        {/* 4. SEÇÕES POR AMBIENTE (FASES DO PROJETO)                */}
+        {/* Cada ambiente cadastrado aparece como uma seção própria, */}
+        {/* com seus equipamentos/serviços e SUBTOTAL daquele        */}
+        {/* ambiente no rodapé da seção (itens com ou sem sistema).  */}
         {/* ======================================================== */}
-        {servicos.length > 0 && (
-          <div className="mb-6 rounded-lg border border-slate-200 shadow-2xs overflow-hidden page-break-inside-avoid">
-            <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-2 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-amber-400" />
-                <h3 className="text-xs font-black uppercase tracking-wider text-white">
-                  Serviços, Mão de Obra Técnica & Implantação
-                </h3>
+        {ambientesAgrupados.map((amb, ambIdx) => {
+          const hasMultipleAmbs = ambientesAgrupados.length > 1
+          const isFaseLabel =
+            amb.nome.toLowerCase().includes('fase') ||
+            amb.nome.toLowerCase().includes('etapa') ||
+            hasMultipleAmbs
+
+          return (
+            <div
+              key={amb.nome || ambIdx}
+              className="mb-6 rounded-lg border-2 border-slate-200 bg-white shadow-2xs overflow-hidden page-break-inside-avoid"
+            >
+              {/* Cabeçalho da Seção do Ambiente / Fase */}
+              <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-slate-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b-2 border-amber-400">
+                <div className="flex items-center gap-2.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400 shrink-0" />
+                  <div>
+                    <div className="text-[10px] font-black uppercase tracking-widest text-amber-300">
+                      {isFaseLabel ? 'FASE / AMBIENTE' : 'AMBIENTE'}{' '}
+                      {hasMultipleAmbs ? `${ambIdx + 1}` : ''}
+                    </div>
+                    <h3 className="text-sm font-black uppercase tracking-wide text-white">
+                      {amb.nome}
+                    </h3>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-blue-200 font-semibold uppercase bg-blue-950/60 px-2 py-0.5 rounded border border-blue-800/80">
+                    {amb.itens.length} {amb.itens.length === 1 ? 'item' : 'itens'}
+                  </span>
+                  <span className="text-xs font-mono font-black text-amber-300 bg-blue-950/90 px-2.5 py-0.5 rounded border border-amber-400/40">
+                    Subtotal: {formatCurrency(amb.subtotal)}
+                  </span>
+                </div>
               </div>
-              <span className="text-[10px] text-blue-200 font-semibold uppercase">
-                {servicos.length} {servicos.length === 1 ? 'item' : 'itens'}
-              </span>
-            </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="bg-slate-100 text-slate-700 border-b border-slate-200 font-bold text-[11px]">
-                    <th className="py-2.5 px-3.5 text-slate-900">Descrição do Serviço</th>
-                    <th className="py-2.5 px-3 text-center w-24 text-slate-900">Unidade</th>
-                    <th className="py-2.5 px-3 text-center w-20 text-slate-900">Qtd.</th>
-                    {!deveOcultarValoresServicos && (
-                      <>
-                        <th className="py-2.5 px-3 text-right w-28 text-slate-900">Preço Unit.</th>
-                        <th className="py-2.5 px-3.5 text-right w-28 text-slate-900">Subtotal</th>
-                      </>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {servicos.map((s, idx) => (
-                    <tr key={s.id || idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'}>
-                      <td className="py-2.5 px-3.5 text-slate-800">
-                        <div className="font-bold text-slate-900">
-                          {s.nome_item || s.expand?.produto?.nome || 'Serviço Técnico'}
-                        </div>
-                        {s.ambiente && (
-                          <div className="text-[10px] text-slate-500 mt-0.5">
-                            Ambiente/Local: <span className="font-semibold">{s.ambiente}</span>
-                          </div>
-                        )}
-                        {s.expand?.produto?.descricao && (
-                          <div className="text-[10px] text-slate-500 line-clamp-1">
-                            {s.expand.produto.descricao}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 text-center text-slate-600 font-medium">
-                        {s.expand?.produto?.unidade_medida || 'SV'}
-                      </td>
-                      <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">
-                        {s.quantidade || 1}
-                      </td>
-                      {!deveOcultarValoresServicos && (
-                        <>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">
-                            {formatCurrency(s.preco_unitario || 0)}
-                          </td>
-                          <td className="py-2.5 px-3.5 text-right font-mono font-bold text-blue-950 whitespace-nowrap">
-                            {formatCurrency(s.subtotal || s.preco_unitario || 0)}
-                          </td>
-                        </>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="bg-slate-100/90 border-t border-slate-200 font-bold text-xs">
-                    <td
-                      colSpan={deveOcultarValoresServicos ? 2 : 4}
-                      className="py-2 px-3.5 text-right text-slate-700 uppercase"
-                    >
-                      Subtotal Serviços:
-                    </td>
-                    <td className="py-2 px-3.5 text-right font-mono text-blue-950 font-black">
-                      {formatCurrency(totalServicos)}
-                    </td>
-                  </tr>
-                  {hasDescontoServicos && (
-                    <tr className="bg-rose-50/70 border-t border-rose-200 font-semibold text-xs text-rose-900">
-                      <td
-                        colSpan={deveOcultarValoresServicos ? 2 : 4}
-                        className="py-1.5 px-3.5 text-right uppercase"
-                      >
-                        Desconto Serviços (
-                        {descServicosTipo === 'percentual' ? `${descServicosValor}%` : 'R$'}):
-                      </td>
-                      <td className="py-1.5 px-3.5 text-right font-mono text-rose-700 font-bold">
-                        -{formatCurrency(discountsCalculated.descontoServicosCalculado)}
-                      </td>
-                    </tr>
-                  )}
-                  {hasDescontoServicos && (
-                    <tr className="bg-slate-100/60 border-t border-slate-200 font-bold text-xs">
-                      <td
-                        colSpan={deveOcultarValoresServicos ? 2 : 4}
-                        className="py-1.5 px-3.5 text-right text-slate-800 uppercase"
-                      >
-                        Líquido Serviços:
-                      </td>
-                      <td className="py-1.5 px-3.5 text-right font-mono text-blue-950 font-black">
-                        {formatCurrency(discountsCalculated.liquidoServicos)}
-                      </td>
-                    </tr>
-                  )}
-                </tfoot>
-              </table>
-            </div>
-          </div>
-        )}
+              {/* Tabela de Serviços deste Ambiente */}
+              {amb.servicos.length > 0 && (
+                <div className="border-b border-slate-200">
+                  <div className="bg-slate-100/90 text-slate-800 px-4 py-1.5 flex items-center justify-between border-b border-slate-200">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-blue-950 flex items-center gap-1.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-blue-900" />
+                      Serviços e Mão de Obra Técnica
+                    </span>
+                    <span className="text-[10px] text-slate-600 font-semibold">
+                      {amb.servicos.length} {amb.servicos.length === 1 ? 'item' : 'itens'}
+                    </span>
+                  </div>
 
-        {/* ======================================================== */}
-        {/* 5. TABELA DE PRODUTOS E MATERIAIS                        */}
-        {/* COM FOTOS DOS PRODUTOS (SafeProductImage), cabeçalho azul */}
-        {/* linhas zebradas, NCM, fabricante e valores               */}
-        {/* ======================================================== */}
-        {produtos.length > 0 && (
-          <div className="mb-6 rounded-lg border border-slate-200 shadow-2xs overflow-hidden page-break-inside-avoid">
-            <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-2 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-amber-400" />
-                <h3 className="text-xs font-black uppercase tracking-wider text-white">
-                  Equipamentos, Materiais & Produtos
-                </h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead>
+                        <tr className="bg-slate-50 text-slate-700 border-b border-slate-200 font-bold text-[11px]">
+                          <th className="py-2 px-3.5 text-slate-900">Descrição do Serviço</th>
+                          <th className="py-2 px-3 text-center w-24 text-slate-900">Unidade</th>
+                          <th className="py-2 px-3 text-center w-20 text-slate-900">Qtd.</th>
+                          {!deveOcultarValoresServicos && (
+                            <>
+                              <th className="py-2 px-3 text-right w-28 text-slate-900">
+                                Preço Unit.
+                              </th>
+                              <th className="py-2 px-3.5 text-right w-28 text-slate-900">
+                                Subtotal
+                              </th>
+                            </>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {amb.servicos.map((s, idx) => (
+                          <tr
+                            key={s.id || idx}
+                            className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'}
+                          >
+                            <td className="py-2 px-3.5 text-slate-800">
+                              <div className="font-bold text-slate-900">
+                                {s.nome_item || s.expand?.produto?.nome || 'Serviço Técnico'}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500 mt-0.5">
+                                {(s.sistema_nome || s.grupo_nome) &&
+                                  (s.sistema_nome || s.grupo_nome) !== 'Geral' && (
+                                    <span className="text-blue-900 font-semibold bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
+                                      Sistema: {s.sistema_nome || s.grupo_nome}
+                                    </span>
+                                  )}
+                                {s.expand?.produto?.descricao && (
+                                  <span className="text-slate-500 line-clamp-1">
+                                    {s.expand.produto.descricao}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-2 px-3 text-center text-slate-600 font-medium">
+                              {s.expand?.produto?.unidade_medida || 'SV'}
+                            </td>
+                            <td className="py-2 px-3 text-center font-mono font-bold text-slate-900">
+                              {s.quantidade || 1}
+                            </td>
+                            {!deveOcultarValoresServicos && (
+                              <>
+                                <td className="py-2 px-3 text-right font-mono text-slate-700">
+                                  {formatCurrency(s.preco_unitario || 0)}
+                                </td>
+                                <td className="py-2 px-3.5 text-right font-mono font-bold text-blue-950 whitespace-nowrap">
+                                  {formatCurrency(s.subtotal || s.preco_unitario || 0)}
+                                </td>
+                              </>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Tabela de Produtos e Materiais deste Ambiente */}
+              {amb.produtos.length > 0 && (
+                <div>
+                  <div className="bg-slate-100/90 text-slate-800 px-4 py-1.5 flex items-center justify-between border-b border-slate-200">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-blue-950 flex items-center gap-1.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                      Equipamentos, Materiais & Produtos
+                    </span>
+                    <span className="text-[10px] text-slate-600 font-semibold">
+                      {amb.produtos.length} {amb.produtos.length === 1 ? 'item' : 'itens'}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead>
+                        <tr className="bg-slate-50 text-slate-700 border-b border-slate-200 font-bold text-[11px]">
+                          <th className="py-2 px-3 text-center w-12 text-slate-900">Foto</th>
+                          <th className="py-2 px-3 text-slate-900">Descrição do Produto</th>
+                          <th className="py-2 px-2 text-center w-16 text-slate-900">Unid.</th>
+                          <th className="py-2 px-2 text-right w-24 text-slate-900">Preço Unit.</th>
+                          <th className="py-2 px-2 text-center w-14 text-slate-900">Qtd.</th>
+                          <th className="py-2 px-3.5 text-right w-24 text-slate-900">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {amb.produtos.map((p, idx) => (
+                          <tr
+                            key={p.id || idx}
+                            className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'}
+                          >
+                            <td className="py-2 px-3 text-center align-middle">
+                              <div className="flex items-center justify-center">
+                                <SafeProductImage
+                                  src={p.expand?.produto?.foto_url}
+                                  alt={p.nome_item || p.expand?.produto?.nome}
+                                  className="h-9 w-9 rounded-md border border-slate-200 object-cover shadow-2xs"
+                                  fallbackClassName="h-9 w-9 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0"
+                                  iconSize="sm"
+                                />
+                              </div>
+                            </td>
+
+                            <td className="py-2 px-3 text-slate-800">
+                              <div className="font-bold text-slate-900 leading-tight">
+                                {p.nome_item || p.expand?.produto?.nome || 'Equipamento'}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500 mt-0.5">
+                                {p.expand?.produto?.fabricante && (
+                                  <span>
+                                    Marca:{' '}
+                                    <strong className="text-slate-700">
+                                      {p.expand.produto.fabricante}
+                                    </strong>
+                                  </span>
+                                )}
+                                {p.expand?.produto?.codigo && (
+                                  <span>
+                                    Cód:{' '}
+                                    <span className="font-mono">{p.expand.produto.codigo}</span>
+                                  </span>
+                                )}
+                                {p.expand?.produto?.ncm && (
+                                  <span>
+                                    NCM: <span className="font-mono">{p.expand.produto.ncm}</span>
+                                  </span>
+                                )}
+                                {(p.sistema_nome || p.grupo_nome) &&
+                                  (p.sistema_nome || p.grupo_nome) !== 'Geral' && (
+                                    <span className="text-slate-700 font-semibold bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200">
+                                      Sistema: {p.sistema_nome || p.grupo_nome}
+                                    </span>
+                                  )}
+                              </div>
+                            </td>
+
+                            <td className="py-2 px-2 text-center text-slate-600 font-medium">
+                              {p.expand?.produto?.unidade_medida || 'UN'}
+                            </td>
+
+                            <td className="py-2 px-2 text-right font-mono text-slate-700">
+                              {formatCurrency(p.preco_unitario || 0)}
+                            </td>
+
+                            <td className="py-2 px-2 text-center font-mono font-bold text-slate-900">
+                              {p.quantidade || 1}
+                            </td>
+
+                            <td className="py-2 px-3.5 text-right font-mono font-bold text-blue-950 whitespace-nowrap">
+                              {formatCurrency(p.subtotal || p.preco_unitario || 0)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Subtotal da Seção do Ambiente */}
+              <div className="bg-gradient-to-r from-slate-100 via-slate-50 to-blue-50/50 border-t-2 border-slate-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs text-slate-600">
+                  <span className="font-bold uppercase text-slate-700">
+                    Custo Total da Fase / {amb.nome}:
+                  </span>
+                  {amb.servicos.length > 0 && amb.produtos.length > 0 && (
+                    <span className="text-[11px] text-slate-500">
+                      (Serviços: {formatCurrency(amb.subtotalServicos)} | Materiais:{' '}
+                      {formatCurrency(amb.subtotalProdutos)})
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-600 uppercase">
+                    Subtotal {amb.nome}:
+                  </span>
+                  <span className="text-sm font-black font-mono text-blue-950 bg-white px-3 py-1 rounded border border-slate-300 shadow-2xs">
+                    {formatCurrency(amb.subtotal)}
+                  </span>
+                </div>
               </div>
-              <span className="text-[10px] text-blue-200 font-semibold uppercase">
-                {produtos.length} {produtos.length === 1 ? 'item' : 'itens'}
-              </span>
             </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="bg-slate-100 text-slate-700 border-b border-slate-200 font-bold text-[11px]">
-                    <th className="py-2.5 px-3 text-center w-12 text-slate-900">Foto</th>
-                    <th className="py-2.5 px-3 text-slate-900">Descrição do Produto</th>
-                    <th className="py-2.5 px-2 text-center w-16 text-slate-900">Unid.</th>
-                    <th className="py-2.5 px-2 text-right w-24 text-slate-900">Preço Unit.</th>
-                    <th className="py-2.5 px-2 text-center w-14 text-slate-900">Qtd.</th>
-                    <th className="py-2.5 px-3.5 text-right w-24 text-slate-900">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {produtos.map((p, idx) => (
-                    <tr key={p.id || idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'}>
-                      {/* Miniatura com SafeProductImage (para garantir fotos profissionais sem quebrar layout) */}
-                      <td className="py-2 px-3 text-center align-middle">
-                        <div className="flex items-center justify-center">
-                          <SafeProductImage
-                            src={p.expand?.produto?.foto_url}
-                            alt={p.nome_item || p.expand?.produto?.nome}
-                            className="h-9 w-9 rounded-md border border-slate-200 object-cover shadow-2xs"
-                            fallbackClassName="h-9 w-9 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0"
-                            iconSize="sm"
-                          />
-                        </div>
-                      </td>
-
-                      {/* Descrição, Fabricante, NCM e Ambiente */}
-                      <td className="py-2 px-3 text-slate-800">
-                        <div className="font-bold text-slate-900 leading-tight">
-                          {p.nome_item || p.expand?.produto?.nome || 'Equipamento'}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500 mt-0.5">
-                          {p.expand?.produto?.fabricante && (
-                            <span>
-                              Marca:{' '}
-                              <strong className="text-slate-700">
-                                {p.expand.produto.fabricante}
-                              </strong>
-                            </span>
-                          )}
-                          {p.expand?.produto?.codigo && (
-                            <span>
-                              Cód: <span className="font-mono">{p.expand.produto.codigo}</span>
-                            </span>
-                          )}
-                          {p.expand?.produto?.ncm && (
-                            <span>
-                              NCM: <span className="font-mono">{p.expand.produto.ncm}</span>
-                            </span>
-                          )}
-                          {p.ambiente && (
-                            <span className="text-blue-900 font-medium">• Local: {p.ambiente}</span>
-                          )}
-                          {(p.sistema_nome || p.grupo_nome) && (
-                            <span className="text-slate-700 font-medium">
-                              • Sistema: <strong>{p.sistema_nome || p.grupo_nome}</strong>
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="py-2 px-2 text-center text-slate-600 font-medium">
-                        {p.expand?.produto?.unidade_medida || 'UN'}
-                      </td>
-
-                      <td className="py-2 px-2 text-right font-mono text-slate-700">
-                        {formatCurrency(p.preco_unitario || 0)}
-                      </td>
-
-                      <td className="py-2 px-2 text-center font-mono font-bold text-slate-900">
-                        {p.quantidade || 1}
-                      </td>
-
-                      <td className="py-2 px-3.5 text-right font-mono font-bold text-blue-950 whitespace-nowrap">
-                        {formatCurrency(p.subtotal || p.preco_unitario || 0)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="bg-slate-100/90 border-t border-slate-200 font-bold text-xs">
-                    <td colSpan={5} className="py-2 px-3 text-right text-slate-700 uppercase">
-                      Subtotal Materiais & Equipamentos:
-                    </td>
-                    <td className="py-2 px-3.5 text-right font-mono text-blue-950 font-black">
-                      {formatCurrency(totalProdutos)}
-                    </td>
-                  </tr>
-                  {hasDescontoMateriais && (
-                    <tr className="bg-rose-50/70 border-t border-rose-200 font-semibold text-xs text-rose-900">
-                      <td colSpan={5} className="py-1.5 px-3 text-right uppercase">
-                        Desconto Materiais (
-                        {descMateriaisTipo === 'percentual' ? `${descMateriaisValor}%` : 'R$'}):
-                      </td>
-                      <td className="py-1.5 px-3.5 text-right font-mono text-rose-700 font-bold">
-                        -{formatCurrency(discountsCalculated.descontoMateriaisCalculado)}
-                      </td>
-                    </tr>
-                  )}
-                  {hasDescontoMateriais && (
-                    <tr className="bg-slate-100/60 border-t border-slate-200 font-bold text-xs">
-                      <td colSpan={5} className="py-1.5 px-3 text-right text-slate-800 uppercase">
-                        Líquido Materiais:
-                      </td>
-                      <td className="py-1.5 px-3.5 text-right font-mono text-blue-950 font-black">
-                        {formatCurrency(discountsCalculated.liquidoMateriais)}
-                      </td>
-                    </tr>
-                  )}
-                </tfoot>
-              </table>
-            </div>
-          </div>
-        )}
+          )
+        })}
 
         {/* ======================================================== */}
         {/* 6. QUADRO DE TOTAIS EM DESTAQUE (CARD EXECUTIVO RD)     */}
-        {/* Com resumo dos blocos e TOTAL GERAL em destaque âmbar/azul */}
+        {/* Com resumo dos blocos/ambientes e TOTAL GERAL           */}
         {/* ======================================================== */}
         <div className="mb-6 flex justify-end page-break-inside-avoid">
-          <div className="w-full sm:w-80 rounded-lg overflow-hidden border border-blue-950/20 shadow-sm bg-white">
+          <div className="w-full sm:w-96 rounded-lg overflow-hidden border border-blue-950/20 shadow-sm bg-white">
             <div className="bg-slate-100 px-4 py-2 border-b border-slate-200 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                Resumo de Valores
+                Resumo do Quadro de Valores
               </span>
               <span className="text-[10px] text-slate-500 font-medium">BRL</span>
             </div>
 
             <div className="divide-y divide-slate-100 text-xs px-4 py-1">
-              {servicos.length > 0 && (
-                <div className="flex justify-between py-2 text-slate-700">
+              {/* Linhas de resumo por Ambiente (Fase) quando há ambientes definidos */}
+              {ambientesAgrupados.map((amb, idx) => (
+                <div key={amb.nome || idx} className="flex justify-between py-1.5 text-slate-700">
+                  <div className="flex items-center gap-1.5 truncate pr-2">
+                    <span className="h-1.5 w-1.5 rounded-full bg-blue-900 shrink-0" />
+                    <span className="font-semibold truncate">{amb.nome}</span>
+                  </div>
+                  <span className="font-mono font-bold text-slate-900 shrink-0">
+                    {formatCurrency(amb.subtotal)}
+                  </span>
+                </div>
+              ))}
+
+              {/* Subtotais clássicos por natureza (serviços e produtos) quando não houver múltiplos ambientes */}
+              {ambientesAgrupados.length <= 1 && servicos.length > 0 && (
+                <div className="flex justify-between py-1.5 text-slate-600 text-[11px]">
                   <span className="font-medium">
                     {hasDescontoServicos ? 'Subtotal Serviços' : 'Total de Serviços'}
                   </span>
-                  <span className="font-mono font-bold text-slate-900">
+                  <span className="font-mono font-bold text-slate-800">
                     {formatCurrency(totalServicos)}
                   </span>
                 </div>
               )}
+              {ambientesAgrupados.length <= 1 && produtos.length > 0 && (
+                <div className="flex justify-between py-1.5 text-slate-600 text-[11px]">
+                  <span className="font-medium">
+                    {hasDescontoMateriais
+                      ? 'Subtotal Materiais & Equipamentos'
+                      : 'Total de Produtos & Materiais'}
+                  </span>
+                  <span className="font-mono font-bold text-slate-800">
+                    {formatCurrency(totalProdutos)}
+                  </span>
+                </div>
+              )}
+
               {hasDescontoServicos && (
                 <div className="flex justify-between py-1.5 text-rose-700 bg-rose-50/50 -mx-4 px-4 font-medium">
                   <span>
@@ -1003,18 +1117,6 @@ export default function RDDocumentLayout({
                   </span>
                   <span className="font-mono font-bold">
                     -{formatCurrency(discountsCalculated.descontoServicosCalculado)}
-                  </span>
-                </div>
-              )}
-              {produtos.length > 0 && (
-                <div className="flex justify-between py-2 text-slate-700">
-                  <span className="font-medium">
-                    {hasDescontoMateriais
-                      ? 'Subtotal Materiais & Equipamentos'
-                      : 'Total de Produtos & Materiais'}
-                  </span>
-                  <span className="font-mono font-bold text-slate-900">
-                    {formatCurrency(totalProdutos)}
                   </span>
                 </div>
               )}
@@ -1043,10 +1145,10 @@ export default function RDDocumentLayout({
             <div className="bg-gradient-to-r from-blue-950 to-blue-900 text-white px-4 py-3 flex items-center justify-between border-t-2 border-amber-400">
               <div>
                 <span className="text-xs font-black uppercase tracking-wider text-amber-400 block">
-                  VALOR TOTAL
+                  VALOR TOTAL GERAL
                 </span>
                 <span className="text-[10px] text-blue-200 font-normal">
-                  Impostos e fornecimento inclusos
+                  Soma de todas as fases / ambientes
                 </span>
               </div>
               <div className="text-right">
