@@ -19,6 +19,8 @@ import { calculateProposalTotals } from '@/lib/proposalDiscounts'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { formatHorasMinutos } from '@/lib/proposalExecutionEstimator'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
+import { Label } from '@/components/ui/label'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { Clock } from 'lucide-react'
 import {
@@ -62,6 +64,7 @@ export interface RDDocumentLayoutProps {
   contatoAosCuidados?: string
   prazoExecucao?: string
   ocultarValoresServicos?: boolean
+  onOcultarValoresServicosChange?: (checked: boolean) => void
   enderecoExecucao?: ClientAddressModel | null
   onBack?: () => void
 }
@@ -84,6 +87,7 @@ export default function RDDocumentLayout({
   contatoAosCuidados,
   prazoExecucao,
   ocultarValoresServicos,
+  onOcultarValoresServicosChange,
   enderecoExecucao: propEnderecoExecucao,
   onBack,
 }: RDDocumentLayoutProps) {
@@ -561,12 +565,15 @@ export default function RDDocumentLayout({
             <Switch
               id="rd-doc-ocultar-servicos"
               checked={localOcultarServicos}
-              onCheckedChange={setLocalOcultarServicos}
+              onCheckedChange={(checked) => {
+                setLocalOcultarServicos(checked)
+                onOcultarValoresServicosChange?.(checked)
+              }}
               className="data-[state=checked]:bg-blue-900 h-4 w-7"
             />
             <Label
               htmlFor="rd-doc-ocultar-servicos"
-              className="text-xs font-semibold text-slate-700 cursor-pointer select-none whitespace-nowrap"
+              className="text-xs font-bold text-slate-700 cursor-pointer select-none whitespace-nowrap"
               title="Ocultar os preços unitários e subtotais dos serviços na impressão"
             >
               Ocultar valores de serviço

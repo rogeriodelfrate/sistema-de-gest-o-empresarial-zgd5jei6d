@@ -222,6 +222,7 @@ export default function DocumentPreviewDialog({
               contatoAosCuidados={contatoAosCuidados}
               prazoExecucao={prazoExecucao}
               ocultarValoresServicos={localOcultarServicos}
+              onOcultarValoresServicosChange={setLocalOcultarServicos}
               enderecoExecucao={enderecoExecucao}
             />
           )}

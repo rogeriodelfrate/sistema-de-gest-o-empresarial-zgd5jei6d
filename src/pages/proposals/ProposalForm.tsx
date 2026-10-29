@@ -93,6 +93,7 @@ import {
   CalendarDays,
   Calculator,
   FileSpreadsheet,
+  Check,
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
@@ -2358,26 +2359,13 @@ export default function ProposalForm() {
                     />
                   </div>
 
-                  <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-                    {/* Seletor de Sistema dentro do Ambiente */}
-                    <Select onValueChange={(val) => addSystemToEnv(envIdx, val)}>
-                      <SelectTrigger className="h-11 sm:h-8 text-xs flex-1 sm:flex-initial sm:w-48 bg-white border-blue-300 text-blue-950 font-semibold shadow-2xs">
-                        <SelectValue placeholder="+ Adicionar Sistema..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {systemsList.map((s) => (
-                          <SelectItem key={s.id} value={s.id}>
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="h-2 w-2 rounded-full inline-block"
-                                style={{ backgroundColor: s.cor || '#0284c7' }}
-                              />
-                              <span className="font-semibold">{s.nome}</span>
-                            </div>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                  <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                    <span className="font-mono text-xs font-semibold text-teal-900 bg-teal-50 px-2 py-1 rounded border border-teal-200">
+                      Subtotal:{' '}
+                      {formatCurrency(
+                        (env.directItems || []).reduce((acc, it) => acc + (it.subtotal || 0), 0),
+                      )}
+                    </span>
 
                     {environments.length > 1 && (
                       <Button
@@ -2395,70 +2383,57 @@ export default function ProposalForm() {
                 </div>
 
                 {!env.collapsed && (
-                  <CardContent className="p-4 space-y-4">
-                    {/* SEÇÃO 1: ITENS DIRETOS DO AMBIENTE (LIVRES POR AMBIENTE, SISTEMA OPCIONAL) */}
-                    <div className="border rounded-lg border-teal-200 bg-teal-50/20 shadow-2xs overflow-hidden">
-                      <div className="px-3.5 py-2.5 bg-gradient-to-r from-teal-900 to-slate-900 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-white">
-                        <div className="flex items-center gap-2">
-                          <Package className="h-4 w-4 text-teal-300" />
-                          <span>Itens do Ambiente: {env.nome}</span>
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] bg-teal-800/60 border-teal-400/40 text-teal-100 font-normal"
-                          >
-                            Inclusão Livre • Sistema Opcional
-                          </Badge>
+                  <CardContent className="p-3 sm:p-4 space-y-3">
+                    {/* LISTA ÚNICA E PLANA DE ITENS DO AMBIENTE */}
+                    <div className="space-y-2">
+                      {(env.directItems || []).length === 0 ? (
+                        <div className="py-4 px-4 text-center border border-dashed border-slate-200 rounded-lg text-slate-500 text-xs bg-slate-50/50">
+                          Nenhum item adicionado a este ambiente ainda. Utilize o seletor abaixo
+                          para incluir produtos ou serviços.
                         </div>
-                        <div className="flex items-center gap-3">
-                          <span className="font-mono bg-black/30 px-2 py-0.5 rounded text-teal-100">
-                            Subtotal:{' '}
-                            {formatCurrency(
-                              (env.directItems || []).reduce(
-                                (acc, it) => acc + (it.subtotal || 0),
-                                0,
-                              ),
-                            )}
-                          </span>
-                        </div>
-                      </div>
+                      ) : (
+                        (env.directItems || []).map((it, itIdx) => {
+                          const currentSysObj = it.sistema_id
+                            ? systemsList.find((s) => s.id === it.sistema_id)
+                            : null
+                          const currentSysName = it.sistema_nome || currentSysObj?.nome || ''
+                          const currentSysCor = currentSysObj?.cor || '#0284c7'
 
-                      <div className="p-2 sm:p-3 space-y-2">
-                        {/* Lista de itens diretos cadastrados */}
-                        {(env.directItems || []).map((it, itIdx) => (
-                          <div
-                            key={itIdx}
-                            className="bg-white p-2.5 sm:p-2 rounded-lg border border-slate-200 shadow-2xs space-y-2 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center text-xs"
-                          >
-                            {/* Linha Principal: Foto + Descrição + Tipo Badge + Seletor de Sistema Opcional do Item */}
-                            <div className="sm:col-span-5 flex items-center gap-2">
-                              {it.foto_url ? (
-                                <SafeProductImage
-                                  src={it.foto_url}
-                                  alt={it.nome}
-                                  className="h-9 w-9 sm:h-7 sm:w-7 rounded-md border border-slate-200 object-cover shrink-0"
-                                  fallbackClassName="h-9 w-9 sm:h-7 sm:w-7 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0"
-                                  iconSize="sm"
-                                />
-                              ) : (
-                                <div
-                                  className={`h-9 w-9 sm:h-7 sm:w-7 rounded-md flex items-center justify-center shrink-0 border text-[10px] ${
-                                    it.tipo === 'servico'
-                                      ? 'bg-purple-50 border-purple-200 text-purple-700'
-                                      : 'bg-teal-50 border-teal-200 text-teal-700'
-                                  }`}
-                                  title={
-                                    it.tipo === 'servico' ? 'Serviço Prestado' : 'Produto Físico'
-                                  }
-                                >
-                                  {it.tipo === 'servico' ? (
-                                    <Wrench className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                                  ) : (
-                                    <Package className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                                  )}
-                                </div>
-                              )}
-                              <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center gap-1.5">
-                                <div className="flex-1 flex items-center gap-1.5 min-w-0">
+                          return (
+                            <div
+                              key={itIdx}
+                              className="bg-white p-2.5 sm:p-2 rounded-lg border border-slate-200 shadow-2xs space-y-2 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2.5 sm:items-center text-xs hover:border-slate-300 transition-colors"
+                            >
+                              {/* Elemento dominante: Foto + Descrição legível e ampla + Tipo Badge + Dropdown de Sistema (sm:col-span-7) */}
+                              <div className="sm:col-span-7 flex items-center gap-2 min-w-0">
+                                {it.foto_url ? (
+                                  <SafeProductImage
+                                    src={it.foto_url}
+                                    alt={it.nome}
+                                    className="h-8 w-8 rounded-md border border-slate-200 object-cover shrink-0"
+                                    fallbackClassName="h-8 w-8 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0"
+                                    iconSize="sm"
+                                  />
+                                ) : (
+                                  <div
+                                    className={`h-8 w-8 rounded-md flex items-center justify-center shrink-0 border text-[10px] ${
+                                      it.tipo === 'servico'
+                                        ? 'bg-purple-50 border-purple-200 text-purple-700'
+                                        : 'bg-teal-50 border-teal-200 text-teal-700'
+                                    }`}
+                                    title={
+                                      it.tipo === 'servico' ? 'Serviço Prestado' : 'Produto Físico'
+                                    }
+                                  >
+                                    {it.tipo === 'servico' ? (
+                                      <Wrench className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <Package className="h-3.5 w-3.5" />
+                                    )}
+                                  </div>
+                                )}
+
+                                <div className="flex-1 min-w-0 flex items-center gap-1.5">
                                   <Input
                                     value={it.nome}
                                     onChange={(e) =>
@@ -2467,7 +2442,7 @@ export default function ProposalForm() {
                                       })
                                     }
                                     placeholder="Descrição do item no ambiente..."
-                                    className="h-10 sm:h-8 text-xs bg-white font-medium flex-1"
+                                    className="h-10 sm:h-8 text-xs bg-white font-medium flex-1 min-w-0"
                                   />
                                   <Badge
                                     variant="outline"
@@ -2479,572 +2454,262 @@ export default function ProposalForm() {
                                   >
                                     {it.tipo === 'servico' ? 'Serv' : 'Prod'}
                                   </Badge>
-                                </div>
 
-                                {/* Seletor OPCIONAL de sistema para o item do ambiente */}
-                                <div className="w-full sm:w-36 shrink-0">
-                                  <Select
-                                    value={it.sistema_id || 'sem_sistema'}
-                                    onValueChange={(val) => {
-                                      if (val === 'sem_sistema') {
-                                        updateDirectItem(envIdx, itIdx, {
-                                          sistema_id: '',
-                                          sistema_nome: '',
-                                        })
-                                      } else {
-                                        const sObj = systemsList.find((s) => s.id === val)
-                                        updateDirectItem(envIdx, itIdx, {
-                                          sistema_id: sObj?.id || '',
-                                          sistema_nome: sObj?.nome || '',
-                                        })
-                                      }
-                                    }}
-                                  >
-                                    <SelectTrigger className="h-8 sm:h-7 text-[11px] bg-slate-50 border-slate-200 text-slate-700">
-                                      <SelectValue placeholder="Sem sistema (Geral)" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="sem_sistema">
-                                        <span className="text-slate-500 italic">
+                                  {/* Botão de classificação por sistema (DropdownMenu) com badge discreto */}
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                      <button
+                                        type="button"
+                                        className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border shrink-0 transition-colors max-w-[130px] truncate ${
+                                          currentSysName
+                                            ? 'bg-slate-50 border-slate-300 text-slate-800 hover:bg-slate-100'
+                                            : 'bg-slate-50/70 border-dashed border-slate-300 text-slate-500 hover:text-slate-800 hover:bg-slate-100'
+                                        }`}
+                                        title={`Classificação de sistema: ${currentSysName || 'Sem sistema (Geral)'}`}
+                                      >
+                                        {currentSysName ? (
+                                          <span
+                                            className="h-2 w-2 rounded-full shrink-0"
+                                            style={{ backgroundColor: currentSysCor }}
+                                          />
+                                        ) : (
+                                          <Boxes className="h-3 w-3 text-slate-400 shrink-0" />
+                                        )}
+                                        <span className="truncate">
+                                          {currentSysName || 'Sem sistema'}
+                                        </span>
+                                      </button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="start" className="w-52">
+                                      <DropdownMenuLabel className="text-[11px] font-semibold text-slate-500 uppercase">
+                                        Classificar Sistema
+                                      </DropdownMenuLabel>
+                                      <DropdownMenuSeparator />
+                                      <DropdownMenuItem
+                                        onClick={() =>
+                                          updateDirectItem(envIdx, itIdx, {
+                                            sistema_id: '',
+                                            sistema_nome: '',
+                                          })
+                                        }
+                                        className="text-xs flex items-center justify-between"
+                                      >
+                                        <span className="italic text-slate-600">
                                           Sem sistema (Geral)
                                         </span>
-                                      </SelectItem>
+                                        {!currentSysName && (
+                                          <Check className="h-3.5 w-3.5 text-teal-600" />
+                                        )}
+                                      </DropdownMenuItem>
                                       {systemsList.map((s) => (
-                                        <SelectItem key={s.id} value={s.id}>
-                                          <div className="flex items-center gap-1.5">
+                                        <DropdownMenuItem
+                                          key={s.id}
+                                          onClick={() =>
+                                            updateDirectItem(envIdx, itIdx, {
+                                              sistema_id: s.id,
+                                              sistema_nome: s.nome,
+                                            })
+                                          }
+                                          className="text-xs flex items-center justify-between"
+                                        >
+                                          <div className="flex items-center gap-2 truncate">
                                             <span
-                                              className="h-1.5 w-1.5 rounded-full inline-block"
+                                              className="h-2 w-2 rounded-full shrink-0"
                                               style={{ backgroundColor: s.cor || '#0284c7' }}
                                             />
-                                            <span>{s.nome}</span>
+                                            <span className="truncate">{s.nome}</span>
                                           </div>
-                                        </SelectItem>
+                                          {(it.sistema_id === s.id ||
+                                            currentSysName === s.nome) && (
+                                            <Check className="h-3.5 w-3.5 text-teal-600 shrink-0" />
+                                          )}
+                                        </DropdownMenuItem>
                                       ))}
-                                    </SelectContent>
-                                  </Select>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
                                 </div>
                               </div>
-                            </div>
 
-                            {/* No Mobile: Stepper/Input de Quantidade + Preço Unitário Editável + Subtotal Editável/Calculado + Excluir */}
-                            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-2 sm:pt-0 border-t border-slate-100 sm:border-0 sm:col-span-7">
-                              {/* Quantidade via Stepper Móvel Ergonômico (- / + com input direto) */}
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
-                                  Qtd:
-                                </span>
-                                <MobileQuantityStepper
-                                  value={it.quantidade}
-                                  min={0.01}
-                                  step={1}
-                                  unitLabel={it.unidade}
-                                  onChange={(newQty) =>
-                                    updateDirectItem(envIdx, itIdx, {
-                                      quantidade: newQty,
-                                    })
-                                  }
-                                />
-                              </div>
-
-                              {/* Preço Unitário editável com rótulo tátil no mobile */}
-                              <div className="flex items-center gap-1.5 flex-1 min-w-[120px] sm:min-w-0">
-                                <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
-                                  Unit:
-                                </span>
-                                <div className="relative flex-1">
-                                  <span className="absolute left-2 top-2.5 sm:top-2 text-[10px] text-slate-400 font-mono select-none">
-                                    R$
+                              {/* Quantidade compacta + Preço Unitário + Subtotal + Excluir (sm:col-span-5) */}
+                              <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2 pt-2 sm:pt-0 border-t border-slate-100 sm:border-0 sm:col-span-5">
+                                {/* Quantidade via Stepper Móvel Ergonômico (- / + com input direto) */}
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
+                                    Qtd:
                                   </span>
-                                  <Input
-                                    type="number"
-                                    inputMode="decimal"
-                                    step="0.01"
-                                    min="0"
-                                    value={isNaN(it.preco) || it.preco === 0 ? '' : it.preco}
-                                    onChange={(e) => {
-                                      const val =
-                                        e.target.value === '' ? 0 : parseFloat(e.target.value)
+                                  <MobileQuantityStepper
+                                    value={it.quantidade}
+                                    min={0.01}
+                                    step={1}
+                                    unitLabel={it.unidade}
+                                    onChange={(newQty) =>
                                       updateDirectItem(envIdx, itIdx, {
-                                        preco: isNaN(val) ? 0 : val,
+                                        quantidade: newQty,
                                       })
-                                    }}
-                                    placeholder="0,00"
-                                    title="Preço unitário editável"
-                                    className="h-10 sm:h-8 pl-6 pr-2 text-xs bg-white text-right font-mono font-semibold"
-                                  />
-                                </div>
-                              </div>
-
-                              {/* Subtotal da Linha: Editável diretamente no celular e desktop (recalcula preço unitário se ajustado diretamente) */}
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
-                                  Total:
-                                </span>
-                                <div className="relative w-24 sm:w-20">
-                                  <Input
-                                    type="number"
-                                    inputMode="decimal"
-                                    step="0.01"
-                                    min="0"
-                                    value={
-                                      isNaN(it.subtotal) || it.subtotal === 0 ? '' : it.subtotal
                                     }
-                                    onChange={(e) => {
-                                      const newSub =
-                                        e.target.value === '' ? 0 : parseFloat(e.target.value)
-                                      const safeSub = isNaN(newSub) ? 0 : Math.max(0, newSub)
-                                      const qty = it.quantidade > 0 ? it.quantidade : 1
-                                      const recalculatedPreco =
-                                        Math.round((safeSub / qty) * 100) / 100
-                                      updateDirectItem(envIdx, itIdx, {
-                                        preco: recalculatedPreco,
-                                        subtotal: safeSub,
-                                      })
-                                    }}
-                                    placeholder="0,00"
-                                    title="Subtotal editável do item (atualiza o preço unitário proporcional)"
-                                    className="h-10 sm:h-8 px-2 text-xs bg-white text-right font-mono font-bold text-slate-900 border-slate-300"
                                   />
                                 </div>
-                              </div>
 
-                              {/* Botão de Excluir */}
-                              <div className="text-right shrink-0">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => removeDirectItem(envIdx, itIdx)}
-                                  className="h-10 w-10 sm:h-8 sm:w-8 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
-                                  title="Remover item do ambiente"
-                                >
-                                  <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                                </Button>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-
-                        {/* BARRA DE ADICIONAR NOVO ITEM DIRETO AO AMBIENTE */}
-                        {(() => {
-                          const currentDirectTab = getActiveTabForEnvDirect(envIdx)
-                          const showBothTabs = tipoOperacao === 'Ambos'
-
-                          // Produtos filtrados por natureza
-                          const directPhysicalProducts = allPhysicalProducts
-                          const directServiceProducts = allServicesProducts
-                          const activeDirectProducts =
-                            currentDirectTab === 'servicos'
-                              ? directServiceProducts
-                              : directPhysicalProducts
-
-                          return (
-                            <div className="space-y-2 pt-2 border-t border-teal-100 bg-white/70 p-2 sm:p-2.5 rounded-lg border border-teal-200/60">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                {/* Seletor visual de natureza: Produtos Físicos vs Serviços Prestados */}
-                                {showBothTabs && (
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-[11px] font-semibold text-slate-600 uppercase tracking-tight">
-                                      Adicionar direto ao ambiente:
-                                    </span>
-                                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => setActiveTabForEnvDirect(envIdx, 'produtos')}
-                                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
-                                          currentDirectTab === 'produtos'
-                                            ? 'bg-white text-teal-800 shadow-2xs'
-                                            : 'text-slate-600 hover:text-slate-900'
-                                        }`}
-                                      >
-                                        <Package className="h-3.5 w-3.5 text-teal-700" />
-                                        <span>Produto Físico</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setActiveTabForEnvDirect(envIdx, 'servicos')}
-                                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
-                                          currentDirectTab === 'servicos'
-                                            ? 'bg-white text-purple-800 shadow-2xs'
-                                            : 'text-slate-600 hover:text-slate-900'
-                                        }`}
-                                      >
-                                        <Wrench className="h-3.5 w-3.5 text-purple-700" />
-                                        <span>Serviço Prestado</span>
-                                      </button>
-                                    </div>
+                                {/* Preço Unitário editável compacto */}
+                                <div className="flex items-center gap-1 shrink-0 w-24 sm:w-20">
+                                  <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
+                                    Unit:
+                                  </span>
+                                  <div className="relative flex-1">
+                                    <Input
+                                      type="number"
+                                      inputMode="decimal"
+                                      step="0.01"
+                                      min="0"
+                                      value={isNaN(it.preco) || it.preco === 0 ? '' : it.preco}
+                                      onChange={(e) => {
+                                        const val =
+                                          e.target.value === '' ? 0 : parseFloat(e.target.value)
+                                        updateDirectItem(envIdx, itIdx, {
+                                          preco: isNaN(val) ? 0 : val,
+                                        })
+                                      }}
+                                      placeholder="0,00"
+                                      title="Preço unitário editável"
+                                      className="h-10 sm:h-8 px-1.5 text-xs bg-white text-right font-mono font-semibold"
+                                    />
                                   </div>
-                                )}
-                              </div>
+                                </div>
 
-                              {/* Combobox de inclusão direta ergonômica (alvo de toque confortável) */}
-                              <div className="flex items-center gap-2">
-                                <ProductCombobox
-                                  key={`direct-combobox-${envIdx}-${currentDirectTab}`}
-                                  products={activeDirectProducts}
-                                  allProducts={activeDirectProducts}
-                                  onSelectProduct={(pId) => addDirectItemToEnv(envIdx, pId)}
-                                  placeholder={
-                                    currentDirectTab === 'servicos'
-                                      ? `+ Adicionar serviço diretamente em ${env.nome}...`
-                                      : `+ Adicionar produto/equipamento diretamente em ${env.nome}...`
-                                  }
-                                  className="w-full max-w-xl"
-                                  extraAction={{
-                                    label:
-                                      currentDirectTab === 'servicos'
-                                        ? '+ Inserir Serviço Avulso no Ambiente...'
-                                        : '+ Inserir Produto Avulso no Ambiente...',
-                                    onSelect: () =>
-                                      addManualDirectItemToEnv(
-                                        envIdx,
-                                        currentDirectTab === 'servicos' ? 'servico' : 'produto',
-                                      ),
-                                  }}
-                                />
+                                {/* Subtotal da Linha */}
+                                <div className="flex items-center gap-1 shrink-0 w-24 sm:w-20">
+                                  <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
+                                    Total:
+                                  </span>
+                                  <div className="relative flex-1">
+                                    <Input
+                                      type="number"
+                                      inputMode="decimal"
+                                      step="0.01"
+                                      min="0"
+                                      value={
+                                        isNaN(it.subtotal) || it.subtotal === 0 ? '' : it.subtotal
+                                      }
+                                      onChange={(e) => {
+                                        const newSub =
+                                          e.target.value === '' ? 0 : parseFloat(e.target.value)
+                                        const safeSub = isNaN(newSub) ? 0 : Math.max(0, newSub)
+                                        const qty = it.quantidade > 0 ? it.quantidade : 1
+                                        const recalculatedPreco =
+                                          Math.round((safeSub / qty) * 100) / 100
+                                        updateDirectItem(envIdx, itIdx, {
+                                          preco: recalculatedPreco,
+                                          subtotal: safeSub,
+                                        })
+                                      }}
+                                      placeholder="0,00"
+                                      title="Subtotal editável do item (atualiza o preço unitário proporcional)"
+                                      className="h-10 sm:h-8 px-1.5 text-xs bg-white text-right font-mono font-bold text-slate-900 border-slate-300"
+                                    />
+                                  </div>
+                                </div>
+
+                                {/* Botão de Excluir */}
+                                <div className="text-right shrink-0">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => removeDirectItem(envIdx, itIdx)}
+                                    className="h-8 w-8 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                                    title="Remover item do ambiente"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
                               </div>
                             </div>
                           )
-                        })()}
-                      </div>
+                        })
+                      )}
                     </div>
 
-                    {/* SEÇÃO 2: BLOCOS DE SISTEMA DENTRO DO AMBIENTE (FLUXO EXISTENTE INTACTO) */}
-                    {env.systems.length === 0 ? (
-                      <div className="py-3 px-4 text-center border border-dashed border-slate-200 rounded-lg text-slate-500 text-xs bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-2">
-                        <span>
-                          Deseja organizar este ambiente em blocos de sistema? Adicione um sistema
-                          acima (ex:{' '}
-                          {systemsList
-                            .slice(0, 3)
-                            .map((s) => s.nome)
-                            .join(', ') || 'CFTV, Alarme'}
-                          ).
-                        </span>
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] text-slate-500 border-slate-300"
-                        >
-                          Sistemas Opcionais
-                        </Badge>
-                      </div>
-                    ) : (
-                      env.systems.map((sys, sysIdx) => {
-                        const sysSubtotal = sys.items.reduce((acc, it) => acc + it.subtotal, 0)
+                    {/* BARRA DE ADICIONAR NOVO ITEM AO AMBIENTE */}
+                    {(() => {
+                      const currentDirectTab = getActiveTabForEnvDirect(envIdx)
+                      const showBothTabs = tipoOperacao === 'Ambos'
 
-                        const prioritizedProducts = getPrioritizedProducts(
-                          sys.sistemaId,
-                          sys.sistemaNome,
-                        )
+                      // Produtos filtrados por natureza
+                      const directPhysicalProducts = allPhysicalProducts
+                      const directServiceProducts = allServicesProducts
+                      const activeDirectProducts =
+                        currentDirectTab === 'servicos'
+                          ? directServiceProducts
+                          : directPhysicalProducts
 
-                        return (
-                          <div
-                            key={sysIdx}
-                            className="border rounded-lg border-slate-200 bg-white shadow-2xs overflow-hidden"
-                          >
-                            <div
-                              className="px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-white"
-                              style={{ backgroundColor: sys.sistemaCor || '#0f172a' }}
-                            >
+                      return (
+                        <div className="space-y-2 pt-2 border-t border-slate-200 bg-slate-50/70 p-2 sm:p-2.5 rounded-lg border">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            {/* Seletor visual de natureza: Produtos Físicos vs Serviços Prestados */}
+                            {showBothTabs && (
                               <div className="flex items-center gap-2">
-                                <Boxes className="h-3.5 w-3.5" />
-                                <span>Sistema: {sys.sistemaNome}</span>
-                              </div>
-                              <div className="flex items-center gap-3">
-                                <span className="font-mono bg-black/20 px-2 py-0.5 rounded">
-                                  Subtotal: {formatCurrency(sysSubtotal)}
+                                <span className="text-[11px] font-semibold text-slate-600 uppercase tracking-tight">
+                                  Adicionar ao ambiente:
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => removeSystemFromEnv(envIdx, sysIdx)}
-                                  className="text-white/80 hover:text-white"
-                                  title="Remover Sistema do Ambiente"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="p-2 sm:p-3 space-y-2">
-                              {sys.items.map((it, itIdx) => (
-                                <div
-                                  key={itIdx}
-                                  className="bg-slate-50 p-2.5 sm:p-2 rounded-lg border border-slate-200/80 space-y-2 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center text-xs"
-                                >
-                                  {/* Linha Principal: Foto + Descrição + Tipo Badge */}
-                                  <div className="sm:col-span-5 flex items-center gap-2">
-                                    {it.foto_url ? (
-                                      <SafeProductImage
-                                        src={it.foto_url}
-                                        alt={it.nome}
-                                        className="h-9 w-9 sm:h-7 sm:w-7 rounded-md border border-slate-200 object-cover shrink-0"
-                                        fallbackClassName="h-9 w-9 sm:h-7 sm:w-7 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0"
-                                        iconSize="sm"
-                                      />
-                                    ) : (
-                                      <div
-                                        className={`h-9 w-9 sm:h-7 sm:w-7 rounded-md flex items-center justify-center shrink-0 border text-[10px] ${
-                                          it.tipo === 'servico'
-                                            ? 'bg-purple-50 border-purple-200 text-purple-700'
-                                            : 'bg-teal-50 border-teal-200 text-teal-700'
-                                        }`}
-                                        title={
-                                          it.tipo === 'servico'
-                                            ? 'Serviço Prestado'
-                                            : 'Produto Físico'
-                                        }
-                                      >
-                                        {it.tipo === 'servico' ? (
-                                          <Wrench className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                                        ) : (
-                                          <Package className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                                        )}
-                                      </div>
-                                    )}
-                                    <div className="flex-1 min-w-0 flex items-center gap-1.5">
-                                      <Input
-                                        value={it.nome}
-                                        onChange={(e) =>
-                                          updateItem(envIdx, sysIdx, itIdx, {
-                                            nome: e.target.value,
-                                          })
-                                        }
-                                        placeholder="Descrição do item..."
-                                        className="h-10 sm:h-8 text-xs bg-white font-medium flex-1"
-                                      />
-                                      <Badge
-                                        variant="outline"
-                                        className={`text-[9px] px-1.5 py-0.5 h-6 sm:h-5 font-semibold shrink-0 uppercase border ${
-                                          it.tipo === 'servico'
-                                            ? 'border-purple-300 text-purple-800 bg-purple-50'
-                                            : 'border-teal-300 text-teal-800 bg-teal-50'
-                                        }`}
-                                      >
-                                        {it.tipo === 'servico' ? 'Serv' : 'Prod'}
-                                      </Badge>
-                                    </div>
-                                  </div>
-
-                                  {/* No Mobile: Stepper/Input de Quantidade + Preço Unitário Editável + Subtotal Editável/Calculado + Excluir */}
-                                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-2 sm:pt-0 border-t border-slate-100 sm:border-0 sm:col-span-7">
-                                    {/* Quantidade via Stepper Móvel Ergonômico (- / + com input direto) */}
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
-                                        Qtd:
-                                      </span>
-                                      <MobileQuantityStepper
-                                        value={it.quantidade}
-                                        min={0.01}
-                                        step={1}
-                                        unitLabel={it.unidade}
-                                        onChange={(newQty) =>
-                                          updateItem(envIdx, sysIdx, itIdx, {
-                                            quantidade: newQty,
-                                          })
-                                        }
-                                      />
-                                    </div>
-
-                                    {/* Preço Unitário editável com rótulo tátil no mobile */}
-                                    <div className="flex items-center gap-1.5 flex-1 min-w-[120px] sm:min-w-0">
-                                      <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
-                                        Unit:
-                                      </span>
-                                      <div className="relative flex-1">
-                                        <span className="absolute left-2 top-2.5 sm:top-2 text-[10px] text-slate-400 font-mono select-none">
-                                          R$
-                                        </span>
-                                        <Input
-                                          type="number"
-                                          inputMode="decimal"
-                                          step="0.01"
-                                          min="0"
-                                          value={isNaN(it.preco) || it.preco === 0 ? '' : it.preco}
-                                          onChange={(e) => {
-                                            const val =
-                                              e.target.value === '' ? 0 : parseFloat(e.target.value)
-                                            updateItem(envIdx, sysIdx, itIdx, {
-                                              preco: isNaN(val) ? 0 : val,
-                                            })
-                                          }}
-                                          placeholder="0,00"
-                                          title="Preço unitário editável"
-                                          className="h-10 sm:h-8 pl-6 pr-2 text-xs bg-white text-right font-mono font-semibold"
-                                        />
-                                      </div>
-                                    </div>
-
-                                    {/* Subtotal da Linha: Editável diretamente no celular e desktop (recalcula preço unitário se ajustado diretamente) */}
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
-                                        Total:
-                                      </span>
-                                      <div className="relative w-24 sm:w-20">
-                                        <Input
-                                          type="number"
-                                          inputMode="decimal"
-                                          step="0.01"
-                                          min="0"
-                                          value={
-                                            isNaN(it.subtotal) || it.subtotal === 0
-                                              ? ''
-                                              : it.subtotal
-                                          }
-                                          onChange={(e) => {
-                                            const newSub =
-                                              e.target.value === '' ? 0 : parseFloat(e.target.value)
-                                            const safeSub = isNaN(newSub) ? 0 : Math.max(0, newSub)
-                                            const qty = it.quantidade > 0 ? it.quantidade : 1
-                                            // Atualiza subtotal e recalcula o preço unitário correspondente
-                                            const recalculatedPreco =
-                                              Math.round((safeSub / qty) * 100) / 100
-                                            updateItem(envIdx, sysIdx, itIdx, {
-                                              preco: recalculatedPreco,
-                                              subtotal: safeSub,
-                                            })
-                                          }}
-                                          placeholder="0,00"
-                                          title="Subtotal editável do item (atualiza o preço unitário proporcional)"
-                                          className="h-10 sm:h-8 px-2 text-xs bg-white text-right font-mono font-bold text-slate-900 border-slate-300"
-                                        />
-                                      </div>
-                                    </div>
-
-                                    {/* Botão de Excluir */}
-                                    <div className="text-right shrink-0">
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        onClick={() => removeItem(envIdx, sysIdx, itIdx)}
-                                        className="h-10 w-10 sm:h-8 sm:w-8 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
-                                        title="Remover item"
-                                      >
-                                        <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                                      </Button>
-                                    </div>
-                                  </div>
+                                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveTabForEnvDirect(envIdx, 'produtos')}
+                                    className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                                      currentDirectTab === 'produtos'
+                                        ? 'bg-teal-700 text-white shadow-2xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                  >
+                                    <Package className="h-3.5 w-3.5" />
+                                    <span>Produto Físico</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveTabForEnvDirect(envIdx, 'servicos')}
+                                    className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                                      currentDirectTab === 'servicos'
+                                        ? 'bg-purple-700 text-white shadow-2xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                  >
+                                    <Wrench className="h-3.5 w-3.5" />
+                                    <span>Serviço Prestado</span>
+                                  </button>
                                 </div>
-                              ))}
-
-                              {/* SELETOR / ABAS SEPARADAS DE PRODUTOS FÍSICOS VS SERVIÇOS PRESTADOS */}
-                              {(() => {
-                                const currentTab = getActiveTabForSystem(envIdx, sysIdx)
-                                const showBothTabs = tipoOperacao === 'Ambos'
-                                const showProductsOption =
-                                  tipoOperacao === 'Ambos' || tipoOperacao === 'Produtos'
-                                const showServicesOption =
-                                  tipoOperacao === 'Ambos' || tipoOperacao === 'Serviços'
-
-                                // Filtros estritos: nunca misturar produtos e serviços na mesma lista
-                                const systemPhysicalProducts = prioritizedProducts.filter(
-                                  (p) => p.tipo !== 'Serviço',
-                                )
-                                const systemServiceProducts = prioritizedProducts.filter(
-                                  (p) => p.tipo === 'Serviço',
-                                )
-
-                                const activeSystemProducts =
-                                  currentTab === 'servicos'
-                                    ? systemServiceProducts
-                                    : systemPhysicalProducts
-                                const activeAllProducts =
-                                  currentTab === 'servicos'
-                                    ? allServicesProducts
-                                    : allPhysicalProducts
-
-                                return (
-                                  <div className="space-y-2 pt-2 border-t border-slate-100">
-                                    {/* Seletor visual de natureza: Produtos Físicos vs Serviços Prestados */}
-                                    {showBothTabs && (
-                                      <div className="flex items-center gap-2">
-                                        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight">
-                                          Adicionar:
-                                        </span>
-                                        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setActiveTabForSystem(envIdx, sysIdx, 'produtos')
-                                            }
-                                            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
-                                              currentTab === 'produtos'
-                                                ? 'bg-white text-teal-800 shadow-2xs'
-                                                : 'text-slate-600 hover:text-slate-900'
-                                            }`}
-                                          >
-                                            <Package className="h-3.5 w-3.5 text-teal-700" />
-                                            <span>Produto Físico</span>
-                                            <span className="text-[10px] px-1 py-0 rounded bg-teal-100 text-teal-900 font-mono">
-                                              {systemPhysicalProducts.length}
-                                            </span>
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setActiveTabForSystem(envIdx, sysIdx, 'servicos')
-                                            }
-                                            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
-                                              currentTab === 'servicos'
-                                                ? 'bg-white text-purple-800 shadow-2xs'
-                                                : 'text-slate-600 hover:text-slate-900'
-                                            }`}
-                                          >
-                                            <Wrench className="h-3.5 w-3.5 text-purple-700" />
-                                            <span>Serviço Prestado</span>
-                                            <span className="text-[10px] px-1 py-0 rounded bg-purple-100 text-purple-900 font-mono">
-                                              {systemServiceProducts.length}
-                                            </span>
-                                          </button>
-                                        </div>
-                                      </div>
-                                    )}
-
-                                    {/* Combobox alimentado estritamente com a natureza selecionada */}
-                                    <div className="flex items-center gap-2">
-                                      <ProductCombobox
-                                        key={`combobox-${envIdx}-${sysIdx}-${currentTab}`}
-                                        products={activeSystemProducts}
-                                        allProducts={activeAllProducts}
-                                        onSelectProduct={(pId) =>
-                                          addItemToSystem(envIdx, sysIdx, pId)
-                                        }
-                                        placeholder={
-                                          currentTab === 'servicos'
-                                            ? `+ Incluir serviço prestado de ${sys.sistemaNome}...`
-                                            : `+ Incluir produto físico/equipamento de ${sys.sistemaNome}...`
-                                        }
-                                        className="max-w-lg"
-                                        extraAction={{
-                                          label:
-                                            currentTab === 'servicos'
-                                              ? '+ Inserir Serviço Avulso / Manual...'
-                                              : '+ Inserir Produto Avulso / Manual...',
-                                          onSelect: () =>
-                                            addManualItemToSystem(
-                                              envIdx,
-                                              sysIdx,
-                                              currentTab === 'servicos' ? 'servico' : 'produto',
-                                            ),
-                                        }}
-                                      />
-                                      {tipoOperacao !== 'Ambos' && (
-                                        <Badge
-                                          variant="outline"
-                                          className="text-[10px] text-slate-500 border-slate-200 hidden sm:inline-flex"
-                                        >
-                                          Modo da Empresa: {tipoOperacao}
-                                        </Badge>
-                                      )}
-                                    </div>
-                                  </div>
-                                )
-                              })()}
-                            </div>
+                              </div>
+                            )}
                           </div>
-                        )
-                      })
-                    )}
+
+                          {/* Combobox de inclusão */}
+                          <div className="flex items-center gap-2">
+                            <ProductCombobox
+                              key={`direct-combobox-${envIdx}-${currentDirectTab}`}
+                              products={activeDirectProducts}
+                              allProducts={activeDirectProducts}
+                              onSelectProduct={(pId) => addDirectItemToEnv(envIdx, pId)}
+                              placeholder={
+                                currentDirectTab === 'servicos'
+                                  ? `+ Adicionar serviço em ${env.nome}...`
+                                  : `+ Adicionar produto/equipamento em ${env.nome}...`
+                              }
+                              className="w-full max-w-xl"
+                              extraAction={{
+                                label:
+                                  currentDirectTab === 'servicos'
+                                    ? '+ Inserir Serviço Avulso no Ambiente...'
+                                    : '+ Inserir Produto Avulso no Ambiente...',
+                                onSelect: () =>
+                                  addManualDirectItemToEnv(
+                                    envIdx,
+                                    currentDirectTab === 'servicos' ? 'servico' : 'produto',
+                                  ),
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })()}
                   </CardContent>
                 )}
               </Card>
