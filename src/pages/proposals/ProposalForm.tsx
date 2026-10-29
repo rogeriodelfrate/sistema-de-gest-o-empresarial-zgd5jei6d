@@ -133,6 +133,7 @@ interface FormEnvironment {
   nome: string
   collapsed: boolean
   systems: FormSystemGroup[]
+  directItems?: FormItem[]
 }
 
 const DEFAULT_MEIOS = [
@@ -283,6 +284,7 @@ export default function ProposalForm() {
       nome: 'Portaria / Guarita',
       collapsed: false,
       systems: [],
+      directItems: [],
     },
   ])
 
@@ -576,23 +578,16 @@ export default function ProposalForm() {
             nome: envName,
             collapsed: false,
             systems: [],
+            directItems: [],
           }
         }
 
-        // Sistema (se gravado em sistema_nome / grupo_nome)
-        const sysName = it.sistema_nome || it.grupo_nome || 'Geral'
-        let sys = envMap[envName].systems.find((s) => s.sistemaNome === sysName)
-        if (!sys) {
-          sys = {
-            sistemaId: it.sistema_id || '',
-            sistemaNome: sysName,
-            sistemaCor: '#0284c7',
-            items: [],
-          }
-          envMap[envName].systems.push(sys)
-        }
+        const rawSysName = (it.sistema_nome || it.grupo_nome || '').trim()
+        const hasExplicitSystem = Boolean(
+          it.sistema_id || (rawSysName && rawSysName.toLowerCase() !== 'geral'),
+        )
 
-        sys.items.push({
+        const formItem: FormItem = {
           id: it.id,
           produtoId: it.produto || '',
           nome: it.nome_item || '',
@@ -603,9 +598,31 @@ export default function ProposalForm() {
           subtotal: it.subtotal || 0,
           tipo: it.tipo_item || 'produto',
           foto_url: it.expand?.produto?.foto_url || '',
-          sistema_id: it.sistema_id || sys.sistemaId || '',
-          sistema_nome: it.sistema_nome || sysName,
-        })
+          sistema_id: it.sistema_id || '',
+          sistema_nome:
+            it.sistema_nome ||
+            (rawSysName && rawSysName.toLowerCase() !== 'geral' ? rawSysName : ''),
+        }
+
+        if (!hasExplicitSystem) {
+          // Item livre por ambiente (sem sistema obrigatório)
+          envMap[envName].directItems = envMap[envName].directItems || []
+          envMap[envName].directItems!.push(formItem)
+        } else {
+          // Item estruturado dentro de um sistema
+          const sysName = rawSysName || 'Sistema'
+          let sys = envMap[envName].systems.find((s) => s.sistemaNome === sysName)
+          if (!sys) {
+            sys = {
+              sistemaId: it.sistema_id || '',
+              sistemaNome: sysName,
+              sistemaCor: '#0284c7',
+              items: [],
+            }
+            envMap[envName].systems.push(sys)
+          }
+          sys.items.push(formItem)
+        }
       })
 
       const reconstructed = Object.values(envMap)
@@ -630,6 +647,7 @@ export default function ProposalForm() {
         nome: defaultName,
         collapsed: false,
         systems: [],
+        directItems: [],
       },
     ])
   }
@@ -809,10 +827,115 @@ export default function ProposalForm() {
     )
   }
 
+  // Operações de Itens Diretos do Ambiente (sem obrigatoriedade de sistema / sistema opcional)
+  const addDirectItemToEnv = (envIndex: number, produtoId: string, optionalSistemaId?: string) => {
+    const prod = products.find((p) => p.id === produtoId)
+    if (!prod) return
+
+    const sysObj = optionalSistemaId ? systemsList.find((s) => s.id === optionalSistemaId) : null
+
+    const newItem: FormItem = {
+      produtoId: prod.id,
+      nome: prod.nome,
+      quantidade: 1,
+      unidade: prod.unidade_medida || 'un',
+      preco: prod.preco_venda || 0,
+      desconto: 0,
+      subtotal: prod.preco_venda || 0,
+      tipo: prod.tipo === 'Produto' ? 'produto' : 'servico',
+      foto_url: prod.foto_url || '',
+      sistema_id: sysObj?.id || '',
+      sistema_nome: sysObj?.nome || '',
+    }
+
+    setEnvironments((prev) =>
+      prev.map((e, i) => {
+        if (i !== envIndex) return e
+        return {
+          ...e,
+          directItems: [...(e.directItems || []), newItem],
+        }
+      }),
+    )
+  }
+
+  const addManualDirectItemToEnv = (
+    envIndex: number,
+    tipoItem: 'produto' | 'servico' = 'produto',
+    optionalSistemaId?: string,
+  ) => {
+    const isServico = tipoItem === 'servico'
+    const sysObj = optionalSistemaId ? systemsList.find((s) => s.id === optionalSistemaId) : null
+
+    const manualItem: FormItem = {
+      produtoId: '',
+      nome: isServico ? 'Serviço Avulso / Manual' : 'Item Avulso / Manual',
+      quantidade: 1,
+      unidade: isServico ? 'SV' : 'UN',
+      preco: 0,
+      desconto: 0,
+      subtotal: 0,
+      tipo: tipoItem,
+      foto_url: '',
+      sistema_id: sysObj?.id || '',
+      sistema_nome: sysObj?.nome || '',
+    }
+
+    setEnvironments((prev) =>
+      prev.map((e, i) => {
+        if (i !== envIndex) return e
+        return {
+          ...e,
+          directItems: [...(e.directItems || []), manualItem],
+        }
+      }),
+    )
+  }
+
+  const updateDirectItem = (envIndex: number, itemIndex: number, fields: Partial<FormItem>) => {
+    setEnvironments((prev) =>
+      prev.map((e, i) => {
+        if (i !== envIndex) return e
+        const currentDirect = e.directItems || []
+        const updatedList = currentDirect.map((it, itIdx) => {
+          if (itIdx !== itemIndex) return it
+          const updated = { ...it, ...fields }
+          const bruto = updated.quantidade * updated.preco
+          const desc = (bruto * (updated.desconto || 0)) / 100
+          updated.subtotal = bruto - desc
+          return updated
+        })
+        return {
+          ...e,
+          directItems: updatedList,
+        }
+      }),
+    )
+  }
+
+  const removeDirectItem = (envIndex: number, itemIndex: number) => {
+    setEnvironments((prev) =>
+      prev.map((e, i) => {
+        if (i !== envIndex) return e
+        return {
+          ...e,
+          directItems: (e.directItems || []).filter((_, itIdx) => itIdx !== itemIndex),
+        }
+      }),
+    )
+  }
+
   // Estimativa de tempo de execução somada de serviços e estrutura de equipe sugerida
   const executionEstimate = useMemo(() => {
     const serviceItems: any[] = []
     environments.forEach((env) => {
+      // Itens diretos do ambiente
+      ;(env.directItems || []).forEach((it) => {
+        if (it.tipo === 'servico') {
+          serviceItems.push(it)
+        }
+      })
+      // Itens agrupados por sistema
       env.systems.forEach((sys) => {
         sys.items.forEach((it) => {
           if (it.tipo === 'servico') {
@@ -831,6 +954,20 @@ export default function ProposalForm() {
     let descontosItens = 0
 
     environments.forEach((env) => {
+      // Itens diretos do ambiente (livres por ambiente)
+      ;(env.directItems || []).forEach((it) => {
+        const bruto = it.quantidade * it.preco
+        const descItem = (bruto * (it.desconto || 0)) / 100
+        descontosItens += descItem
+
+        if (it.tipo === 'produto') {
+          totalProdutosBruto += bruto - descItem
+        } else {
+          totalServicosBruto += bruto - descItem
+        }
+      })
+
+      // Itens agrupados por sistema
       env.systems.forEach((sys) => {
         sys.items.forEach((it) => {
           const bruto = it.quantidade * it.preco
@@ -884,6 +1021,28 @@ export default function ProposalForm() {
   const flatItemsForPreview = useMemo(() => {
     const list: any[] = []
     environments.forEach((env) => {
+      // Itens diretos do ambiente (livres por ambiente)
+      ;(env.directItems || []).forEach((it) => {
+        const prodObj = products.find((p) => p.id === it.produtoId)
+        list.push({
+          id: it.id || Math.random().toString(),
+          ambiente: env.nome,
+          grupo_nome: it.sistema_nome || 'Geral',
+          sistema_id: it.sistema_id || null,
+          sistema_nome: it.sistema_nome || '',
+          produto: it.produtoId,
+          nome_item: it.nome,
+          quantidade: it.quantidade,
+          preco_unitario: it.preco,
+          subtotal: it.subtotal,
+          tipo_item: it.tipo,
+          expand: {
+            produto: prodObj,
+          },
+        })
+      })
+
+      // Itens agrupados por sistema
       env.systems.forEach((sys) => {
         sys.items.forEach((it) => {
           const prodObj = products.find((p) => p.id === it.produtoId)
@@ -994,6 +1153,14 @@ export default function ProposalForm() {
 
   // Abas de inclusão de itens por sistema: Record<'envIdx-sysIdx', 'produtos' | 'servicos'>
   const [systemItemTabs, setSystemItemTabs] = useState<Record<string, 'produtos' | 'servicos'>>({})
+  // Abas de inclusão de itens diretos por ambiente: Record<envIdx, 'produtos' | 'servicos'>
+  const [envDirectItemTabs, setEnvDirectItemTabs] = useState<
+    Record<number, 'produtos' | 'servicos'>
+  >({})
+  // Seletor de sistema opcional ativo no cabeçalho do ambiente para novo item direto: Record<envIdx, string> (sistemaId ou 'nenhum')
+  const [envSelectedSystemForDirect, setEnvSelectedSystemForDirect] = useState<
+    Record<number, string>
+  >({})
 
   const getActiveTabForSystem = useCallback(
     (envIdx: number, sysIdx: number): 'produtos' | 'servicos' => {
@@ -1012,6 +1179,19 @@ export default function ProposalForm() {
     },
     [],
   )
+
+  const getActiveTabForEnvDirect = useCallback(
+    (envIdx: number): 'produtos' | 'servicos' => {
+      if (tipoOperacao === 'Serviços') return 'servicos'
+      if (tipoOperacao === 'Produtos') return 'produtos'
+      return envDirectItemTabs[envIdx] || 'produtos'
+    },
+    [tipoOperacao, envDirectItemTabs],
+  )
+
+  const setActiveTabForEnvDirect = useCallback((envIdx: number, tab: 'produtos' | 'servicos') => {
+    setEnvDirectItemTabs((prev) => ({ ...prev, [envIdx]: tab }))
+  }, [])
 
   // Separar catálogos globais estritamente entre Produtos Físicos e Serviços Prestados
   const allPhysicalProducts = useMemo(() => {
@@ -1305,12 +1485,40 @@ export default function ProposalForm() {
 
         const flatSavedItems: any[] = []
         for (const env of environments) {
+          // 1. Itens diretos do ambiente (livres por ambiente, sistema opcional)
+          for (const it of env.directItems || []) {
+            const hasContent =
+              (it.nome && it.nome.trim() !== '') ||
+              it.produtoId ||
+              (it.preco && Number(it.preco) > 0) ||
+              (it.subtotal && Number(it.subtotal) > 0)
+            if (hasContent) {
+              const payload = {
+                orcamento: quoteId,
+                ambiente: env.nome,
+                grupo_nome: it.sistema_nome || 'Geral',
+                sistema_id: it.sistema_id || null,
+                sistema_nome: it.sistema_nome || '',
+                produto: it.produtoId || null,
+                nome_item: it.nome,
+                quantidade: it.quantidade,
+                preco_unitario: it.preco,
+                desconto_percentual: it.desconto,
+                subtotal: it.subtotal,
+                tipo_item: it.tipo,
+              }
+              await pb.collection('quote_items').create(payload)
+              flatSavedItems.push(payload)
+            }
+          }
+
+          // 2. Itens estruturados em blocos de sistema do ambiente
           for (const sys of env.systems) {
             for (const it of sys.items) {
-              await pb.collection('quote_items').create({
+              const payload = {
                 orcamento: quoteId,
                 ambiente: env.nome,
-                grupo_nome: sys.sistemaNome,
+                grupo_nome: sys.sistemaNome || it.sistema_nome || 'Geral',
                 sistema_id: sys.sistemaId || it.sistema_id || null,
                 sistema_nome: sys.sistemaNome || it.sistema_nome || '',
                 produto: it.produtoId || null,
@@ -1320,22 +1528,9 @@ export default function ProposalForm() {
                 desconto_percentual: it.desconto,
                 subtotal: it.subtotal,
                 tipo_item: it.tipo,
-              })
-
-              flatSavedItems.push({
-                orcamento: quoteId,
-                ambiente: env.nome,
-                grupo_nome: sys.sistemaNome,
-                sistema_id: sys.sistemaId || it.sistema_id || null,
-                sistema_nome: sys.sistemaNome || it.sistema_nome || '',
-                produto: it.produtoId || null,
-                nome_item: it.nome,
-                quantidade: it.quantidade,
-                preco_unitario: it.preco,
-                desconto_percentual: it.desconto,
-                subtotal: it.subtotal,
-                tipo_item: it.tipo,
-              })
+              }
+              await pb.collection('quote_items').create(payload)
+              flatSavedItems.push(payload)
             }
           }
         }
@@ -2217,15 +2412,383 @@ export default function ProposalForm() {
 
                 {!env.collapsed && (
                   <CardContent className="p-4 space-y-4">
+                    {/* SEÇÃO 1: ITENS DIRETOS DO AMBIENTE (LIVRES POR AMBIENTE, SISTEMA OPCIONAL) */}
+                    <div className="border rounded-lg border-teal-200 bg-teal-50/20 shadow-2xs overflow-hidden">
+                      <div className="px-3.5 py-2.5 bg-gradient-to-r from-teal-900 to-slate-900 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-white">
+                        <div className="flex items-center gap-2">
+                          <Package className="h-4 w-4 text-teal-300" />
+                          <span>Itens do Ambiente: {env.nome}</span>
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] bg-teal-800/60 border-teal-400/40 text-teal-100 font-normal"
+                          >
+                            Inclusão Livre • Sistema Opcional
+                          </Badge>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono bg-black/30 px-2 py-0.5 rounded text-teal-100">
+                            Subtotal:{' '}
+                            {formatCurrency(
+                              (env.directItems || []).reduce(
+                                (acc, it) => acc + (it.subtotal || 0),
+                                0,
+                              ),
+                            )}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="p-2 sm:p-3 space-y-2">
+                        {/* Lista de itens diretos cadastrados */}
+                        {(env.directItems || []).map((it, itIdx) => (
+                          <div
+                            key={itIdx}
+                            className="bg-white p-2.5 sm:p-2 rounded-lg border border-slate-200 shadow-2xs space-y-2 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center text-xs"
+                          >
+                            {/* Linha Principal: Foto + Descrição + Tipo Badge + Seletor de Sistema Opcional do Item */}
+                            <div className="sm:col-span-5 flex items-center gap-2">
+                              {it.foto_url ? (
+                                <SafeProductImage
+                                  src={it.foto_url}
+                                  alt={it.nome}
+                                  className="h-9 w-9 sm:h-7 sm:w-7 rounded-md border border-slate-200 object-cover shrink-0"
+                                  fallbackClassName="h-9 w-9 sm:h-7 sm:w-7 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0"
+                                  iconSize="sm"
+                                />
+                              ) : (
+                                <div
+                                  className={`h-9 w-9 sm:h-7 sm:w-7 rounded-md flex items-center justify-center shrink-0 border text-[10px] ${
+                                    it.tipo === 'servico'
+                                      ? 'bg-purple-50 border-purple-200 text-purple-700'
+                                      : 'bg-teal-50 border-teal-200 text-teal-700'
+                                  }`}
+                                  title={
+                                    it.tipo === 'servico' ? 'Serviço Prestado' : 'Produto Físico'
+                                  }
+                                >
+                                  {it.tipo === 'servico' ? (
+                                    <Wrench className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                                  ) : (
+                                    <Package className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                                  )}
+                                </div>
+                              )}
+                              <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center gap-1.5">
+                                <div className="flex-1 flex items-center gap-1.5 min-w-0">
+                                  <Input
+                                    value={it.nome}
+                                    onChange={(e) =>
+                                      updateDirectItem(envIdx, itIdx, {
+                                        nome: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Descrição do item no ambiente..."
+                                    className="h-10 sm:h-8 text-xs bg-white font-medium flex-1"
+                                  />
+                                  <Badge
+                                    variant="outline"
+                                    className={`text-[9px] px-1.5 py-0.5 h-6 sm:h-5 font-semibold shrink-0 uppercase border ${
+                                      it.tipo === 'servico'
+                                        ? 'border-purple-300 text-purple-800 bg-purple-50'
+                                        : 'border-teal-300 text-teal-800 bg-teal-50'
+                                    }`}
+                                  >
+                                    {it.tipo === 'servico' ? 'Serv' : 'Prod'}
+                                  </Badge>
+                                </div>
+
+                                {/* Seletor OPCIONAL de sistema para o item do ambiente */}
+                                <div className="w-full sm:w-36 shrink-0">
+                                  <Select
+                                    value={it.sistema_id || 'sem_sistema'}
+                                    onValueChange={(val) => {
+                                      if (val === 'sem_sistema') {
+                                        updateDirectItem(envIdx, itIdx, {
+                                          sistema_id: '',
+                                          sistema_nome: '',
+                                        })
+                                      } else {
+                                        const sObj = systemsList.find((s) => s.id === val)
+                                        updateDirectItem(envIdx, itIdx, {
+                                          sistema_id: sObj?.id || '',
+                                          sistema_nome: sObj?.nome || '',
+                                        })
+                                      }
+                                    }}
+                                  >
+                                    <SelectTrigger className="h-8 sm:h-7 text-[11px] bg-slate-50 border-slate-200 text-slate-700">
+                                      <SelectValue placeholder="Sem sistema (Geral)" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="sem_sistema">
+                                        <span className="text-slate-500 italic">
+                                          Sem sistema (Geral)
+                                        </span>
+                                      </SelectItem>
+                                      {systemsList.map((s) => (
+                                        <SelectItem key={s.id} value={s.id}>
+                                          <div className="flex items-center gap-1.5">
+                                            <span
+                                              className="h-1.5 w-1.5 rounded-full inline-block"
+                                              style={{ backgroundColor: s.cor || '#0284c7' }}
+                                            />
+                                            <span>{s.nome}</span>
+                                          </div>
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* No Mobile: Stepper/Input de Quantidade + Preço Unitário Editável + Subtotal Editável/Calculado + Excluir */}
+                            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-2 sm:pt-0 border-t border-slate-100 sm:border-0 sm:col-span-7">
+                              {/* Quantidade via Stepper Móvel Ergonômico (- / + com input direto) */}
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
+                                  Qtd:
+                                </span>
+                                <MobileQuantityStepper
+                                  value={it.quantidade}
+                                  min={0.01}
+                                  step={1}
+                                  unitLabel={it.unidade}
+                                  onChange={(newQty) =>
+                                    updateDirectItem(envIdx, itIdx, {
+                                      quantidade: newQty,
+                                    })
+                                  }
+                                />
+                              </div>
+
+                              {/* Preço Unitário editável com rótulo tátil no mobile */}
+                              <div className="flex items-center gap-1.5 flex-1 min-w-[120px] sm:min-w-0">
+                                <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
+                                  Unit:
+                                </span>
+                                <div className="relative flex-1">
+                                  <span className="absolute left-2 top-2.5 sm:top-2 text-[10px] text-slate-400 font-mono select-none">
+                                    R$
+                                  </span>
+                                  <Input
+                                    type="number"
+                                    inputMode="decimal"
+                                    step="0.01"
+                                    min="0"
+                                    value={isNaN(it.preco) || it.preco === 0 ? '' : it.preco}
+                                    onChange={(e) => {
+                                      const val =
+                                        e.target.value === '' ? 0 : parseFloat(e.target.value)
+                                      updateDirectItem(envIdx, itIdx, {
+                                        preco: isNaN(val) ? 0 : val,
+                                      })
+                                    }}
+                                    placeholder="0,00"
+                                    title="Preço unitário editável"
+                                    className="h-10 sm:h-8 pl-6 pr-2 text-xs bg-white text-right font-mono font-semibold"
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Subtotal da Linha: Editável diretamente no celular e desktop (recalcula preço unitário se ajustado diretamente) */}
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
+                                  Total:
+                                </span>
+                                <div className="relative w-24 sm:w-20">
+                                  <Input
+                                    type="number"
+                                    inputMode="decimal"
+                                    step="0.01"
+                                    min="0"
+                                    value={
+                                      isNaN(it.subtotal) || it.subtotal === 0 ? '' : it.subtotal
+                                    }
+                                    onChange={(e) => {
+                                      const newSub =
+                                        e.target.value === '' ? 0 : parseFloat(e.target.value)
+                                      const safeSub = isNaN(newSub) ? 0 : Math.max(0, newSub)
+                                      const qty = it.quantidade > 0 ? it.quantidade : 1
+                                      const recalculatedPreco =
+                                        Math.round((safeSub / qty) * 100) / 100
+                                      updateDirectItem(envIdx, itIdx, {
+                                        preco: recalculatedPreco,
+                                        subtotal: safeSub,
+                                      })
+                                    }}
+                                    placeholder="0,00"
+                                    title="Subtotal editável do item (atualiza o preço unitário proporcional)"
+                                    className="h-10 sm:h-8 px-2 text-xs bg-white text-right font-mono font-bold text-slate-900 border-slate-300"
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Botão de Excluir */}
+                              <div className="text-right shrink-0">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => removeDirectItem(envIdx, itIdx)}
+                                  className="h-10 w-10 sm:h-8 sm:w-8 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                                  title="Remover item do ambiente"
+                                >
+                                  <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+
+                        {/* BARRA DE ADICIONAR NOVO ITEM DIRETO AO AMBIENTE COM SELETOR DE SISTEMA OPCIONAL */}
+                        {(() => {
+                          const currentDirectTab = getActiveTabForEnvDirect(envIdx)
+                          const showBothTabs = tipoOperacao === 'Ambos'
+                          const selectedOptionalSystemId = envSelectedSystemForDirect[envIdx] || ''
+
+                          // Produtos filtrados por natureza
+                          const directPhysicalProducts = allPhysicalProducts
+                          const directServiceProducts = allServicesProducts
+                          const activeDirectProducts =
+                            currentDirectTab === 'servicos'
+                              ? directServiceProducts
+                              : directPhysicalProducts
+
+                          return (
+                            <div className="space-y-2 pt-2 border-t border-teal-100 bg-white/70 p-2 sm:p-2.5 rounded-lg border border-teal-200/60">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                {/* Seletor visual de natureza: Produtos Físicos vs Serviços Prestados */}
+                                {showBothTabs && (
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[11px] font-semibold text-slate-600 uppercase tracking-tight">
+                                      Adicionar direto ao ambiente:
+                                    </span>
+                                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setActiveTabForEnvDirect(envIdx, 'produtos')}
+                                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                                          currentDirectTab === 'produtos'
+                                            ? 'bg-white text-teal-800 shadow-2xs'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                        }`}
+                                      >
+                                        <Package className="h-3.5 w-3.5 text-teal-700" />
+                                        <span>Produto Físico</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setActiveTabForEnvDirect(envIdx, 'servicos')}
+                                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                                          currentDirectTab === 'servicos'
+                                            ? 'bg-white text-purple-800 shadow-2xs'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                        }`}
+                                      >
+                                        <Wrench className="h-3.5 w-3.5 text-purple-700" />
+                                        <span>Serviço Prestado</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* Seletor OPCIONAL de sistema antes da inclusão direta */}
+                                <div className="flex items-center gap-2 w-full sm:w-auto">
+                                  <span className="text-[11px] text-slate-500 whitespace-nowrap">
+                                    Sistema (opcional):
+                                  </span>
+                                  <Select
+                                    value={selectedOptionalSystemId || 'sem_sistema'}
+                                    onValueChange={(val) => {
+                                      setEnvSelectedSystemForDirect((prev) => ({
+                                        ...prev,
+                                        [envIdx]: val === 'sem_sistema' ? '' : val,
+                                      }))
+                                    }}
+                                  >
+                                    <SelectTrigger className="h-9 sm:h-8 text-xs bg-white border-slate-300 w-full sm:w-48 text-slate-800">
+                                      <SelectValue placeholder="Nenhum (Livre / Geral)" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="sem_sistema">
+                                        <span className="text-slate-500 italic">
+                                          Nenhum (Livre / Geral)
+                                        </span>
+                                      </SelectItem>
+                                      {systemsList.map((s) => (
+                                        <SelectItem key={s.id} value={s.id}>
+                                          <div className="flex items-center gap-2">
+                                            <span
+                                              className="h-2 w-2 rounded-full inline-block"
+                                              style={{ backgroundColor: s.cor || '#0284c7' }}
+                                            />
+                                            <span className="font-semibold">{s.nome}</span>
+                                          </div>
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              </div>
+
+                              {/* Combobox de inclusão direta ergonômica (alvo de toque confortável) */}
+                              <div className="flex items-center gap-2">
+                                <ProductCombobox
+                                  key={`direct-combobox-${envIdx}-${currentDirectTab}`}
+                                  products={activeDirectProducts}
+                                  allProducts={activeDirectProducts}
+                                  onSelectProduct={(pId) =>
+                                    addDirectItemToEnv(
+                                      envIdx,
+                                      pId,
+                                      selectedOptionalSystemId || undefined,
+                                    )
+                                  }
+                                  placeholder={
+                                    currentDirectTab === 'servicos'
+                                      ? `+ Adicionar serviço diretamente em ${env.nome}...`
+                                      : `+ Adicionar produto/equipamento diretamente em ${env.nome}...`
+                                  }
+                                  className="w-full max-w-xl"
+                                  extraAction={{
+                                    label:
+                                      currentDirectTab === 'servicos'
+                                        ? '+ Inserir Serviço Avulso no Ambiente...'
+                                        : '+ Inserir Produto Avulso no Ambiente...',
+                                    onSelect: () =>
+                                      addManualDirectItemToEnv(
+                                        envIdx,
+                                        currentDirectTab === 'servicos' ? 'servico' : 'produto',
+                                        selectedOptionalSystemId || undefined,
+                                      ),
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          )
+                        })()}
+                      </div>
+                    </div>
+
+                    {/* SEÇÃO 2: BLOCOS DE SISTEMA DENTRO DO AMBIENTE (FLUXO EXISTENTE INTACTO) */}
                     {env.systems.length === 0 ? (
-                      <div className="py-6 text-center border-2 border-dashed border-slate-200 rounded-lg text-slate-500 text-xs bg-slate-50/50">
-                        Nenhum sistema adicionado a este ambiente ainda. Clique em{' '}
-                        <strong className="text-blue-900">+ Adicionar Sistema...</strong> acima (ex:{' '}
-                        {systemsList
-                          .slice(0, 3)
-                          .map((s) => s.nome)
-                          .join(', ') || 'CFTV, Alarme'}
-                        ).
+                      <div className="py-3 px-4 text-center border border-dashed border-slate-200 rounded-lg text-slate-500 text-xs bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-2">
+                        <span>
+                          Deseja organizar este ambiente em blocos de sistema? Adicione um sistema
+                          acima (ex:{' '}
+                          {systemsList
+                            .slice(0, 3)
+                            .map((s) => s.nome)
+                            .join(', ') || 'CFTV, Alarme'}
+                          ).
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] text-slate-500 border-slate-300"
+                        >
+                          Sistemas Opcionais
+                        </Badge>
                       </div>
                     ) : (
                       env.systems.map((sys, sysIdx) => {

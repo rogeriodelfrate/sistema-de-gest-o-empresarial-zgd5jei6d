@@ -431,6 +431,31 @@ export async function createProposalVariation(
   const formItemsList: any[] = []
   if (Array.isArray(customEnvironments) && customEnvironments.length > 0) {
     for (const env of customEnvironments) {
+      // Itens diretos do ambiente (sistema opcional / livre por ambiente)
+      for (const it of env?.directItems || []) {
+        const hasContent =
+          (it.nome && it.nome.trim() !== '') ||
+          it.produtoId ||
+          (it.preco && Number(it.preco) > 0) ||
+          (it.subtotal && Number(it.subtotal) > 0)
+        if (hasContent) {
+          formItemsList.push({
+            ambiente: env.nome || 'Geral',
+            grupo_nome: it.sistema_nome || 'Geral',
+            sistema_id: it.sistema_id || null,
+            sistema_nome: it.sistema_nome || '',
+            produto: it.produtoId || null,
+            nome_item: it.nome || '',
+            quantidade: Number(it.quantidade) || 1,
+            preco_unitario: Number(it.preco) || 0,
+            desconto_percentual: Number(it.desconto) || 0,
+            subtotal: Number(it.subtotal) || (Number(it.preco) || 0) * (Number(it.quantidade) || 1),
+            tipo_item: it.tipo || 'produto',
+          })
+        }
+      }
+
+      // Itens agrupados por sistema (fluxo estruturado existente)
       for (const sys of env?.systems || []) {
         for (const it of sys?.items || []) {
           const hasContent =
@@ -441,7 +466,7 @@ export async function createProposalVariation(
           if (hasContent) {
             formItemsList.push({
               ambiente: env.nome || 'Geral',
-              grupo_nome: sys.sistemaNome || 'Geral',
+              grupo_nome: sys.sistemaNome || it.sistema_nome || 'Geral',
               sistema_id: sys.sistemaId || it.sistema_id || null,
               sistema_nome: sys.sistemaNome || it.sistema_nome || '',
               produto: it.produtoId || null,

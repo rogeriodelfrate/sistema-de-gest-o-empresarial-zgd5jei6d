@@ -285,6 +285,91 @@ describe('proposalVersionService', () => {
       expect(pbCollectionsMap.proposals.update).not.toHaveBeenCalled()
     })
 
+    it('(b2) Nova Variação com itens diretos no ambiente (sem sistema obrigatório) → itens diretos clonados com sistema_id vazio e grupo Geral', async () => {
+      const createdQuote = { id: 'quote-direct-1', numero: '280/26', versao: '1.1' }
+      const createdProposal = {
+        id: 'prop-direct-1',
+        numero: '280/26',
+        versao: '1.1',
+        valor: 450,
+        status: 'Rascunho',
+      }
+
+      const pbCollectionsMap: Record<string, any> = {
+        proposal_versions: {
+          getFirstListItem: vi.fn().mockRejectedValue(new Error('Not found')),
+          create: vi.fn().mockResolvedValue({ id: 'snapshot-direct' }),
+        },
+        quotes: {
+          create: vi.fn().mockResolvedValue(createdQuote),
+          getOne: vi.fn().mockResolvedValue({ id: 'quote-orig-d', cliente: 'cust-d' }),
+        },
+        quote_items: {
+          create: vi.fn().mockImplementation((p) => Promise.resolve({ id: 'qi-d', ...p })),
+          getFullList: vi.fn().mockResolvedValue([]),
+        },
+        proposals: {
+          create: vi.fn().mockResolvedValue(createdProposal),
+          getOne: vi.fn().mockResolvedValue({
+            id: 'prop-orig-d',
+            numero: '280/26',
+            versao: '1.0',
+            cliente: 'cust-d',
+            orcamento_origem: 'quote-orig-d',
+            valor: 450,
+          }),
+          getFullList: vi.fn().mockResolvedValue([]),
+          update: vi.fn(),
+        },
+      }
+
+      vi.spyOn(pb, 'collection').mockImplementation((colName: string) => {
+        return pbCollectionsMap[colName]
+      })
+
+      const result = await createProposalVariation({
+        sourceProposalId: 'prop-orig-d',
+        nextVersion: '1.1',
+        userId: 'user-direct',
+        customFormData: {
+          descricao: 'Projeto com Item Direto sem sistema',
+          status: 'Rascunho',
+        },
+        customEnvironments: [
+          {
+            nome: 'Garagem Subsolo',
+            systems: [],
+            directItems: [
+              {
+                nome: 'Luminária Emergência LED',
+                quantidade: 3,
+                preco: 150,
+                desconto: 0,
+                subtotal: 450,
+                tipo: 'produto',
+                sistema_id: '',
+                sistema_nome: '',
+              },
+            ],
+          },
+        ],
+        customTotalGeral: 450,
+      })
+
+      expect(result.proposal.id).toBe('prop-direct-1')
+      expect(pbCollectionsMap.quote_items.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orcamento: 'quote-direct-1',
+          ambiente: 'Garagem Subsolo',
+          nome_item: 'Luminária Emergência LED',
+          sistema_id: null,
+          sistema_nome: '',
+          grupo_nome: 'Geral',
+          subtotal: 450,
+        }),
+      )
+    })
+
     it('(c) falha de cópia quando itens vêm vazios e original tinha itens → aborta com erro claro', async () => {
       const pbCollectionsMap: Record<string, any> = {
         proposal_versions: {
