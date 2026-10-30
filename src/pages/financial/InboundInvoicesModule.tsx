@@ -723,6 +723,7 @@ export default function InboundInvoicesModule() {
       statusLower === 'concluida' ||
       statusConfLower === 'concluida' ||
       statusConfLower === 'concluída' ||
+      statusConfLower === 'conferida' ||
       statusAutoLower === 'entrada completa gerada' ||
       statusAutoLower === 'entrada no estoque gerada' ||
       statusAutoLower === 'entrada financeira gerada' ||
@@ -1696,7 +1697,7 @@ export default function InboundInvoicesModule() {
       const isNotaCompleted = true
       const payloadCompleto = {
         ...payload,
-        status_conferencia: 'concluida',
+        status_conferencia: 'conferida',
         data_conferencia: new Date().toISOString(),
         status_automacao: 'Entrada completa gerada',
       }

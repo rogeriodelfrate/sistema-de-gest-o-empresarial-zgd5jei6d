@@ -864,10 +864,12 @@ async function upsertInboundInvoiceRecord(data: {
   if (existing) {
     // Se a nota já teve entrada finalizada anteriormente, preservar status de conclusão e não reverter
     const existingStatus = String(existing.status || '').toLowerCase()
+    const existingStatusConf = String(existing.status_conferencia || '').toLowerCase()
     const isAlreadyCompleted =
       existingStatus === 'processada com estoque' ||
       existingStatus === 'processada sem estoque' ||
-      existing.status_conferencia === 'concluida'
+      existingStatusConf === 'concluida' ||
+      existingStatusConf === 'conferida'
 
     if (isAlreadyCompleted) {
       delete payload.status
