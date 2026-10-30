@@ -65,22 +65,51 @@ export async function getLastVehicleStopLog(
   if (!vehicleId) return null
 
   try {
+    // Consulta data de zeragem do veículo se houver, para desconsiderar paradas do ciclo anterior
+    let resetDate: string | undefined
+    try {
+      const v = await pb.collection('vehicles').getOne(vehicleId)
+      resetDate = v.odometer_reset_date || undefined
+    } catch {
+      /* ignore */
+    }
+
+    const stopFilter = resetDate
+      ? `veiculo = "${vehicleId}" && (tipo_registro = "Chegada a Destino" || tipo_registro = "Fim de Trajeto") && (data_hora > "${resetDate}" || created > "${resetDate}")`
+      : `veiculo = "${vehicleId}" && (tipo_registro = "Chegada a Destino" || tipo_registro = "Fim de Trajeto")`
+
     const res = await pb.collection('vehicle_usage_logs').getList<VehicleUsageLogModel>(1, 1, {
-      filter: `veiculo = "${vehicleId}" && (tipo_registro = "Chegada a Destino" || tipo_registro = "Fim de Trajeto")`,
+      filter: stopFilter,
       sort: '-data_hora,-created',
     })
 
     if (res.items.length > 0) {
-      return res.items[0]
+      const item = res.items[0]
+      const itemDate = item.data_hora || item.created
+      if (!resetDate || new Date(itemDate).getTime() > new Date(resetDate).getTime()) {
+        return item
+      }
     }
 
-    // Se não encontrou parada específica, busca o último registro de qualquer tipo como referência alternativa
+    // Se não encontrou parada específica, busca o último registro de qualquer tipo como referência alternativa no ciclo novo
+    const anyFilter = resetDate
+      ? `veiculo = "${vehicleId}" && (data_hora > "${resetDate}" || created > "${resetDate}")`
+      : `veiculo = "${vehicleId}"`
+
     const anyRes = await pb.collection('vehicle_usage_logs').getList<VehicleUsageLogModel>(1, 1, {
-      filter: `veiculo = "${vehicleId}"`,
+      filter: anyFilter,
       sort: '-data_hora,-created',
     })
 
-    return anyRes.items.length > 0 ? anyRes.items[0] : null
+    if (anyRes.items.length > 0) {
+      const item = anyRes.items[0]
+      const itemDate = item.data_hora || item.created
+      if (!resetDate || new Date(itemDate).getTime() > new Date(resetDate).getTime()) {
+        return item
+      }
+    }
+
+    return null
   } catch (err) {
     console.warn('Erro ao consultar último registro de parada do veículo:', err)
     return null

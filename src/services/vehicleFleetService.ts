@@ -610,7 +610,11 @@ export async function checkVehicleInUseByOther(
 }
 
 /**
- * Retorna o último km registrado de um veículo (seja no cadastro, nos trajetos ou nos abastecimentos)
+ * Retorna o último km registrado de um veículo (seja no cadastro, nos trajetos ou nos abastecimentos).
+ * REGRA ESTRITA DE ZERAGEM:
+ * Se o veículo possui odometer_reset_date gravada, registros (trajetos ou abastecimentos)
+ * anteriores ou iguais a essa data NÃO pertencem ao ciclo novo e NUNCA devem ser considerados.
+ * Se não houver trajetos posteriores à data de zeragem, o último km é o km_atual zerado (0).
  */
 export async function getLatestVehicleKm(vehicleId: string): Promise<number> {
   let vehicleRecord: VehicleModel | null = null
@@ -621,29 +625,31 @@ export async function getLatestVehicleKm(vehicleId: string): Promise<number> {
     /* ignore */
   }
 
-  const kmBase = vehicleRecord?.km_base_odometro || 0
+  const resetDate = vehicleRecord?.odometer_reset_date
   let highestKm = vehicleRecord?.km_atual || 0
 
-  // Se km_base_odometro foi configurado (odômetro zerado), os logs anteriores à zeragem
-  // registraram o km antigo absoluto (> km_base_odometro).
-  // No novo ciclo, o odômetro do veículo começa em 0 e registra apenas o novo odômetro.
-  // Somente logs cujo km é relativo ao novo ciclo ou mais recentes que o reset devem ser considerados.
+  // Se o odômetro foi zerado com data definida, filtra APENAS registros posteriores à data de zeragem.
+  // Filtramos por data_hora > resetDate OU created > resetDate.
+  const usageFilter = resetDate
+    ? `veiculo = "${vehicleId}" && (data_hora > "${resetDate}" || created > "${resetDate}")`
+    : `veiculo = "${vehicleId}"`
+
   try {
     const latestUsage = await pb
       .collection('vehicle_usage_logs')
       .getList<VehicleUsageLogModel>(1, 1, {
-        filter: `veiculo = "${vehicleId}"`,
-        sort: '-created,-data_hora',
+        filter: usageFilter,
+        sort: '-data_hora,-created',
       })
     if (latestUsage.items.length > 0) {
-      const uKm = latestUsage.items[0].km
-      // Se não há km_base, uKm concorre com highestKm.
-      // Se há km_base, se o log mais recente tem km <= kmBase, significa que já está no novo ciclo
-      if (kmBase === 0) {
-        if (uKm > highestKm) highestKm = uKm
-      } else {
-        // Se o log mais recente for menor que o km_base (novo ciclo após zeragem)
-        if (uKm < kmBase && uKm > highestKm) {
+      const logItem = latestUsage.items[0]
+      // Verificação em memória caso o filtro do backend aceite por tolerância de fuso
+      const logDate = logItem.data_hora || logItem.created
+      const isAfterReset = !resetDate || new Date(logDate).getTime() > new Date(resetDate).getTime()
+
+      if (isAfterReset) {
+        const uKm = logItem.km
+        if (uKm > highestKm) {
           highestKm = uKm
         }
       }
@@ -652,19 +658,26 @@ export async function getLatestVehicleKm(vehicleId: string): Promise<number> {
     /* ignore */
   }
 
+  const refuelFilter = resetDate
+    ? `veiculo = "${vehicleId}" && (data_hora > "${resetDate}" || created > "${resetDate}")`
+    : `veiculo = "${vehicleId}"`
+
   try {
     const latestRefuel = await pb
       .collection('vehicle_refuelings')
       .getList<VehicleRefuelingModel>(1, 1, {
-        filter: `veiculo = "${vehicleId}"`,
-        sort: '-created,-data_hora',
+        filter: refuelFilter,
+        sort: '-data_hora,-created',
       })
     if (latestRefuel.items.length > 0) {
-      const rKm = latestRefuel.items[0].km
-      if (kmBase === 0) {
-        if (rKm > highestKm) highestKm = rKm
-      } else {
-        if (rKm < kmBase && rKm > highestKm) {
+      const refuelItem = latestRefuel.items[0]
+      const refuelDate = refuelItem.data_hora || refuelItem.created
+      const isAfterReset =
+        !resetDate || new Date(refuelDate).getTime() > new Date(resetDate).getTime()
+
+      if (isAfterReset) {
+        const rKm = refuelItem.km
+        if (rKm > highestKm) {
           highestKm = rKm
         }
       }
@@ -1326,6 +1339,7 @@ export async function resetVehicleOdometer(params: {
   const updatedVehicle = await pb.collection('vehicles').update<VehicleModel>(params.veiculoId, {
     km_atual: 0,
     km_base_odometro: novoKmBase,
+    odometer_reset_date: dataISO,
     observacoes: observacoesAtualizadas,
   })
 

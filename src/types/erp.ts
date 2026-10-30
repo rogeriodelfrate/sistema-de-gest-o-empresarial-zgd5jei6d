@@ -399,6 +399,7 @@ export interface VehicleModel extends RecordModel {
   combustivel_padrao?: 'Gasolina' | 'Etanol' | 'Diesel' | 'Flex' | 'Elétrico' | 'GNV'
   km_atual?: number
   km_base_odometro?: number
+  odometer_reset_date?: string
   status?: 'Disponível' | 'Em Uso' | 'Em Manutenção' | 'Inativo'
   observacoes?: string
   // Propriedade & Vínculo de funcionário
