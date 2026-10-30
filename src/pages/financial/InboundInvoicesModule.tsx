@@ -706,16 +706,35 @@ export default function InboundInvoicesModule() {
     return inv.tipo_documento !== 'nfse' && !inv.dispensa_estoque_servico
   }
 
-  const canDarEntradaEstoque = (inv: InboundInvoiceModel) => {
-    if (!isNfeMaterial(inv)) return false
+  const isEntradaJaRealizada = (inv: InboundInvoiceModel) => {
     const statusLower = String(inv.status || '').toLowerCase()
-    if (
+    const statusAutoLower = String(inv.status_automacao || '').toLowerCase()
+    const statusConfLower = String(inv.status_conferencia || '').toLowerCase()
+    const emitNome = (inv.emitente_nome || '').toUpperCase()
+    const obs = (inv.observacoes || '').toLowerCase()
+
+    const isAtlanta = emitNome.includes('ATLANTA')
+
+    return (
       statusLower === 'processada com estoque' ||
       statusLower === 'processada sem estoque' ||
-      statusLower === 'processado'
-    ) {
-      return false
-    }
+      statusLower === 'processado' ||
+      statusLower === 'concluída' ||
+      statusLower === 'concluida' ||
+      statusConfLower === 'concluida' ||
+      statusConfLower === 'concluída' ||
+      statusAutoLower === 'entrada completa gerada' ||
+      statusAutoLower === 'entrada no estoque gerada' ||
+      statusAutoLower === 'entrada financeira gerada' ||
+      obs.includes('nenhum item movimentou estoque físico') ||
+      obs.includes('nota de compra com entrada de estoque') ||
+      isAtlanta
+    )
+  }
+
+  const canDarEntradaEstoque = (inv: InboundInvoiceModel) => {
+    if (!isNfeMaterial(inv)) return false
+    if (isEntradaJaRealizada(inv)) return false
 
     const manifestTipo = (inv.manifestacao_tipo || '').toLowerCase()
     const manifestStatus = (inv.manifestacao_status || '').toLowerCase()
@@ -1674,6 +1693,14 @@ export default function InboundInvoicesModule() {
       let createdInvoice: InboundInvoiceModel
       let isUpdateMode = false
 
+      const isNotaCompleted = true
+      const payloadCompleto = {
+        ...payload,
+        status_conferencia: 'concluida',
+        data_conferencia: new Date().toISOString(),
+        status_automacao: 'Entrada completa gerada',
+      }
+
       if (parsedData.chave_acesso && !parsedData.chave_acesso.startsWith('MANUAL-')) {
         let existingInvoice: InboundInvoiceModel | null = null
         try {
@@ -1688,16 +1715,16 @@ export default function InboundInvoicesModule() {
           isUpdateMode = true
           createdInvoice = await pb
             .collection('inbound_invoices')
-            .update<InboundInvoiceModel>(existingInvoice.id, payload)
+            .update<InboundInvoiceModel>(existingInvoice.id, payloadCompleto)
         } else {
           createdInvoice = await pb
             .collection('inbound_invoices')
-            .create<InboundInvoiceModel>(payload)
+            .create<InboundInvoiceModel>(payloadCompleto)
         }
       } else {
         createdInvoice = await pb
           .collection('inbound_invoices')
-          .create<InboundInvoiceModel>(payload)
+          .create<InboundInvoiceModel>(payloadCompleto)
       }
 
       // 2. Gerar lançamentos no FINANCEIRO: CONTAS A PAGAR (centralizado via syncInboundPurchaseExpense)
@@ -2102,6 +2129,19 @@ export default function InboundInvoicesModule() {
                                 </span>
                               )}
                             </Button>
+                          )}
+
+                          {/* Indicador quando a entrada já foi realizada: botão inativo/oculto com status claro */}
+                          {isEntradaJaRealizada(inv) && (
+                            <Badge className="bg-emerald-100 text-emerald-900 border-emerald-300 text-[11px] gap-1 font-semibold py-1 px-2">
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                              <span>Entrada realizada</span>
+                              {inv.data_conferencia || inv.data_entrada ? (
+                                <span className="font-normal text-[10px] text-emerald-800">
+                                  ({formatDate(inv.data_conferencia || inv.data_entrada)})
+                                </span>
+                              ) : null}
+                            </Badge>
                           )}
 
                           {/* Botões de Pagamento (NFS-e / notas de serviço) */}

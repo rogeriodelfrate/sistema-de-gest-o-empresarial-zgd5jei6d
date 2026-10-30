@@ -862,6 +862,19 @@ async function upsertInboundInvoiceRecord(data: {
   }
 
   if (existing) {
+    // Se a nota já teve entrada finalizada anteriormente, preservar status de conclusão e não reverter
+    const existingStatus = String(existing.status || '').toLowerCase()
+    const isAlreadyCompleted =
+      existingStatus === 'processada com estoque' ||
+      existingStatus === 'processada sem estoque' ||
+      existing.status_conferencia === 'concluida'
+
+    if (isAlreadyCompleted) {
+      delete payload.status
+      delete payload.status_automacao
+      delete payload.data_entrada
+    }
+
     // Mesclar histórico de auditoria
     const existingLogs = Array.isArray(existing.audit_log_json) ? existing.audit_log_json : []
     payload.audit_log_json = [...existingLogs, ...auditLog]
