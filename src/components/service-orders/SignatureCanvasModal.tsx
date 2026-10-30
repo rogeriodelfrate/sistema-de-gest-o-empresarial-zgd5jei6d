@@ -29,7 +29,7 @@ export default function SignatureCanvasModal({
     title ||
     (signerRole === 'tecnico'
       ? 'Assinatura do Técnico Responsável'
-      : 'Assinatura do Cliente / Solicitante')
+      : 'Assinatura - Conclusão da Atividade')
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [isDrawing, setIsDrawing] = useState(false)
@@ -200,7 +200,7 @@ export default function SignatureCanvasModal({
               <p className="text-[11px] text-blue-200">
                 {signerRole === 'tecnico'
                   ? 'Assinatura do Técnico Responsável na tela do celular'
-                  : 'Assinatura de aceite do Cliente/Solicitante'}
+                  : 'Identificação e assinatura de conclusão da atividade no local'}
               </p>
             </div>
           </div>
@@ -215,17 +215,22 @@ export default function SignatureCanvasModal({
         {/* Corpo com input do nome e canvas */}
         <div className="p-4 space-y-3 flex-1 overflow-y-auto">
           {signerRole === 'cliente' && (
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700 block">
-                Nome do Responsável / Solicitante (Cliente)
+            <div className="space-y-1.5 p-3 bg-blue-50/60 rounded-lg border border-blue-200">
+              <label className="text-xs font-bold text-slate-800 block">
+                Nome da Pessoa que vai Assinar (Conclusão da Atividade) *
               </label>
               <input
                 type="text"
                 value={signerName}
                 onChange={(e) => setSignerName(e.target.value)}
-                placeholder="Ex: Carlos Alberto da Silva"
-                className="w-full h-8 text-xs px-2.5 rounded-md border border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                placeholder="Nome completo de quem recebeu/acompanhou no local (Ex: Carlos Alberto da Silva)"
+                className="w-full h-11 text-sm px-3 rounded-md border border-slate-300 bg-white text-slate-900 shadow-xs focus:outline-hidden focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+                autoFocus
               />
+              <p className="text-[10px] text-slate-500">
+                Este nome constará no formulário impresso como a pessoa que concluiu/recebeu a
+                atividade no local.
+              </p>
             </div>
           )}
 

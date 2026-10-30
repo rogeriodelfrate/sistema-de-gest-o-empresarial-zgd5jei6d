@@ -1010,13 +1010,18 @@ export class ServiceOrderPdfBuilder {
         color: COLORS.navyDark,
       },
     )
-    currentPage.drawText(sanitizeWinAnsiText('Responsável / Solicitante'), {
-      x: col2X + 4,
-      y: curY - 19,
-      size: 7,
-      font: this.fontRegular,
-      color: COLORS.slateMuted,
-    })
+    currentPage.drawText(
+      sanitizeWinAnsiText(
+        order.assinatura_cliente_nome ? 'Conclusão da Atividade' : 'Responsável / Solicitante',
+      ),
+      {
+        x: col2X + 4,
+        y: curY - 19,
+        size: 7,
+        font: this.fontRegular,
+        color: COLORS.slateMuted,
+      },
+    )
     if (order.assinatura_cliente_data) {
       currentPage.drawText(sanitizeWinAnsiText(`Assinado em: ${order.assinatura_cliente_data}`), {
         x: col2X + 4,

@@ -941,7 +941,11 @@ export default function ServiceOrderDocumentLayout({
               <div className="font-black text-slate-900 text-xs pt-1">
                 {order.assinatura_cliente_nome || client?.nome_razao || 'Aceite do Cliente'}
               </div>
-              <div className="text-slate-600 text-[11px]">Responsável / Solicitante</div>
+              <div className="text-slate-600 text-[11px]">
+                {order.assinatura_cliente_nome
+                  ? 'Conclusão da Atividade'
+                  : 'Responsável / Solicitante'}
+              </div>
               {order.assinatura_cliente_data ? (
                 <div className="text-[10px] text-slate-400 font-mono">
                   Assinado em: {order.assinatura_cliente_data}
