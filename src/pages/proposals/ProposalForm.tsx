@@ -2416,10 +2416,13 @@ export default function ProposalForm() {
                           return (
                             <div
                               key={itIdx}
-                              className="bg-white p-2.5 sm:p-2 rounded-lg border border-slate-200 shadow-2xs space-y-2 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2.5 sm:items-center text-xs hover:border-slate-300 transition-colors"
+                              className="bg-white p-3 sm:p-2 rounded-xl sm:rounded-lg border border-slate-200 shadow-2xs sm:grid sm:grid-cols-12 sm:gap-2.5 sm:items-center text-xs hover:border-slate-300 transition-colors"
                             >
-                              {/* Elemento dominante: Foto + Descrição legível e ampla + Tipo Badge + Dropdown de Sistema (sm:col-span-7) */}
-                              <div className="sm:col-span-7 flex items-center gap-2 min-w-0">
+                              {/* ========================================================
+                                  LAYOUT DESKTOP (sm: ≥640px) - GRID EM LINHA ÚNICA
+                                  Elemento dominante: Foto + Descrição + Tipo Badge + Dropdown de Sistema (sm:col-span-7)
+                                  ======================================================== */}
+                              <div className="hidden sm:flex sm:col-span-7 items-center gap-2 min-w-0">
                                 {it.foto_url ? (
                                   <SafeProductImage
                                     src={it.foto_url}
@@ -2456,11 +2459,11 @@ export default function ProposalForm() {
                                       })
                                     }
                                     placeholder="Descrição do item no ambiente..."
-                                    className="h-10 sm:h-8 text-xs bg-white font-medium flex-1 min-w-0"
+                                    className="h-8 text-xs bg-white font-medium flex-1 min-w-0"
                                   />
                                   <Badge
                                     variant="outline"
-                                    className={`text-[9px] px-1.5 py-0.5 h-6 sm:h-5 font-semibold shrink-0 uppercase border ${
+                                    className={`text-[9px] px-1.5 py-0.5 h-5 font-semibold shrink-0 uppercase border ${
                                       it.tipo === 'servico'
                                         ? 'border-purple-300 text-purple-800 bg-purple-50'
                                         : 'border-teal-300 text-teal-800 bg-teal-50'
@@ -2469,7 +2472,7 @@ export default function ProposalForm() {
                                     {it.tipo === 'servico' ? 'Serv' : 'Prod'}
                                   </Badge>
 
-                                  {/* Botão de classificação por sistema (DropdownMenu) com badge discreto */}
+                                  {/* Botão de classificação por sistema (DropdownMenu) */}
                                   <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
                                       <button
@@ -2544,31 +2547,21 @@ export default function ProposalForm() {
                                 </div>
                               </div>
 
-                              {/* Quantidade compacta + Preço Unitário + Subtotal + Excluir (sm:col-span-5) */}
-                              <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2 pt-2 sm:pt-0 border-t border-slate-100 sm:border-0 sm:col-span-5">
-                                {/* Quantidade via Stepper Móvel Ergonômico (- / + com input direto) */}
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
-                                    Qtd:
-                                  </span>
-                                  <MobileQuantityStepper
-                                    value={it.quantidade}
-                                    min={0.01}
-                                    step={1}
-                                    unitLabel={it.unidade}
-                                    onChange={(newQty) =>
-                                      updateDirectItem(envIdx, itIdx, {
-                                        quantidade: newQty,
-                                      })
-                                    }
-                                  />
-                                </div>
+                              {/* Desktop sm:col-span-5: Qtd + Unit + Subtotal + Excluir */}
+                              <div className="hidden sm:flex sm:col-span-5 items-center justify-end gap-2">
+                                <MobileQuantityStepper
+                                  value={it.quantidade}
+                                  min={0.01}
+                                  step={1}
+                                  unitLabel={it.unidade}
+                                  onChange={(newQty) =>
+                                    updateDirectItem(envIdx, itIdx, {
+                                      quantidade: newQty,
+                                    })
+                                  }
+                                />
 
-                                {/* Preço Unitário editável compacto */}
-                                <div className="flex items-center gap-1 shrink-0 w-24 sm:w-20">
-                                  <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
-                                    Unit:
-                                  </span>
+                                <div className="flex items-center gap-1 shrink-0 w-20">
                                   <div className="relative flex-1">
                                     <Input
                                       type="number"
@@ -2585,16 +2578,12 @@ export default function ProposalForm() {
                                       }}
                                       placeholder="0,00"
                                       title="Preço unitário editável"
-                                      className="h-10 sm:h-8 px-1.5 text-xs bg-white text-right font-mono font-semibold"
+                                      className="h-8 px-1.5 text-xs bg-white text-right font-mono font-semibold"
                                     />
                                   </div>
                                 </div>
 
-                                {/* Subtotal da Linha */}
-                                <div className="flex items-center gap-1 shrink-0 w-24 sm:w-20">
-                                  <span className="text-[10px] uppercase font-bold text-slate-500 sm:hidden">
-                                    Total:
-                                  </span>
+                                <div className="flex items-center gap-1 shrink-0 w-20">
                                   <div className="relative flex-1">
                                     <Input
                                       type="number"
@@ -2618,12 +2607,11 @@ export default function ProposalForm() {
                                       }}
                                       placeholder="0,00"
                                       title="Subtotal editável do item (atualiza o preço unitário proporcional)"
-                                      className="h-10 sm:h-8 px-1.5 text-xs bg-white text-right font-mono font-bold text-slate-900 border-slate-300"
+                                      className="h-8 px-1.5 text-xs bg-white text-right font-mono font-bold text-slate-900 border-slate-300"
                                     />
                                   </div>
                                 </div>
 
-                                {/* Botão de Excluir */}
                                 <div className="text-right shrink-0">
                                   <Button
                                     type="button"
@@ -2635,6 +2623,238 @@ export default function ProposalForm() {
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </Button>
+                                </div>
+                              </div>
+
+                              {/* ========================================================
+                                  LAYOUT MOBILE (sm:hidden, ≤768px / celular)
+                                  Ergonomia Agenda Boa: informações bem distribuídas,
+                                  sem corte de texto e com valores unitário e total 100% visíveis.
+                                  ======================================================== */}
+                              <div className="sm:hidden space-y-2.5">
+                                {/* LINHA 1 (Topo Mobile): Foto + Nome completo do Item (Textarea auto-ajustável ou Input) + Excluir */}
+                                <div className="flex items-start gap-2">
+                                  {it.foto_url ? (
+                                    <SafeProductImage
+                                      src={it.foto_url}
+                                      alt={it.nome}
+                                      className="h-10 w-10 rounded-lg border border-slate-200 object-cover shrink-0 mt-0.5"
+                                      fallbackClassName="h-10 w-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 mt-0.5"
+                                      iconSize="md"
+                                    />
+                                  ) : (
+                                    <div
+                                      className={`h-10 w-10 rounded-lg flex items-center justify-center shrink-0 border mt-0.5 ${
+                                        it.tipo === 'servico'
+                                          ? 'bg-purple-50 border-purple-200 text-purple-700'
+                                          : 'bg-teal-50 border-teal-200 text-teal-700'
+                                      }`}
+                                      title={
+                                        it.tipo === 'servico'
+                                          ? 'Serviço Prestado'
+                                          : 'Produto Físico'
+                                      }
+                                    >
+                                      {it.tipo === 'servico' ? (
+                                        <Wrench className="h-4 w-4" />
+                                      ) : (
+                                        <Package className="h-4 w-4" />
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {/* Nome COMPLETO do item com quebra de linha natural (textarea sem truncar) */}
+                                  <div className="flex-1 min-w-0">
+                                    <textarea
+                                      rows={2}
+                                      value={it.nome}
+                                      onChange={(e) =>
+                                        updateDirectItem(envIdx, itIdx, {
+                                          nome: e.target.value,
+                                        })
+                                      }
+                                      placeholder="Descrição completa do item..."
+                                      className="w-full text-xs font-semibold text-slate-900 bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-teal-500 rounded-lg p-2 resize-none focus:outline-hidden leading-snug"
+                                    />
+                                  </div>
+
+                                  {/* Botão de Excluir ergonômico no topo direito */}
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => removeDirectItem(envIdx, itIdx)}
+                                    className="h-9 w-9 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg shrink-0 -mr-1"
+                                    title="Remover item do ambiente"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+
+                                {/* LINHA 2 (Metadados Mobile): Badge Tipo + Botão Classificar Sistema */}
+                                <div className="flex items-center gap-2 pl-0.5">
+                                  <Badge
+                                    variant="outline"
+                                    className={`text-[10px] px-2 py-0.5 h-6 font-semibold shrink-0 uppercase border ${
+                                      it.tipo === 'servico'
+                                        ? 'border-purple-300 text-purple-800 bg-purple-50'
+                                        : 'border-teal-300 text-teal-800 bg-teal-50'
+                                    }`}
+                                  >
+                                    {it.tipo === 'servico' ? 'Serviço' : 'Produto'}
+                                  </Badge>
+
+                                  {/* Botão de classificação por sistema na linha do item (recurso elogiado pelo usuário) */}
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                      <button
+                                        type="button"
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border shrink-0 transition-colors max-w-[220px] truncate ${
+                                          currentSysName
+                                            ? 'bg-slate-50 border-slate-300 text-slate-800 hover:bg-slate-100'
+                                            : 'bg-slate-50/70 border-dashed border-slate-300 text-slate-500 hover:text-slate-800 hover:bg-slate-100'
+                                        }`}
+                                        title={`Classificação de sistema: ${currentSysName || 'Sem sistema (Geral)'}`}
+                                      >
+                                        {currentSysName ? (
+                                          <span
+                                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                                            style={{ backgroundColor: currentSysCor }}
+                                          />
+                                        ) : (
+                                          <Boxes className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                        )}
+                                        <span className="truncate">
+                                          {currentSysName || 'Sem sistema'}
+                                        </span>
+                                      </button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="start" className="w-56">
+                                      <DropdownMenuLabel className="text-[11px] font-semibold text-slate-500 uppercase">
+                                        Classificar Sistema
+                                      </DropdownMenuLabel>
+                                      <DropdownMenuSeparator />
+                                      <DropdownMenuItem
+                                        onClick={() =>
+                                          updateDirectItem(envIdx, itIdx, {
+                                            sistema_id: '',
+                                            sistema_nome: '',
+                                          })
+                                        }
+                                        className="text-xs flex items-center justify-between"
+                                      >
+                                        <span className="italic text-slate-600">
+                                          Sem sistema (Geral)
+                                        </span>
+                                        {!currentSysName && (
+                                          <Check className="h-3.5 w-3.5 text-teal-600" />
+                                        )}
+                                      </DropdownMenuItem>
+                                      {systemsList.map((s) => (
+                                        <DropdownMenuItem
+                                          key={s.id}
+                                          onClick={() =>
+                                            updateDirectItem(envIdx, itIdx, {
+                                              sistema_id: s.id,
+                                              sistema_nome: s.nome,
+                                            })
+                                          }
+                                          className="text-xs flex items-center justify-between"
+                                        >
+                                          <div className="flex items-center gap-2 truncate">
+                                            <span
+                                              className="h-2 w-2 rounded-full shrink-0"
+                                              style={{ backgroundColor: s.cor || '#0284c7' }}
+                                            />
+                                            <span className="truncate">{s.nome}</span>
+                                          </div>
+                                          {(it.sistema_id === s.id ||
+                                            currentSysName === s.nome) && (
+                                            <Check className="h-3.5 w-3.5 text-teal-600 shrink-0" />
+                                          )}
+                                        </DropdownMenuItem>
+                                      ))}
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </div>
+
+                                {/* LINHA 3 (Valores e Quantidade Mobile): Stepper QTD + Unitário + Total sem cortes */}
+                                <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+                                  {/* Stepper de Quantidade com largura e alvos generosos */}
+                                  <div className="flex items-center justify-between gap-2 bg-slate-50/60 p-1.5 rounded-lg border border-slate-100">
+                                    <span className="text-[11px] uppercase font-bold text-slate-600">
+                                      Quantidade:
+                                    </span>
+                                    <MobileQuantityStepper
+                                      value={it.quantidade}
+                                      min={0.01}
+                                      step={1}
+                                      unitLabel={it.unidade}
+                                      onChange={(newQty) =>
+                                        updateDirectItem(envIdx, itIdx, {
+                                          quantidade: newQty,
+                                        })
+                                      }
+                                    />
+                                  </div>
+
+                                  {/* Grid com 2 colunas amplas: Unitário e Total (ambos com espaço suficiente para exibição completa) */}
+                                  <div className="grid grid-cols-2 gap-2">
+                                    {/* Preço Unitário */}
+                                    <div className="bg-slate-50/60 p-2 rounded-lg border border-slate-100 space-y-1">
+                                      <span className="text-[10px] uppercase font-bold text-slate-500 block">
+                                        Unitário (R$)
+                                      </span>
+                                      <Input
+                                        type="number"
+                                        inputMode="decimal"
+                                        step="0.01"
+                                        min="0"
+                                        value={isNaN(it.preco) || it.preco === 0 ? '' : it.preco}
+                                        onChange={(e) => {
+                                          const val =
+                                            e.target.value === '' ? 0 : parseFloat(e.target.value)
+                                          updateDirectItem(envIdx, itIdx, {
+                                            preco: isNaN(val) ? 0 : val,
+                                          })
+                                        }}
+                                        placeholder="0,00"
+                                        title="Preço unitário editável"
+                                        className="h-10 text-sm bg-white text-right font-mono font-semibold px-2 border-slate-300"
+                                      />
+                                    </div>
+
+                                    {/* Subtotal da Linha */}
+                                    <div className="bg-teal-50/40 p-2 rounded-lg border border-teal-100 space-y-1">
+                                      <span className="text-[10px] uppercase font-bold text-teal-800 block">
+                                        Total (R$)
+                                      </span>
+                                      <Input
+                                        type="number"
+                                        inputMode="decimal"
+                                        step="0.01"
+                                        min="0"
+                                        value={
+                                          isNaN(it.subtotal) || it.subtotal === 0 ? '' : it.subtotal
+                                        }
+                                        onChange={(e) => {
+                                          const newSub =
+                                            e.target.value === '' ? 0 : parseFloat(e.target.value)
+                                          const safeSub = isNaN(newSub) ? 0 : Math.max(0, newSub)
+                                          const qty = it.quantidade > 0 ? it.quantidade : 1
+                                          const recalculatedPreco =
+                                            Math.round((safeSub / qty) * 100) / 100
+                                          updateDirectItem(envIdx, itIdx, {
+                                            preco: recalculatedPreco,
+                                            subtotal: safeSub,
+                                          })
+                                        }}
+                                        placeholder="0,00"
+                                        title="Subtotal editável do item (atualiza o preço unitário proporcional)"
+                                        className="h-10 text-sm bg-white text-right font-mono font-bold text-slate-900 px-2 border-teal-300 focus:border-teal-500"
+                                      />
+                                    </div>
+                                  </div>
                                 </div>
                               </div>
                             </div>
