@@ -148,6 +148,17 @@ export default function ServiceOrderForm() {
   // Técnico / Funcionário / Operacional: valores ocultos
   const canSeePrices = Boolean(isAdmin || isGestor || isSupervisor || isCoordenador)
 
+  // Pedido do usuário (item 1):
+  // "O botão de concluir a ordem de serviço deve aparecer somente para o gestor."
+  // Gestão da OS e ação de conclusão exclusiva de Admin, Gestor e Supervisor/Coordenador.
+  const isGestorPerfil = Boolean(isAdmin || isGestor || isSupervisor || isCoordenador)
+
+  // Pedido do usuário (item 2):
+  // "Após concluída não será mais possível editar."
+  // Se a OS já está gravada no banco como Concluída, o formulário fica em modo somente-leitura.
+  const [originalStatus, setOriginalStatus] = useState<string>('')
+  const isConcluidaBloqueada = Boolean(isEditing && originalStatus === 'Concluida')
+
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [usersList, setUsersList] = useState<{ id: string; name?: string; email: string }[]>([])
   const [products, setProducts] = useState<ProductModel[]>([])
@@ -323,6 +334,7 @@ export default function ServiceOrderForm() {
           )
           setPrioridade(rec.prioridade || 'Media')
           setStatus(rec.status || 'Aberta')
+          setOriginalStatus(rec.status || 'Aberta')
           setDataAbertura(rec.data_abertura ? rec.data_abertura.slice(0, 10) : '')
           setDataConclusao(rec.data_conclusao ? rec.data_conclusao.slice(0, 10) : '')
 
@@ -526,6 +538,7 @@ export default function ServiceOrderForm() {
 
   // Botão INÍCIO da atividade: registra data e hora automaticamente no momento do clique
   const handleRegistrarInicioAutomatico = () => {
+    if (isConcluidaBloqueada) return
     const agora = new Date()
     const dataAtual = getLocalDateYMD(agora)
     const horaAtual = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
@@ -542,6 +555,7 @@ export default function ServiceOrderForm() {
 
   // Botão FIM da atividade: registra data e hora automaticamente no momento do clique
   const handleRegistrarFimAutomatico = () => {
+    if (isConcluidaBloqueada) return
     const agora = new Date()
     const dataAtual = getLocalDateYMD(agora)
     const horaAtual = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
@@ -571,6 +585,7 @@ export default function ServiceOrderForm() {
 
   // Abrir modal para iniciar nova pausa
   const handleAbrirModalPausa = () => {
+    if (isConcluidaBloqueada) return
     setMotivoPausaSelecionado('Refeição')
     setPausaClienteCadastradoId('')
     setPausaClienteNaoCadastrado('')
@@ -656,6 +671,7 @@ export default function ServiceOrderForm() {
 
   // Adicionar item de série (Retirada e Instalação)
   const handleAdicionarItemSerie = () => {
+    if (isConcluidaBloqueada) return
     if (!novoItemSerieNome.trim()) {
       toast({
         title: 'Nome do item obrigatório',
@@ -696,6 +712,7 @@ export default function ServiceOrderForm() {
 
   // Itens da OS (Materiais e Serviços)
   const addItem = (prodId: string) => {
+    if (isConcluidaBloqueada) return
     const prod = products.find((p) => p.id === prodId)
     if (!prod) return
     setItems((prev) => [
@@ -712,6 +729,7 @@ export default function ServiceOrderForm() {
   }
 
   const updateItem = (index: number, fields: Partial<OSItem>) => {
+    if (isConcluidaBloqueada) return
     setItems((prev) =>
       prev.map((it, i) => {
         if (i !== index) return it
@@ -723,6 +741,7 @@ export default function ServiceOrderForm() {
   }
 
   const removeItem = (index: number) => {
+    if (isConcluidaBloqueada) return
     setItems((prev) => prev.filter((_, i) => i !== index))
   }
 
@@ -738,6 +757,7 @@ export default function ServiceOrderForm() {
     gps?: { latitude?: number; longitude?: number; addressText?: string; withoutGeo?: boolean },
     capturedTime?: string,
   ) => {
+    if (isConcluidaBloqueada) return
     const MAX_PHOTOS = 10
     if (fotosGaleria.length >= MAX_PHOTOS) {
       toast({
@@ -781,6 +801,7 @@ export default function ServiceOrderForm() {
   }
 
   const handleOpenGalleryPicker = () => {
+    if (isConcluidaBloqueada) return
     if (fotosGaleria.length >= 10) {
       toast({
         title: 'Limite atingido',
@@ -923,6 +944,7 @@ export default function ServiceOrderForm() {
   }
 
   const handleRemoverFotoGaleria = (index: number) => {
+    if (isConcluidaBloqueada) return
     setFotosGaleria((prev) => {
       const updated = prev.filter((_, idx) => idx !== index)
       if (updated.length > 0) {
@@ -941,6 +963,7 @@ export default function ServiceOrderForm() {
 
   // Manipulação de Assinaturas (Técnico e Cliente)
   const handleOpenSignatureModal = (role: 'tecnico' | 'cliente') => {
+    if (isConcluidaBloqueada) return
     setActiveSignerRole(role)
     setSignatureModalOpen(true)
   }
@@ -993,6 +1016,15 @@ export default function ServiceOrderForm() {
 
   // Modal de Concluir Atividade: abre caixa com opções "Concluído sem pendências" / "Concluído com pendências"
   const handleAbrirConcluirAtividade = () => {
+    if (isConcluidaBloqueada) return
+    if (!isGestorPerfil) {
+      toast({
+        title: 'Acesso Restrito',
+        description: 'Apenas gestores ou administradores podem concluir a ordem de serviço.',
+        variant: 'destructive',
+      })
+      return
+    }
     if (statusConclusao === 'Concluído com pendências' && !pendenciasDescricao) {
       setPendenciasDescricao('')
     }
@@ -1039,6 +1071,14 @@ export default function ServiceOrderForm() {
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
+    if (isConcluidaBloqueada) {
+      toast({
+        title: 'Ordem de Serviço Concluída',
+        description: 'Esta OS já foi finalizada e não pode mais ser editada.',
+        variant: 'destructive',
+      })
+      return
+    }
     if (!cliente) {
       toast({ title: 'Atenção', description: 'Selecione um cliente.', variant: 'destructive' })
       return
@@ -1684,25 +1724,48 @@ export default function ServiceOrderForm() {
           >
             <Eye className="mr-1.5 h-4 w-4 text-blue-900" /> Ver Documento / PDF
           </Button>
-          <Button
-            type="button"
-            onClick={() => handleSubmit()}
-            disabled={loading}
-            size="sm"
-            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold hidden lg:inline-flex"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Salvando...
-              </>
-            ) : (
-              <>
-                <Save className="mr-1.5 h-3.5 w-3.5" /> Salvar OS
-              </>
-            )}
-          </Button>
+          {!isConcluidaBloqueada && (
+            <Button
+              type="button"
+              onClick={() => handleSubmit()}
+              disabled={loading}
+              size="sm"
+              className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold hidden lg:inline-flex"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Salvando...
+                </>
+              ) : (
+                <>
+                  <Save className="mr-1.5 h-3.5 w-3.5" /> Salvar OS
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </div>
+
+      {/* Banner informativo de bloqueio quando a OS está concluída */}
+      {isConcluidaBloqueada && (
+        <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-lg flex items-center justify-between gap-3 text-xs text-emerald-950 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0" />
+            <div>
+              <strong className="font-bold text-emerald-900 block">
+                Ordem de Serviço Concluída — Modo Somente Leitura
+              </strong>
+              <span className="text-[11px] text-emerald-800">
+                Esta ordem de serviço já foi finalizada e está protegida contra alterações de
+                campos, itens ou status.
+              </span>
+            </div>
+          </div>
+          <Badge className="bg-emerald-700 text-white shrink-0 text-[10px] font-bold">
+            Bloqueada para Edição
+          </Badge>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* ======================================================== */}
@@ -2055,7 +2118,22 @@ export default function ServiceOrderForm() {
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Status da OS</Label>
-              <Select value={status} onValueChange={(val: any) => setStatus(val)}>
+              <Select
+                value={status}
+                disabled={isConcluidaBloqueada}
+                onValueChange={(val: any) => {
+                  if (val === 'Concluida' && !isGestorPerfil) {
+                    toast({
+                      title: 'Acesso Restrito',
+                      description:
+                        'Apenas gestores ou administradores podem definir o status como Concluída.',
+                      variant: 'destructive',
+                    })
+                    return
+                  }
+                  setStatus(val)
+                }}
+              >
                 <SelectTrigger className={`${MOBILE_INPUT_CLASS} font-semibold`}>
                   <SelectValue />
                 </SelectTrigger>
@@ -2063,7 +2141,10 @@ export default function ServiceOrderForm() {
                   <SelectItem value="Aberta">Aberta</SelectItem>
                   <SelectItem value="Em Andamento">Em Andamento</SelectItem>
                   <SelectItem value="Aguardando Pecas">Aguardando Peças</SelectItem>
-                  <SelectItem value="Concluida">Concluída</SelectItem>
+                  {/* Opção Concluída visível no seletor apenas para gestores ou se já for Concluída */}
+                  {(isGestorPerfil || status === 'Concluida') && (
+                    <SelectItem value="Concluida">Concluída</SelectItem>
+                  )}
                   <SelectItem value="Cancelada">Cancelada</SelectItem>
                 </SelectContent>
               </Select>
@@ -2163,51 +2244,53 @@ export default function ServiceOrderForm() {
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
-            {/* Botões de Ação com Data/Hora Automática */}
-            <div className="flex flex-wrap items-center gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
-              {/* Botão de INÍCIO da atividade */}
-              <Button
-                type="button"
-                onClick={handleRegistrarInicioAutomatico}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto shadow-xs flex-1 sm:flex-initial"
-              >
-                <PlayCircle className="mr-1.5 h-4 w-4" /> Início da Atividade
-              </Button>
-
-              {/* Botão de PAUSA */}
-              {!pausaAtiva ? (
+            {/* Botões de Ação com Data/Hora Automática (ocultos se a OS já estiver concluída e bloqueada) */}
+            {!isConcluidaBloqueada ? (
+              <div className="flex flex-wrap items-center gap-3 p-3 bg-slate-50 rounded-lg border border-slate-200">
+                {/* Botão de INÍCIO da atividade */}
                 <Button
                   type="button"
-                  variant="outline"
-                  onClick={handleAbrirModalPausa}
-                  className="border-amber-400 text-amber-900 bg-amber-50 hover:bg-amber-100 text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto flex-1 sm:flex-initial"
+                  onClick={handleRegistrarInicioAutomatico}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto shadow-xs flex-1 sm:flex-initial"
                 >
-                  <PauseCircle className="mr-1.5 h-4 w-4 text-amber-600" /> Registrar Pausa
+                  <PlayCircle className="mr-1.5 h-4 w-4" /> Início da Atividade
                 </Button>
-              ) : (
+
+                {/* Botão de PAUSA */}
+                {!pausaAtiva ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleAbrirModalPausa}
+                    className="border-amber-400 text-amber-900 bg-amber-50 hover:bg-amber-100 text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto flex-1 sm:flex-initial"
+                  >
+                    <PauseCircle className="mr-1.5 h-4 w-4 text-amber-600" /> Registrar Pausa
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    onClick={() => handleFinalizarPausaAtiva(pausas.length - 1)}
+                    className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto shadow-xs animate-pulse flex-1 sm:flex-initial"
+                  >
+                    <PlayCircle className="mr-1.5 h-4 w-4" /> Retomar (Finalizar Pausa)
+                  </Button>
+                )}
+
+                {/* Botão de FIM da atividade */}
                 <Button
                   type="button"
-                  onClick={() => handleFinalizarPausaAtiva(pausas.length - 1)}
-                  className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto shadow-xs animate-pulse flex-1 sm:flex-initial"
+                  onClick={handleRegistrarFimAutomatico}
+                  className="bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto shadow-xs flex-1 sm:flex-initial"
                 >
-                  <PlayCircle className="mr-1.5 h-4 w-4" /> Retomar (Finalizar Pausa)
+                  <StopCircle className="mr-1.5 h-4 w-4" /> Fim da Atividade
                 </Button>
-              )}
 
-              {/* Botão de FIM da atividade */}
-              <Button
-                type="button"
-                onClick={handleRegistrarFimAutomatico}
-                className="bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold min-h-[44px] sm:min-h-9 h-auto shadow-xs flex-1 sm:flex-initial"
-              >
-                <StopCircle className="mr-1.5 h-4 w-4" /> Fim da Atividade
-              </Button>
-
-              <div className="w-full sm:w-auto sm:ml-auto text-[11px] text-slate-500 flex items-center gap-2 pt-1 sm:pt-0">
-                <Info className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                <span>Os cliques registram a data e hora do dispositivo automaticamente.</span>
+                <div className="w-full sm:w-auto sm:ml-auto text-[11px] text-slate-500 flex items-center gap-2 pt-1 sm:pt-0">
+                  <Info className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                  <span>Os cliques registram a data e hora do dispositivo automaticamente.</span>
+                </div>
               </div>
-            </div>
+            ) : null}
 
             {/* Visualização e Ajuste Editável dos registros de data/hora reais gravados */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -2227,6 +2310,7 @@ export default function ServiceOrderForm() {
                     <Label className="text-[10px] text-emerald-900 font-medium">Data Início</Label>
                     <Input
                       type="date"
+                      disabled={isConcluidaBloqueada}
                       value={dataIncioReal}
                       onChange={(e) => setDataInicioReal(e.target.value)}
                       className="h-10 sm:h-7 text-xs bg-white border-emerald-200 font-mono"
@@ -2236,6 +2320,7 @@ export default function ServiceOrderForm() {
                     <Label className="text-[10px] text-emerald-900 font-medium">Hora Início</Label>
                     <Input
                       type="time"
+                      disabled={isConcluidaBloqueada}
                       value={horaInicioReal}
                       onChange={(e) => setHoraInicioReal(e.target.value)}
                       className="h-10 sm:h-7 text-xs bg-white border-emerald-200 font-mono"
@@ -2258,6 +2343,7 @@ export default function ServiceOrderForm() {
                     <Label className="text-[10px] text-blue-900 font-medium">Data Término</Label>
                     <Input
                       type="date"
+                      disabled={isConcluidaBloqueada}
                       value={dataFimReal}
                       onChange={(e) => {
                         setDataFimReal(e.target.value)
@@ -2270,6 +2356,7 @@ export default function ServiceOrderForm() {
                     <Label className="text-[10px] text-blue-900 font-medium">Hora Término</Label>
                     <Input
                       type="time"
+                      disabled={isConcluidaBloqueada}
                       value={horaFimReal}
                       onChange={(e) => setHoraFimReal(e.target.value)}
                       className="h-10 sm:h-7 text-xs bg-white border-blue-200 font-mono"
@@ -2293,34 +2380,36 @@ export default function ServiceOrderForm() {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => setCameraModalOpen(true)}
-                    className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold min-h-[44px] sm:min-h-8 h-auto flex-1 sm:flex-initial"
-                  >
-                    <Camera className="mr-1.5 h-4 w-4" /> Tirar Foto (Câmera)
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleOpenGalleryPicker}
-                    className="border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold min-h-[44px] sm:min-h-8 h-auto bg-white flex-1 sm:flex-initial"
-                  >
-                    <UploadCloud className="mr-1.5 h-4 w-4 text-blue-800" /> Adicionar da Galeria
-                  </Button>
-                  {/* Input invisível para galeria múltipla (SEM capture para abrir seletor/arquivos) */}
-                  <input
-                    ref={galleryInputRef}
-                    type="file"
-                    multiple
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={handleGalleryFileSelect}
-                    className="hidden"
-                  />
-                </div>
+                {!isConcluidaBloqueada && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setCameraModalOpen(true)}
+                      className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold min-h-[44px] sm:min-h-8 h-auto flex-1 sm:flex-initial"
+                    >
+                      <Camera className="mr-1.5 h-4 w-4" /> Tirar Foto (Câmera)
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleOpenGalleryPicker}
+                      className="border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold min-h-[44px] sm:min-h-8 h-auto bg-white flex-1 sm:flex-initial"
+                    >
+                      <UploadCloud className="mr-1.5 h-4 w-4 text-blue-800" /> Adicionar da Galeria
+                    </Button>
+                    {/* Input invisível para galeria múltipla (SEM capture para abrir seletor/arquivos) */}
+                    <input
+                      ref={galleryInputRef}
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleGalleryFileSelect}
+                      className="hidden"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Contador de fotos (X/10) */}
@@ -2515,6 +2604,7 @@ export default function ServiceOrderForm() {
               </Label>
               <Select
                 value={motivoAbertura}
+                disabled={isConcluidaBloqueada}
                 onValueChange={(val: OSMotivoAbertura) => setMotivoAbertura(val)}
               >
                 <SelectTrigger className={MOBILE_INPUT_CLASS}>
@@ -2538,6 +2628,7 @@ export default function ServiceOrderForm() {
                 </Label>
                 <Input
                   value={motivoAberturaOutro}
+                  disabled={isConcluidaBloqueada}
                   onChange={(e) => setMotivoAberturaOutro(e.target.value)}
                   placeholder="Descreva o motivo da abertura..."
                   className={`${MOBILE_INPUT_CLASS} bg-amber-50/30`}
@@ -2552,6 +2643,7 @@ export default function ServiceOrderForm() {
               </Label>
               <Textarea
                 value={observacoesMotivo}
+                disabled={isConcluidaBloqueada}
                 onChange={(e) => setObservacoesMotivo(e.target.value)}
                 placeholder="Insira detalhes adicionais sobre o motivo da abertura, ocorrência relatada pelo cliente ou histórico do chamado..."
                 className="text-xs min-h-[70px]"
@@ -2566,6 +2658,7 @@ export default function ServiceOrderForm() {
               </Label>
               <Textarea
                 value={relatorioAtividade}
+                disabled={isConcluidaBloqueada}
                 onChange={(e) => setRelatorioAtividade(e.target.value)}
                 placeholder="Descreva os serviços realizados, testes de funcionamento executados, configurações aplicadas e diagnóstico final..."
                 className="text-xs min-h-[100px]"
@@ -2591,56 +2684,60 @@ export default function ServiceOrderForm() {
             </div>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
-            {/* Formulário para adicionar item com serial */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end p-3 bg-slate-50 rounded-lg border border-slate-200">
-              <div className="sm:col-span-3 space-y-1">
-                <Label className="text-[11px] font-semibold text-slate-700">Movimento</Label>
-                <Select
-                  value={novoItemSerieTipo}
-                  onValueChange={(val: OSMovimentoSerieTipo) => setNovoItemSerieTipo(val)}
-                >
-                  <SelectTrigger className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white font-medium`}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="saida">Instalação (Saída)</SelectItem>
-                    <SelectItem value="entrada">Retirada (Entrada)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+            {/* Formulário para adicionar item com serial (oculto se concluída) */}
+            {!isConcluidaBloqueada && (
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end p-3 bg-slate-50 rounded-lg border border-slate-200">
+                <div className="sm:col-span-3 space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-700">Movimento</Label>
+                  <Select
+                    value={novoItemSerieTipo}
+                    onValueChange={(val: OSMovimentoSerieTipo) => setNovoItemSerieTipo(val)}
+                  >
+                    <SelectTrigger className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white font-medium`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="saida">Instalação (Saída)</SelectItem>
+                      <SelectItem value="entrada">Retirada (Entrada)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
 
-              <div className="sm:col-span-4 space-y-1">
-                <Label className="text-[11px] font-semibold text-slate-700">
-                  Item / Equipamento
-                </Label>
-                <Input
-                  value={novoItemSerieNome}
-                  onChange={(e) => setNovoItemSerieNome(e.target.value)}
-                  placeholder="Ex: Câmera Bullet IP 4MP / DVR 16Ch"
-                  className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white`}
-                />
-              </div>
+                <div className="sm:col-span-4 space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-700">
+                    Item / Equipamento
+                  </Label>
+                  <Input
+                    value={novoItemSerieNome}
+                    onChange={(e) => setNovoItemSerieNome(e.target.value)}
+                    placeholder="Ex: Câmera Bullet IP 4MP / DVR 16Ch"
+                    className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white`}
+                  />
+                </div>
 
-              <div className="sm:col-span-3 space-y-1">
-                <Label className="text-[11px] font-semibold text-slate-700">Número de Série</Label>
-                <Input
-                  value={novoItemSerieNumero}
-                  onChange={(e) => setNovoItemSerieNumero(e.target.value)}
-                  placeholder="Ex: SN-CAM-9842"
-                  className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white font-mono`}
-                />
-              </div>
+                <div className="sm:col-span-3 space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-700">
+                    Número de Série
+                  </Label>
+                  <Input
+                    value={novoItemSerieNumero}
+                    onChange={(e) => setNovoItemSerieNumero(e.target.value)}
+                    placeholder="Ex: SN-CAM-9842"
+                    className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white font-mono`}
+                  />
+                </div>
 
-              <div className="sm:col-span-2">
-                <Button
-                  type="button"
-                  onClick={handleAdicionarItemSerie}
-                  className="w-full min-h-[44px] sm:min-h-8 sm:h-8 bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold shadow-xs"
-                >
-                  <Plus className="mr-1.5 h-4 w-4 sm:h-3.5 sm:w-3.5" /> Adicionar
-                </Button>
+                <div className="sm:col-span-2">
+                  <Button
+                    type="button"
+                    onClick={handleAdicionarItemSerie}
+                    className="w-full min-h-[44px] sm:min-h-8 sm:h-8 bg-blue-900 hover:bg-blue-950 text-white text-xs font-semibold shadow-xs"
+                  >
+                    <Plus className="mr-1.5 h-4 w-4 sm:h-3.5 sm:w-3.5" /> Adicionar
+                  </Button>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Lista dinâmica de entradas / saídas com número de série */}
             {itensSerie.length > 0 ? (
@@ -2667,15 +2764,17 @@ export default function ServiceOrderForm() {
                       </span>
                     </div>
 
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => handleRemoverItemSerie(it.id)}
-                      className="h-7 w-7 text-slate-400 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    {!isConcluidaBloqueada && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => handleRemoverItemSerie(it.id)}
+                        className="h-7 w-7 text-slate-400 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -2706,31 +2805,33 @@ export default function ServiceOrderForm() {
                   : 'Materiais alocados nesta ordem de serviço com baixa automática no estoque.'}
               </span>
             </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <ProductCombobox
-                products={products}
-                allProducts={products}
-                onSelectProduct={(pId) => addItem(pId)}
-                placeholder="+ Adicionar Material / Peça..."
-                className="w-full sm:w-72"
-                extraAction={{
-                  label: '+ Inserir Material Manual...',
-                  onSelect: () => {
-                    setItems((prev) => [
-                      ...prev,
-                      {
-                        produtoId: '',
-                        tipo: 'produto',
-                        nome: 'Material / Peça Diversa',
-                        quantidade: 1,
-                        preco: 0,
-                        subtotal: 0,
-                      },
-                    ])
-                  },
-                }}
-              />
-            </div>
+            {!isConcluidaBloqueada && (
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <ProductCombobox
+                  products={products}
+                  allProducts={products}
+                  onSelectProduct={(pId) => addItem(pId)}
+                  placeholder="+ Adicionar Material / Peça..."
+                  className="w-full sm:w-72"
+                  extraAction={{
+                    label: '+ Inserir Material Manual...',
+                    onSelect: () => {
+                      setItems((prev) => [
+                        ...prev,
+                        {
+                          produtoId: '',
+                          tipo: 'produto',
+                          nome: 'Material / Peça Diversa',
+                          quantidade: 1,
+                          preco: 0,
+                          subtotal: 0,
+                        },
+                      ])
+                    },
+                  }}
+                />
+              </div>
+            )}
           </CardHeader>
           <CardContent className="pt-4 space-y-3">
             {/* Lista de Materiais */}
@@ -2819,16 +2920,18 @@ export default function ServiceOrderForm() {
                   )}
 
                   <div className="sm:col-span-1 flex justify-end pt-1 sm:pt-0">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => removeItem(realIndex)}
-                      className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-7 sm:w-7 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                      title="Remover material"
-                    >
-                      <Trash2 className="h-4 w-4 sm:h-3 sm:w-3" />
-                    </Button>
+                    {!isConcluidaBloqueada && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => removeItem(realIndex)}
+                        className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-7 sm:w-7 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                        title="Remover material"
+                      >
+                        <Trash2 className="h-4 w-4 sm:h-3 sm:w-3" />
+                      </Button>
+                    )}
                   </div>
                 </div>
               )
@@ -2867,27 +2970,29 @@ export default function ServiceOrderForm() {
                 Discriminação dos serviços executados para documentação e cobrança.
               </span>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setItems((prev) => [
-                  ...prev,
-                  {
-                    produtoId: '',
-                    tipo: 'servico',
-                    nome: 'Serviço Técnico Especializado',
-                    quantidade: 1,
-                    preco: 0,
-                    subtotal: 0,
-                  },
-                ])
-              }}
-              className="text-xs min-h-[44px] sm:min-h-8 sm:h-8 font-semibold w-full sm:w-auto"
-            >
-              <Plus className="mr-1.5 h-4 w-4 sm:h-3.5 sm:w-3.5" /> Adicionar Serviço
-            </Button>
+            {!isConcluidaBloqueada && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setItems((prev) => [
+                    ...prev,
+                    {
+                      produtoId: '',
+                      tipo: 'servico',
+                      nome: 'Serviço Técnico Especializado',
+                      quantidade: 1,
+                      preco: 0,
+                      subtotal: 0,
+                    },
+                  ])
+                }}
+                className="text-xs min-h-[44px] sm:min-h-8 sm:h-8 font-semibold w-full sm:w-auto"
+              >
+                <Plus className="mr-1.5 h-4 w-4 sm:h-3.5 sm:w-3.5" /> Adicionar Serviço
+              </Button>
+            )}
           </CardHeader>
           <CardContent className="pt-4 space-y-3">
             {servicosList.map((it, idx) => {
@@ -2969,16 +3074,18 @@ export default function ServiceOrderForm() {
                   )}
 
                   <div className="sm:col-span-1 flex justify-end pt-1 sm:pt-0">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => removeItem(realIndex)}
-                      className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-7 sm:w-7 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                      title="Remover serviço"
-                    >
-                      <Trash2 className="h-4 w-4 sm:h-3 sm:w-3" />
-                    </Button>
+                    {!isConcluidaBloqueada && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => removeItem(realIndex)}
+                        className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-7 sm:w-7 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                        title="Remover serviço"
+                      >
+                        <Trash2 className="h-4 w-4 sm:h-3 sm:w-3" />
+                      </Button>
+                    )}
                   </div>
                 </div>
               )
@@ -3005,49 +3112,54 @@ export default function ServiceOrderForm() {
 
         {/* ======================================================== */}
         {/* REQUISITO: BOTÃO CONCLUIR ATIVIDADE COM PENDÊNCIAS       */}
+        {/* Pedido do usuário (item 1):                              */}
+        {/* "O botão de concluir a ordem de serviço deve aparecer    */}
+        {/* somente para o gestor."                                  */}
         {/* ======================================================== */}
-        <Card className="border-teal-200 bg-teal-50/30 shadow-sm">
-          <CardContent className="p-4 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-teal-700" />
-                <h3 className="text-sm font-bold text-slate-900">
-                  Finalização & Conclusão da Atividade
-                </h3>
-              </div>
-              <p className="text-xs text-slate-600">
-                Ao finalizar a ordem, selecione se foi concluída sem pendências ou registre as
-                ressalvas/pendências existentes.
-              </p>
-              {statusConclusao && (
-                <div className="pt-1 flex items-center gap-2 text-xs">
-                  <span className="font-semibold text-slate-700">Status de Conclusão:</span>
-                  <Badge
-                    variant="outline"
-                    className={
-                      statusConclusao === 'Concluído sem pendências'
-                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                        : 'bg-amber-100 text-amber-800 border-amber-300'
-                    }
-                  >
-                    {statusConclusao}
-                  </Badge>
-                  {statusConclusao === 'Concluído com pendências' && pendenciasDescricao && (
-                    <span className="text-slate-600 italic">({pendenciasDescricao})</span>
-                  )}
+        {isGestorPerfil && !isConcluidaBloqueada && (
+          <Card className="border-teal-200 bg-teal-50/30 shadow-sm">
+            <CardContent className="p-4 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-5 w-5 text-teal-700" />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Finalização & Conclusão da Atividade
+                  </h3>
                 </div>
-              )}
-            </div>
+                <p className="text-xs text-slate-600">
+                  Ação exclusiva da gestão: ao finalizar a ordem, selecione se foi concluída sem
+                  pendências ou registre as ressalvas/pendências existentes.
+                </p>
+                {statusConclusao && (
+                  <div className="pt-1 flex items-center gap-2 text-xs">
+                    <span className="font-semibold text-slate-700">Status de Conclusão:</span>
+                    <Badge
+                      variant="outline"
+                      className={
+                        statusConclusao === 'Concluído sem pendências'
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                          : 'bg-amber-100 text-amber-800 border-amber-300'
+                      }
+                    >
+                      {statusConclusao}
+                    </Badge>
+                    {statusConclusao === 'Concluído com pendências' && pendenciasDescricao && (
+                      <span className="text-slate-600 italic">({pendenciasDescricao})</span>
+                    )}
+                  </div>
+                )}
+              </div>
 
-            <Button
-              type="button"
-              onClick={handleAbrirConcluirAtividade}
-              className="bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs px-5 h-10 shadow-sm shrink-0"
-            >
-              <CheckCircle2 className="mr-2 h-4 w-4" /> Concluir Atividade
-            </Button>
-          </CardContent>
-        </Card>
+              <Button
+                type="button"
+                onClick={handleAbrirConcluirAtividade}
+                className="bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs px-5 h-10 shadow-sm shrink-0"
+              >
+                <CheckCircle2 className="mr-2 h-4 w-4" /> Concluir Atividade
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Apontamentos / Notas Técnicas (Apenas em Edição) */}
         {isEditing && (
@@ -3059,22 +3171,24 @@ export default function ServiceOrderForm() {
               </CardTitle>
             </CardHeader>
             <CardContent className="pt-4 space-y-4">
-              <div className="flex gap-2">
-                <Textarea
-                  value={newNoteText}
-                  onChange={(e) => setNewNoteText(e.target.value)}
-                  placeholder="Escreva um apontamento técnico (ex: Realizado teste de carga com sucesso, pendente disjuntor reserva)..."
-                  className="text-xs min-h-[60px]"
-                />
-                <Button
-                  type="button"
-                  onClick={handleAddNote}
-                  disabled={addingNote || !newNoteText.trim()}
-                  className="h-auto bg-teal-700 hover:bg-teal-800 text-white text-xs px-4"
-                >
-                  Registrar
-                </Button>
-              </div>
+              {!isConcluidaBloqueada && (
+                <div className="flex gap-2">
+                  <Textarea
+                    value={newNoteText}
+                    onChange={(e) => setNewNoteText(e.target.value)}
+                    placeholder="Escreva um apontamento técnico (ex: Realizado teste de carga com sucesso, pendente disjuntor reserva)..."
+                    className="text-xs min-h-[60px]"
+                  />
+                  <Button
+                    type="button"
+                    onClick={handleAddNote}
+                    disabled={addingNote || !newNoteText.trim()}
+                    className="h-auto bg-teal-700 hover:bg-teal-800 text-white text-xs px-4"
+                  >
+                    Registrar
+                  </Button>
+                </div>
+              )}
 
               <div className="space-y-2 pt-2">
                 {notes.map((n) => (
@@ -3129,16 +3243,18 @@ export default function ServiceOrderForm() {
                       : 'Pendente de assinatura'}
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => handleOpenSignatureModal('tecnico')}
-                  className="h-8 text-xs bg-white text-blue-900 border-blue-200 hover:bg-blue-50"
-                >
-                  <PenTool className="h-3.5 w-3.5 mr-1" />
-                  {assinaturaTecnico ? 'Reassinar na Tela' : 'Assinar na Tela'}
-                </Button>
+                {!isConcluidaBloqueada && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleOpenSignatureModal('tecnico')}
+                    className="h-8 text-xs bg-white text-blue-900 border-blue-200 hover:bg-blue-50"
+                  >
+                    <PenTool className="h-3.5 w-3.5 mr-1" />
+                    {assinaturaTecnico ? 'Reassinar na Tela' : 'Assinar na Tela'}
+                  </Button>
+                )}
               </div>
 
               {assinaturaTecnico ? (
@@ -3183,16 +3299,18 @@ export default function ServiceOrderForm() {
                       : 'Pendente de assinatura'}
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => handleOpenSignatureModal('cliente')}
-                  className="h-8 text-xs bg-white text-teal-800 border-teal-200 hover:bg-teal-50"
-                >
-                  <PenTool className="h-3.5 w-3.5 mr-1" />
-                  {assinaturaCliente ? 'Reassinar na Tela' : 'Coletar Assinatura'}
-                </Button>
+                {!isConcluidaBloqueada && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleOpenSignatureModal('cliente')}
+                    className="h-8 text-xs bg-white text-teal-800 border-teal-200 hover:bg-teal-50"
+                  >
+                    <PenTool className="h-3.5 w-3.5 mr-1" />
+                    {assinaturaCliente ? 'Reassinar na Tela' : 'Coletar Assinatura'}
+                  </Button>
+                )}
               </div>
 
               {/* Campo para conferência/edição direta do nome da pessoa que assinou */}
@@ -3202,6 +3320,7 @@ export default function ServiceOrderForm() {
                 </label>
                 <Input
                   value={assinaturaClienteNome}
+                  disabled={isConcluidaBloqueada}
                   onChange={(e) => setAssinaturaClienteNome(e.target.value)}
                   placeholder="Nome de quem vai assinar / concluiu a atividade..."
                   className={`${MOBILE_INPUT_CLASS} text-xs bg-white`}
@@ -3264,21 +3383,23 @@ export default function ServiceOrderForm() {
           >
             <Eye className="mr-1.5 h-3.5 w-3.5 text-blue-900" /> Ver Documento / PDF
           </Button>
-          <Button
-            type="submit"
-            disabled={loading}
-            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold px-6"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Salvando...
-              </>
-            ) : (
-              <>
-                <Save className="mr-2 h-4 w-4" /> Salvar Ordem de Serviço
-              </>
-            )}
-          </Button>
+          {!isConcluidaBloqueada && (
+            <Button
+              type="submit"
+              disabled={loading}
+              className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold px-6"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Salvando...
+                </>
+              ) : (
+                <>
+                  <Save className="mr-2 h-4 w-4" /> Salvar Ordem de Serviço
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </form>
 
@@ -3291,27 +3412,32 @@ export default function ServiceOrderForm() {
             type="button"
             variant="outline"
             onClick={() => setDocPreviewOpen(true)}
-            className="h-12 px-3 text-xs border-blue-200 bg-blue-50/60 text-blue-950 font-bold shrink-0"
+            className={`h-12 text-xs border-blue-200 bg-blue-50/60 text-blue-950 font-bold ${
+              isConcluidaBloqueada ? 'w-full px-4 gap-2 justify-center' : 'px-3 shrink-0'
+            }`}
             title="Ver PDF"
           >
             <Eye className="h-5 w-5 text-blue-900" />
+            {isConcluidaBloqueada && <span>Visualizar Documento / PDF</span>}
           </Button>
-          <Button
-            type="button"
-            onClick={() => handleSubmit()}
-            disabled={loading}
-            className="flex-1 h-12 bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm shadow-lg gap-2"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="h-5 w-5 animate-spin" /> Salvando...
-              </>
-            ) : (
-              <>
-                <Save className="h-5 w-5" /> Salvar Ordem de Serviço
-              </>
-            )}
-          </Button>
+          {!isConcluidaBloqueada && (
+            <Button
+              type="button"
+              onClick={() => handleSubmit()}
+              disabled={loading}
+              className="flex-1 h-12 bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm shadow-lg gap-2"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin" /> Salvando...
+                </>
+              ) : (
+                <>
+                  <Save className="h-5 w-5" /> Salvar Ordem de Serviço
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </MobileStickyBottomBar>
 

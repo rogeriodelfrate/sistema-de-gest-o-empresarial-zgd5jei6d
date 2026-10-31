@@ -403,9 +403,19 @@ export default function ServiceOrdersList() {
     // Regra de Acesso Personalizado:
     // - Técnicos e consultores veem SOMENTE as OSs atribuídas a eles.
     // - Ordens não atribuídas ficam acessíveis SOMENTE a supervisores e gestores (e administradores).
+    // Pedidos do usuário (itens 3 e 4):
+    // 3. "Para o técnico só devem aparecer as ordens de serviço em aberto em andamento ou pendentes."
+    // 4. "Ordens já concluídas não devem aparecer para o técnico."
     if (!isAdmin && !isGestor && !isSupervisor) {
       // Se for apenas técnico / consultor / operacional sem cargo de gestão:
       if (!o.responsavel || o.responsavel !== user?.id) {
+        return false
+      }
+
+      // Filtrar estritamente apenas status abertos, em andamento ou pendentes:
+      // Status 'Concluida' e 'Cancelada' não aparecem para o técnico.
+      const statusPermitidosParaTecnico = ['Aberta', 'Em Andamento', 'Aguardando Pecas']
+      if (!statusPermitidosParaTecnico.includes(o.status || '')) {
         return false
       }
     }
@@ -1175,18 +1185,29 @@ export default function ServiceOrdersList() {
                       </div>
                     )}
 
-                    {/* Linha 7: Ação primária de Editar/Apontar (alvo de toque grande ≥48px) */}
+                    {/* Linha 7: Ação primária de Editar/Apontar ou Ver (se concluída, travada para edição) */}
                     <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
                       <Link to={`/ordens-servico/${o.id}/editar`} className="flex-1">
-                        <Button
-                          type="button"
-                          className="w-full min-h-[48px] bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold gap-1.5 shadow-2xs"
-                        >
-                          <Edit2 className="h-4 w-4" />
-                          Editar / Apontar
-                        </Button>
+                        {o.status === 'Concluida' ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="w-full min-h-[48px] bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold gap-1.5 shadow-2xs"
+                          >
+                            <Eye className="h-4 w-4 text-slate-600" />
+                            Ver OS Concluída (Bloqueada)
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            className="w-full min-h-[48px] bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold gap-1.5 shadow-2xs"
+                          >
+                            <Edit2 className="h-4 w-4" />
+                            Editar / Apontar
+                          </Button>
+                        )}
                       </Link>
-                      {hasPermission('ordens_servico', 'delete') && (
+                      {hasPermission('ordens_servico', 'delete') && o.status !== 'Concluida' && (
                         <Button
                           type="button"
                           variant="outline"
@@ -1479,22 +1500,35 @@ export default function ServiceOrdersList() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              title="Editar OS"
-                              className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                              title={
+                                o.status === 'Concluida'
+                                  ? 'Visualizar OS Concluída (Bloqueada)'
+                                  : 'Editar OS'
+                              }
+                              className={`h-8 w-8 ${
+                                o.status === 'Concluida'
+                                  ? 'text-slate-400 hover:text-slate-700'
+                                  : 'text-slate-600 hover:text-teal-700'
+                              }`}
                             >
-                              <Edit2 className="h-3.5 w-3.5" />
+                              {o.status === 'Concluida' ? (
+                                <Eye className="h-3.5 w-3.5 text-slate-500" />
+                              ) : (
+                                <Edit2 className="h-3.5 w-3.5" />
+                              )}
                             </Button>
                           </Link>
-                          {hasPermission('ordens_servico', 'delete') && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => setDeleteId(o.id)}
-                              className="h-8 w-8 text-slate-400 hover:text-rose-600"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
+                          {hasPermission('ordens_servico', 'delete') &&
+                            o.status !== 'Concluida' && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setDeleteId(o.id)}
+                                className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
                         </td>
                       </tr>
                     ))}
