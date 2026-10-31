@@ -12,12 +12,10 @@ import {
   Check,
   Smartphone,
   Laptop,
-  Volume2,
   Sparkles,
   ShieldCheck,
   ExternalLink,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
 import {
   Dialog,
   DialogContent,
@@ -240,33 +238,6 @@ export const AboutDialog: React.FC<AboutDialogProps> = ({
               </span>
             )}
           </p>
-        </div>
-
-        {/* NOVIDADE v0.0.89/v0.0.90/v0.0.91: ATALHO PARA CONCLUSÕES & ÁUDIO */}
-        <div className="rounded-xl bg-teal-50 border border-teal-200/80 p-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="p-1.5 rounded-lg bg-teal-600 text-white shrink-0">
-              <Volume2 className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-teal-950 flex items-center gap-1.5">
-                <span>Conclusões &amp; Áudio</span>
-                <span className="text-[9px] font-mono bg-teal-200/70 text-teal-900 px-1 py-0.2 rounded font-semibold">
-                  Novo
-                </span>
-              </div>
-              <p className="text-[11px] text-teal-800 truncate">
-                Ouça em voz alta as conclusões finais de todas as entregas.
-              </p>
-            </div>
-          </div>
-          <Link
-            to="/conclusoes-audio"
-            onClick={() => onOpenChange(false)}
-            className="shrink-0 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white shadow-2xs transition-colors"
-          >
-            Ouvir
-          </Link>
         </div>
 
         {/* LISTA DE DETALHES TÉCNICOS */}

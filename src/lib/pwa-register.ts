@@ -2,7 +2,7 @@
  * Registro seguro e simplificado do Service Worker no navegador com detecção
  * e recarregamento automático de nova versão de build
  */
-export const APP_VERSION = '0.0.406'
+export const APP_VERSION = '0.0.407'
 
 /**
  * Metadados do build para exibição técnica, auditoria e conferência de versão
@@ -899,7 +899,7 @@ export function registerServiceWorker() {
  * 2. aguardar/ativar o SW waiting via postMessage({type: 'SKIP_WAITING'});
  * 3. limpar TODOS os caches via caches.keys() / caches.delete();
  * 4. window.location.reload() (ou window.location.replace com timestamp).
- * Usado pelo botão "Recarregar/Atualizar app" no diálogo Sobre o Sistema e tela Conclusões & Áudio.
+ * Usado pelo botão "Recarregar/Atualizar app" no diálogo Sobre o Sistema.
  */
 /**
  * Força a atualização irrestrita do aplicativo (caminho de escape manual definitivo):

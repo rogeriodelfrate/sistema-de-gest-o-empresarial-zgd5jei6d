@@ -52,8 +52,6 @@ import SettingsPage from '@/pages/settings/SettingsPage'
 import PublicProposalApprovalPage from '@/pages/proposals/PublicProposalApprovalPage'
 import NotFound from '@/pages/NotFound'
 
-// Conclusões & Áudio
-import ConclusoesAudioPage from '@/pages/conclusoes/ConclusoesAudioPage'
 import { AssistantPage } from './pages/assistant/AssistantPage'
 import MobileMenuPage from '@/pages/MobileMenuPage'
 import DiarioBordoMobileHub from '@/pages/fleet/DiarioBordoMobileHub'
@@ -574,15 +572,6 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredModule="dashboard" requiredAction="consultar">
                     <AssistantPage />
-                  </ProtectedRoute>
-                }
-              />
-              {/* Conclusões & Áudio (bloqueado para Contratado) */}
-              <Route
-                path="/conclusoes-audio"
-                element={
-                  <ProtectedRoute requiredModule="dashboard" requiredAction="consultar">
-                    <ConclusoesAudioPage />
                   </ProtectedRoute>
                 }
               />

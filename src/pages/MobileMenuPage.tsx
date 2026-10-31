@@ -20,7 +20,6 @@ import {
   FileUp,
   Tags,
   PieChart,
-  Volume2,
   ShieldCheck,
   Sparkles,
   Briefcase,
@@ -981,30 +980,6 @@ export default function MobileMenuPage() {
               </Link>
             )}
 
-            {/* Conclusões & Áudio — acessível a todos os usuários logados */}
-            <Link
-              to="/conclusoes-audio"
-              className="w-full min-h-[52px] px-4 py-2.5 rounded-xl border border-amber-500/30 bg-slate-800/80 text-white flex items-center justify-between gap-3 shadow-sm hover:border-amber-400 transition-all active:scale-[0.99]"
-            >
-              <div className="flex items-center gap-3">
-                <div className="h-9 w-9 rounded-lg bg-amber-500/20 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0">
-                  <Volume2 className="h-4 w-4" />
-                </div>
-                <div className="flex flex-col">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-amber-200">Conclusões &amp; Áudio</span>
-                    <Badge
-                      variant="outline"
-                      className="text-[9px] px-1 py-0 border-amber-400 text-amber-300 bg-amber-950/50"
-                    >
-                      Áudio
-                    </Badge>
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="h-4 w-4 text-amber-400 shrink-0" />
-            </Link>
-
             {/* Sobre o Sistema */}
             <button
               type="button"
@@ -1226,33 +1201,6 @@ export default function MobileMenuPage() {
                 <ChevronRight className="h-5 w-5 text-teal-400 shrink-0" />
               </Link>
             )}
-
-            {/* Conclusões & Áudio com badge "Áudio" — acessível a todos os usuários */}
-            <Link
-              to="/conclusoes-audio"
-              className="w-full min-h-[56px] px-4 py-3 rounded-xl border border-amber-500/40 bg-slate-800/90 text-white flex items-center justify-between gap-3 shadow-sm hover:border-amber-400 transition-all active:scale-[0.99]"
-            >
-              <div className="flex items-center gap-3.5">
-                <div className="h-10 w-10 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-400 flex items-center justify-center shrink-0">
-                  <Volume2 className="h-5 w-5" />
-                </div>
-                <div className="flex flex-col">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-amber-200">Conclusões &amp; Áudio</span>
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] px-1.5 py-0 border-amber-400 text-amber-300 bg-amber-950/50"
-                    >
-                      Áudio
-                    </Badge>
-                  </div>
-                  <span className="text-[11px] text-slate-400">
-                    Ouvir resumos falados das entregas do sistema
-                  </span>
-                </div>
-              </div>
-              <ChevronRight className="h-5 w-5 text-amber-400 shrink-0" />
-            </Link>
 
             {/* Atalho para Instalar App (PWA) */}
             {!isStandalone && !isInstalled && (
