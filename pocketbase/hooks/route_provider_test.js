@@ -247,3 +247,82 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// Endpoint de simulação / prévia de retenção de ISS na NFS-e
+// Permite comprovar a decisão fiscal de ISS retido para qualquer cliente
+routerAdd(
+  'POST',
+  '/backend/v1/fiscal/simulate-nfse-retention',
+  (e) => {
+    try {
+      const body = e.requestInfo().body || {}
+      const clienteId = (body.cliente_id || '').trim()
+      if (!clienteId) {
+        return e.json(400, { ok: false, error: 'cliente_id é obrigatório.' })
+      }
+
+      let cliente = null
+      try {
+        cliente = $app.findFirstRecordByData('customers', 'id', clienteId)
+      } catch (_) {}
+
+      if (!cliente) {
+        return e.json(404, { ok: false, error: 'Cliente não encontrado.' })
+      }
+
+      const docCliente = String(cliente.getString('documento') || '').replace(/\D/g, '')
+      const isCnpjTomador = docCliente.length === 14
+      const regimeTomadorCliente = (cliente.getString('regime_tributario_tomador') || '').trim()
+      const codMunTomador = (cliente.getString('codigo_municipio_ibge') || '3550308').trim()
+      const isCuritiba = codMunTomador === '4106902'
+      const isOrgaoPublico = regimeTomadorCliente === 'orgao_publico'
+      const isPjEmpresa = Boolean(
+        isCnpjTomador ||
+        cliente.getString('tipo') === 'PJ' ||
+        regimeTomadorCliente.startsWith('empresa_'),
+      )
+      const isCuritibaPjRetencao = isCuritiba && isPjEmpresa
+      const deveReterIss = isOrgaoPublico || isCuritibaPjRetencao
+
+      let avisoRetencao = ''
+      if (isOrgaoPublico) {
+        avisoRetencao =
+          '[RETENÇÃO TRIBUTÁRIA] Tomador enquadrado como Órgão Público: retenção de ISS na fonte aplicável conforme legislação municipal.'
+      } else if (isCuritibaPjRetencao) {
+        avisoRetencao =
+          '[RETENÇÃO TRIBUTÁRIA] Tomador PJ estabelecido em Curitiba/PR (IBGE 4106902): ISS retido na fonte pelo tomador conforme legislação tributária do Município de Curitiba.'
+      }
+
+      return e.json(200, {
+        ok: true,
+        cliente: {
+          id: cliente.id,
+          nome_razao: cliente.getString('nome_razao'),
+          documento: cliente.getString('documento'),
+          tipo: cliente.getString('tipo'),
+          regime_tributario_tomador: regimeTomadorCliente,
+          codigo_municipio_ibge: codMunTomador,
+          cidade: cliente.getString('cidade'),
+          uf: cliente.getString('uf'),
+        },
+        regras: {
+          isOrgaoPublico: isOrgaoPublico,
+          isCuritiba: isCuritiba,
+          isPjEmpresa: isPjEmpresa,
+          isCuritibaPjRetencao: isCuritibaPjRetencao,
+          iss_retido: deveReterIss,
+          aviso_retencao: avisoRetencao,
+        },
+        payload_servico_previsto: {
+          iss_retido: deveReterIss,
+          discriminacao_com_aviso: avisoRetencao
+            ? 'Descrição do serviço\n\n' + avisoRetencao
+            : 'Descrição do serviço',
+        },
+      })
+    } catch (err) {
+      return e.json(500, { ok: false, error: 'Erro ao simular retenção: ' + String(err) })
+    }
+  },
+  $apis.requireAuth(),
+)

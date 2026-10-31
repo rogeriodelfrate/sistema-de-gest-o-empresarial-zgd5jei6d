@@ -628,23 +628,43 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const tomadorEnvio = getTomadorPayloadFor('servico')
 
       const endpoint = '/v2/nfse?ref=' + encodeURIComponent(refNota)
-      // Avaliação de regras tributárias do cliente para serviços (ex: tomador Órgão Público -> ISS retido)
+      // Avaliação de regras tributárias do cliente para serviços:
+      // 1. Tomador Órgão Público: retenção de ISS na fonte aplicável em qualquer município
+      // 2. Tomador Empresa (PJ com CNPJ) no município de Curitiba (IBGE 4106902): retenção obrigatória de ISS na fonte conforme legislação municipal de Curitiba
       const regimeTomadorCliente = cliente
         ? (cliente.getString('regime_tributario_tomador') || '').trim()
         : ''
+      const codMunTomador = (
+        (tomadorEnvio && tomadorEnvio.endereco && tomadorEnvio.endereco.codigo_municipio) ||
+        (cliente ? cliente.getString('codigo_municipio_ibge') : '') ||
+        ''
+      ).trim()
+      const isCuritiba = codMunTomador === '4106902'
       const isOrgaoPublico = regimeTomadorCliente === 'orgao_publico'
+      const isPjEmpresa = Boolean(
+        isCnpjTomador ||
+        (cliente && cliente.getString('tipo') === 'PJ') ||
+        (regimeTomadorCliente && regimeTomadorCliente.startsWith('empresa_')),
+      )
+      const isCuritibaPjRetencao = isCuritiba && isPjEmpresa
+
+      const deveReterIss = isOrgaoPublico || isCuritibaPjRetencao
+
+      let avisoRetencao = ''
+      if (isOrgaoPublico) {
+        avisoRetencao =
+          '\n\n[RETENÇÃO TRIBUTÁRIA] Tomador enquadrado como Órgão Público: retenção de ISS na fonte aplicável conforme legislação municipal.'
+      } else if (isCuritibaPjRetencao) {
+        avisoRetencao =
+          '\n\n[RETENÇÃO TRIBUTÁRIA] Tomador PJ estabelecido em Curitiba/PR (IBGE 4106902): ISS retido na fonte pelo tomador conforme legislação tributária do Município de Curitiba.'
+      }
 
       const servicoPayload = {
         valor_servicos: valorTotalSrv,
-        iss_retido: isOrgaoPublico,
+        iss_retido: deveReterIss,
         item_lista_servico: itemListaServicoEnvio,
         codigo_tributario_municipio: codMunTribEnvio,
-        discriminacao: (
-          discriminacao +
-          (isOrgaoPublico
-            ? '\n\n[RETENÇÃO TRIBUTÁRIA] Tomador enquadrado como Órgão Público: retenção de ISS na fonte aplicável conforme legislação municipal.'
-            : '')
-        ).substring(0, 2000),
+        discriminacao: (discriminacao + avisoRetencao).substring(0, 2000),
         codigo_municipio:
           (tomadorEnvio && tomadorEnvio.endereco && tomadorEnvio.endereco.codigo_municipio) ||
           '3550308',

@@ -1,5 +1,6 @@
 import pb from '@/lib/pocketbase/client'
-import { ProposalModel, getNextSequence, calculateLocacaoPricing } from '@/types/erp'
+import { ProposalModel, getNextSequence, calculateLocacaoPricing, ProductModel } from '@/types/erp'
+import { sanitizeRelation, sanitizeText } from '@/lib/pocketbase/payload'
 
 export interface GenerateReceivablesResult {
   generated: boolean
@@ -264,17 +265,21 @@ export async function generateReceivablesForProposal(
     })
   }
 
-  // 2. Analisar se o orçamento/proposta tem produtos, serviços ou ambos
+  // 2. Analisar se o orçamento/proposta tem produtos, serviços ou ambos e carregar itens estruturados
   let hasProdutos = false
   let hasServicos = false
   let orcProdutosTotal = 0
   let orcServicosTotal = 0
 
+  const quoteItemsList: any[] = []
+
   if (proposal.orcamento_origem) {
     try {
       const qItems = await pb.collection('quote_items').getFullList({
         filter: `orcamento = "${proposal.orcamento_origem}"`,
+        expand: 'produto',
       })
+      quoteItemsList.push(...qItems)
       for (const qi of qItems as any[]) {
         const itemTipo = qi.tipo_item || 'produto'
         const sub = qi.subtotal || (qi.quantidade || 1) * (qi.preco_unitario || 0)
@@ -288,6 +293,30 @@ export async function generateReceivablesForProposal(
       }
     } catch (qErr) {
       console.warn('Não foi possível carregar quote_items para determinar tipo da fatura:', qErr)
+    }
+  }
+
+  // Carregar produtos vinculados para preencher metadados fiscais nos itens (NCM, CFOP, LC116, etc.)
+  const quoteProdIds = Array.from(
+    new Set(
+      quoteItemsList
+        .map((qi) => qi.produto)
+        .filter((pId): pId is string =>
+          Boolean(pId && typeof pId === 'string' && pId.trim().length > 0),
+        ),
+    ),
+  )
+
+  const productMetaMap = new Map<string, ProductModel>()
+  if (quoteProdIds.length > 0) {
+    try {
+      const filterProds = quoteProdIds.map((id) => `id = "${id}"`).join(' || ')
+      const prods = await pb.collection('products').getFullList<ProductModel>({
+        filter: filterProds,
+      })
+      prods.forEach((p) => productMetaMap.set(p.id, p))
+    } catch (pErr) {
+      console.warn('Não foi possível carregar metadados fiscais dos produtos de quote_items:', pErr)
     }
   }
 
@@ -378,6 +407,46 @@ export async function generateReceivablesForProposal(
     })
     nfeNotaId = nfeRec.id
     createdCount++
+
+    // Gravar itens na tabela invoice_items da NF-e de materiais (produtos)
+    const quoteProdItems = quoteItemsList.filter((qi) => (qi.tipo_item || 'produto') !== 'servico')
+    for (const qi of quoteProdItems) {
+      const prodId = qi.produto || ''
+      const prodMeta = prodId
+        ? (qi.expand?.produto as ProductModel) || productMetaMap.get(prodId)
+        : undefined
+      const sub =
+        Number(qi.subtotal) || (Number(qi.quantidade) || 1) * (Number(qi.preco_unitario) || 0)
+      const unit =
+        Number(qi.preco_unitario) || (Number(qi.quantidade) ? sub / Number(qi.quantidade) : sub)
+
+      await pb
+        .collection('invoice_items')
+        .create({
+          fatura: nfeRec.id,
+          produto: sanitizeRelation(prodId),
+          nome_item: qi.nome_item || prodMeta?.nome || 'Item de Material',
+          quantidade: Number(qi.quantidade) || 1,
+          preco_unitario: unit,
+          subtotal: sub,
+          custo_unitario: Number(prodMeta?.custo_unitario) || 0,
+          ncm: sanitizeText(prodMeta?.ncm),
+          cfop: sanitizeText(prodMeta?.cfop || '5.102'),
+          codigo_emissao: '',
+          codigo_municipal: '',
+          cnae: '',
+          lc116: '',
+          lc116_codigo6: '',
+          aliquota_icms: prodMeta?.aliquota_icms || null,
+          aliquota_ipi: prodMeta?.aliquota_ipi || null,
+        })
+        .catch((itemErr) => {
+          console.warn(
+            `[generateReceivablesForProposal] Falha ao inserir item em invoice_items (NF-e ${seqNfe}):`,
+            itemErr,
+          )
+        })
+    }
   }
 
   // B) NOTA FISCAL DE SERVIÇOS (VALOR INTEGRAL DE SERVIÇOS)
@@ -414,6 +483,50 @@ export async function generateReceivablesForProposal(
     })
     nfseNotaId = nfseRec.id
     createdCount++
+
+    // Gravar itens na tabela invoice_items da NFS-e de serviços
+    const quoteSrvItems = quoteItemsList.filter((qi) => (qi.tipo_item || 'produto') === 'servico')
+    for (const qi of quoteSrvItems) {
+      const prodId = qi.produto || ''
+      const prodMeta = prodId
+        ? (qi.expand?.produto as ProductModel) || productMetaMap.get(prodId)
+        : undefined
+      const sub =
+        Number(qi.subtotal) || (Number(qi.quantidade) || 1) * (Number(qi.preco_unitario) || 0)
+      const unit =
+        Number(qi.preco_unitario) || (Number(qi.quantidade) ? sub / Number(qi.quantidade) : sub)
+
+      await pb
+        .collection('invoice_items')
+        .create({
+          fatura: nfseRec.id,
+          produto: sanitizeRelation(prodId),
+          nome_item: qi.nome_item || prodMeta?.nome || 'Prestação de Serviço',
+          quantidade: Number(qi.quantidade) || 1,
+          preco_unitario: unit,
+          subtotal: sub,
+          custo_unitario: Number(prodMeta?.custo_unitario) || 0,
+          ncm: '',
+          cfop: '',
+          codigo_emissao: sanitizeText(
+            prodMeta?.codigo_emissao || (prodMeta as any)?.codigo_servico_municipal,
+          ),
+          codigo_municipal: sanitizeText(
+            (prodMeta as any)?.codigo_servico_municipal || prodMeta?.codigo_municipal,
+          ),
+          cnae: sanitizeText(prodMeta?.cnae),
+          lc116: sanitizeText(prodMeta?.lc116 || '14.01'),
+          lc116_codigo6: sanitizeText(qi.lc116_codigo6 || prodMeta?.lc116_codigo6),
+          aliquota_icms: null,
+          aliquota_ipi: null,
+        })
+        .catch((itemErr) => {
+          console.warn(
+            `[generateReceivablesForProposal] Falha ao inserir item em invoice_items (NFS-e ${seqNfse}):`,
+            itemErr,
+          )
+        })
+    }
   }
 
   // C) CONTAS A RECEBER (VENCIMENTOS) SEPARADOS DAS NOTAS
