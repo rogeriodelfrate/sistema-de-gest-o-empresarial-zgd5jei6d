@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-31T12:23:16.892Z",
+  "generatedAt": "2026-10-31T13:40:33.439Z",
   "collections": [
     {
       "name": "users",
@@ -2117,6 +2117,12 @@
           "required": false,
           "system": false,
           "collectionRef": "client_addresses"
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
