@@ -488,6 +488,17 @@ export default function ServiceOrderDocumentLayout({
                 </div>
               </div>
             )}
+
+            {order.observacoes && (
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-blue-950 block mb-1">
+                  Observações Gerais
+                </span>
+                <div className="p-3 rounded bg-slate-50 border border-slate-200 whitespace-pre-line text-slate-800">
+                  {order.observacoes}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

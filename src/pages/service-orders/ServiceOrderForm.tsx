@@ -221,6 +221,7 @@ export default function ServiceOrderForm() {
   const [motivoAbertura, setMotivoAbertura] = useState<OSMotivoAbertura>('Manutenção Corretiva')
   const [motivoAberturaOutro, setMotivoAberturaOutro] = useState('')
   const [observacoesMotivo, setObservacoesMotivo] = useState('')
+  const [observacoes, setObservacoes] = useState('')
   // - Relatório da atividade
   const [relatorioAtividade, setRelatorioAtividade] = useState('')
 
@@ -360,6 +361,7 @@ export default function ServiceOrderForm() {
           }
           setMotivoAberturaOutro(rec.motivo_abertura_outro || '')
           setObservacoesMotivo(rec.observacoes_motivo || '')
+          setObservacoes(rec.observacoes || '')
           setRelatorioAtividade(rec.relatorio_atividade || '')
 
           // 4. Pausas
@@ -1277,6 +1279,7 @@ export default function ServiceOrderForm() {
         motivo_abertura_outro:
           motivoAbertura === 'Outro' ? sanitizeText(motivoAberturaOutro) : null,
         observacoes_motivo: sanitizeText(observacoesMotivo),
+        observacoes: sanitizeText(observacoes),
         relatorio_atividade: safeRelatorioAtividade,
 
         // 4. Retirada e instalação de itens com número de série
@@ -2664,6 +2667,21 @@ export default function ServiceOrderForm() {
                 className="text-xs min-h-[100px]"
               />
             </div>
+
+            {/* Campo de Observação Geral da OS */}
+            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+              <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <FileText className="h-3.5 w-3.5 text-blue-900" />
+                Observação
+              </Label>
+              <Textarea
+                value={observacoes}
+                disabled={isConcluidaBloqueada}
+                onChange={(e) => setObservacoes(e.target.value)}
+                placeholder="Observações gerais da ordem de serviço (instruções ao cliente, recomendações de uso, alertas ou notas da equipe)..."
+                className="text-xs min-h-[80px]"
+              />
+            </div>
           </CardContent>
         </Card>
 
@@ -3676,6 +3694,7 @@ export default function ServiceOrderForm() {
           motivo_abertura: motivoAbertura,
           motivo_abertura_outro: motivoAberturaOutro,
           observacoes_motivo: observacoesMotivo,
+          observacoes: observacoes,
           relatorio_atividade: relatorioAtividade,
           itens_serie_json: itensSerie,
           status_conclusao: statusConclusao,

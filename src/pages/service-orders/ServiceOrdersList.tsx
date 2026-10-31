@@ -1105,6 +1105,16 @@ export default function ServiceOrdersList() {
                       </div>
                     )}
 
+                    {/* Observação Geral da OS (se preenchida) */}
+                    {o.observacoes && (
+                      <div className="text-xs text-blue-900 bg-blue-50/70 p-2.5 rounded-lg border border-blue-100/80 leading-relaxed">
+                        <span className="font-semibold text-blue-950 block text-[11px] mb-0.5">
+                          Observação:
+                        </span>
+                        <p className="line-clamp-2 whitespace-pre-line">{o.observacoes}</p>
+                      </div>
+                    )}
+
                     {/* Linha 4: Responsável Técnico + Botão de Atribuição Rápida */}
                     <div className="flex items-center justify-between gap-2 bg-slate-50/60 p-2 rounded-md">
                       <div className="flex items-center gap-1.5 text-xs">

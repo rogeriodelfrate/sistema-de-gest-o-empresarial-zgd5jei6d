@@ -1969,6 +1969,7 @@ export interface ServiceOrderModel extends RecordModel {
   motivo_abertura?: OSMotivoAbertura
   motivo_abertura_outro?: string
   observacoes_motivo?: string
+  observacoes?: string
   relatorio_atividade?: string
   // 4. Itens com número de série entradas/saídas
   itens_serie_json?: OSItemNumeroSerie[]

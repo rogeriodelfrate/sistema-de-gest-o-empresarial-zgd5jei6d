@@ -477,6 +477,32 @@ export class ServiceOrderPdfBuilder {
       curY -= 4
     }
 
+    if (order.observacoes) {
+      checkBreakPage(40)
+      currentPage.drawText(sanitizeWinAnsiText('Observações Gerais:'), {
+        x: this.margin,
+        y: curY,
+        size: 8,
+        font: this.fontBold,
+        color: COLORS.navyPrimary,
+      })
+      curY -= 10
+
+      const obsLines = wrapTextByFont(order.observacoes, this.contentWidth, this.fontRegular, 7.5)
+      for (const line of obsLines) {
+        checkBreakPage(10)
+        currentPage.drawText(sanitizeWinAnsiText(line), {
+          x: this.margin,
+          y: curY,
+          size: 7.5,
+          font: this.fontRegular,
+          color: COLORS.slateDark,
+        })
+        curY -= 9.5
+      }
+      curY -= 4
+    }
+
     // =========================================================================
     // 5. ITENS / MATERIAIS / SERVIÇOS (COM OU SEM VALORES CONFORME TOGGLE)
     // =========================================================================
