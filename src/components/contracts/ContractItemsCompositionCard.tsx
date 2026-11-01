@@ -1,5 +1,14 @@
 import React, { useState } from 'react'
-import { Plus, Trash2, Download, Package, Wrench, AlertCircle, Sparkles } from 'lucide-react'
+import {
+  Plus,
+  Trash2,
+  Download,
+  Package,
+  Wrench,
+  AlertCircle,
+  Sparkles,
+  PlusCircle,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -15,13 +24,15 @@ import { formatCurrency } from '@/lib/formatters'
 import { ContractItemComposition, ProductModel } from '@/types/erp'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 
+import { ImportProposalItemsModal, ProposalImportMode } from './ImportProposalItemsModal'
+
 interface ContractItemsCompositionCardProps {
   items: ContractItemComposition[]
   onChange: (items: ContractItemComposition[]) => void
   products: ProductModel[]
   propostaId?: string
   propostaNumero?: string
-  onImportPropostaItems?: () => Promise<void>
+  onImportPropostaItems?: (mode: ProposalImportMode) => Promise<void>
   loadingImport?: boolean
   valorMensalContrato?: number
   onSyncValorMensal?: (totalItens: number) => void
@@ -38,6 +49,7 @@ export function ContractItemsCompositionCard({
   valorMensalContrato,
   onSyncValorMensal,
 }: ContractItemsCompositionCardProps) {
+  const [modalImportOpen, setModalImportOpen] = useState(false)
   const handleAddItemFromProduct = (productId: string) => {
     const prod = products.find((p) => p.id === productId)
     if (!prod) return
@@ -142,7 +154,7 @@ export function ContractItemsCompositionCard({
             size="sm"
             variant="outline"
             disabled={loadingImport}
-            onClick={onImportPropostaItems}
+            onClick={() => setModalImportOpen(true)}
             className="h-8 text-xs border-teal-300 text-teal-800 hover:bg-teal-50 gap-1.5 shrink-0"
           >
             <Download className="h-3.5 w-3.5 text-teal-600" />
@@ -151,8 +163,22 @@ export function ContractItemsCompositionCard({
         )}
       </CardHeader>
 
+      {/* Modal de Escolha de Modo de Importação (Substituir ou Acrescentar) */}
+      {Boolean(propostaId) && onImportPropostaItems && (
+        <ImportProposalItemsModal
+          open={modalImportOpen}
+          onOpenChange={setModalImportOpen}
+          propostaNumero={propostaNumero}
+          currentItemsCount={items.length}
+          loading={loadingImport}
+          onConfirm={async (mode) => {
+            await onImportPropostaItems(mode)
+          }}
+        />
+      )}
+
       <CardContent className="pt-4 space-y-4">
-        {/* Seção de Adição de Itens */}
+        {/* Seção de Adição de Itens (Opção 1: Manual / Catálogo e Opção 2: Importar da Proposta) */}
         <div className="p-3 bg-slate-50/80 rounded-lg border border-slate-200 flex flex-col md:flex-row items-stretch md:items-center gap-2">
           <div className="flex-1">
             <ProductCombobox
@@ -164,13 +190,14 @@ export function ContractItemsCompositionCard({
               placeholder="Buscar produto ou serviço do catálogo para adicionar..."
             />
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => handleAddManualItem('servico')}
               className="h-9 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50 gap-1"
+              title="Adicionar linha manual de serviço recorrente"
             >
               <Wrench className="h-3 w-3" /> + Serviço Manual
             </Button>
@@ -180,15 +207,29 @@ export function ContractItemsCompositionCard({
               size="sm"
               onClick={() => handleAddManualItem('produto')}
               className="h-9 text-xs border-amber-200 text-amber-800 hover:bg-amber-50 gap-1"
+              title="Adicionar linha manual de material/equipamento recorrente"
             >
               <Package className="h-3 w-3" /> + Material Manual
             </Button>
+            {Boolean(propostaId) && onImportPropostaItems && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loadingImport}
+                onClick={() => setModalImportOpen(true)}
+                className="h-9 text-xs border-teal-300 text-teal-800 hover:bg-teal-50 gap-1"
+                title="Importar linhas da proposta vinculada (acrescentando ou substituindo)"
+              >
+                <Download className="h-3 w-3 text-teal-600" /> Importar da Proposta
+              </Button>
+            )}
           </div>
         </div>
 
         {/* Lista / Tabela de Itens */}
         {items.length === 0 ? (
-          <div className="p-6 text-center border border-dashed rounded-lg border-slate-200 bg-slate-50/40 space-y-2">
+          <div className="p-6 text-center border border-dashed rounded-lg border-slate-200 bg-slate-50/40 space-y-2.5">
             <AlertCircle className="h-6 w-6 text-amber-500 mx-auto" />
             <p className="text-xs font-semibold text-slate-700">
               Nenhum item cadastrado neste contrato recorrente
@@ -196,9 +237,40 @@ export function ContractItemsCompositionCard({
             <p className="text-[11px] text-slate-500 max-w-md mx-auto">
               Contratos sem itens gerarão a fatura mensal em{' '}
               <strong>&quot;Aguardando emissão manual (Rascunho)&quot;</strong> sem tentativa
-              automática no Focus NFe. Adicione os itens acima ou importe da proposta vinculada para
-              habilitar a emissão fiscal completa.
+              automática no Focus NFe. Escolha uma das opções abaixo para iniciar a composição:
             </p>
+            <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleAddManualItem('servico')}
+                className="h-8 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50 gap-1"
+              >
+                <Wrench className="h-3 w-3" /> + Serviço Manual
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleAddManualItem('produto')}
+                className="h-8 text-xs border-amber-200 text-amber-800 hover:bg-amber-50 gap-1"
+              >
+                <Package className="h-3 w-3" /> + Material Manual
+              </Button>
+              {Boolean(propostaId) && onImportPropostaItems && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loadingImport}
+                  onClick={() => setModalImportOpen(true)}
+                  className="h-8 text-xs border-teal-300 text-teal-800 hover:bg-teal-50 gap-1"
+                >
+                  <Download className="h-3 w-3 text-teal-600" /> Importar da Proposta
+                </Button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="space-y-2.5">

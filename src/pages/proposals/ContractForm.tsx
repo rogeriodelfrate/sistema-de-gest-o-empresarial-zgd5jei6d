@@ -12,6 +12,8 @@ import {
   ProductModel,
 } from '@/types/erp'
 import { ContractItemsCompositionCard } from '@/components/contracts/ContractItemsCompositionCard'
+import { ProposalImportMode } from '@/components/contracts/ImportProposalItemsModal'
+import { appendContractItemsWithoutDuplicates } from '@/lib/contractItemMerge'
 import { formatCurrency } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -371,7 +373,8 @@ export default function ContractForm() {
   }
 
   // Ação explícita: "Importar itens da proposta" preenchendo as linhas com seus códigos fiscais
-  const handleImportProposalItemsAsComposition = async () => {
+  // Suporta dois modos: 'replace' (substitui os itens atuais com confirmação) ou 'append' (acrescenta evitando duplicidade)
+  const handleImportProposalItemsAsComposition = async (mode: ProposalImportMode = 'append') => {
     const pId = formData.proposta_id
     if (!pId) {
       toast({
@@ -459,11 +462,36 @@ export default function ContractForm() {
       }
 
       if (imported.length > 0) {
-        setContractItems(imported)
-        toast({
-          title: 'Itens Importados com Sucesso!',
-          description: `${imported.length} linha(s) da proposta ${prop.numero} copiadas com seus respectivos códigos fiscais.`,
-        })
+        if (mode === 'replace') {
+          // Substituir todos os itens atuais
+          setContractItems(imported)
+          toast({
+            title: 'Itens Substituídos com Sucesso!',
+            description: `${imported.length} linha(s) da proposta ${prop.numero} inseridas no contrato.`,
+          })
+        } else {
+          // Acrescentar aos itens existentes evitando duplicação
+          const mergeResult = appendContractItemsWithoutDuplicates(contractItems, imported)
+          setContractItems(mergeResult.mergedItems)
+
+          const msgPartes: string[] = []
+          if (mergeResult.addedCount > 0) {
+            msgPartes.push(`${mergeResult.addedCount} nova(s) linha(s) adicionada(s)`)
+          }
+          if (mergeResult.updatedCount > 0) {
+            msgPartes.push(
+              `${mergeResult.updatedCount} item(ns) idêntico(s) teve quantidade somada`,
+            )
+          }
+          if (msgPartes.length === 0) {
+            msgPartes.push('Todos os itens já estavam presentes')
+          }
+
+          toast({
+            title: 'Itens Acrescentados da Proposta!',
+            description: `${msgPartes.join(', ')}. Total agora: ${mergeResult.mergedItems.length} item(ns).`,
+          })
+        }
       } else {
         toast({
           title: 'Aviso',
