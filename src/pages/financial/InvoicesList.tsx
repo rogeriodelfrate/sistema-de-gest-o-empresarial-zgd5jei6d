@@ -45,6 +45,7 @@ import {
 } from 'lucide-react'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
+import { generateInstallmentsAfterEmission } from '@/services/financialReceivablesService'
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
 import { ServiceOrderModel, CompanySettingsModel } from '@/types/erp'

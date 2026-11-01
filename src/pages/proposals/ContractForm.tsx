@@ -95,6 +95,16 @@ export default function ContractForm() {
     composicao_campos: {} as Record<string, any>,
     documento_fiscal_tipo: 'nfe' as 'nfe' | 'nfse',
     lc116_codigo: '',
+    // FRENTE 2: Cláusulas contratuais e condições financeiras
+    tipo_pagamento: 'Boleto Bancário' as
+      | 'Boleto Bancário'
+      | 'Pix'
+      | 'Transferência Bancária'
+      | 'Outro',
+    dia_vencimento: 5 as number,
+    valor_visita_improdutiva: 350 as number,
+    prazo_chamado_ordinario: 'até 24 horas úteis',
+    prazo_chamado_urgente: 'até 4 horas',
   })
 
   useEffect(() => {
@@ -170,6 +180,11 @@ export default function ContractForm() {
             composicao_campos: rec.composicao_campos || {},
             documento_fiscal_tipo: rec.documento_fiscal_tipo || fiscalDefault.documento_fiscal_tipo,
             lc116_codigo: rec.lc116_codigo || fiscalDefault.lc116_padrao || '',
+            tipo_pagamento: rec.tipo_pagamento || 'Boleto Bancário',
+            dia_vencimento: rec.dia_vencimento || rec.dia_referencia || 5,
+            valor_visita_improdutiva: rec.valor_visita_improdutiva ?? 350,
+            prazo_chamado_ordinario: rec.prazo_chamado_ordinario || 'até 24 horas úteis',
+            prazo_chamado_urgente: rec.prazo_chamado_urgente || 'até 4 horas',
           })
         } else {
           const num = await getNextSequence('contracts', 'CON')
@@ -679,6 +694,146 @@ export default function ContractForm() {
                 placeholder="Detalhes dos atendimentos mensais, cláusulas de reajuste, SLA..."
                 className="text-xs min-h-[80px]"
               />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* FRENTE 2 — CLÁUSULAS CONTRATUAIS: VENCIMENTO, PAGAMENTO, SLA & VISITAS IMPRODUTIVAS */}
+        <Card className="border-slate-200 shadow-sm">
+          <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-emerald-700" />
+              <CardTitle className="text-sm font-semibold text-slate-900">
+                Cláusulas Contratuais, Financeiras & SLA (Regras Contratuais)
+              </CardTitle>
+            </div>
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+              Minuta Jurídica RD
+            </span>
+          </CardHeader>
+          <CardContent className="pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Tipo de Pagamento do Contrato *
+              </Label>
+              <Select
+                value={formData.tipo_pagamento}
+                onValueChange={(val: any) => setFormData({ ...formData, tipo_pagamento: val })}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Boleto Bancário">Boleto Bancário</SelectItem>
+                  <SelectItem value="Pix">Pix</SelectItem>
+                  <SelectItem value="Transferência Bancária">Transferência Bancária</SelectItem>
+                  <SelectItem value="Outro">Outro Acordo</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Dia do Vencimento Mensal *
+              </Label>
+              <Input
+                type="number"
+                min="1"
+                max="31"
+                value={formData.dia_vencimento || 5}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    dia_vencimento: parseInt(e.target.value) || 5,
+                    dia_referencia: parseInt(e.target.value) || 5,
+                  })
+                }
+                className="h-9 text-xs font-bold"
+              />
+              <span className="text-[11px] text-slate-500">
+                Considera emissão da nota fiscal e vencimento no dia acordado.
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Valor Visita Improdutiva (R$) *
+              </Label>
+              <Input
+                type="number"
+                step="10"
+                min="0"
+                value={formData.valor_visita_improdutiva ?? 350}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    valor_visita_improdutiva: parseFloat(e.target.value) || 0,
+                  })
+                }
+                className="h-9 text-xs font-bold text-amber-900"
+              />
+              <span className="text-[11px] text-slate-500">
+                Campo configurável, cobrado à parte e sujeito a reajuste do índice do contrato.
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                SLA - Chamados Ordinários
+              </Label>
+              <Input
+                value={formData.prazo_chamado_ordinario}
+                onChange={(e) =>
+                  setFormData({ ...formData, prazo_chamado_ordinario: e.target.value })
+                }
+                placeholder="Ex: até 24 horas úteis"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5 md:col-span-2">
+              <Label className="text-xs font-semibold text-slate-700">
+                SLA - Chamados Urgentes / Críticos
+              </Label>
+              <Input
+                value={formData.prazo_chamado_urgente}
+                onChange={(e) =>
+                  setFormData({ ...formData, prazo_chamado_urgente: e.target.value })
+                }
+                placeholder="Ex: até 4 horas"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="md:col-span-3 p-3 bg-slate-50 border rounded-lg text-xs space-y-1.5 text-slate-600">
+              <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                Resumo das Cláusulas Automáticas na Impressão/PDF:
+              </div>
+              <ul className="list-disc pl-5 space-y-1 text-[11px]">
+                <li>
+                  <strong>Pagamento & Vencimento:</strong> Considera emissão da nota fiscal,
+                  vencimento todo dia {formData.dia_vencimento || 5} e pagamento via{' '}
+                  {formData.tipo_pagamento}.
+                </li>
+                <li>
+                  <strong>Mora & Justa Causa:</strong> Atrasos &gt; 5 dias podem suspender o
+                  serviço; atrasos &gt; 30 dias evoluem para encerramento por justa causa sem
+                  prejuízo dos valores devidos.
+                </li>
+                <li>
+                  <strong>SLA & Serviços Externos:</strong> Ordinários (
+                  {formData.prazo_chamado_ordinario}) e Urgentes ({formData.prazo_chamado_urgente}).
+                  Prazo final de solução dependente de ações/serviços externos (ex: fábrica) até 30
+                  dias.
+                </li>
+                <li>
+                  <strong>Visitas Improdutivas:</strong>{' '}
+                  {formatCurrency(formData.valor_visita_improdutiva ?? 350)} por impedimento de
+                  acesso ou chamado para sistemas não cobertos, corrigido pelo índice (
+                  {formData.indice_reajuste}).
+                </li>
+              </ul>
             </div>
           </CardContent>
         </Card>

@@ -41,6 +41,7 @@ import {
   ShieldCheck,
   Building2,
   Layers,
+  Combine,
 } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import {
@@ -48,6 +49,7 @@ import {
   isServiceFiscalIncomplete,
 } from '@/services/fiscalImportExportService'
 import { ImportFiscalDialog } from '@/components/products/ImportFiscalDialog'
+import { ProductMergeDialog } from '@/components/products/ProductMergeDialog'
 import { sortByNome } from '@/lib/sortUtils'
 
 export default function ProductsList() {
@@ -80,6 +82,10 @@ export default function ProductsList() {
   const [servFiscalFilter, setServFiscalFilter] = useState<
     'all' | 'incomplete' | 'internal' | 'ok'
   >('all')
+
+  // FRENTE 3: Seleção e Mescla/Deduplicação de Itens Repetidos
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([])
+  const [mergeDialogOpen, setMergeDialogOpen] = useState(false)
 
   // Edição rápida inline de campos fiscais de serviços (LC 116, CNAE, Cód Municipal)
   const [quickEditId, setQuickEditId] = useState<string | null>(null)
@@ -182,6 +188,7 @@ export default function ProductsList() {
       await pb.collection('products').delete(deleteId)
       toast({ title: 'Item excluído com sucesso.' })
       setDeleteId(null)
+      setSelectedProductIds((prev) => prev.filter((id) => id !== deleteId))
       loadData()
     } catch (err: any) {
       toast({
@@ -191,6 +198,18 @@ export default function ProductsList() {
       })
     }
   }
+
+  const toggleSelectProduct = (id: string) => {
+    setSelectedProductIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    )
+  }
+
+  const clearSelection = () => {
+    setSelectedProductIds([])
+  }
+
+  const selectedProductsList = products.filter((p) => selectedProductIds.includes(p.id))
 
   const startQuickEdit = (p: ProductModel) => {
     setQuickEditId(p.id)
@@ -377,6 +396,17 @@ export default function ProductsList() {
             </>
           )}
 
+          {/* Botão de Juntar Itens Repetidos quando houver 2+ selecionados */}
+          {selectedProductIds.length >= 2 && (
+            <Button
+              size="sm"
+              onClick={() => setMergeDialogOpen(true)}
+              className="bg-teal-800 hover:bg-teal-900 text-white font-semibold text-xs shadow-xs animate-in fade-in"
+            >
+              <Combine className="mr-1.5 h-3.5 w-3.5" /> Juntar Itens ({selectedProductIds.length})
+            </Button>
+          )}
+
           {hasPermission('produtos', 'create') && (
             <div className="flex items-center gap-1.5">
               {/* Botão contextual ou duplo se Ambos */}
@@ -458,6 +488,44 @@ export default function ProductsList() {
               className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white"
             >
               <Download className="mr-1 h-3 w-3" /> Baixar Planilha
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Banner de Itens Selecionados para Mescla */}
+      {selectedProductIds.length > 0 && (
+        <div className="bg-teal-50 border border-teal-200 rounded-lg p-3 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center gap-2">
+            <Combine className="h-4 w-4 text-teal-700 shrink-0" />
+            <div>
+              <span className="font-bold text-teal-950">
+                {selectedProductIds.length} item(ns) selecionado(s) para mescla/deduplicação
+              </span>
+              <p className="text-[11px] text-teal-800 mt-0.5">
+                {selectedProductIds.length < 2
+                  ? 'Selecione pelo menos mais um item repetido para habilitar a junção.'
+                  : 'Clique no botão "Juntar Itens" para escolher qual registro permanecerá e reatribuir todos os vínculos.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {selectedProductIds.length >= 2 && (
+              <Button
+                size="sm"
+                onClick={() => setMergeDialogOpen(true)}
+                className="h-7 text-xs bg-teal-800 hover:bg-teal-900 text-white font-semibold"
+              >
+                <Combine className="mr-1 h-3 w-3" /> Juntar Itens Selecionados
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={clearSelection}
+              className="h-7 text-xs border-teal-300 text-teal-900 hover:bg-teal-100"
+            >
+              Limpar Seleção
             </Button>
           </div>
         </div>
@@ -571,6 +639,9 @@ export default function ProductsList() {
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                       <tr>
+                        <th className="px-3 py-3 w-10 text-center">
+                          <span className="sr-only">Selecionar</span>
+                        </th>
                         <th className="px-3 py-3 w-12 text-center">Foto</th>
                         <th className="px-4 py-3">Código</th>
                         <th className="px-4 py-3">Produto / Descrição</th>
@@ -591,9 +662,24 @@ export default function ProductsList() {
                           hasEntry &&
                           (p.estoque_minimo || 0) > 0 &&
                           currentStock < (p.estoque_minimo || 0)
+                        const isSelected = selectedProductIds.includes(p.id)
 
                         return (
-                          <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                          <tr
+                            key={p.id}
+                            className={`transition-colors ${
+                              isSelected ? 'bg-teal-50/60' : 'hover:bg-slate-50/80'
+                            }`}
+                          >
+                            <td className="px-3 py-3.5 text-center">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleSelectProduct(p.id)}
+                                title="Selecionar para mesclar"
+                                className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-500 cursor-pointer"
+                              />
+                            </td>
                             <td className="px-3 py-3.5 text-center">
                               <SafeProductImage
                                 src={p.foto_url}
@@ -861,6 +947,9 @@ export default function ProductsList() {
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                       <tr>
+                        <th className="px-3 py-3 w-10 text-center">
+                          <span className="sr-only">Selecionar</span>
+                        </th>
                         <th className="px-4 py-3">Código</th>
                         <th className="px-4 py-3">
                           Descrição do Serviço / Tributação Fiscal (NFS-e)
@@ -875,8 +964,23 @@ export default function ProductsList() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {sortedServices.map((p) => {
+                        const isSelected = selectedProductIds.includes(p.id)
                         return (
-                          <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                          <tr
+                            key={p.id}
+                            className={`transition-colors ${
+                              isSelected ? 'bg-purple-50/60' : 'hover:bg-slate-50/80'
+                            }`}
+                          >
+                            <td className="px-3 py-3.5 text-center">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleSelectProduct(p.id)}
+                                title="Selecionar para mesclar"
+                                className="h-4 w-4 rounded border-slate-300 text-purple-700 focus:ring-purple-500 cursor-pointer"
+                              />
+                            </td>
                             <td className="px-4 py-3.5 font-mono font-semibold text-slate-900 whitespace-nowrap">
                               {p.codigo}
                             </td>
@@ -1145,6 +1249,21 @@ export default function ProductsList() {
           </TabsContent>
         )}
       </Tabs>
+
+      {/* FRENTE 3: Diálogo de Mescla / Deduplicação de Itens Repetidos */}
+      <ProductMergeDialog
+        open={mergeDialogOpen}
+        onOpenChange={setMergeDialogOpen}
+        selectedProducts={selectedProductsList}
+        onSuccess={() => {
+          setSelectedProductIds([])
+          loadData()
+          toast({
+            title: 'Itens mesclados com sucesso',
+            description: 'Os itens selecionados foram fundidos e as referências atualizadas.',
+          })
+        }}
+      />
 
       {/* Import Fiscal Dialog */}
       <ImportFiscalDialog

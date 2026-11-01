@@ -199,13 +199,32 @@ export function getContractClauses(
       ? `A operação será faturada mediante Nota Fiscal de Produtos/Locação (NF-e), observada a não incidência de ISS para locação de bens móveis conforme jurisprudência consolidada do STF.`
       : `O faturamento mensal será instruído mediante Nota Fiscal de Serviços Eletrônica (NFS-e), com base no subitem ${contract.lc116_codigo || fiscal.lc116_padrao || '14.01'} da Lei Complementar nº 116/2003${fiscal.codigo_municipal_sp ? ` e código de serviço municipal ${fiscal.codigo_municipal_sp} de São Paulo` : ''}.`
 
+  // FRENTE 2 — ITEM 1: Considerar dia de emissão da nota, vencimento e tipo de pagamento
+  // ITEM 2: Multa por atraso e mora com suspensão em 5 dias e justa causa após 30 dias
+  const diaVencimentoEfetivo = contract.dia_vencimento || diaRef
+  const tipoPagamentoEfetivo = contract.tipo_pagamento || 'Boleto Bancário'
+  const valorVisitaImprodutivaEfetivo = contract.valor_visita_improdutiva ?? 350
+  const valorVisitaImprodutivaFmt = formatCurrency(valorVisitaImprodutivaEfetivo)
+  const prazoOrdinarioEfetivo =
+    contract.prazo_chamado_ordinario || 'até 24 (vinte e quatro) horas úteis'
+  const prazoUrgenteEfetivo = contract.prazo_chamado_urgente || 'até 4 (quatro) horas'
+
   const condicoesPagamentoTexto =
     customClausulas['pagamento'] ||
-    `Pelos serviços e direitos pactuados no presente instrumento, a CONTRATANTE pagará à CONTRATADA a mensalidade recorrente de ${valorMensalFmt} (${contract.intervalo || 'Mensal'}), com vencimento todo dia ${diaRef} de cada mês.${
+    `Pelos serviços e direitos pactuados no presente instrumento, a CONTRATANTE pagará à CONTRATADA a mensalidade recorrente de ${valorMensalFmt} (${contract.intervalo || 'Mensal'}), considerando a data de emissão da respectiva nota fiscal e com vencimento fixado para todo dia ${diaVencimentoEfetivo} de cada mês, a ser liquidado preferencialmente via ${tipoPagamentoEfetivo} (ou mediante Transferência Bancária, Pix ou Boleto Bancário conforme emissão de cobrança).${
       contract.taxa_implantacao && contract.taxa_implantacao > 0
         ? ` Fica estabelecida ainda uma Taxa de Implantação e Infraestrutura inicial no valor único de ${taxaImplantacaoFmt}, faturada na data de assinatura ou início da operação.`
         : ''
-    } ${docFiscalDetalhe} Os valores sofrerão reajuste monetário a cada período ${periodoReajuste.toLowerCase()} com base na variação positiva do índice ${indiceReajuste}. Em caso de mora, incidirá juros de 1% ao mês e multa moratória de 2% sobre o saldo devedor.`
+    } ${docFiscalDetalhe} Os valores sofrerão reajuste monetário a cada período ${periodoReajuste.toLowerCase()} com base na variação positiva do índice ${indiceReajuste}. Em caso de mora ou inadimplência, incidirão juros de 1% (um por cento) ao mês e multa moratória de 2% (dois por cento) sobre o saldo devedor. Ademais, atrasos superiores a 5 (cinco) dias poderão causar a suspensão do serviço e acima de 30 (trinta) dias poderão, a critério da Contratada, evoluir para encerramento imediato por justa causa, sem prejuízo dos valores devidos até o encerramento.`
+
+  // FRENTE 2 — ITENS 3 e 4: SLA com chamados ordinários/urgentes e visitas improdutivas configuráveis
+  const slaAtendimentoTexto =
+    customClausulas['sla_atendimento'] ||
+    `A assistência técnica e os atendimentos serão prestados em conformidade com as seguintes diretrizes de SLA (Nível de Serviço): a) Chamados Ordinários: atendimento em ${prazoOrdinarioEfetivo}; b) Chamados Urgentes ou Críticos: atendimento prioritário em ${prazoUrgenteEfetivo}. Parágrafo Primeiro: O prazo final da solução poderá depender de ações futuras, que poderão depender de serviços externos, como consertos em assistências técnicas de fabricantes ou outros, que possam impactar no prazo final, não podendo exceder 30 dias, ou outro prazo, a depender do entendimento entre as partes.`
+
+  const visitasImprodutivasTexto =
+    customClausulas['visitas_improdutivas'] ||
+    `Visitas improdutivas ou chamados indevidos serão cobradas à parte no valor de ${valorVisitaImprodutivaFmt} cada, caracterizadas por impedimento para realizar os serviços, ou chamados para problemas que não existam, ou sejam de sistemas não cobertos pelo contrato, sendo este valor discriminado e sujeito ao reajuste do índice do contrato (${indiceReajuste}).`
 
   // Regra de rescisão:
   // - Contratos com fornecimento de equipamentos (Locação de Equipamentos ou modalidade Locação): multa de 50% do saldo devedor
@@ -249,59 +268,64 @@ export function getContractClauses(
     {
       numero: 'CLÁUSULA QUARTA',
       titulo: 'DAS OBRIGAÇÕES E RESPONSABILIDADES DAS PARTES',
-      texto: responsabilidadesTexto,
+      texto: `${responsabilidadesTexto} ${visitasImprodutivasTexto}`,
     },
     {
       numero: 'CLÁUSULA QUINTA',
+      titulo: 'DO SLA, PRAZOS DE ATENDIMENTO E SERVIÇOS EXTERNOS',
+      texto: slaAtendimentoTexto,
+    },
+    {
+      numero: 'CLÁUSULA SEXTA',
       titulo: 'DA VIGÊNCIA E RESCISÃO CONTRATUAL',
       texto: rescisaoTexto,
     },
     ...(hasEquipamentos
       ? [
           {
-            numero: 'CLÁUSULA SEXTA',
+            numero: 'CLÁUSULA SÉTIMA',
             titulo: 'DO TÉRMINO DA LOCAÇÃO, DESTINAÇÃO DOS ATIVOS E OPÇÕES DE PRORROGAÇÃO',
             texto: fimLocacaoTexto,
           },
         ]
       : []),
     {
-      numero: hasEquipamentos ? 'CLÁUSULA SÉTIMA' : 'CLÁUSULA SEXTA',
+      numero: hasEquipamentos ? 'CLÁUSULA OITAVA' : 'CLÁUSULA SÉTIMA',
       titulo: 'DA EXCLUSÃO DE VÍNCULO EMPREGATÍCIO',
       texto:
         customClausulas['vinculo'] ||
         `Fica expressamente estabelecido que este contrato não gera qualquer relação ou vínculo de emprego, subordinação jurídica, societária ou de representação entre a CONTRATANTE e os sócios, empregados, técnicos ou prepostos da CONTRATADA. A CONTRATADA assume integralmente a responsabilidade exclusiva pelo pagamento de salários, encargos trabalhistas, previdenciários e tributários de sua equipe, garantindo a ampla e total indenidade da CONTRATANTE.`,
     },
     {
-      numero: hasEquipamentos ? 'CLÁUSULA OITAVA' : 'CLÁUSULA SÉTIMA',
+      numero: hasEquipamentos ? 'CLÁUSULA NONA' : 'CLÁUSULA OITAVA',
       titulo: 'DA RESPONSABILIDADE CIVIL E SEGUROS',
       texto:
         customClausulas['responsabilidade_civil'] ||
         `A CONTRATADA responde pelos danos materiais diretos comprovadamente causados por dolo ou culpa grave de seus prepostos às instalações da CONTRATANTE no estrito exercício de suas atribuições técnicas. A responsabilidade da CONTRATADA não alcança lucros cessantes, danos indiretos, furtos perpetrados por ação criminosa com violência desmedida ou falhas decorrentes de intempéries da natureza, desabastecimento de energia pública ou colapso da rede de internet de concessionárias.`,
     },
     {
-      numero: hasEquipamentos ? 'CLÁUSULA NONA' : 'CLÁUSULA OITAVA',
+      numero: hasEquipamentos ? 'CLÁUSULA DÉCIMA' : 'CLÁUSULA NONA',
       titulo: 'DA CONFIDENCIALIDADE E SIGILO',
       texto:
         customClausulas['confidencialidade'] ||
         `As partes comprometem-se a manter sob absoluto sigilo e confidencialidade todas as informações técnicas, senhas, rotas de segurança, mapas de instalação, arquitetura de rede, segredos comerciais e dados operacionais obtidos em razão deste instrumento, não podendo revelá-los a terceiros sem prévia autorização escrita, sob pena de indenização por perdas e danos.`,
     },
     {
-      numero: hasEquipamentos ? 'CLÁUSULA DÉCIMA' : 'CLÁUSULA NONA',
+      numero: hasEquipamentos ? 'CLÁUSULA DÉCIMA PRIMEIRA' : 'CLÁUSULA DÉCIMA',
       titulo: 'DA PROTEÇÃO DE DADOS PESSOAIS (LGPD)',
       texto:
         customClausulas['lgpd'] ||
         `As partes declaram conhecer e comprometem-se a cumprir integralmente as disposições da Lei Federal nº 13.709/2018 (Lei Geral de Proteção de Dados Pessoais - LGPD). Em caso de tratamento de dados pessoais de condôminos, usuários, visitantes e funcionários, as partes atuarão nos limites estritos da execução do contrato e da segurança legítima dos titulares. A CONTRATADA mantém encarregado pelo tratamento de dados pessoais (DPO) instituído na pessoa de Rogério Delfrate Estevão de Almeida, acessível formalmente pelo canal público de privacidade da empresa.`,
     },
     {
-      numero: hasEquipamentos ? 'CLÁUSULA DÉCIMA PRIMEIRA' : 'CLÁUSULA DÉCIMA',
+      numero: hasEquipamentos ? 'CLÁUSULA DÉCIMA SEGUNDA' : 'CLÁUSULA DÉCIMA PRIMEIRA',
       titulo: 'DOS CANAIS DE COMUNICAÇÃO E NOTIFICAÇÕES',
       texto:
         customClausulas['comunicacao'] ||
         `Quaisquer comunicações, notificações, avisos ou solicitações de abertura de chamados técnicos deverão ser formalizados por escrito, sendo considerados válidos quando transmitidos via correio eletrônico corporativo, canal oficial de chamados do sistema ou correspondência protocolada nos endereços e e-mails indicados na qualificação inicial das partes.`,
     },
     {
-      numero: hasEquipamentos ? 'CLÁUSULA DÉCIMA SEGUNDA' : 'CLÁUSULA DÉCIMA PRIMEIRA',
+      numero: hasEquipamentos ? 'CLÁUSULA DÉCIMA TERCEIRA' : 'CLÁUSULA DÉCIMA SEGUNDA',
       titulo: 'DO FORO DE ELEIÇÃO',
       texto:
         customClausulas['foro'] ||
