@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Printer, CheckCircle, Receipt, Building2 } from 'lucide-react'
 import { InvoiceModel, CompanySettingsModel } from '@/types/erp'
 import { formatCurrency, formatDate } from '@/lib/formatters'
-import { getOfficialLogoUrl } from '@/lib/companyLogo'
+import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
 
 interface InvoiceReceiptModalProps {
   open: boolean
@@ -110,7 +110,7 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
   const companyPhone = companySettings?.telefone || ''
   const companyEmail = companySettings?.email_contato || ''
   const companyAddress = companySettings?.endereco || 'São Paulo - SP'
-  const logoUrl = getOfficialLogoUrl(companySettings?.logo_url)
+  const logoUrl = resolveCompanyLogoUrl(companySettings?.logo_url)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -142,6 +142,7 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
                 <img
                   src={logoUrl}
                   alt={companyName}
+                  onError={handleCompanyLogoError}
                   className="h-12 w-auto max-w-[140px] object-contain"
                 />
               ) : (
