@@ -32,6 +32,8 @@ export interface ClientAddressModel extends RecordModel {
 export type CustomerClassification =
   | 'Pessoa Física'
   | 'Pessoa Jurídica'
+  | 'Órgão Público'
+  | 'Órgão Público sem Retenção'
   | 'Indústria'
   | 'Parceria Comercial'
   | 'Comissão Especial'
@@ -43,8 +45,10 @@ export const CUSTOMER_CLASSIFICATION_OPTIONS: Array<{
   label: string
   description?: string
 }> = [
-  { value: 'Pessoa Física', label: 'Pessoa Física' },
   { value: 'Pessoa Jurídica', label: 'Pessoa Jurídica' },
+  { value: 'Órgão Público', label: 'Órgão Público' },
+  { value: 'Órgão Público sem Retenção', label: 'Órgão Público sem Retenção' },
+  { value: 'Pessoa Física', label: 'Pessoa Física' },
   { value: 'Indústria', label: 'Indústria' },
   { value: 'Parceria Comercial', label: 'Parceria Comercial' },
   { value: 'Comissão Especial', label: 'Comissão Especial' },
@@ -61,6 +65,7 @@ export type CustomerRegimeTributarioTomador =
   | 'empresa_presumido'
   | 'simples'
   | 'orgao_publico'
+  | 'orgao_publico_sem_retencao'
   | 'nao_aplicavel'
 
 export interface CustomerModel extends RecordModel {

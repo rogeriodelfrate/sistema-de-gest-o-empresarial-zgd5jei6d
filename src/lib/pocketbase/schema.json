@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-01T18:07:23.894Z",
+  "generatedAt": "2026-11-01T19:00:56.230Z",
   "collections": [
     {
       "name": "users",
@@ -387,7 +387,8 @@
             "empresa_presumido",
             "simples",
             "orgao_publico",
-            "nao_aplicavel"
+            "nao_aplicavel",
+            "orgao_publico_sem_retencao"
           ]
         }
       ],

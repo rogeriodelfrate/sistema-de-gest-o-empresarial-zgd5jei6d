@@ -1,0 +1,465 @@
+import { PDFDocument, StandardFonts, rgb, PDFFont, PDFPage, PDFImage } from 'pdf-lib'
+import pb from '@/lib/pocketbase/client'
+import type { CustomerModel, CompanySettingsModel, InvoiceModel } from '@/types/erp'
+import { loadCompanyLogoForPdf } from '@/services/proposalPdfExport'
+import { sanitizeWinAnsiText, wrapTextByFont } from '@/services/contractPdfExport'
+
+export interface CartaIsencaoOptions {
+  invoice?: InvoiceModel | null
+  client?: CustomerModel | null
+  company?: CompanySettingsModel | null
+  nomeCliente?: string
+  dataEmissao?: string | Date | null
+}
+
+const PALETTE = {
+  navyDark: rgb(0.06, 0.09, 0.16), // #0f172a
+  navyPrimary: rgb(0.12, 0.23, 0.54), // #1e3a8a
+  amber: rgb(0.96, 0.62, 0.04), // #f59e0b
+  slateDark: rgb(0.12, 0.16, 0.22), // #1f2937
+  slateMuted: rgb(0.35, 0.4, 0.5),
+  slateBorder: rgb(0.8, 0.84, 0.88),
+  slateLine: rgb(0.2, 0.25, 0.3),
+  white: rgb(1, 1, 1),
+}
+
+const MESES_PT = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+]
+
+/**
+ * Converte data para string por extenso no padrão do modelo:
+ * "São Paulo, [dia] de [Mês] de [ano]"
+ */
+export function formatDataExtensoSaoPaulo(dateVal?: string | Date | null): string {
+  let d = new Date()
+  if (dateVal instanceof Date && !isNaN(dateVal.getTime())) {
+    d = dateVal
+  } else if (typeof dateVal === 'string' && dateVal.trim()) {
+    // Trata YYYY-MM-DD ou ISO
+    const clean = dateVal.trim()
+    if (/^\d{4}-\d{2}-\d{2}/.test(clean)) {
+      const [yearStr, monthStr, dayStr] = clean.slice(0, 10).split('-')
+      const year = parseInt(yearStr, 10)
+      const month = parseInt(monthStr, 10) - 1
+      const day = parseInt(dayStr, 10)
+      const mesNome = MESES_PT[month] || MESES_PT[0]
+      return `São Paulo, ${day} de ${mesNome} de ${year}`
+    }
+    const parsed = new Date(clean)
+    if (!isNaN(parsed.getTime())) {
+      d = parsed
+    }
+  }
+
+  // Fuso horário São Paulo
+  const parts = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: 'numeric',
+    month: 'numeric',
+    year: 'numeric',
+  }).formatToParts(d)
+
+  const day = parts.find((p) => p.type === 'day')?.value || String(d.getDate())
+  const monthIdx = (parseInt(parts.find((p) => p.type === 'month')?.value || '1', 10) - 1) % 12
+  const year = parts.find((p) => p.type === 'year')?.value || String(d.getFullYear())
+  const mesNome = MESES_PT[monthIdx] || MESES_PT[0]
+
+  return `São Paulo, ${day} de ${mesNome} de ${year}`
+}
+
+/**
+ * Construtor em pdf-lib para a Carta de Isenção Oficial (Órgão Público sem Retenção).
+ * Reproduz o modelo exato do documento oficial assinado (DOCX anexado).
+ */
+export class CartaIsencaoPdfBuilder {
+  private pdfDoc!: PDFDocument
+  private fontRegular!: PDFFont
+  private fontBold!: PDFFont
+
+  private margin = 46 // Margens elegantes para documento oficial
+  private pageWidth = 595.28 // A4 width pt
+  private pageHeight = 841.89 // A4 height pt
+  private contentWidth = 595.28 - 46 * 2 // 503.28 pt
+
+  public async build(options: CartaIsencaoOptions): Promise<Uint8Array> {
+    this.pdfDoc = await PDFDocument.create()
+    this.fontRegular = await this.pdfDoc.embedFont(StandardFonts.Helvetica)
+    this.fontBold = await this.pdfDoc.embedFont(StandardFonts.HelveticaBold)
+
+    const nomeClienteEfetivo =
+      options.nomeCliente?.trim() ||
+      options.client?.nome_razao?.trim() ||
+      options.invoice?.cliente_nome?.trim() ||
+      'APM DA EMEI'
+
+    // Carregar logo oficial da empresa
+    let embeddedLogo: PDFImage | null = null
+    try {
+      const logoData = await loadCompanyLogoForPdf(options.company?.logo_url)
+      if (logoData && logoData.jpegBytes && logoData.jpegBytes.length > 0) {
+        embeddedLogo = await this.pdfDoc.embedJpg(logoData.jpegBytes)
+      }
+    } catch (err) {
+      console.warn('[CartaIsencaoPdfBuilder] Falha ao carregar logo da empresa:', err)
+    }
+
+    const page = this.pdfDoc.addPage([this.pageWidth, this.pageHeight])
+    let curY = this.pageHeight - this.margin
+
+    // =========================================================================
+    // 1. CABEÇALHO INSTITUCIONAL COM LOGO OFICIAL
+    // =========================================================================
+    const logoBoxWidth = 140
+    const logoBoxHeight = 50
+
+    if (embeddedLogo) {
+      const imgW = embeddedLogo.width
+      const imgH = embeddedLogo.height
+      const aspect = imgW / imgH
+      let drawW = logoBoxWidth
+      let drawH = logoBoxHeight
+      if (aspect >= logoBoxWidth / logoBoxHeight) {
+        drawH = logoBoxWidth / aspect
+      } else {
+        drawW = logoBoxHeight * aspect
+      }
+      const logoX = this.margin
+      const logoY = curY - drawH
+      page.drawImage(embeddedLogo, {
+        x: logoX,
+        y: logoY,
+        width: drawW,
+        height: drawH,
+      })
+    } else {
+      // Fallback elegante com insígnia institucional
+      page.drawRectangle({
+        x: this.margin,
+        y: curY - 40,
+        width: 140,
+        height: 38,
+        color: PALETTE.navyPrimary,
+      })
+      page.drawText('RD ENGENHARIA', {
+        x: this.margin + 12,
+        y: curY - 24,
+        size: 11,
+        font: this.fontBold,
+        color: PALETTE.white,
+      })
+      page.drawRectangle({
+        x: this.margin,
+        y: curY - 40,
+        width: 140,
+        height: 3,
+        color: PALETTE.amber,
+      })
+    }
+
+    // Título no canto direito do cabeçalho
+    const titleText = 'CARTA DE ISENÇÃO DE RETENÇÃO'
+    const titleW = this.fontBold.widthOfTextAtSize(titleText, 11)
+    page.drawText(titleText, {
+      x: this.margin + this.contentWidth - titleW,
+      y: curY - 20,
+      size: 11,
+      font: this.fontBold,
+      color: PALETTE.navyDark,
+    })
+
+    const subTitleText = 'NFS-e de Serviços — Simples Nacional (Anexo III)'
+    const subTitleW = this.fontRegular.widthOfTextAtSize(subTitleText, 8.5)
+    page.drawText(subTitleText, {
+      x: this.margin + this.contentWidth - subTitleW,
+      y: curY - 33,
+      size: 8.5,
+      font: this.fontRegular,
+      color: PALETTE.slateMuted,
+    })
+
+    curY -= 65
+
+    // Linha divisória sutil abaixo do cabeçalho
+    page.drawLine({
+      start: { x: this.margin, y: curY },
+      end: { x: this.margin + this.contentWidth, y: curY },
+      thickness: 1,
+      color: PALETTE.slateBorder,
+    })
+
+    curY -= 32
+
+    // =========================================================================
+    // 2. DESTINATÁRIO (ILMO. & NOME DO CLIENTE)
+    // =========================================================================
+    page.drawText('Ilmo.', {
+      x: this.margin,
+      y: curY,
+      size: 11,
+      font: this.fontRegular,
+      color: PALETTE.slateDark,
+    })
+    curY -= 18
+
+    // Nome da escola/órgão em destaque (negrito)
+    page.drawText(sanitizeWinAnsiText(nomeClienteEfetivo), {
+      x: this.margin,
+      y: curY,
+      size: 11.5,
+      font: this.fontBold,
+      color: PALETTE.navyDark,
+    })
+    curY -= 32
+
+    // =========================================================================
+    // 3. PRIMEIRO PARÁGRAFO DECLARATÓRIO (VERBATIM CONFORME MODELO ASSINADO)
+    // Nota: grafia original preservada na íntegra ("Lei nº 11.933 de 1008")
+    // =========================================================================
+    // Montagem das partes:
+    // Parte 1 (Regular): "R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA, com sede R ANTONIO DE SOUZA CAMPOS, 22 SALA 3, inscrita sob o CNPJ 34.324.237/0001-40 DECLARA à "
+    // Parte 2 (Bold): "[NOME DO CLIENTE]"
+    // Parte 3 (Regular): ", para fins de não retenção de 11% (onze por cento) do valor bruto da nota fiscal ou fatura de prestação de serviços, a que se refere o artigo 31 da Lei nº 8.212 de 1991, com redação dada pela Lei nº 11.933 de 1008, que é regularmente inscrita no Regime Especial Unificado de Arrecadação de Tributos e Contribuições devidos pelas Microempresas e Empresas de Pequeno Porte – Simples Nacional, de que trata o art. 12 da Lei Complementar nº 123, de 14 de dezembro de 2006, não sendo tributada na forma do Anexo IV da referida Lei e sim pelo ANEXO III."
+    const corpoParagrafo1 = `R.D.E DE ALMEIDA ENGENHARIA & SEGURANÇA, com sede R ANTONIO DE SOUZA CAMPOS, 22 SALA 3, inscrita sob o CNPJ 34.324.237/0001-40 DECLARA à ${nomeClienteEfetivo}, para fins de não retenção de 11% (onze por cento) do valor bruto da nota fiscal ou fatura de prestação de serviços, a que se refere o artigo 31 da Lei nº 8.212 de 1991, com redação dada pela Lei nº 11.933 de 1008, que é regularmente inscrita no Regime Especial Unificado de Arrecadação de Tributos e Contribuições devidos pelas Microempresas e Empresas de Pequeno Porte – Simples Nacional, de que trata o art. 12 da Lei Complementar nº 123, de 14 de dezembro de 2006, não sendo tributada na forma do Anexo IV da referida Lei e sim pelo ANEXO III.`
+
+    const linhasP1 = wrapTextByFont(corpoParagrafo1, this.contentWidth, this.fontRegular, 10.5)
+    for (const linha of linhasP1) {
+      page.drawText(sanitizeWinAnsiText(linha), {
+        x: this.margin,
+        y: curY,
+        size: 10.5,
+        font: this.fontRegular,
+        color: PALETTE.slateDark,
+        lineHeight: 16,
+      })
+      curY -= 17.5
+    }
+
+    curY -= 16
+
+    // =========================================================================
+    // 4. SEGUNDO PARÁGRAFO: RESPONSABILIDADE LEGAL & PENALIDADES (VERBATIM)
+    // =========================================================================
+    const corpoParagrafo2 =
+      'O signatário é representante legal desta empresa, assumindo o compromisso de informar à pessoa jurídica pagadora, imediatamente, eventual desenquadramento da presente situação e está ciente de que a falsidade na prestação destas informações, sem prejuízo do disposto do art. 32 da Lei nº 9.430, de 1996, o sujeitará, juntamente com as demais pessoas que para ela concorrem às penalidades previstas na legislação criminal e tributária, relativas à falsidade ideológica (art. 299 do Código Penal) e ao crime contra ordem tributária (art. 1º da Lei nº 8.137, de 27 de dezembro de 1990).'
+
+    const linhasP2 = wrapTextByFont(corpoParagrafo2, this.contentWidth, this.fontRegular, 10.5)
+    for (const linha of linhasP2) {
+      page.drawText(sanitizeWinAnsiText(linha), {
+        x: this.margin,
+        y: curY,
+        size: 10.5,
+        font: this.fontRegular,
+        color: PALETTE.slateDark,
+        lineHeight: 16,
+      })
+      curY -= 17.5
+    }
+
+    curY -= 28
+
+    // =========================================================================
+    // 5. DATA POR EXTENSO
+    // =========================================================================
+    const dataExtenso = formatDataExtensoSaoPaulo(options.dataEmissao)
+    page.drawText(sanitizeWinAnsiText(dataExtenso), {
+      x: this.margin,
+      y: curY,
+      size: 10.5,
+      font: this.fontBold,
+      color: PALETTE.navyDark,
+    })
+
+    curY -= 48
+
+    // =========================================================================
+    // 6. DUAS LINHAS DE ASSINATURA EM BRANCO (VERBATIM CONFORME MODELO IMPRESSO)
+    // Assinatura 1: R.D.E. DE ALMEIDA ENGENHARIA & SEGURANÇA
+    // Assinatura 2: NOBILIS ASSESSORIA CONTÁBIL / ALEXANDRE GOMES MOREIRA
+    // =========================================================================
+    const lineWidth = 340
+    const lineX = this.margin + (this.contentWidth - lineWidth) / 2
+
+    // Linha 1: Empresa
+    page.drawLine({
+      start: { x: lineX, y: curY },
+      end: { x: lineX + lineWidth, y: curY },
+      thickness: 0.8,
+      color: PALETTE.slateLine,
+    })
+    curY -= 14
+
+    const sign1Line1 = 'R.D.E. DE ALMEIDA ENGENHARIA & SEGURANÇA'
+    const sign1Line1W = this.fontBold.widthOfTextAtSize(sign1Line1, 10)
+    page.drawText(sign1Line1, {
+      x: lineX + (lineWidth - sign1Line1W) / 2,
+      y: curY,
+      size: 10,
+      font: this.fontBold,
+      color: PALETTE.navyDark,
+    })
+    curY -= 13
+
+    // CNPJ original com grafia preservada do modelo
+    const sign1Line2 = 'CNPJ: 34.324.237/00001-40'
+    const sign1Line2W = this.fontBold.widthOfTextAtSize(sign1Line2, 9.5)
+    page.drawText(sign1Line2, {
+      x: lineX + (lineWidth - sign1Line2W) / 2,
+      y: curY,
+      size: 9.5,
+      font: this.fontBold,
+      color: PALETTE.slateDark,
+    })
+
+    curY -= 52
+
+    // Linha 2: Contador
+    page.drawLine({
+      start: { x: lineX, y: curY },
+      end: { x: lineX + lineWidth, y: curY },
+      thickness: 0.8,
+      color: PALETTE.slateLine,
+    })
+    curY -= 14
+
+    const sign2Line1 = 'NOBILIS ASSESSORIA CONTÁBIL'
+    const sign2Line1W = this.fontBold.widthOfTextAtSize(sign2Line1, 10)
+    page.drawText(sign2Line1, {
+      x: lineX + (lineWidth - sign2Line1W) / 2,
+      y: curY,
+      size: 10,
+      font: this.fontBold,
+      color: PALETTE.navyDark,
+    })
+    curY -= 13
+
+    const sign2Line2 = 'ALEXANDRE GOMES MOREIRA CRC 1SP256327-O5'
+    const sign2Line2W = this.fontBold.widthOfTextAtSize(sign2Line2, 9.5)
+    page.drawText(sign2Line2, {
+      x: lineX + (lineWidth - sign2Line2W) / 2,
+      y: curY,
+      size: 9.5,
+      font: this.fontBold,
+      color: PALETTE.slateDark,
+    })
+
+    // =========================================================================
+    // 7. RODAPÉ INSTITUCIONAL DISCRETO COM IDENTIFICAÇÃO DA FATURA / NFS-E
+    // =========================================================================
+    const footerY = 24
+    page.drawLine({
+      start: { x: this.margin, y: footerY + 12 },
+      end: { x: this.margin + this.contentWidth, y: footerY + 12 },
+      thickness: 0.5,
+      color: PALETTE.slateBorder,
+    })
+
+    const refInfo = options.invoice?.numero
+      ? `Documento vinculado à fatura ${options.invoice.numero}${options.invoice.numero_provedor ? ` (NFS-e: ${options.invoice.numero_provedor})` : ''}`
+      : 'Carta de Isenção emitida em conformidade com o art. 31 da Lei nº 8.212/1991'
+
+    page.drawText(sanitizeWinAnsiText(refInfo), {
+      x: this.margin,
+      y: footerY,
+      size: 7.5,
+      font: this.fontRegular,
+      color: PALETTE.slateMuted,
+    })
+
+    page.drawText('Página 1 de 1', {
+      x: this.margin + this.contentWidth - 50,
+      y: footerY,
+      size: 7.5,
+      font: this.fontRegular,
+      color: PALETTE.slateMuted,
+    })
+
+    return await this.pdfDoc.save()
+  }
+}
+
+/**
+ * Carrega dependências (cliente e configurações da empresa) e gera o Blob PDF da Carta de Isenção.
+ */
+export async function generateCartaIsencaoPdfBlob(options: CartaIsencaoOptions): Promise<Blob> {
+  let client = options.client || null
+  let company = options.company || null
+
+  try {
+    if (!client && options.invoice?.cliente) {
+      client = await pb
+        .collection('customers')
+        .getOne<CustomerModel>(options.invoice.cliente)
+        .catch(() => null)
+    }
+  } catch (err) {
+    console.warn('[cartaIsencaoService] Aviso ao carregar cliente:', err)
+  }
+
+  try {
+    if (!company) {
+      const compRes = await pb
+        .collection('company_settings')
+        .getFullList<CompanySettingsModel>({
+          filter: 'singleton_key = "only"',
+          $autoCancel: false,
+        })
+        .catch(() => [])
+      if (compRes && compRes.length > 0) company = compRes[0]
+    }
+  } catch (err) {
+    console.warn('[cartaIsencaoService] Aviso ao carregar configurações da empresa:', err)
+  }
+
+  const builder = new CartaIsencaoPdfBuilder()
+  const bytes = await builder.build({
+    invoice: options.invoice,
+    client: client || options.client,
+    company,
+    nomeCliente: options.nomeCliente,
+    dataEmissao: options.dataEmissao || options.invoice?.data_emissao || options.invoice?.created,
+  })
+
+  return new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' })
+}
+
+/**
+ * Faz o download direto do PDF da Carta de Isenção no navegador.
+ */
+export async function downloadCartaIsencaoPdf(
+  options: CartaIsencaoOptions,
+  customFilename?: string,
+): Promise<void> {
+  const blob = await generateCartaIsencaoPdfBlob(options)
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  const baseName =
+    customFilename ||
+    `Carta_Isencao_${options.invoice?.numero || options.client?.nome_razao || 'Servicos'}.pdf`
+  a.href = url
+  a.download = baseName.replace(/[/\\?%*:|"<>]/g, '_')
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
+
+/**
+ * Abre a Carta de Isenção diretamente em uma nova aba do navegador para visualização/impressão.
+ */
+export async function openCartaIsencaoPdfPreview(options: CartaIsencaoOptions): Promise<void> {
+  const blob = await generateCartaIsencaoPdfBlob(options)
+  const url = URL.createObjectURL(blob)
+  window.open(url, '_blank')
+}

@@ -640,7 +640,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         ''
       ).trim()
       const isCuritiba = codMunTomador === '4106902'
-      const isOrgaoPublico = regimeTomadorCliente === 'orgao_publico'
+      const clienteClassificacao = cliente ? (cliente.getString('classificacao') || '').trim() : ''
+      const isOrgaoPublicoSemRetencao =
+        regimeTomadorCliente === 'orgao_publico_sem_retencao' ||
+        clienteClassificacao === 'Órgão Público sem Retenção'
+      const isOrgaoPublico =
+        !isOrgaoPublicoSemRetencao &&
+        (regimeTomadorCliente === 'orgao_publico' || clienteClassificacao === 'Órgão Público')
       const isPjEmpresa = Boolean(
         isCnpjTomador ||
         (cliente && cliente.getString('tipo') === 'PJ') ||
@@ -648,10 +654,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       )
       const isCuritibaPjRetencao = isCuritiba && isPjEmpresa
 
-      const deveReterIss = isOrgaoPublico || isCuritibaPjRetencao
+      const deveReterIss = isOrgaoPublico || (isCuritibaPjRetencao && !isOrgaoPublicoSemRetencao)
 
       let avisoRetencao = ''
-      if (isOrgaoPublico) {
+      if (isOrgaoPublicoSemRetencao) {
+        avisoRetencao =
+          '\n\n[ISENÇÃO TRIBUTÁRIA] Tomador enquadrado como Órgão Público sem Retenção (Simples Nacional - Anexo III). Emitida Carta de Isenção anexa conforme legislação.'
+      } else if (isOrgaoPublico) {
         avisoRetencao =
           '\n\n[RETENÇÃO TRIBUTÁRIA] Tomador enquadrado como Órgão Público: retenção de ISS na fonte aplicável conforme legislação municipal.'
       } else if (isCuritibaPjRetencao) {

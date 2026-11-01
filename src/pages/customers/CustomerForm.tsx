@@ -837,10 +837,20 @@ export default function CustomerForm() {
                       onChange={(e) => {
                         const val = e.target.value as CustomerClassification
                         const derivedTipo = val === 'Pessoa Física' ? 'PF' : 'PJ'
+                        let autoRegime = formData.regime_tributario_tomador
+                        if (val === 'Órgão Público sem Retenção') {
+                          autoRegime = 'orgao_publico_sem_retencao'
+                        } else if (
+                          val === 'Órgão Público' &&
+                          autoRegime !== 'orgao_publico_sem_retencao'
+                        ) {
+                          autoRegime = 'orgao_publico'
+                        }
                         setFormData({
                           ...formData,
                           classificacao: val,
                           tipo: derivedTipo,
+                          regime_tributario_tomador: autoRegime,
                         })
                       }}
                       className="w-full h-9 rounded-md border border-blue-300 bg-white px-3 py-1 text-xs font-semibold text-slate-900 shadow-xs focus:outline-hidden focus:ring-2 focus:ring-blue-600"
@@ -2071,7 +2081,10 @@ export default function CustomerForm() {
                       <SelectItem value="empresa_presumido">Empresa - Lucro Presumido</SelectItem>
                       <SelectItem value="simples">Simples Nacional / MEI</SelectItem>
                       <SelectItem value="orgao_publico">
-                        Órgão Público (Federal / Estadual / Municipal)
+                        Órgão Público (Com Retenção de ISS/Tributos)
+                      </SelectItem>
+                      <SelectItem value="orgao_publico_sem_retencao">
+                        Órgão Público sem Retenção (Carta de Isenção Automática)
                       </SelectItem>
                       <SelectItem value="nao_aplicavel">
                         Não aplicável (Pessoa Física / Outros)
@@ -2079,8 +2092,9 @@ export default function CustomerForm() {
                     </SelectContent>
                   </Select>
                   <p className="text-[10px] text-slate-500">
-                    Órgão público aciona retenção automática de ISS e tributos na fonte na NFS-e de
-                    prestação de serviços.
+                    Órgão Público comum mantém retenção automática de ISS. Órgão Público sem
+                    Retenção emite NFS-e sem retenção e gera automaticamente a Carta de Isenção
+                    oficial.
                   </p>
                 </div>
               </div>

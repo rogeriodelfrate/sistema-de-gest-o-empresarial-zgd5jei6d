@@ -48,7 +48,8 @@ import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
 import { generateInstallmentsAfterEmission } from '@/services/financialReceivablesService'
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
-import { ServiceOrderModel, CompanySettingsModel } from '@/types/erp'
+import { ServiceOrderModel, CompanySettingsModel, CustomerModel } from '@/types/erp'
+import { downloadCartaIsencaoPdf } from '@/services/cartaIsencaoService'
 
 export default function InvoicesList() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
@@ -61,6 +62,7 @@ export default function InvoicesList() {
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [emittingId, setEmittingId] = useState<string | null>(null)
+  const [generatingCartaId, setGeneratingCartaId] = useState<string | null>(null)
   const [consultingId, setConsultingId] = useState<string | null>(null)
   const [warningModalOpen, setWarningModalOpen] = useState(false)
   const [wallets, setWallets] = useState<FinancialWalletModel[]>([])

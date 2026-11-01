@@ -25,6 +25,7 @@ export type RegimeTributarioTomador =
   | 'empresa_presumido'
   | 'simples'
   | 'orgao_publico'
+  | 'orgao_publico_sem_retencao'
   | 'nao_aplicavel'
 
 export interface FiscalOperationRulesInput {
@@ -81,6 +82,7 @@ export function determineFiscalOperationRules(
     input.regimeTributarioTomador === 'empresa_presumido' ||
     input.regimeTributarioTomador === 'simples' ||
     input.regimeTributarioTomador === 'orgao_publico' ||
+    input.regimeTributarioTomador === 'orgao_publico_sem_retencao' ||
     input.regimeTributarioTomador === 'nao_aplicavel'
   ) {
     regimeTomador = input.regimeTributarioTomador as RegimeTributarioTomador
@@ -128,7 +130,8 @@ export function determineFiscalOperationRules(
     mensagemFiscalNfe = `Operação interna (${ufEmit}): CFOP 5102 / tributação estadual normal sem DIFAL.`
   }
 
-  // Regra de ISS (NFS-e de Serviços): Órgão Público exige retenção na fonte do ISS
+  // Regra de ISS (NFS-e de Serviços): Órgão Público exige retenção na fonte do ISS.
+  // Órgão Público sem Retenção tem comportamento idêntico ao privado: NENHUMA retenção automática.
   let issRetido = false
   let motivoRetencaoIss: string | undefined = undefined
   let mensagemFiscalNfse = 'Prestação de serviços tributada no município do prestador.'
@@ -139,6 +142,10 @@ export function determineFiscalOperationRules(
       'Tomador é órgão da Administração Pública Direta ou Indireta: retenção de ISS e tributos federais obrigatória na fonte conforme legislação municipal e federal.'
     mensagemFiscalNfse =
       'Tomador Órgão Público: NFS-e com indicação de ISS Retido na fonte pelo tomador.'
+  } else if (regimeTomador === 'orgao_publico_sem_retencao') {
+    issRetido = false
+    mensagemFiscalNfse =
+      'Tomador Órgão Público sem Retenção: NFS-e sem retenção na fonte (gera Carta de Isenção automática).'
   }
 
   return {
