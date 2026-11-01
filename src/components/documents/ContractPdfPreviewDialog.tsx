@@ -143,7 +143,10 @@ export const ContractPdfPreviewDialog: React.FC<ContractPdfPreviewDialogProps> =
 
         <DialogFooter className="px-6 py-3 border-t bg-slate-50 flex items-center justify-between sm:justify-between">
           <span className="text-xs text-slate-500">
-            {contract?.tipo_contrato || 'Contrato'} · Foro da Comarca de São Paulo / SP
+            {contract?.tipo_contrato === 'Outro' && contract?.tipo_contrato_outro?.trim()
+              ? `Outro (${contract.tipo_contrato_outro.trim()})`
+              : contract?.tipo_contrato || 'Contrato'}{' '}
+            · Foro da Comarca de São Paulo / SP
           </span>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
             Fechar

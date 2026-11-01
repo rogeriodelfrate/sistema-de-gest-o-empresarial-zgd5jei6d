@@ -526,9 +526,12 @@ export const ContractTerminationModal: React.FC<ContractTerminationModalProps> =
                 </div>
 
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Contratos de prestação continuada de serviços ({contract?.tipo_contrato}) não
-                  possuem multa rescisória compensatória. A rescisão exige aviso prévio formal de{' '}
-                  <strong>{diasAvisoPrevio} dias</strong> (
+                  Contratos de prestação continuada de serviços (
+                  {contract?.tipo_contrato === 'Outro' && contract?.tipo_contrato_outro?.trim()
+                    ? `Outro: ${contract.tipo_contrato_outro.trim()}`
+                    : contract?.tipo_contrato}
+                  ) não possuem multa rescisória compensatória. A rescisão exige aviso prévio formal
+                  de <strong>{diasAvisoPrevio} dias</strong> (
                   {contract?.tipo_contrato === 'Portaria Remota'
                     ? '60 dias para Portaria Remota'
                     : '30 dias para Manutenção e Monitoramento'}

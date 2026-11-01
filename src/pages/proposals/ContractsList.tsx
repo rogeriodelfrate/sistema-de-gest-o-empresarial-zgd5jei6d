@@ -180,8 +180,15 @@ export default function ContractsList() {
                       <span className="font-semibold text-slate-900 block">
                         {c.nome || 'Contrato Padrão'}
                       </span>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <span className="inline-block text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                          {c.tipo_contrato === 'Outro' && c.tipo_contrato_outro?.trim()
+                            ? `Outro (${c.tipo_contrato_outro.trim()})`
+                            : c.tipo_contrato || 'Contrato'}
+                        </span>
+                      </div>
                       {c.descricao && (
-                        <span className="text-[11px] text-slate-400 block truncate max-w-[200px]">
+                        <span className="text-[11px] text-slate-400 block truncate max-w-[240px] mt-0.5">
                           {c.descricao}
                         </span>
                       )}

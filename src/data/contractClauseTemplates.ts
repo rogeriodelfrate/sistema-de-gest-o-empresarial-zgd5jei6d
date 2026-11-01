@@ -200,6 +200,21 @@ export function getContractClauses(
         `A CONTRATADA assume com exclusividade toda a responsabilidade patronal, trabalhista, previdenciária, securitária e de acidentes de trabalho em relação aos profissionais alocados. A CONTRATANTE obriga-se a fiscalizar o cumprimento das normas sanitárias e de segurança internas de seu estabelecimento, sem jamais exercer poder disciplinar direto sobre os colaboradores da CONTRATADA.`
       break
 
+    case 'Fornecimento de Software':
+      objetoTexto =
+        customClausulas['objeto'] ||
+        `O presente contrato tem por objeto a cessão onerosa de direito de uso e licença de software (SaaS), fornecimento de plataforma digital e serviços correlatos de parametrização e suporte técnico nas condições estabelecidas neste instrumento.`
+      {
+        const base =
+          customClausulas['escopo'] ||
+          `O escopo contempla o licenciamento de uso dos módulos de software contratados, hospedagem em nuvem, atualizações de versão, correções de segurança, backup automatizado de dados e suporte técnico remoto para esclarecimento de dúvidas e resolução de incidentes operacionais.`
+        escopoTexto = comporEscopoComResumo(base)
+      }
+      responsabilidadesTexto =
+        customClausulas['responsabilidades'] ||
+        `A CONTRATADA obriga-se a manter os servidores com disponibilidade compatível e prestar assistência técnica nos canais estabelecidos. A CONTRATANTE obriga-se a zelar pelo sigilo das credenciais de acesso de seus usuários e utilizar o software em conformidade com as boas práticas de segurança da informação e com a legislação aplicável.`
+      break
+
     default:
       objetoTexto =
         customClausulas['objeto'] ||

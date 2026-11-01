@@ -52,6 +52,14 @@ export const CONTRACT_FISCAL_MAP: Record<ContractTipo, ContractFiscalMapping> = 
     motivo_tributario:
       'Fornecimento e alocação de profissionais técnicos/operacionais dedicados às dependências da contratante (subitem 17.05 da LC 116/2003).',
   },
+  'Fornecimento de Software': {
+    documento_fiscal_tipo: 'nfse',
+    documento_fiscal_nome: 'NFS-e (Nota Fiscal Paulistana de Serviços)',
+    lc116_padrao: '1.05',
+    lc116_descricao: 'Licenciamento ou cessão de direito de uso de programas de computação',
+    motivo_tributario:
+      'Disponibilização, cessão de direito de uso, licença ou assinatura de software (subitem 1.05 da LC 116/2003).',
+  },
   'Venda com Serviços': {
     documento_fiscal_tipo: 'nfe',
     documento_fiscal_nome: 'NF-e de Produtos + NFS-e de Serviços (Faturamento Separado)',

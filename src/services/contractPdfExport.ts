@@ -347,8 +347,12 @@ export class ContractPdfDocumentBuilder {
       }
     }
 
-    const tipo = contract.tipo_contrato || 'Locação de Equipamentos'
-    const fiscal = CONTRACT_FISCAL_MAP[tipo] || CONTRACT_FISCAL_MAP['Outro']
+    const tipoBase = contract.tipo_contrato || 'Locação de Equipamentos'
+    const tipo =
+      tipoBase === 'Outro' && contract.tipo_contrato_outro?.trim()
+        ? `Outro (${contract.tipo_contrato_outro.trim()})`
+        : tipoBase
+    const fiscal = CONTRACT_FISCAL_MAP[tipoBase] || CONTRACT_FISCAL_MAP['Outro']
 
     // Item 1 do pedido do usuário: Deduplicação de itens anexos repetidos na montagem do documento
     // O texto original salvo no banco permanece intacto; apenas o contrato virtual passado para as

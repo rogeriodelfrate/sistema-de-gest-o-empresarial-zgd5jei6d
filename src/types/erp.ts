@@ -1826,6 +1826,7 @@ export type ContractTipo =
   | 'Portaria Remota'
   | 'Manutenção Corretiva e Preventiva'
   | 'Alocação de Mão de Obra'
+  | 'Fornecimento de Software'
   | 'Venda com Serviços'
   | 'Outro'
 
@@ -1872,6 +1873,7 @@ export interface ContractModel extends RecordModel {
   vendedor?: string
   // Novos campos: tipos, composição, vinculação e fiscal
   tipo_contrato?: ContractTipo
+  tipo_contrato_outro?: string
   contrato_atrelado_proposta?: boolean
   custo_materiais?: number
   incluir_servicos_locacao?: boolean

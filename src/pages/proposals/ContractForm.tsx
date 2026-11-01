@@ -87,6 +87,7 @@ export default function ContractForm() {
     vendedor: '',
     // Novos campos do pedido
     tipo_contrato: 'Locação de Equipamentos' as ContractTipo,
+    tipo_contrato_outro: '',
     contrato_atrelado_proposta: false,
     custo_materiais: 0,
     incluir_servicos_locacao: false,
@@ -173,6 +174,7 @@ export default function ContractForm() {
             descricao: rec.descricao || '',
             vendedor: rec.vendedor || '',
             tipo_contrato: tipo,
+            tipo_contrato_outro: (rec as any).tipo_contrato_outro || '',
             contrato_atrelado_proposta: Boolean(rec.contrato_atrelado_proposta),
             custo_materiais: custoMat,
             incluir_servicos_locacao: Boolean(rec.incluir_servicos_locacao),
@@ -345,6 +347,8 @@ export default function ContractForm() {
         data_fim: formData.data_fim || null,
         proposta_id: formData.proposta_id || null,
         vendedor: formData.vendedor || null,
+        tipo_contrato_outro:
+          formData.tipo_contrato === 'Outro' ? (formData.tipo_contrato_outro || '').trim() : '',
         custo_materiais: custoMateriaisCalc,
         markup: markupCalc,
         taxa_implantacao: formData.taxa_implantacao,
@@ -380,6 +384,8 @@ export default function ContractForm() {
         return <Wrench className="h-4 w-4 text-amber-600" />
       case 'Alocação de Mão de Obra':
         return <Users className="h-4 w-4 text-rose-600" />
+      case 'Fornecimento de Software':
+        return <FileCode2 className="h-4 w-4 text-cyan-600" />
       default:
         return <FileText className="h-4 w-4 text-slate-600" />
     }
@@ -414,7 +420,9 @@ export default function ContractForm() {
               </CardTitle>
             </div>
             <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
-              {formData.tipo_contrato}
+              {formData.tipo_contrato === 'Outro' && formData.tipo_contrato_outro?.trim()
+                ? `Outro (${formData.tipo_contrato_outro.trim()})`
+                : formData.tipo_contrato}
             </span>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
@@ -443,7 +451,10 @@ export default function ContractForm() {
                     🛠️ Manutenção Corretiva e Preventiva (SLA & Visitas Periódicas)
                   </SelectItem>
                   <SelectItem value="Alocação de Mão de Obra">
-                    👥 Alocação de Mão de Obra (Técnicos Dedicados)
+                    👥 Alocação de Mão de Obra
+                  </SelectItem>
+                  <SelectItem value="Fornecimento de Software">
+                    💻 Fornecimento de Software (Licenciamento & Suporte SaaS)
                   </SelectItem>
                   <SelectItem value="Venda com Serviços">
                     💼 Venda de Equipamentos com Serviços de Instalação
@@ -452,6 +463,29 @@ export default function ContractForm() {
                 </SelectContent>
               </Select>
             </div>
+
+            {/* CAMPO PARA ESPECIFICAR QUANDO FOR "OUTRO" */}
+            {formData.tipo_contrato === 'Outro' && (
+              <div className="space-y-1.5 p-3 bg-amber-50/70 border border-amber-200 rounded-lg">
+                <Label className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
+                  <FileText className="h-3.5 w-3.5 text-amber-700" />
+                  Especifique o Tipo de Contrato: *
+                </Label>
+                <Input
+                  value={formData.tipo_contrato_outro}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, tipo_contrato_outro: e.target.value }))
+                  }
+                  placeholder="Ex: Consultoria em Segurança Eletrônica, Treinamento Operacional, etc."
+                  className="h-9 text-xs bg-white border-amber-300 focus:border-amber-500 font-medium"
+                  required
+                />
+                <p className="text-[11px] text-amber-800">
+                  Esta especificação será salva no contrato e exibida no cabeçalho do documento, na
+                  listagem e na minuta impressa.
+                </p>
+              </div>
+            )}
 
             {/* BOX COM VINCULAÇÃO FISCAL OBRIGATÓRIA (ITEM 5 DO PEDIDO) */}
             <div className="p-3 bg-slate-50 border rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
@@ -1200,7 +1234,11 @@ export default function ContractForm() {
               <div className="flex items-center gap-2">
                 {getTipoIcon(formData.tipo_contrato)}
                 <CardTitle className="text-sm font-semibold text-indigo-950">
-                  Composição do Valor: {formData.tipo_contrato} (Item 4)
+                  Composição do Valor:{' '}
+                  {formData.tipo_contrato === 'Outro' && formData.tipo_contrato_outro?.trim()
+                    ? `Outro (${formData.tipo_contrato_outro.trim()})`
+                    : formData.tipo_contrato}{' '}
+                  (Item 4)
                 </CardTitle>
               </div>
 
