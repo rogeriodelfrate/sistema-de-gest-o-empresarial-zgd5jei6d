@@ -90,6 +90,10 @@ export interface CustomerModel extends RecordModel {
   uf?: string
   pais?: string
   nota_email?: string
+  nota_email_2?: string
+  nota_email_3?: string
+  nota_email_4?: string
+  nota_email_5?: string
   sem_ie?: boolean
   tipo_contribuinte_icms?: CustomerTipoContribuinteIcms
   regime_tributario_tomador?: CustomerRegimeTributarioTomador

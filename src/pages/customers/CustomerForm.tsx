@@ -36,7 +36,17 @@ import {
   syncClientAddresses,
   ClientAddressInput,
 } from '@/services/clientAddressService'
-import { Plus, Trash2, Building, Star, Check, AlertCircle, Boxes, UserCheck } from 'lucide-react'
+import {
+  Plus,
+  Trash2,
+  Building,
+  Star,
+  Check,
+  AlertCircle,
+  Boxes,
+  UserCheck,
+  Mail,
+} from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { getErrorMessage, extractFieldErrors, FieldErrors } from '@/lib/pocketbase/errors'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -127,6 +137,10 @@ export default function CustomerForm() {
     uf: 'SP',
     pais: 'Brasil',
     nota_email: '',
+    nota_email_2: '',
+    nota_email_3: '',
+    nota_email_4: '',
+    nota_email_5: '',
     sem_ie: false,
     tipo_contribuinte_icms: 'nao_contribuinte' as CustomerTipoContribuinteIcms,
     regime_tributario_tomador: 'nao_aplicavel' as CustomerRegimeTributarioTomador,
@@ -268,6 +282,10 @@ export default function CustomerForm() {
             uf: rec.uf || 'SP',
             pais: rec.pais || 'Brasil',
             nota_email: rec.nota_email || '',
+            nota_email_2: rec.nota_email_2 || '',
+            nota_email_3: rec.nota_email_3 || '',
+            nota_email_4: rec.nota_email_4 || '',
+            nota_email_5: rec.nota_email_5 || '',
             sem_ie: Boolean(rec.sem_ie),
             tipo_contribuinte_icms: (rec.tipo_contribuinte_icms ||
               (rec.sem_ie
@@ -589,6 +607,34 @@ export default function CustomerForm() {
       return
     }
 
+    // Validação de formato de e-mail nos campos de envio de nota fiscal (campos vazios são permitidos)
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    const notaEmailFields: Array<{
+      key: 'nota_email' | 'nota_email_2' | 'nota_email_3' | 'nota_email_4' | 'nota_email_5'
+      label: string
+    }> = [
+      { key: 'nota_email', label: 'E-mail de envio 1 (Principal)' },
+      { key: 'nota_email_2', label: 'E-mail de envio 2' },
+      { key: 'nota_email_3', label: 'E-mail de envio 3' },
+      { key: 'nota_email_4', label: 'E-mail de envio 4' },
+      { key: 'nota_email_5', label: 'E-mail de envio 5' },
+    ]
+
+    for (const f of notaEmailFields) {
+      const val = (formData[f.key] || '').trim()
+      if (val && !emailRegex.test(val)) {
+        const msg = `O ${f.label} "${val}" possui um formato inválido de e-mail. Corrija ou deixe em branco.`
+        setFormError(msg)
+        setFieldErrors({ [f.key]: 'Formato de e-mail inválido' })
+        toast({
+          title: 'E-mail inválido',
+          description: msg,
+          variant: 'destructive',
+        })
+        return
+      }
+    }
+
     setLoading(true)
     try {
       // 1. Se o endereço possui cidade/logradouro ou CEP mas não tem coordenadas GPS válidas (ou 0,0),
@@ -656,6 +702,10 @@ export default function CustomerForm() {
         uf: (formData.uf || 'SP').trim(),
         pais: (formData.pais || 'Brasil').trim(),
         nota_email: (formData.nota_email || '').trim(),
+        nota_email_2: (formData.nota_email_2 || '').trim(),
+        nota_email_3: (formData.nota_email_3 || '').trim(),
+        nota_email_4: (formData.nota_email_4 || '').trim(),
+        nota_email_5: (formData.nota_email_5 || '').trim(),
         sem_ie: Boolean(formData.sem_ie),
         tipo_contribuinte_icms: formData.tipo_contribuinte_icms || 'nao_contribuinte',
         regime_tributario_tomador: formData.regime_tributario_tomador || 'nao_aplicavel',
@@ -1129,7 +1179,7 @@ export default function CustomerForm() {
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-slate-700">E-mail Comercial</Label>
                 <Input
-                  type="email"
+                  type="text"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   placeholder="contato@cliente.com.br"
@@ -1979,22 +2029,188 @@ export default function CustomerForm() {
           {/* Seção 4: Fiscal (cliente) */}
           <Card className="border-slate-200 shadow-sm">
             <CardHeader className="pb-3 border-b border-slate-100">
-              <CardTitle className="text-sm font-semibold text-slate-900">
-                4. Critérios Fiscais do Cliente
-              </CardTitle>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <div>
+                  <CardTitle className="text-sm font-semibold text-slate-900">
+                    4. Critérios Fiscais e E-mails de Envio de Notas
+                  </CardTitle>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Configure os destinatários de DANFE / XML e os enquadramentos tributários do
+                    cliente.
+                  </p>
+                </div>
+              </div>
             </CardHeader>
             <CardContent className="pt-4 space-y-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-slate-700">
-                  E-mail específico para recebimento de Notas Fiscais (DANFE / XML)
-                </Label>
-                <Input
-                  type="email"
-                  value={formData.nota_email}
-                  onChange={(e) => setFormData({ ...formData, nota_email: e.target.value })}
-                  placeholder="nfe@empresa.com.br"
-                  className="h-9 text-xs"
-                />
+              {/* Bloco de 5 campos de e-mail para envio de notas fiscais simultâneas */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Mail className="h-3.5 w-3.5 text-teal-700" />
+                      E-mails para Envio de Notas Fiscais (até 5 destinatários simultâneos)
+                    </Label>
+                    <p className="text-[11px] text-slate-600 leading-snug">
+                      Ao emitir ou reenviar uma nota (NFS-e ou NF-e), o sistema dispara para todos
+                      os e-mails preenchidos abaixo (o principal em <strong>Para</strong> e os
+                      demais em <strong>Cópia (Cc)</strong>). Campos em branco são ignorados.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                  <div className="space-y-1.5 md:col-span-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold text-slate-800">
+                        E-mail de envio 1 (Principal)
+                      </Label>
+                      <span className="text-[10px] text-teal-700 font-semibold bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200">
+                        Destinatário Direto ("Para")
+                      </span>
+                    </div>
+                    <Input
+                      type="text"
+                      value={formData.nota_email}
+                      onChange={(e) => {
+                        setFormData({ ...formData, nota_email: e.target.value })
+                        if (fieldErrors.nota_email) {
+                          setFieldErrors((prev) => {
+                            const c = { ...prev }
+                            delete c.nota_email
+                            return c
+                          })
+                        }
+                      }}
+                      placeholder="nfe@empresa.com.br"
+                      className={`h-9 text-xs bg-white ${fieldErrors.nota_email ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
+                    />
+                    {fieldErrors.nota_email && (
+                      <p className="text-[11px] text-red-600 font-medium">
+                        {fieldErrors.nota_email}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        E-mail de envio 2 (Cópia / Fiscal)
+                      </Label>
+                      <span className="text-[10px] text-slate-500 font-medium">Opcional</span>
+                    </div>
+                    <Input
+                      type="text"
+                      value={formData.nota_email_2}
+                      onChange={(e) => {
+                        setFormData({ ...formData, nota_email_2: e.target.value })
+                        if (fieldErrors.nota_email_2) {
+                          setFieldErrors((prev) => {
+                            const c = { ...prev }
+                            delete c.nota_email_2
+                            return c
+                          })
+                        }
+                      }}
+                      placeholder="contabilidade@empresa.com.br"
+                      className={`h-9 text-xs bg-white ${fieldErrors.nota_email_2 ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
+                    />
+                    {fieldErrors.nota_email_2 && (
+                      <p className="text-[11px] text-red-600 font-medium">
+                        {fieldErrors.nota_email_2}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        E-mail de envio 3 (Cópia / Financeiro)
+                      </Label>
+                      <span className="text-[10px] text-slate-500 font-medium">Opcional</span>
+                    </div>
+                    <Input
+                      type="text"
+                      value={formData.nota_email_3}
+                      onChange={(e) => {
+                        setFormData({ ...formData, nota_email_3: e.target.value })
+                        if (fieldErrors.nota_email_3) {
+                          setFieldErrors((prev) => {
+                            const c = { ...prev }
+                            delete c.nota_email_3
+                            return c
+                          })
+                        }
+                      }}
+                      placeholder="financeiro@empresa.com.br"
+                      className={`h-9 text-xs bg-white ${fieldErrors.nota_email_3 ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
+                    />
+                    {fieldErrors.nota_email_3 && (
+                      <p className="text-[11px] text-red-600 font-medium">
+                        {fieldErrors.nota_email_3}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        E-mail de envio 4 (Cópia / Gerência)
+                      </Label>
+                      <span className="text-[10px] text-slate-500 font-medium">Opcional</span>
+                    </div>
+                    <Input
+                      type="text"
+                      value={formData.nota_email_4}
+                      onChange={(e) => {
+                        setFormData({ ...formData, nota_email_4: e.target.value })
+                        if (fieldErrors.nota_email_4) {
+                          setFieldErrors((prev) => {
+                            const c = { ...prev }
+                            delete c.nota_email_4
+                            return c
+                          })
+                        }
+                      }}
+                      placeholder="gerente@empresa.com.br"
+                      className={`h-9 text-xs bg-white ${fieldErrors.nota_email_4 ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
+                    />
+                    {fieldErrors.nota_email_4 && (
+                      <p className="text-[11px] text-red-600 font-medium">
+                        {fieldErrors.nota_email_4}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold text-slate-700">
+                        E-mail de envio 5 (Cópia / Compras)
+                      </Label>
+                      <span className="text-[10px] text-slate-500 font-medium">Opcional</span>
+                    </div>
+                    <Input
+                      type="text"
+                      value={formData.nota_email_5}
+                      onChange={(e) => {
+                        setFormData({ ...formData, nota_email_5: e.target.value })
+                        if (fieldErrors.nota_email_5) {
+                          setFieldErrors((prev) => {
+                            const c = { ...prev }
+                            delete c.nota_email_5
+                            return c
+                          })
+                        }
+                      }}
+                      placeholder="compras@empresa.com.br"
+                      className={`h-9 text-xs bg-white ${fieldErrors.nota_email_5 ? 'border-red-500 focus-visible:ring-red-400' : ''}`}
+                    />
+                    {fieldErrors.nota_email_5 && (
+                      <p className="text-[11px] text-red-600 font-medium">
+                        {fieldErrors.nota_email_5}
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="flex items-center space-x-2 pt-2">

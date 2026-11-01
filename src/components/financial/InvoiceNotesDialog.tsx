@@ -488,26 +488,63 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
 
   // Ação de Reenvio do PDF por E-mail (Item 3)
   const handleOpenResendEmail = (att: NoteAttempt) => {
-    // Busca e-mail do cliente a partir do expand
-    const cliEmail =
-      invoice?.expand?.cliente?.email ||
-      invoice?.expand?.cliente?.email_xml ||
-      invoice?.expand?.cliente?.email_financeiro ||
-      ''
-    setCustomEmail(cliEmail)
+    // Coleta todos os e-mails configurados no cadastro do cliente (até 5 campos)
+    const cli = invoice?.expand?.cliente
+    const candidateEmails: string[] = []
+
+    const addIfValid = (val?: string) => {
+      if (!val) return
+      const trimmed = val.trim()
+      if (trimmed && trimmed.includes('@') && !candidateEmails.includes(trimmed)) {
+        candidateEmails.push(trimmed)
+      }
+    }
+
+    // Ordem de preferência: nota_email principal, nota_email_2..5, seguidos de email comercial
+    addIfValid(cli?.nota_email)
+    addIfValid(cli?.nota_email_2)
+    addIfValid(cli?.nota_email_3)
+    addIfValid(cli?.nota_email_4)
+    addIfValid(cli?.nota_email_5)
+    addIfValid(cli?.email)
+    addIfValid(cli?.email_xml)
+    addIfValid(cli?.email_financeiro)
+
+    // Pré-preenche no campo editável separado por vírgula para fácil visualização/edição/remoção
+    setCustomEmail(candidateEmails.join(', '))
     setEmailModalRef(att)
   }
 
   const handleConfirmResendEmail = async () => {
     if (!emailModalRef) return
-    if (!customEmail || !customEmail.includes('@')) {
+
+    // Validar se há ao menos um e-mail com formato válido informado
+    const rawParts = customEmail
+      .split(/[,;\n]+/)
+      .map((p) => p.trim())
+      .filter(Boolean)
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    const invalidList = rawParts.filter((p) => !emailRegex.test(p))
+
+    if (rawParts.length === 0) {
       toast({
-        title: 'E-mail inválido',
-        description: 'Informe um endereço de e-mail válido para o cliente.',
+        title: 'E-mail obrigatório',
+        description: 'Informe ao menos um endereço de e-mail de destinatário para reenviar a nota.',
         variant: 'destructive',
       })
       return
     }
+
+    if (invalidList.length > 0) {
+      toast({
+        title: 'E-mail(s) com formato inválido',
+        description: `O(s) endereço(s) "${invalidList.join(', ')}" não possuem formato de e-mail válido. Corrija antes de enviar.`,
+        variant: 'destructive',
+      })
+      return
+    }
+
+    const payloadTarget = rawParts.join(', ')
 
     setResendingRef(emailModalRef.ref)
     try {
@@ -515,14 +552,22 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
         `/backend/v1/fiscal/nfe/${encodeURIComponent(emailModalRef.ref)}/reenviar-email`,
         {
           method: 'POST',
-          body: { target_email: customEmail.trim() },
+          body: {
+            target_email: payloadTarget,
+            email: payloadTarget,
+          },
         },
       )
 
       if (res && res.ok) {
+        const destMsg =
+          res.destinatarios && Array.isArray(res.destinatarios)
+            ? res.destinatarios.join(', ')
+            : payloadTarget
+
         toast({
-          title: 'E-mail enviado com sucesso!',
-          description: `PDF reenviado para ${customEmail} via servidor SMTP configurado.`,
+          title: 'E-mail(s) enviado(s) com sucesso!',
+          description: `PDF da nota reenviado para [${destMsg}] via servidor SMTP configurado.`,
         })
         setEmailModalRef(null)
       } else {
@@ -1123,16 +1168,25 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-semibold text-slate-700">
-                E-mail do destinatário (cliente) *
-              </label>
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-slate-700">
+                  E-mails dos destinatários (Para / Cc) *
+                </label>
+                <span className="text-[10px] text-slate-500 font-medium">
+                  Separe por vírgula se houver mais de um
+                </span>
+              </div>
               <Input
-                type="email"
-                placeholder="cliente@empresa.com.br"
+                type="text"
+                placeholder="nfe@empresa.com.br, fiscal@empresa.com.br"
                 value={customEmail}
                 onChange={(e) => setCustomEmail(e.target.value)}
                 className="h-9 text-xs"
               />
+              <p className="text-[10px] text-slate-500 leading-tight">
+                Pré-preenchido com os múltiplos e-mails cadastrados no cliente (até 5 contatos).
+                Você pode adicionar, editar ou remover endereços antes de confirmar o reenvio.
+              </p>
             </div>
           </div>
 
@@ -1146,7 +1200,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             </Button>
             <Button
               className="bg-teal-700 hover:bg-teal-800 text-white font-semibold"
-              disabled={Boolean(resendingRef) || !customEmail.includes('@')}
+              disabled={Boolean(resendingRef) || !customEmail.trim() || !customEmail.includes('@')}
               onClick={handleConfirmResendEmail}
             >
               {resendingRef ? (
