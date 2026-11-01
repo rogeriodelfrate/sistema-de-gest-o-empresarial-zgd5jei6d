@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-01T13:59:30.896Z",
+  "generatedAt": "2026-11-01T14:52:24.076Z",
   "collections": [
     {
       "name": "users",
@@ -1780,6 +1780,12 @@
         },
         {
           "name": "clausulas_personalizadas",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dias_semana",
           "type": "json",
           "required": false,
           "system": false

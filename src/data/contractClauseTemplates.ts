@@ -100,11 +100,28 @@ export function getContractClauses(
   const resumoProjetoDescricao = contract.descricao ? contract.descricao.trim() : ''
   const sufixoPropostaAnexa =
     'Os detalhes técnicos, quantitativos de itens, cronograma e especificações operacionais complementares estão descritos na proposta comercial anexa a este instrumento, da qual passa a fazer parte integrante e indissociável.'
+
+  // Dias da semana configurados e observação de horário comercial
+  const diasSemanaArray = Array.isArray(contract.dias_semana) ? contract.dias_semana : []
+  const diasSemanaTexto =
+    diasSemanaArray.length > 0 ? `Dias de prestação do serviço: ${diasSemanaArray.join(', ')}.` : ''
+  const horarioComercialTexto =
+    'Os serviços serão prestados em horário comercial, salvo exceções que deverão ser tratadas previamente entre as partes.'
+
+  const complementoOperacionalEscopo = [diasSemanaTexto, horarioComercialTexto]
+    .filter(Boolean)
+    .join(' ')
+
   const comporEscopoComResumo = (baseEscopo: string) => {
-    if (resumoProjetoDescricao) {
-      return `Resumo do Projeto / Serviços Inclusos: ${resumoProjetoDescricao}. ${baseEscopo} ${sufixoPropostaAnexa}`
-    }
-    return `${baseEscopo} ${sufixoPropostaAnexa}`
+    const partesEscopo = [
+      resumoProjetoDescricao
+        ? `Resumo do Projeto / Serviços Inclusos: ${resumoProjetoDescricao}.`
+        : '',
+      baseEscopo,
+      complementoOperacionalEscopo,
+      sufixoPropostaAnexa,
+    ].filter(Boolean)
+    return partesEscopo.join(' ')
   }
 
   switch (tipo) {
@@ -113,10 +130,14 @@ export function getContractClauses(
         customClausulas['objeto'] ||
         `O presente contrato tem por objeto a cessão onerosa do direito de uso e locação dos equipamentos e sistemas eletrônicos descritos na proposta/especificação técnica em anexo, com garantia integral e assistência técnica corretiva prestada pela CONTRATADA durante todo o período de vigência contratual.`
       escopoTexto =
-        customClausulas['escopo'] ||
-        comporEscopoComResumo(
-          `Compreende o escopo deste instrumento: a disponibilização dos equipamentos de alta performance em perfeito estado de funcionamento; a montagem, fixação, cabeamento e parametrização dos ativos nas instalações indicadas pela CONTRATANTE; suporte técnico para substituição de componentes avariados por desgaste natural ou falha intrínseca de fabricação no prazo máximo de 48 (quarenta e oito) horas úteis após formalização do chamado.`,
-        )
+        contract.dias_semana && contract.dias_semana.length > 0
+          ? comporEscopoComResumo(
+              `Compreende o escopo deste instrumento: a disponibilização dos equipamentos de alta performance em perfeito estado de funcionamento; a montagem, fixação, cabeamento e parametrização dos ativos nas instalações indicadas pela CONTRATANTE; suporte técnico para substituição de componentes avariados por desgaste natural ou falha intrínseca de fabricação no prazo máximo de 48 (quarenta e oito) horas úteis após formalização do chamado.`,
+            )
+          : customClausulas['escopo'] ||
+            comporEscopoComResumo(
+              `Compreende o escopo deste instrumento: a disponibilização dos equipamentos de alta performance em perfeito estado de funcionamento; a montagem, fixação, cabeamento e parametrização dos ativos nas instalações indicadas pela CONTRATANTE; suporte técnico para substituição de componentes avariados por desgaste natural ou falha intrínseca de fabricação no prazo máximo de 48 (quarenta e oito) horas úteis após formalização do chamado.`,
+            )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
         `São responsabilidades da CONTRATADA: fornecer equipamentos certificados, prestar assistência tempestiva e manter estoque de peças sobressalentes. São responsabilidades da CONTRATANTE: zelar pela integridade física dos equipamentos cedidos, não permitir a intervenção de terceiros não credenciados, assegurar infraestrutura elétrica estável (aterramento e nobreaks) e disponibilizar link de internet compatível para operação remota.`
@@ -127,10 +148,14 @@ export function getContractClauses(
         customClausulas['objeto'] ||
         `O presente contrato tem por objeto a prestação continuada de serviços técnicos de monitoramento eletrônico 24 (vinte e quatro) horas por dia, 7 (sete) dias por semana, de sinais de alarme e visualização remota de imagens de segurança (CFTV) nas instalações da CONTRATANTE.`
       escopoTexto =
-        customClausulas['escopo'] ||
-        comporEscopoComResumo(
-          `O escopo contempla a recepção e tratamento dos sinais de intrusão, pânico, incêndio e corte de linha emitidos pela central local; verificação remota por imagem (videomonitoramento) das ocorrências; acionamento imediato da lista de contatos autorizados da CONTRATANTE e dos órgãos de segurança pública competentes; realização de testes periódicos de conectividade (keep-alive) e relatório de eventos mediante requisição formal.`,
-        )
+        contract.dias_semana && contract.dias_semana.length > 0
+          ? comporEscopoComResumo(
+              `O escopo contempla a recepção e tratamento dos sinais de intrusão, pânico, incêndio e corte de linha emitidos pela central local; verificação remota por imagem (videomonitoramento) das ocorrências; acionamento imediato da lista de contatos autorizados da CONTRATANTE e dos órgãos de segurança pública competentes; realização de testes periódicos de conectividade (keep-alive) e relatório de eventos mediante requisição formal.`,
+            )
+          : customClausulas['escopo'] ||
+            comporEscopoComResumo(
+              `O escopo contempla a recepção e tratamento dos sinais de intrusão, pânico, incêndio e corte de linha emitidos pela central local; verificação remota por imagem (videomonitoramento) das ocorrências; acionamento imediato da lista de contatos autorizados da CONTRATANTE e dos órgãos de segurança pública competentes; realização de testes periódicos de conectividade (keep-alive) e relatório de eventos mediante requisição formal.`,
+            )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
         `A CONTRATADA obriga-se a manter sua central operacional guarnecida por operadores qualificados, sistemas redundantes de energia e nobreaks. A CONTRATANTE obriga-se a manter link de telecomunicações operante no local monitorado, fornecer lista cadastral atualizada de contatos com autorização para abertura de portas ou desarme e testar mensalmente seus sensores.`
@@ -141,10 +166,14 @@ export function getContractClauses(
         customClausulas['objeto'] ||
         `O presente instrumento tem por objeto a prestação especializada de serviços de Portaria Remota / Portaria Virtual 24 horas, atuando no gerenciamento centralizado e à distância do controle de acesso de pedestres, visitantes, prestadores de serviços e veículos nas dependências da CONTRATANTE.`
       escopoTexto =
-        customClausulas['escopo'] ||
-        comporEscopoComResumo(
-          `O escopo compreende: atendimento de interfonia via central remota integrada; conferência de identidade e autorização expressa prévia com os condôminos/moradores/gestores; liberação de eclusas e portões por comando remoto; monitoramento ininterrupto de imagens das entradas; abertura de chamados prioritários em casos de travamento mecânico ou emergências; gravação em nuvem dos registros de áudio e vídeo de cada atendimento.`,
-        )
+        contract.dias_semana && contract.dias_semana.length > 0
+          ? comporEscopoComResumo(
+              `O escopo compreende: atendimento de interfonia via central remota integrada; conferência de identidade e autorização expressa prévia com os condôminos/moradores/gestores; liberação de eclusas e portões por comando remoto; monitoramento ininterrupto de imagens das entradas; abertura de chamados prioritários em casos de travamento mecânico ou emergências; gravação em nuvem dos registros de áudio e vídeo de cada atendimento.`,
+            )
+          : customClausulas['escopo'] ||
+            comporEscopoComResumo(
+              `O escopo compreende: atendimento de interfonia via central remota integrada; conferência de identidade e autorização expressa prévia com os condôminos/moradores/gestores; liberação de eclusas e portões por comando remoto; monitoramento ininterrupto de imagens das entradas; abertura de chamados prioritários em casos de travamento mecânico ou emergências; gravação em nuvem dos registros de áudio e vídeo de cada atendimento.`,
+            )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
         `A CONTRATADA responde pela diligência e urbanidade de sua equipe na identificação dos transeuntes e acionamento seguro dos acessos. A CONTRATANTE assume a obrigação de aprovar o regimento interno de portaria com seus usuários, cadastrar moradores e prestadores com biometria/tags, e zelar pela integridade física das portas, portões mecânicos e molas das eclusas.`
@@ -155,13 +184,17 @@ export function getContractClauses(
         customClausulas['objeto'] ||
         `O presente contrato tem por objeto a prestação de serviços continuados de manutenção preventiva periódica e manutenção corretiva sob demanda em sistemas eletrônicos de segurança, controle de acesso, interfonia, cabeamento e circuito fechado de televisão (CFTV).`
       escopoTexto =
-        customClausulas['escopo'] ||
-        comporEscopoComResumo(
-          `O escopo da manutenção preventiva abrange visitas programadas periódicas para limpeza técnica de lentes, checagem de fontes de alimentação, aperto de conexões, testes de baterias, atualização de firmwares e medições elétricas. O escopo da manutenção corretiva inclui atendimento ilimitado a chamados de falhas ou paradas dos sistemas contratados, com prazo máximo de atendimento de até 24 (vinte e quatro) horas úteis.`,
-        )
+        contract.dias_semana && contract.dias_semana.length > 0
+          ? comporEscopoComResumo(
+              `O escopo da manutenção preventiva abrange visitas programadas periódicas para limpeza técnica de lentes, checagem de fontes de alimentação, aperto de conexões, testes de baterias, atualização de firmwares e medições elétricas. O escopo da manutenção corretiva inclui atendimento ilimitado a chamados de falhas ou paradas dos sistemas contratados, com prazo máximo de atendimento de até 24 (vinte e quatro) horas úteis.`,
+            )
+          : customClausulas['escopo'] ||
+            comporEscopoComResumo(
+              `O escopo da manutenção preventiva abrange visitas programadas periódicas para limpeza técnica de lentes, checagem de fontes de alimentação, aperto de conexões, testes de baterias, atualização de firmwares e medições elétricas. O escopo da manutenção corretiva inclui atendimento ilimitado a chamados de falhas ou paradas dos sistemas contratados, com prazo máximo de atendimento de até 24 (vinte e quatro) horas úteis.`,
+            )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
-        `A CONTRATADA garante corpo técnico devidamente registrado, com uso integral de EPIs e cumprimento das NRs pertinentes (NR-10 e NR-35). A CONTRATANTE obriga-se a garantir livre acesso às instalações, prover ponto de energia adequado e aprovar previamente o orçamento de peças de reposição que não estejam expressamente inclusas no plano de cobertura contratado.`
+        `A CONTRATADA garante corpo técnico devidamente registrado, com uso integral de EPIs e cumprimento das NORMAS VIGENTES. A CONTRATANTE obriga-se a garantir livre acesso às instalações, prover ponto de energia adequado e aprovar previamente o orçamento de peças de reposição que não estejam expressamente inclusas no plano de cobertura contratado.`
       break
 
     case 'Alocação de Mão de Obra':
@@ -169,10 +202,14 @@ export function getContractClauses(
         customClausulas['objeto'] ||
         `O presente instrumento tem por objeto a prestação de serviços especializados mediante cessão/alocação de profissionais técnicos qualificados pertencentes ao quadro permanente da CONTRATADA, para a execução das atividades operacionais e técnicas solicitadas pela CONTRATANTE.`
       escopoTexto =
-        customClausulas['escopo'] ||
-        comporEscopoComResumo(
-          `O escopo engloba o fornecimento de equipe técnica devidamente treinada, uniformizada, munida de ferramental e EPIs necessários, atuando nos turnos, horários e rotinas operacionais acordados, com supervisão técnica e responsabilidade operacional direta da CONTRATADA.`,
-        )
+        contract.dias_semana && contract.dias_semana.length > 0
+          ? comporEscopoComResumo(
+              `O escopo engloba o fornecimento de equipe técnica devidamente treinada, uniformizada, munida de ferramental e EPIs necessários, atuando nos turnos, horários e rotinas operacionais acordados, com supervisão técnica e responsabilidade operacional direta da CONTRATADA.`,
+            )
+          : customClausulas['escopo'] ||
+            comporEscopoComResumo(
+              `O escopo engloba o fornecimento de equipe técnica devidamente treinada, uniformizada, munida de ferramental e EPIs necessários, atuando nos turnos, horários e rotinas operacionais acordados, com supervisão técnica e responsabilidade operacional direta da CONTRATADA.`,
+            )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
         `A CONTRATADA assume com exclusividade toda a responsabilidade patronal, trabalhista, previdenciária, securitária e de acidentes de trabalho em relação aos profissionais alocados. A CONTRATANTE obriga-se a fiscalizar o cumprimento das normas sanitárias e de segurança internas de seu estabelecimento, sem jamais exercer poder disciplinar direto sobre os colaboradores da CONTRATADA.`
@@ -183,10 +220,14 @@ export function getContractClauses(
         customClausulas['objeto'] ||
         `O presente contrato tem por objeto a prestação continuada de serviços técnicos e fornecimento de soluções corporativas descritas na proposta comercial de referência, em estrita observância aos padrões de engenharia e segurança.`
       escopoTexto =
-        customClausulas['escopo'] ||
-        comporEscopoComResumo(
-          `Compreende a execução das rotinas técnicas, fornecimento de componentes contratados, suporte tempestivo e assistência continuada para assegurar o funcionamento dos sistemas atendidos.`,
-        )
+        contract.dias_semana && contract.dias_semana.length > 0
+          ? comporEscopoComResumo(
+              `Compreende a execução das rotinas técnicas, fornecimento de componentes contratados, suporte tempestivo e assistência continuada para assegurar o funcionamento dos sistemas atendidos.`,
+            )
+          : customClausulas['escopo'] ||
+            comporEscopoComResumo(
+              `Compreende a execução das rotinas técnicas, fornecimento de componentes contratados, suporte tempestivo e assistência continuada para assegurar o funcionamento dos sistemas atendidos.`,
+            )
       responsabilidadesTexto =
         customClausulas['responsabilidades'] ||
         `As partes obrigam-se reciprocamente a atuar com boa-fé, sigilo e cooperação mútua na execução do presente contrato, respondendo cada qual pelas infrações que der causa.`
@@ -209,18 +250,25 @@ export function getContractClauses(
     contract.prazo_chamado_ordinario || 'até 24 (vinte e quatro) horas úteis'
   const prazoUrgenteEfetivo = contract.prazo_chamado_urgente || 'até 4 (quatro) horas'
 
+  const condicoesPagamentoDinamico = `Pelos serviços e direitos pactuados no presente instrumento, a CONTRATANTE pagará à CONTRATADA a mensalidade recorrente de ${valorMensalFmt} (${contract.intervalo || 'Mensal'}), considerando a data de emissão da respectiva nota fiscal e com vencimento fixado para todo dia ${diaVencimentoEfetivo} de cada mês, a ser liquidado preferencialmente via ${tipoPagamentoEfetivo} (ou mediante Transferência Bancária, Pix ou Boleto Bancário conforme emissão de cobrança).${
+    contract.taxa_implantacao && contract.taxa_implantacao > 0
+      ? ` Fica estabelecida ainda uma Taxa de Implantação e Infraestrutura inicial no valor único de ${taxaImplantacaoFmt}, faturada na data de assinatura ou início da operação.`
+      : ''
+  } ${docFiscalDetalhe} Os valores sofrerão reajuste monetário a cada período ${periodoReajuste.toLowerCase()} com base na variação positiva do índice ${indiceReajuste}. Em caso de mora ou inadimplência, incidirão juros de 1% (um por cento) ao mês e multa moratória de 2% (dois por cento) sobre o saldo devedor. Ademais, atrasos superiores a 5 (cinco) dias poderão causar a suspensão do serviço e acima de 30 (trinta) dias poderão, a critério da Contratada, evoluir para encerramento imediato por justa causa, sem prejuízo dos valores devidos até o encerramento.`
+
+  // Se o contrato tem dia de vencimento ou tipo de pagamento definidos (ou valor), a versão dinâmica sempre reflete o contrato atual
   const condicoesPagamentoTexto =
-    customClausulas['pagamento'] ||
-    `Pelos serviços e direitos pactuados no presente instrumento, a CONTRATANTE pagará à CONTRATADA a mensalidade recorrente de ${valorMensalFmt} (${contract.intervalo || 'Mensal'}), considerando a data de emissão da respectiva nota fiscal e com vencimento fixado para todo dia ${diaVencimentoEfetivo} de cada mês, a ser liquidado preferencialmente via ${tipoPagamentoEfetivo} (ou mediante Transferência Bancária, Pix ou Boleto Bancário conforme emissão de cobrança).${
-      contract.taxa_implantacao && contract.taxa_implantacao > 0
-        ? ` Fica estabelecida ainda uma Taxa de Implantação e Infraestrutura inicial no valor único de ${taxaImplantacaoFmt}, faturada na data de assinatura ou início da operação.`
-        : ''
-    } ${docFiscalDetalhe} Os valores sofrerão reajuste monetário a cada período ${periodoReajuste.toLowerCase()} com base na variação positiva do índice ${indiceReajuste}. Em caso de mora ou inadimplência, incidirão juros de 1% (um por cento) ao mês e multa moratória de 2% (dois por cento) sobre o saldo devedor. Ademais, atrasos superiores a 5 (cinco) dias poderão causar a suspensão do serviço e acima de 30 (trinta) dias poderão, a critério da Contratada, evoluir para encerramento imediato por justa causa, sem prejuízo dos valores devidos até o encerramento.`
+    contract.dia_vencimento || contract.tipo_pagamento
+      ? condicoesPagamentoDinamico
+      : customClausulas['pagamento'] || condicoesPagamentoDinamico
 
   // FRENTE 2 — ITENS 3 e 4: SLA com chamados ordinários/urgentes e visitas improdutivas configuráveis
+  // Quando o contrato possui prazos/valores definidos no próprio registro, os valores salvos prevalecem sobre texto estático antigo
+  const slaDinamico = `A assistência técnica e os atendimentos serão prestados em conformidade com as seguintes diretrizes de SLA (Nível de Serviço): a) Chamados Ordinários: atendimento em ${prazoOrdinarioEfetivo}; b) Chamados Urgentes ou Críticos: atendimento prioritário em ${prazoUrgenteEfetivo}. Parágrafo Primeiro: O prazo final da solução poderá depender de ações futuras, que poderão depender de serviços externos, como consertos em assistências técnicas de fabricantes ou outros, que possam impactar no prazo final, não podendo exceder 30 dias, ou outro prazo, a depender do entendimento entre as partes.`
   const slaAtendimentoTexto =
-    customClausulas['sla_atendimento'] ||
-    `A assistência técnica e os atendimentos serão prestados em conformidade com as seguintes diretrizes de SLA (Nível de Serviço): a) Chamados Ordinários: atendimento em ${prazoOrdinarioEfetivo}; b) Chamados Urgentes ou Críticos: atendimento prioritário em ${prazoUrgenteEfetivo}. Parágrafo Primeiro: O prazo final da solução poderá depender de ações futuras, que poderão depender de serviços externos, como consertos em assistências técnicas de fabricantes ou outros, que possam impactar no prazo final, não podendo exceder 30 dias, ou outro prazo, a depender do entendimento entre as partes.`
+    contract.prazo_chamado_ordinario || contract.prazo_chamado_urgente
+      ? slaDinamico
+      : customClausulas['sla_atendimento'] || slaDinamico
 
   const visitasImprodutivasTexto =
     customClausulas['visitas_improdutivas'] ||

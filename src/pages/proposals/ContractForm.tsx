@@ -105,6 +105,7 @@ export default function ContractForm() {
     valor_visita_improdutiva: 350 as number,
     prazo_chamado_ordinario: 'até 24 horas úteis',
     prazo_chamado_urgente: 'até 4 horas',
+    dias_semana: ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'] as string[],
   })
 
   useEffect(() => {
@@ -185,6 +186,9 @@ export default function ContractForm() {
             valor_visita_improdutiva: rec.valor_visita_improdutiva ?? 350,
             prazo_chamado_ordinario: rec.prazo_chamado_ordinario || 'até 24 horas úteis',
             prazo_chamado_urgente: rec.prazo_chamado_urgente || 'até 4 horas',
+            dias_semana: Array.isArray(rec.dias_semana)
+              ? rec.dias_semana
+              : ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'],
           })
         } else {
           const num = await getNextSequence('contracts', 'CON')
@@ -345,6 +349,7 @@ export default function ContractForm() {
         markup: markupCalc,
         taxa_implantacao: formData.taxa_implantacao,
         meses_locacao: formData.meses_locacao,
+        dias_semana: formData.dias_semana || [],
       }
 
       if (isEditing && id) {
@@ -694,6 +699,72 @@ export default function ContractForm() {
                 placeholder="Detalhes dos atendimentos mensais, cláusulas de reajuste, SLA..."
                 className="text-xs min-h-[80px]"
               />
+            </div>
+
+            {/* CONFIGURAÇÃO DO ESCOPO: DIAS DA SEMANA E HORÁRIO COMERCIAL */}
+            <div className="md:col-span-3 p-3.5 bg-slate-50 border rounded-lg space-y-3">
+              <div>
+                <Label className="text-xs font-bold text-slate-800">
+                  Dias da Semana de Prestação do Serviço (Escopo Operacional)
+                </Label>
+                <p className="text-[11px] text-slate-500">
+                  Marque os dias da semana em que os atendimentos/rotinas do contrato serão
+                  realizados:
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2.5 pt-1">
+                {['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'].map(
+                  (dia) => {
+                    const isChecked = (formData.dias_semana || []).includes(dia)
+                    return (
+                      <label
+                        key={dia}
+                        htmlFor={`dia-${dia}`}
+                        className={`flex items-center space-x-2 p-2 rounded-md border text-xs font-medium cursor-pointer transition-colors ${
+                          isChecked
+                            ? 'bg-blue-50 border-blue-300 text-blue-900 font-semibold'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Checkbox
+                          id={`dia-${dia}`}
+                          checked={isChecked}
+                          onCheckedChange={(checked) => {
+                            const atuais = new Set(formData.dias_semana || [])
+                            if (checked) {
+                              atuais.add(dia)
+                            } else {
+                              atuais.delete(dia)
+                            }
+                            const ordemDias = [
+                              'Segunda',
+                              'Terça',
+                              'Quarta',
+                              'Quinta',
+                              'Sexta',
+                              'Sábado',
+                              'Domingo',
+                            ]
+                            const ordenados = ordemDias.filter((d) => atuais.has(d))
+                            setFormData({ ...formData, dias_semana: ordenados })
+                          }}
+                        />
+                        <span>{dia}</span>
+                      </label>
+                    )
+                  },
+                )}
+              </div>
+
+              <div className="p-2.5 bg-blue-50/70 border border-blue-200 rounded text-[11px] text-blue-950 flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-blue-700 flex-shrink-0" />
+                <span>
+                  <strong>Observação de Horário Comercial:</strong> Os serviços serão prestados em
+                  horário comercial, salvo exceções que deverão ser tratadas previamente entre as
+                  partes. (Inserida automaticamente na cláusula de escopo e no PDF do contrato).
+                </span>
+              </div>
             </div>
           </CardContent>
         </Card>
