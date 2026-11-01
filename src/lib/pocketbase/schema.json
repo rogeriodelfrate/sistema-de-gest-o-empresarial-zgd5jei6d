@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-01T20:43:21.411Z",
+  "generatedAt": "2026-11-01T21:06:10.966Z",
   "collections": [
     {
       "name": "users",
@@ -1862,6 +1862,12 @@
         {
           "name": "dia_emissao",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "itens_json",
+          "type": "json",
           "required": false,
           "system": false
         }
