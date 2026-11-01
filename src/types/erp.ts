@@ -142,6 +142,18 @@ export interface ProductGroupModel extends RecordModel {
   cor?: string
 }
 
+export interface ProductBrandModel extends RecordModel {
+  nome: string
+  descricao?: string
+  ativo?: boolean
+}
+
+export interface ProductManufacturerModel extends RecordModel {
+  nome: string
+  descricao?: string
+  ativo?: boolean
+}
+
 export interface UnitModel extends RecordModel {
   nome: string
   sigla?: string
@@ -221,7 +233,8 @@ export interface ProductModel extends RecordModel {
   aliquota_ipi?: number
   // Novos campos:
   markup?: number // Item 6
-  fabricante?: string // Item 8
+  marca?: string // Marca do produto (Intelbras, Hikvision, etc.)
+  fabricante?: string // Fabricante/Razão social (Intelbras S.A., etc.)
   fornecedor_padrao?: string // Item 8
   ultimo_preco_pago?: number // Item 8
   foto_url?: string // Item 23

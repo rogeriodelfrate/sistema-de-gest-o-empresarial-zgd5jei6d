@@ -50,7 +50,9 @@ import {
 } from '@/services/fiscalImportExportService'
 import { ImportFiscalDialog } from '@/components/products/ImportFiscalDialog'
 import { ProductMergeDialog } from '@/components/products/ProductMergeDialog'
+import { BrandsManufacturersModal } from '@/components/products/BrandsManufacturersModal'
 import { sortByNome } from '@/lib/sortUtils'
+import { Tag } from 'lucide-react'
 
 export default function ProductsList() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -62,6 +64,7 @@ export default function ProductsList() {
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [importDialogOpen, setImportDialogOpen] = useState(false)
+  const [brandsModalOpen, setBrandsModalOpen] = useState(false)
 
   // Aba ativa: 'produtos' | 'servicos'
   const tabFromUrl = searchParams.get('tab')
@@ -364,6 +367,16 @@ export default function ProductsList() {
               <FolderPlus className="mr-1.5 h-3.5 w-3.5" /> Grupos & Categorias
             </Button>
           </Link>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setBrandsModalOpen(true)}
+            title="Cadastrar e gerenciar marcas e fabricantes de produtos"
+            className="text-xs border-amber-300 text-amber-900 bg-amber-50/50 hover:bg-amber-100/70"
+          >
+            <Tag className="mr-1.5 h-3.5 w-3.5 text-amber-700" /> Marcas & Fabricantes
+          </Button>
 
           {showTabServices && (
             <>
@@ -1270,6 +1283,13 @@ export default function ProductsList() {
         open={importDialogOpen}
         onOpenChange={setImportDialogOpen}
         onSuccess={loadData}
+      />
+
+      {/* Diálogo de Marcas e Fabricantes */}
+      <BrandsManufacturersModal
+        open={brandsModalOpen}
+        onOpenChange={setBrandsModalOpen}
+        onChanged={loadData}
       />
 
       {/* Delete Dialog */}

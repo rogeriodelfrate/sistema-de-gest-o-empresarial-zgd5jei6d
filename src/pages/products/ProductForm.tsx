@@ -81,6 +81,7 @@ export default function ProductForm() {
   const [units, setUnits] = useState<UnitModel[]>([])
   const [suppliers, setSuppliers] = useState<SupplierModel[]>([])
   const [priceTables, setPriceTables] = useState<PriceTableModel[]>([])
+  const [brands, setBrands] = useState<string[]>([])
   const [manufacturers, setManufacturers] = useState<string[]>([])
   const [companyCnaes, setCompanyCnaes] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
@@ -113,6 +114,7 @@ export default function ProductForm() {
     custo_mao_de_obra: 0,
     markup: 1.5,
     desconto_maximo: 10,
+    marca: '',
     fabricante: '',
     fornecedor_padrao: '',
     ultimo_preco_pago: 0,
@@ -136,27 +138,49 @@ export default function ProductForm() {
   useEffect(() => {
     const init = async () => {
       try {
-        const [groupsRes, subRes, unitsRes, suppRes, ptRes, prodsRes, fiscalRes, compRes, prSett] =
-          await Promise.all([
-            pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
-            pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({ sort: 'nome' }),
-            pb
-              .collection('units')
-              .getFullList<UnitModel>({ sort: 'ordem,nome' })
-              .catch(() => []),
-            pb.collection('suppliers').getFullList<SupplierModel>({ sort: 'nome_razao' }),
-            pb.collection('price_tables').getFullList<PriceTableModel>({ sort: 'nome' }),
-            pb.collection('products').getFullList({ fields: 'fabricante' }),
-            pb
-              .collection('fiscal_settings')
-              .getFullList({ filter: 'singleton_key = "only"' })
-              .catch(() => []),
-            pb
-              .collection('company_settings')
-              .getFullList({ filter: 'singleton_key = "only"' })
-              .catch(() => []),
-            getPricingSettings().catch(() => null),
-          ])
+        const [
+          groupsRes,
+          subRes,
+          unitsRes,
+          suppRes,
+          ptRes,
+          prodsRes,
+          brandsColRes,
+          mfsColRes,
+          fiscalRes,
+          compRes,
+          prSett,
+        ] = await Promise.all([
+          pb.collection('product_groups').getFullList<ProductGroupModel>({ sort: 'nome' }),
+          pb.collection('product_subgroups').getFullList<ProductSubgroupModel>({ sort: 'nome' }),
+          pb
+            .collection('units')
+            .getFullList<UnitModel>({ sort: 'ordem,nome' })
+            .catch(() => []),
+          pb.collection('suppliers').getFullList<SupplierModel>({ sort: 'nome_razao' }),
+          pb.collection('price_tables').getFullList<PriceTableModel>({ sort: 'nome' }),
+          pb
+            .collection('products')
+            .getFullList({ fields: 'marca,fabricante' })
+            .catch(() => []),
+          pb
+            .collection('product_brands')
+            .getFullList({ sort: 'nome' })
+            .catch(() => []),
+          pb
+            .collection('product_manufacturers')
+            .getFullList({ sort: 'nome' })
+            .catch(() => []),
+          pb
+            .collection('fiscal_settings')
+            .getFullList({ filter: 'singleton_key = "only"' })
+            .catch(() => []),
+          pb
+            .collection('company_settings')
+            .getFullList({ filter: 'singleton_key = "only"' })
+            .catch(() => []),
+          getPricingSettings().catch(() => null),
+        ])
         setGroups(sortByNome(groupsRes, (g) => g.nome))
         setSubgroups(sortByNome(subRes, (sg) => sg.nome))
         setUnits(unitsRes)
@@ -189,29 +213,47 @@ export default function ProductForm() {
         }
         setCompanyCnaes(foundCnaes)
 
-        // Extrair fabricantes existentes do banco + defaults do setor
-        const existingMfs = new Set<string>([
-          'Intelbras',
-          'Hikvision',
-          'Condutti',
-          'Dahua',
-          'Linear-HCS',
-          'Control iD',
-          'PPA',
-          'Garen',
-          'Nice',
-          'Furukawa',
-          'Schneider Electric',
-          'Siemens',
-          'Legrand',
-          'Tigre',
-        ])
-        prodsRes.forEach((p: any) => {
-          if (p.fabricante && p.fabricante.trim()) {
-            existingMfs.add(p.fabricante.trim())
-          }
+        // 1. Extrair Marcas da coleção product_brands + produtos existentes
+        const existingBrands = new Set<string>()
+        brandsColRes.forEach((b: any) => {
+          if (b.nome && b.nome.trim()) existingBrands.add(b.nome.trim())
         })
-        setManufacturers(Array.from(existingMfs).sort())
+        prodsRes.forEach((p: any) => {
+          if (p.marca && p.marca.trim()) existingBrands.add(p.marca.trim())
+        })
+        if (existingBrands.size === 0) {
+          ;[
+            'Intelbras',
+            'Hikvision',
+            'Dahua',
+            'Linear-HCS',
+            'Control iD',
+            'PPA',
+            'Garen',
+            'Nice',
+            'Furukawa',
+          ].forEach((b) => existingBrands.add(b))
+        }
+        setBrands(Array.from(existingBrands).sort((a, b) => a.localeCompare(b, 'pt-BR')))
+
+        // 2. Extrair Fabricantes da coleção product_manufacturers + produtos existentes
+        const existingMfs = new Set<string>()
+        mfsColRes.forEach((m: any) => {
+          if (m.nome && m.nome.trim()) existingMfs.add(m.nome.trim())
+        })
+        prodsRes.forEach((p: any) => {
+          if (p.fabricante && p.fabricante.trim()) existingMfs.add(p.fabricante.trim())
+        })
+        if (existingMfs.size === 0) {
+          ;[
+            'Intelbras S.A.',
+            'Hangzhou Hikvision Digital Technology',
+            'Control iD Indústria e Comércio',
+            'Motores PPA',
+            'Furukawa Electric LatAm',
+          ].forEach((m) => existingMfs.add(m))
+        }
+        setManufacturers(Array.from(existingMfs).sort((a, b) => a.localeCompare(b, 'pt-BR')))
 
         if (id) {
           const rec = await pb.collection('products').getOne(id)
@@ -239,6 +281,7 @@ export default function ProductForm() {
             custo_mao_de_obra: Number(rec.custo_mao_de_obra) || 0,
             markup: rec.markup || 1.5,
             desconto_maximo: rec.desconto_maximo || 10,
+            marca: rec.marca || '',
             fabricante: rec.fabricante || '',
             fornecedor_padrao: rec.fornecedor_padrao || '',
             ultimo_preco_pago: rec.ultimo_preco_pago || 0,
@@ -402,6 +445,7 @@ export default function ProductForm() {
         // SERVIÇOS: campos específicos, NÃO movimenta estoque
         payload.nao_movimentar_estoque = true
         payload.estoque_minimo = 0
+        payload.marca = ''
         payload.fabricante = ''
         payload.fornecedor_padrao = ''
         payload.ultimo_preco_pago = 0
@@ -424,6 +468,7 @@ export default function ProductForm() {
           Number(formData.custo_mao_de_obra) || laborCalc.custoTotalMaoDeObra
       } else {
         // PRODUTOS: campos físicos e fiscais de NF-e
+        payload.marca = formData.marca?.trim() || ''
         payload.fabricante = formData.fabricante?.trim() || ''
         payload.fornecedor_padrao = formData.fornecedor_padrao?.trim() || ''
         payload.ultimo_preco_pago = Number(formData.ultimo_preco_pago) || 0

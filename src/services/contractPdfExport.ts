@@ -184,6 +184,140 @@ export interface ContractPdfBuilderOptions {
  * Construtor profissional do PDF do Contrato utilizando pdf-lib.
  * Gera documento com XRef válida padrão, acentuação completa em português e layout idêntico à v0.0.324.
  */
+/**
+ * Deduplica linhas de listas de itens ou serviços no texto (ex: listas de equipamentos
+ * ou resumos com itens duplicados em anexo), somando quantidades quando identificadas.
+ */
+export function deduplicateContractDescriptionText(text: string): string {
+  if (!text) return ''
+  const trimmed = text.trim()
+  if (!trimmed) return ''
+
+  // Divide em linhas ou marcadores comuns
+  const rawLines = trimmed.split(/\r?\n/)
+  if (rawLines.length <= 1 && !trimmed.includes(';') && !trimmed.includes('•')) {
+    return trimmed
+  }
+
+  // Tenta quebrar por linha; se for uma linha única com separadores ';' ou '•', divide por eles
+  let items = rawLines
+  let separator = '\n'
+  if (rawLines.length === 1) {
+    if (trimmed.includes(';') && (trimmed.match(/;/g) || []).length >= 2) {
+      items = trimmed
+        .split(';')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      separator = ';\n'
+    } else if (trimmed.includes('•') && (trimmed.match(/•/g) || []).length >= 2) {
+      items = trimmed
+        .split('•')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      separator = '\n• '
+    }
+  }
+
+  // Deduplicação com agregação de quantidades:
+  // Padrões comuns:
+  // "3x Câmera Dome 1080p - R$ 150,00"
+  // "Câmera Dome 1080p - Qtd: 3"
+  // "10 UN - Conector BNC"
+  // "Item - 2 un"
+  interface AggregatedItem {
+    originalPrefix: string
+    descricaoKey: string
+    descricaoExibicao: string
+    quantidade: number
+    unidade: string
+    valorUnitarioStr: string
+    restoTexto: string
+    linhaOriginal: string
+  }
+
+  const map = new Map<string, AggregatedItem>()
+  const listOrder: string[] = []
+
+  // Regex para capturar quantidade no início: "3x ...", "3 x ...", "03 UN ...", "3 - ..."
+  const regexInicioQtd =
+    /^(?:(\d+(?:[.,]\d+)?)\s*(?:x|un|und|unidades?|pçs?|pcs?|cx)?\s*[-–—:]?\s+)(.*)$/i
+  // Regex para capturar quantidade no fim: "... - Qtd: 3", "... (3 un)", "... - 3 UN"
+  const regexFimQtd =
+    /^(.*?)(?:\s*[-–—:]?\s*(?:qtd|quantidade)?\s*[:(]?\s*(\d+(?:[.,]\d+)?)\s*(?:un|und|unidades?|pçs?|pcs?)?\s*\)?)$/i
+
+  for (let line of items) {
+    const rawLine = line.trim()
+    if (!rawLine) continue
+
+    // Limpa marcador de início (bullet, hífen, asterisco)
+    const bulletMatch = rawLine.match(/^([•\-*]\s*)(.*)$/)
+    const prefix = bulletMatch ? bulletMatch[1] : ''
+    const content = bulletMatch ? bulletMatch[2].trim() : rawLine
+
+    let parsedQtd = 1
+    let desc = content
+    let unit = ''
+
+    const mInicio = content.match(regexInicioQtd)
+    if (mInicio) {
+      parsedQtd = parseFloat(mInicio[1].replace(',', '.')) || 1
+      desc = mInicio[2].trim()
+    } else {
+      const mFim = content.match(regexFimQtd)
+      if (mFim) {
+        desc = mFim[1].trim()
+        parsedQtd = parseFloat(mFim[2].replace(',', '.')) || 1
+      }
+    }
+
+    // Normaliza chave de comparação (sem espaços múltiplos, minúsculas)
+    const normKey = desc.toLowerCase().replace(/\s+/g, ' ').trim()
+
+    if (map.has(normKey)) {
+      const existing = map.get(normKey)!
+      existing.quantidade += parsedQtd
+    } else {
+      const item: AggregatedItem = {
+        originalPrefix: prefix,
+        descricaoKey: normKey,
+        descricaoExibicao: desc,
+        quantidade: parsedQtd,
+        unidade: unit,
+        valorUnitarioStr: '',
+        restoTexto: '',
+        linhaOriginal: rawLine,
+      }
+      map.set(normKey, item)
+      listOrder.push(normKey)
+    }
+  }
+
+  // Se nenhuma linha foi duplicada e todas as quantidades eram 1 sem formatação expressa,
+  // ou se só havia 1 item, mantém sem alterar
+  let hadDuplicates = false
+  for (const [, item] of map) {
+    if (item.quantidade > 1) {
+      hadDuplicates = true
+      break
+    }
+  }
+  if (!hadDuplicates && map.size === items.length) {
+    return trimmed
+  }
+
+  // Reconstrói a lista limpa e deduplicada
+  const resultLines = listOrder.map((key) => {
+    const it = map.get(key)!
+    const prefix = it.originalPrefix || (separator.includes('•') ? '' : '')
+    if (it.quantidade > 1) {
+      return `${prefix}${it.quantidade}x ${it.descricaoExibicao}`
+    }
+    return it.originalPrefix ? `${it.originalPrefix}${it.descricaoExibicao}` : it.descricaoExibicao
+  })
+
+  return resultLines.join(separator.includes(';') ? '; ' : '\n')
+}
+
 export class ContractPdfDocumentBuilder {
   private pdfDoc!: PDFDocument
   private fontRegular!: PDFFont
@@ -216,8 +350,18 @@ export class ContractPdfDocumentBuilder {
     const tipo = contract.tipo_contrato || 'Locação de Equipamentos'
     const fiscal = CONTRACT_FISCAL_MAP[tipo] || CONTRACT_FISCAL_MAP['Outro']
 
-    const partes = getPartesQualificacao(contract, client, company)
-    const clausulas = getContractClauses(contract, client, company)
+    // Item 1 do pedido do usuário: Deduplicação de itens anexos repetidos na montagem do documento
+    // O texto original salvo no banco permanece intacto; apenas o contrato virtual passado para as
+    // cláusulas do PDF recebe a descrição deduplicada (somando quantidades idênticas).
+    const contractForDoc: ContractModel = {
+      ...contract,
+      descricao: contract.descricao
+        ? deduplicateContractDescriptionText(contract.descricao)
+        : contract.descricao,
+    }
+
+    const partes = getPartesQualificacao(contractForDoc, client, company)
+    const clausulas = getContractClauses(contractForDoc, client, company)
 
     const pages: PDFPage[] = []
 

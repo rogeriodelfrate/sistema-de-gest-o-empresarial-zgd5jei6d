@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-01T14:52:24.076Z",
+  "generatedAt": "2026-11-01T15:42:41.953Z",
   "collections": [
     {
       "name": "users",
@@ -634,6 +634,12 @@
         },
         {
           "name": "lc116_codigo6",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "marca",
           "type": "text",
           "required": false,
           "system": false
@@ -11193,6 +11199,32 @@
           "autodateTriggers": ["onCreate", "onUpdate"]
         }
       ],
+      "indexes": []
+    },
+    {
+      "name": "product_brands",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [],
+      "indexes": []
+    },
+    {
+      "name": "product_manufacturers",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [],
       "indexes": []
     }
   ]
