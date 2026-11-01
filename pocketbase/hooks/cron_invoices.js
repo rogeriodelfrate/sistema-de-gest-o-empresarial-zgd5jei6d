@@ -1,67 +1,168 @@
+// pocketbase/hooks/cron_invoices.js
+// Varredura horária de contratos e rotas manuais de validação / execução com REC- e emissão Focus NFe
+// NOTA IMPORTANTE DO SKIP CLOUD JSVM:
+// Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
+// para evitar erros de scoping entre pools de JSVM.
+
 cronAdd('contract_recurring_invoices', '@hourly', () => {
   try {
-    const today = new Date()
-    const currentDay = today.getDate()
-    const currentMonth = today.toISOString().slice(0, 7) // YYYY-MM
+    const sanitizeCleanDigits = function (str) {
+      if (!str) return ''
+      return String(str).replace(/\D/g, '')
+    }
 
-    // Buscar configurações fiscais
-    let fs = null
-    try {
-      fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
-    } catch (_) {}
+    const base64EncodeUtf8 = function (str) {
+      try {
+        return $security.base64Encode(str)
+      } catch (_) {
+        try {
+          return btoa(unescape(encodeURIComponent(str)))
+        } catch (e2) {
+          return str
+        }
+      }
+    }
 
-    // Buscar contratos recorrentes ativos com emissão automática
-    const contracts = $app.findRecordsByFilter(
-      'contracts',
-      'status = "Ativo" && recorrente = true && automatico = true',
-      'created',
-      100,
-      0,
-    )
+    const getIsoDateTimeSp = function () {
+      const now = new Date()
+      const offset = -3 * 60
+      const local = new Date(now.getTime() + (offset + now.getTimezoneOffset()) * 60000)
+      return local.toISOString().replace(/\.\d{3}Z$/, '-03:00')
+    }
 
-    let createdCount = 0
-    let emittedCount = 0
+    const getNextRecInvoiceNumber = function () {
+      let maxSeq = 0
+      try {
+        const list = $app.findRecordsByFilter('invoices', 'numero ~ "REC-"', '-created', 200, 0)
+        for (let i = 0; i < list.length; i++) {
+          const numStr = list[i].getString('numero') || ''
+          const match = numStr.match(/REC-(\d+)/i)
+          if (match && match[1]) {
+            const val = parseInt(match[1], 10)
+            if (!isNaN(val) && val > maxSeq) {
+              maxSeq = val
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[cron_invoices] Erro ao buscar último REC:', err)
+      }
 
-    const invoicesCol = $app.findCollectionByNameOrId('invoices')
-    const invoiceItemsCol = $app.findCollectionByNameOrId('invoice_items')
+      if (maxSeq === 0) {
+        try {
+          maxSeq = $app.countRecords('invoices')
+        } catch (_) {
+          maxSeq = 17
+        }
+      }
+      return 'REC-' + String(maxSeq + 1).padStart(4, '0')
+    }
 
-    for (let i = 0; i < contracts.length; i++) {
-      const contract = contracts[i]
-      const diaRef = contract.getInt('dia_referencia') || 1
-      const intervalo = contract.getString('intervalo') || 'Mensal'
+    const notifyRoutineError = function (titulo, mensagem, dadosExtras) {
+      try {
+        const colNotif = $app.findCollectionByNameOrId('in_app_notifications')
+        if (!colNotif) return
 
-      let shouldRun = false
-      if (intervalo === 'Mensal' && currentDay === diaRef) {
-        shouldRun = true
-      } else if (
-        intervalo === 'Quinzenal' &&
-        (currentDay === diaRef || currentDay === diaRef + 15)
-      ) {
-        shouldRun = true
-      } else if (intervalo === 'Semanal') {
-        // diaRef 0-6 (domingo a sábado)
-        if (today.getDay() === diaRef % 7) {
-          shouldRun = true
+        const adminRoles = $app.findRecordsByFilter(
+          'user_roles',
+          'role = "Admin" || nivel_acesso = "Administrador" || nivel_acesso = "Gestor"',
+          '',
+          50,
+          0,
+        )
+
+        const targetUserIds = []
+        for (let r = 0; r < adminRoles.length; r++) {
+          const uId = adminRoles[r].getString('user')
+          if (uId && targetUserIds.indexOf(uId) === -1) {
+            targetUserIds.push(uId)
+          }
+        }
+
+        if (targetUserIds.length === 0) {
+          const allUsers = $app.findRecordsByFilter('users', '', '-created', 5, 0)
+          for (let u = 0; u < allUsers.length; u++) {
+            targetUserIds.push(allUsers[u].id)
+          }
+        }
+
+        for (let t = 0; t < targetUserIds.length; t++) {
+          const destId = targetUserIds[t]
+          const rec = new Record(colNotif)
+          rec.set('destinatario_user', destId)
+          rec.set('user', destId)
+          rec.set('para_gestores', true)
+          rec.set('tipo', 'aviso_geral')
+          rec.set('titulo', titulo.substring(0, 100))
+          rec.set('mensagem', mensagem.substring(0, 500))
+          rec.set('link_acao', '/propostas-contratos/contratos')
+          rec.set('lida', false)
+          if (dadosExtras) {
+            rec.set('dados_extras', dadosExtras)
+          }
+          $app.save(rec)
+        }
+      } catch (err) {
+        console.warn('[cron_invoices] Erro ao registrar in_app_notifications:', err)
+      }
+    }
+
+    const validateContractForInvoice = function (contract) {
+      const issues = []
+      const clienteId = contract.getString('cliente')
+      let cliente = null
+      if (!clienteId) {
+        issues.push('Contrato sem cliente vinculado.')
+      } else {
+        try {
+          cliente = $app.findFirstRecordByData('customers', 'id', clienteId)
+        } catch (_) {}
+        if (!cliente) {
+          issues.push('Registro do cliente não encontrado no sistema.')
+        } else {
+          const doc = sanitizeCleanDigits(cliente.getString('documento'))
+          if (!doc || (doc.length !== 11 && doc.length !== 14)) {
+            issues.push(
+              'Cliente com CPF/CNPJ inválido ou ausente: "' + cliente.getString('documento') + '".',
+            )
+          }
+          const emailFields = [
+            'nota_email',
+            'nota_email_2',
+            'nota_email_3',
+            'nota_email_4',
+            'nota_email_5',
+            'email',
+          ]
+          let hasValidEmail = false
+          for (let ef = 0; ef < emailFields.length; ef++) {
+            const valEm = (cliente.getString(emailFields[ef]) || '').trim()
+            if (valEm && valEm.includes('@')) {
+              hasValidEmail = true
+              break
+            }
+          }
+          if (!hasValidEmail) {
+            issues.push(
+              'Falta de destinatário de e-mail para envio de nota no cadastro do cliente.',
+            )
+          }
+          const logradouro = (cliente.getString('logradouro') || '').trim()
+          const cep = sanitizeCleanDigits(cliente.getString('cep'))
+          if (!logradouro) {
+            issues.push('Endereço do cliente sem logradouro informado.')
+          }
+          if (!cep || cep.length !== 8) {
+            issues.push('CEP do cliente inválido ou ausente.')
+          }
         }
       }
 
-      if (!shouldRun) continue
-
-      // Checar duplicidade no período atual
-      const existingInvoices = $app.findRecordsByFilter(
-        'invoices',
-        `contrato_id = "${contract.id}" && data_emissao ~ "${currentMonth}"`,
-        '-created',
-        1,
-        0,
-      )
-
-      if (existingInvoices.length > 0) {
-        // Já gerou fatura neste período
-        continue
+      const valorMensal = contract.getFloat('valor_mensal') || 0
+      if (valorMensal <= 0) {
+        issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
-      // 1. Ler e parsear itens_json do contrato
       let contractItems = []
       try {
         const rawJson = contract.get('itens_json')
@@ -73,151 +174,1327 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           }
         }
       } catch (parseErr) {
-        console.warn(
-          `[cron_invoices] Contrato ${contract.getString('numero')} erro ao parsear itens_json:`,
-          parseErr,
-        )
+        issues.push('Erro ao decodificar a lista de itens do contrato (itens_json inválido).')
       }
 
-      // Separar serviços e produtos (NUNCA mistos: NF-e materiais e NFS-e serviços são notas e faturas separadas)
-      const serviceItems = contractItems.filter(
-        (it) => it && (it.tipo_item === 'servico' || it.tipo === 'servico'),
-      )
-      const productItems = contractItems.filter(
-        (it) => it && (it.tipo_item === 'produto' || it.tipo === 'produto'),
-      )
-
-      const totalContractValue = contract.getFloat('valor_mensal') || 0
-
-      // REGRA: Se o contrato NÃO tiver itens cadastrados:
-      // Criar a fatura em "Aguardando emissão manual - sem itens vinculados" (Rascunho)
-      // e NÃO chamar emissão automática nem tentar envio ao Focus — sem erro para o usuário.
       if (contractItems.length === 0) {
-        const count = $app.countRecords('invoices') + 1
-        const numero = 'NFS-' + String(count).padStart(4, '0')
+        issues.push('Nenhum item vinculado à composição do contrato.')
+      } else {
+        for (let k = 0; k < contractItems.length; k++) {
+          const it = contractItems[k]
+          const itNome = it?.nome || `Item ${k + 1}`
+          const tipoItem = (it?.tipo_item || it?.tipo || '').toLowerCase()
+          const isServico =
+            tipoItem === 'servico' || (!tipoItem && (it.lc116 || it.codigo_municipal))
+          const isProduto = tipoItem === 'produto' || (!tipoItem && it.ncm)
 
-        const inv = new Record(invoicesCol)
-        inv.set('numero', numero)
-        inv.set('cliente', contract.getString('cliente'))
-        inv.set('tipo', 'servico')
-        inv.set('data_emissao', today.toISOString().slice(0, 10))
+          if (!isServico && !isProduto) {
+            issues.push(
+              `Item "${itNome}": tipo indefinido (precisa ser produto/locação ou serviço).`,
+            )
+          }
+          if (isServico) {
+            const codMun = (it.codigo_municipal || '').trim()
+            const lc116 = (it.lc116 || '').trim()
+            if (!codMun && !lc116) {
+              issues.push(`Item de serviço "${itNome}" sem Código Municipal nem LC 116.`)
+            }
+          }
+          if (isProduto) {
+            const ncm = sanitizeCleanDigits(it.ncm)
+            const cfop = sanitizeCleanDigits(it.cfop)
+            if (!ncm || ncm.length < 4) {
+              issues.push(`Item de material/locação "${itNome}" sem NCM fiscal válido.`)
+            }
+            if (!cfop || cfop.length < 4) {
+              issues.push(`Item de material/locação "${itNome}" sem CFOP cadastrado.`)
+            }
+          }
+        }
+      }
 
-        const venc = new Date(today.getTime() + 10 * 24 * 60 * 60 * 1000)
-        inv.set('data_vencimento', venc.toISOString().slice(0, 10))
-        inv.set('status', 'Rascunho')
-        inv.set('valor', totalContractValue)
-        inv.set('custo_total', 0)
-        inv.set('margem', 100)
-        inv.set('provedor', fs ? fs.getString('provedor') || 'focus_nfe' : 'focus_nfe')
-        inv.set('contrato_id', contract.id)
-        inv.set(
-          'observacoes',
-          `Fatura gerada pelo contrato ${contract.getString('numero')} | Aguardando emissão manual - sem itens vinculados`,
-        )
+      return {
+        valido: issues.length === 0,
+        pendencias: issues,
+        cliente: cliente,
+        items: contractItems,
+      }
+    }
 
-        $app.save(inv)
-        createdCount++
-        console.log(
-          `[cron_invoices] Fatura ${numero} criada para contrato ${contract.getString('numero')} em Rascunho (sem itens cadastrados).`,
-        )
+    const today = new Date()
+    const currentDay = today.getDate()
+    const currentMonth = today.toISOString().slice(0, 7)
+    const todayYmd = today.toISOString().slice(0, 10)
+
+    let fs = null
+    try {
+      fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+    } catch (_) {}
+
+    let cs = null
+    try {
+      cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
+    } catch (_) {}
+
+    const contracts = $app.findRecordsByFilter(
+      'contracts',
+      'status = "Ativo" && recorrente = true && automatico = true',
+      'numero',
+      100,
+      0,
+    )
+
+    const invoicesCol = $app.findCollectionByNameOrId('invoices')
+    const invoiceItemsCol = $app.findCollectionByNameOrId('invoice_items')
+
+    for (let i = 0; i < contracts.length; i++) {
+      const contract = contracts[i]
+      const cNum = contract.getString('numero') || contract.id
+      const diaRef = contract.getInt('dia_referencia') || contract.getInt('dia_emissao') || 1
+      const intervalo = contract.getString('intervalo') || 'Mensal'
+
+      let isDue = false
+      if (intervalo === 'Mensal') {
+        isDue = currentDay === diaRef
+      } else if (intervalo === 'Quinzenal') {
+        isDue = currentDay === diaRef || currentDay === diaRef + 15
+      } else if (intervalo === 'Semanal') {
+        isDue = today.getDay() === diaRef % 7
+      }
+
+      if (!isDue) continue
+
+      const existingInvoices = $app.findRecordsByFilter(
+        'invoices',
+        `contrato_id = "${contract.id}" && data_emissao ~ "${currentMonth}"`,
+        '-created',
+        10,
+        0,
+      )
+
+      const alreadyEmitted = existingInvoices.find(
+        (inv) => inv.getString('status') === 'Emitida' || Boolean(inv.getString('numero_provedor')),
+      )
+      if (alreadyEmitted) continue
+
+      const validation = validateContractForInvoice(contract)
+      if (!validation.valido) {
+        const msgErro = `Contrato ${cNum} (${contract.getString('nome')}) possui pendências: ${validation.pendencias.join('; ')}`
+        console.warn(`[cron_invoices] ${msgErro}`)
+        notifyRoutineError(`Pendência de Emissão no Contrato ${cNum}`, msgErro, {
+          contrato_id: contract.id,
+          contrato_numero: cNum,
+          pendencias: validation.pendencias,
+        })
         continue
       }
 
-      // Se há itens cadastrados: gerar faturas separadas para serviços e produtos (nunca mistas)
-      const groupsToCreate = []
+      // Desativar rascunhos anteriores sem itens
+      for (let eIdx = 0; eIdx < existingInvoices.length; eIdx++) {
+        const oldInv = existingInvoices[eIdx]
+        if (oldInv.getString('status') === 'Rascunho') {
+          const oldItems = $app.findRecordsByFilter(
+            'invoice_items',
+            `fatura = "${oldInv.id}"`,
+            '',
+            5,
+            0,
+          )
+          if (oldItems.length === 0) {
+            oldInv.set('status', 'Cancelada')
+            oldInv.set(
+              'observacoes',
+              (oldInv.getString('observacoes') || '') +
+                ' | Rascunho anterior sem itens substituído pela rotina REC-',
+            )
+            $app.save(oldInv)
+          }
+        }
+      }
 
+      const contractItems = validation.items
+      let serviceItems = contractItems.filter(
+        (it) => it && (it.tipo_item === 'servico' || it.tipo === 'servico'),
+      )
+      let productItems = contractItems.filter(
+        (it) =>
+          it &&
+          (it.tipo_item === 'produto' ||
+            it.tipo === 'produto' ||
+            contract.getString('modalidade') === 'Locação' ||
+            contract.getString('documento_fiscal_tipo') === 'nfe'),
+      )
+
+      if (serviceItems.length === 0 && productItems.length === 0 && contractItems.length > 0) {
+        if (
+          contract.getString('tipo_contrato') === 'Locação de Equipamentos' ||
+          contract.getString('modalidade') === 'Locação' ||
+          contract.getString('documento_fiscal_tipo') === 'nfe'
+        ) {
+          productItems = contractItems
+        } else {
+          serviceItems = contractItems
+        }
+      }
+
+      const groupsToCreate = []
       if (serviceItems.length > 0) {
         const valServ = serviceItems.reduce(
           (acc, it) =>
-            acc + (Number(it.subtotal) || (Number(it.quantidade) || 0) * (Number(it.preco) || 0)),
+            acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
           0,
         )
         groupsToCreate.push({
           tipo: 'servico',
-          prefix: 'NFS-',
+          tipoDoc: 'NFS-e',
           items: serviceItems,
           valor: Math.round(valServ * 100) / 100,
         })
       }
-
       if (productItems.length > 0) {
         const valProd = productItems.reduce(
           (acc, it) =>
-            acc + (Number(it.subtotal) || (Number(it.quantidade) || 0) * (Number(it.preco) || 0)),
+            acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
           0,
         )
         groupsToCreate.push({
           tipo: 'produto',
-          prefix: 'NFE-',
+          tipoDoc: 'NF-e',
           items: productItems,
           valor: Math.round(valProd * 100) / 100,
         })
       }
 
       for (let g = 0; g < groupsToCreate.length; g++) {
-        const group = groupsToCreate[g]
-        const count = $app.countRecords('invoices') + 1
-        const numero = group.prefix + String(count).padStart(4, '0')
+        const grp = groupsToCreate[g]
+        const nextRecNum = getNextRecInvoiceNumber()
 
         const inv = new Record(invoicesCol)
-        inv.set('numero', numero)
+        inv.set('numero', nextRecNum)
         inv.set('cliente', contract.getString('cliente'))
-        inv.set('tipo', group.tipo)
-        inv.set('data_emissao', today.toISOString().slice(0, 10))
+        inv.set('tipo', grp.tipo)
+        inv.set('data_emissao', todayYmd)
 
-        const venc = new Date(today.getTime() + 10 * 24 * 60 * 60 * 1000)
-        inv.set('data_vencimento', venc.toISOString().slice(0, 10))
+        const diaVenc = contract.getInt('dia_vencimento') || 10
+        let vencDate = new Date(today.getFullYear(), today.getMonth(), diaVenc)
+        if (vencDate <= today) {
+          vencDate = new Date(today.getFullYear(), today.getMonth() + 1, diaVenc)
+        }
+        inv.set('data_vencimento', vencDate.toISOString().slice(0, 10))
         inv.set('status', 'Rascunho')
-        inv.set('valor', group.valor)
+        inv.set('valor', grp.valor)
+        if (grp.tipo === 'servico') {
+          inv.set('valor_servicos', grp.valor)
+          inv.set('valor_produtos', 0)
+        } else {
+          inv.set('valor_produtos', grp.valor)
+          inv.set('valor_servicos', 0)
+        }
         inv.set('custo_total', 0)
         inv.set('margem', 100)
         inv.set('provedor', fs ? fs.getString('provedor') || 'focus_nfe' : 'focus_nfe')
         inv.set('contrato_id', contract.id)
         inv.set(
           'observacoes',
-          `Fatura automática (${group.tipo === 'servico' ? 'NFS-e de Serviços' : 'NF-e de Materiais'}) do contrato ${contract.getString('numero')}`,
+          `Fatura recorrente (${grp.tipoDoc}) gerada pelo contrato ${cNum} (${contract.getString('nome')})`,
         )
-
+        inv.set('historico_status', [
+          {
+            data: new Date().toISOString(),
+            status_anterior: '',
+            novo_status: 'Rascunho',
+            motivo: `Fatura ${nextRecNum} criada automaticamente pelo cron de contratos.`,
+          },
+        ])
         $app.save(inv)
-        createdCount++
 
-        // Criar as linhas correspondentes na coleção invoice_items vinculadas à fatura nova
-        for (let k = 0; k < group.items.length; k++) {
-          const itData = group.items[k]
-          const qtd = Number(itData.quantidade) || 1
-          const precoUnit = Number(itData.preco) || 0
-          const subtotal = Number(itData.subtotal) || qtd * precoUnit
+        for (let k = 0; k < grp.items.length; k++) {
+          const it = grp.items[k]
+          const qtd = Number(it.quantidade) || 1
+          const precoUnit = Number(it.preco) || 0
+          const subtotal = Number(it.subtotal) || qtd * precoUnit
 
           const invItem = new Record(invoiceItemsCol)
           invItem.set('fatura', inv.id)
           invItem.set(
-            'descricao',
-            itData.nome ||
-              (group.tipo === 'servico' ? 'Serviço Recorrente' : 'Material Recorrente'),
+            'nome_item',
+            it.nome || (grp.tipo === 'servico' ? 'Serviço Contratual' : 'Equipamento em Locação'),
           )
           invItem.set('quantidade', qtd)
           invItem.set('preco_unitario', precoUnit)
           invItem.set('subtotal', subtotal)
+          if (it.produtoId) invItem.set('produto', it.produtoId)
+          if (it.ncm) invItem.set('ncm', it.ncm)
+          if (it.cfop) invItem.set('cfop', it.cfop)
+          if (it.lc116) invItem.set('lc116', it.lc116)
+          if (it.cnae) invItem.set('cnae', it.cnae)
+          if (it.codigo_municipal) invItem.set('codigo_municipal', it.codigo_municipal)
           invItem.set('aliquota_imposto', 0)
           invItem.set('valor_imposto', 0)
-
-          if (itData.produtoId) {
-            invItem.set('produto', itData.produtoId)
-          }
-
           $app.save(invItem)
         }
+      }
+    }
+  } catch (err) {
+    console.error('[cron_invoices] Erro fatal no cron:', err)
+  }
+})
 
-        console.log(
-          `[cron_invoices] Fatura ${numero} (${group.tipo}) criada com ${group.items.length} itens para contrato ${contract.getString('numero')}.`,
-        )
+// ROTA POST: DISPARAR ROTINA AGORA
+routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
+  try {
+    const sanitizeCleanDigits = function (str) {
+      if (!str) return ''
+      return String(str).replace(/\D/g, '')
+    }
+
+    const base64EncodeUtf8 = function (str) {
+      try {
+        return $security.base64Encode(str)
+      } catch (_) {
+        try {
+          return btoa(unescape(encodeURIComponent(str)))
+        } catch (e2) {
+          return str
+        }
       }
     }
 
-    console.log(
-      `[cron_invoices] Concluído: ${createdCount} faturas geradas, ${emittedCount} emitidas.`,
-    )
+    const getIsoDateTimeSp = function () {
+      const now = new Date()
+      const offset = -3 * 60
+      const local = new Date(now.getTime() + (offset + now.getTimezoneOffset()) * 60000)
+      return local.toISOString().replace(/\.\d{3}Z$/, '-03:00')
+    }
+
+    const getNextRecInvoiceNumber = function () {
+      let maxSeq = 0
+      try {
+        const list = $app.findRecordsByFilter('invoices', 'numero ~ "REC-"', '-created', 200, 0)
+        for (let i = 0; i < list.length; i++) {
+          const numStr = list[i].getString('numero') || ''
+          const match = numStr.match(/REC-(\d+)/i)
+          if (match && match[1]) {
+            const val = parseInt(match[1], 10)
+            if (!isNaN(val) && val > maxSeq) {
+              maxSeq = val
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[cron_invoices] Erro ao buscar último REC:', err)
+      }
+
+      if (maxSeq === 0) {
+        try {
+          maxSeq = $app.countRecords('invoices')
+        } catch (_) {
+          maxSeq = 17
+        }
+      }
+      return 'REC-' + String(maxSeq + 1).padStart(4, '0')
+    }
+
+    const notifyRoutineError = function (titulo, mensagem, dadosExtras) {
+      try {
+        const colNotif = $app.findCollectionByNameOrId('in_app_notifications')
+        if (!colNotif) return
+
+        const adminRoles = $app.findRecordsByFilter(
+          'user_roles',
+          'role = "Admin" || nivel_acesso = "Administrador" || nivel_acesso = "Gestor"',
+          '',
+          50,
+          0,
+        )
+
+        const targetUserIds = []
+        for (let r = 0; r < adminRoles.length; r++) {
+          const uId = adminRoles[r].getString('user')
+          if (uId && targetUserIds.indexOf(uId) === -1) {
+            targetUserIds.push(uId)
+          }
+        }
+
+        if (targetUserIds.length === 0) {
+          const allUsers = $app.findRecordsByFilter('users', '', '-created', 5, 0)
+          for (let u = 0; u < allUsers.length; u++) {
+            targetUserIds.push(allUsers[u].id)
+          }
+        }
+
+        for (let t = 0; t < targetUserIds.length; t++) {
+          const destId = targetUserIds[t]
+          const rec = new Record(colNotif)
+          rec.set('destinatario_user', destId)
+          rec.set('user', destId)
+          rec.set('para_gestores', true)
+          rec.set('tipo', 'aviso_geral')
+          rec.set('titulo', titulo.substring(0, 100))
+          rec.set('mensagem', mensagem.substring(0, 500))
+          rec.set('link_acao', '/propostas-contratos/contratos')
+          rec.set('lida', false)
+          if (dadosExtras) {
+            rec.set('dados_extras', dadosExtras)
+          }
+          $app.save(rec)
+        }
+      } catch (err) {
+        console.warn('[cron_invoices] Erro ao registrar in_app_notifications:', err)
+      }
+    }
+
+    const validateContractForInvoice = function (contract) {
+      const issues = []
+      const clienteId = contract.getString('cliente')
+      let cliente = null
+      if (!clienteId) {
+        issues.push('Contrato sem cliente vinculado.')
+      } else {
+        try {
+          cliente = $app.findFirstRecordByData('customers', 'id', clienteId)
+        } catch (_) {}
+        if (!cliente) {
+          issues.push('Registro do cliente não encontrado no sistema.')
+        } else {
+          const doc = sanitizeCleanDigits(cliente.getString('documento'))
+          if (!doc || (doc.length !== 11 && doc.length !== 14)) {
+            issues.push(
+              'Cliente com CPF/CNPJ inválido ou ausente: "' + cliente.getString('documento') + '".',
+            )
+          }
+          const emailFields = [
+            'nota_email',
+            'nota_email_2',
+            'nota_email_3',
+            'nota_email_4',
+            'nota_email_5',
+            'email',
+          ]
+          let hasValidEmail = false
+          for (let ef = 0; ef < emailFields.length; ef++) {
+            const valEm = (cliente.getString(emailFields[ef]) || '').trim()
+            if (valEm && valEm.includes('@')) {
+              hasValidEmail = true
+              break
+            }
+          }
+          if (!hasValidEmail) {
+            issues.push(
+              'Falta de destinatário de e-mail para envio de nota no cadastro do cliente.',
+            )
+          }
+          const logradouro = (cliente.getString('logradouro') || '').trim()
+          const cep = sanitizeCleanDigits(cliente.getString('cep'))
+          if (!logradouro) {
+            issues.push('Endereço do cliente sem logradouro informado.')
+          }
+          if (!cep || cep.length !== 8) {
+            issues.push('CEP do cliente inválido ou ausente.')
+          }
+        }
+      }
+
+      const valorMensal = contract.getFloat('valor_mensal') || 0
+      if (valorMensal <= 0) {
+        issues.push('Valor mensal do contrato zerado ou não informado.')
+      }
+
+      let contractItems = []
+      try {
+        const rawJson = contract.get('itens_json')
+        if (rawJson) {
+          if (Array.isArray(rawJson)) {
+            contractItems = rawJson
+          } else if (typeof rawJson === 'string') {
+            contractItems = JSON.parse(rawJson)
+          }
+        }
+      } catch (parseErr) {
+        issues.push('Erro ao decodificar a lista de itens do contrato (itens_json inválido).')
+      }
+
+      if (contractItems.length === 0) {
+        issues.push('Nenhum item vinculado à composição do contrato.')
+      } else {
+        for (let k = 0; k < contractItems.length; k++) {
+          const it = contractItems[k]
+          const itNome = it?.nome || `Item ${k + 1}`
+          const tipoItem = (it?.tipo_item || it?.tipo || '').toLowerCase()
+          const isServico =
+            tipoItem === 'servico' || (!tipoItem && (it.lc116 || it.codigo_municipal))
+          const isProduto = tipoItem === 'produto' || (!tipoItem && it.ncm)
+
+          if (!isServico && !isProduto) {
+            issues.push(
+              `Item "${itNome}": tipo indefinido (precisa ser produto/locação ou serviço).`,
+            )
+          }
+          if (isServico) {
+            const codMun = (it.codigo_municipal || '').trim()
+            const lc116 = (it.lc116 || '').trim()
+            if (!codMun && !lc116) {
+              issues.push(`Item de serviço "${itNome}" sem Código Municipal nem LC 116.`)
+            }
+          }
+          if (isProduto) {
+            const ncm = sanitizeCleanDigits(it.ncm)
+            const cfop = sanitizeCleanDigits(it.cfop)
+            if (!ncm || ncm.length < 4) {
+              issues.push(`Item de material/locação "${itNome}" sem NCM fiscal válido.`)
+            }
+            if (!cfop || cfop.length < 4) {
+              issues.push(`Item de material/locação "${itNome}" sem CFOP cadastrado.`)
+            }
+          }
+        }
+      }
+
+      return {
+        valido: issues.length === 0,
+        pendencias: issues,
+        cliente: cliente,
+        items: contractItems,
+      }
+    }
+
+    const emitInvoiceThroughFocus = function (invoice, fs, cs, cliente) {
+      if (!fs || fs.getString('provedor') !== 'focus_nfe' || !fs.getBool('conectado')) {
+        return {
+          ok: false,
+          error: 'Provedor fiscal Focus NFe não está conectado em fiscal_settings.',
+        }
+      }
+
+      const ambiente = fs.getString('ambiente') || 'homologacao'
+      const isProducao = String(ambiente).toLowerCase() === 'producao'
+      const token = isProducao
+        ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
+        : (fs.getString('token_homologacao_focus') || '').trim()
+
+      if (!token) {
+        return {
+          ok: false,
+          error: `Token Focus NFe não informado para ambiente de ${isProducao ? 'Produção' : 'Homologação'}.`,
+        }
+      }
+
+      const baseUrl = isProducao
+        ? 'https://api.focusnfe.com.br'
+        : 'https://homologacao.focusnfe.com.br'
+      const authHeader = 'Basic ' + base64EncodeUtf8(token + ':')
+
+      const cnpjEmitente = sanitizeCleanDigits(
+        fs.getString('empresa_cnpj') || (cs ? cs.getString('cnpj') : '') || '34324237000140',
+      )
+      const imEmitente = (
+        fs.getString('empresa_im') ||
+        (cs ? cs.getString('im') : '') ||
+        '554433'
+      ).trim()
+      const docCliente = sanitizeCleanDigits(cliente.getString('documento'))
+      const isCnpjTomador = docCliente.length === 14
+
+      const emailNotaFields = [
+        'nota_email',
+        'nota_email_2',
+        'nota_email_3',
+        'nota_email_4',
+        'nota_email_5',
+        'email',
+      ]
+      const emailsList = []
+      for (let ef = 0; ef < emailNotaFields.length; ef++) {
+        const valEm = (cliente.getString(emailNotaFields[ef]) || '').trim()
+        if (valEm && valEm.includes('@') && emailsList.indexOf(valEm) === -1) {
+          emailsList.push(valEm)
+        }
+      }
+      const emailTomadorFocus = emailsList.join(',')
+
+      const tomadorPayload = {
+        razao_social: (cliente.getString('nome_razao') || 'Tomador').substring(0, 115),
+        email: emailTomadorFocus,
+        telefone: sanitizeCleanDigits(cliente.getString('telefone')).substring(0, 11),
+        endereco: {
+          logradouro: (cliente.getString('logradouro') || 'Logradouro').substring(0, 125),
+          numero: (cliente.getString('numero') || 'S/N').substring(0, 10),
+          complemento: (cliente.getString('complemento') || '').substring(0, 60),
+          bairro: (cliente.getString('bairro') || 'Centro').substring(0, 60),
+          codigo_municipio: (cliente.getString('codigo_municipio_ibge') || '3550308').trim(),
+          uf: (cliente.getString('uf') || 'SP').substring(0, 2).toUpperCase(),
+          cep: sanitizeCleanDigits(cliente.getString('cep')) || '01001000',
+        },
+      }
+      if (isCnpjTomador) {
+        tomadorPayload.cnpj = docCliente
+      } else if (docCliente.length === 11) {
+        tomadorPayload.cpf = docCliente
+      }
+
+      const items = $app.findRecordsByFilter(
+        'invoice_items',
+        `fatura = "${invoice.id}"`,
+        'created',
+        100,
+        0,
+      )
+      if (items.length === 0) {
+        return { ok: false, error: 'Fatura sem itens cadastrados.' }
+      }
+
+      const isServico = invoice.getString('tipo') === 'servico'
+      const safeInvNum = sanitizeCleanDigits(invoice.getString('numero')) || invoice.id.slice(0, 8)
+      const refNota =
+        'REC' + safeInvNum + '_' + (isServico ? 'SRV' : 'PRD') + '_' + Date.now().toString(36)
+
+      let freshFs = null
+      try {
+        freshFs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+      } catch (_) {
+        freshFs = fs
+      }
+      if (!freshFs) freshFs = fs
+
+      if (isServico) {
+        const usedRpsNum = freshFs.getInt('proximo_numero_nfse') || 1
+        const usedRpsSerie = freshFs.getString('serie_nfse') || '1'
+
+        let discriminacao = items
+          .map(
+            (it) =>
+              `${it.getFloat('quantidade') || 1}x ${it.getString('nome_item')} (R$ ${(it.getFloat('subtotal') || 0).toFixed(2)})`,
+          )
+          .join(' | ')
+
+        const item0 = items[0]
+        const codMunItem = (
+          item0.getString('codigo_municipal') ||
+          freshFs.getString('codigo_municipal') ||
+          '07498'
+        ).trim()
+        const codMunTribEnvio = codMunItem
+        const itemListaServicoEnvio = codMunItem
+
+        const servicoPayload = {
+          valor_servicos: invoice.getFloat('valor'),
+          iss_retido: false,
+          item_lista_servico: itemListaServicoEnvio,
+          codigo_tributario_municipio: codMunTribEnvio,
+          discriminacao: discriminacao.substring(0, 2000),
+          codigo_municipio: tomadorPayload.endereco.codigo_municipio || '3550308',
+        }
+
+        const payload = {
+          data_emissao: getIsoDateTimeSp(),
+          natureza_operacao: '1',
+          optante_simples_nacional: true,
+          incentivador_cultural: false,
+          prestador: {
+            cnpj: cnpjEmitente,
+            inscricao_municipal: imEmitente,
+            codigo_municipio: '3550308',
+          },
+          tomador: tomadorPayload,
+          servico: servicoPayload,
+          numero_rps: String(usedRpsNum),
+          serie_rps: String(usedRpsSerie),
+        }
+
+        const res = $http.send({
+          url: baseUrl + '/v2/nfse?ref=' + encodeURIComponent(refNota),
+          method: 'POST',
+          body: JSON.stringify(payload),
+          headers: {
+            Authorization: authHeader,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          timeout: 30,
+        })
+
+        let respData = null
+        try {
+          respData = JSON.parse(res.raw)
+        } catch (_) {
+          respData = res.json || {}
+        }
+
+        const isSuccess = res.statusCode === 200 || res.statusCode === 201 || res.statusCode === 202
+        if (!isSuccess) {
+          return {
+            ok: false,
+            error: respData?.mensagem || respData?.erros?.join('; ') || `HTTP ${res.statusCode}`,
+          }
+        }
+
+        freshFs.set('ultimo_numero_nfse_autorizado', usedRpsNum)
+        freshFs.set('proximo_numero_nfse', usedRpsNum + 1)
+        $app.save(freshFs)
+
+        invoice.set('status', 'Emitida')
+        invoice.set('provedor', 'focus_nfe')
+        invoice.set('numero_provedor', refNota)
+        invoice.set('numero_rps', String(usedRpsNum))
+        invoice.set('serie_rps', String(usedRpsSerie))
+        invoice.set('url_provedor', `/backend/v1/fiscal/nfe/${encodeURIComponent(refNota)}/danfe`)
+        invoice.set('lancamento_financeiro_auto', true)
+
+        let hist = []
+        try {
+          hist = JSON.parse(invoice.getString('historico_status'))
+        } catch (_) {}
+        if (!Array.isArray(hist)) hist = []
+        hist.unshift({
+          data: new Date().toISOString(),
+          status_anterior: 'Rascunho',
+          novo_status: 'Emitida',
+          motivo: `NFS-e autorizada/transmitida com sucesso ref "${refNota}" (RPS ${usedRpsNum}).`,
+        })
+        invoice.set('historico_status', JSON.stringify(hist.slice(0, 20)))
+        $app.save(invoice)
+
+        return {
+          ok: true,
+          referencia: refNota,
+          status: respData?.status || 'autorizado',
+          mensagem: 'NFS-e transmitida com sucesso',
+        }
+      } else {
+        const usedNfeNum = freshFs.getInt('proximo_numero_nfe') || 1
+        const usedNfeSerie = freshFs.getString('serie_nfe') || '1'
+
+        const itemsNfe = items.map((it, idx) => ({
+          numero_item: idx + 1,
+          codigo_produto: 'PROD-' + (idx + 1),
+          descricao: (it.getString('nome_item') || 'Item').substring(0, 120),
+          cfop: sanitizeCleanDigits(it.getString('cfop')) || '5102',
+          quantidade_comercial: it.getFloat('quantidade') || 1,
+          quantidade_tributavel: it.getFloat('quantidade') || 1,
+          valor_unitario_comercial: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
+          valor_unitario_tributavel: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
+          unidade_comercial: 'UN',
+          unidade_tributavel: 'UN',
+          valor_bruto: it.getFloat('subtotal'),
+          codigo_ncm: sanitizeCleanDigits(it.getString('ncm')) || '85437099',
+          inclui_no_total: 1,
+          icms_origem: 0,
+          icms_situacao_tributaria: '102',
+          pis_situacao_tributaria: '07',
+          cofins_situacao_tributaria: '07',
+        }))
+
+        const payload = {
+          natureza_operacao: 'Remessa de locacao ou material',
+          data_emissao: getIsoDateTimeSp(),
+          tipo_documento: 1,
+          local_destino: 1,
+          finalidade_emissao: 1,
+          consumidor_final: 1,
+          presenca_comprador: 9,
+          cnpj_emitente: cnpjEmitente,
+          inscricao_estadual_emitente: sanitizeCleanDigits(
+            fs.getString('empresa_ie') || '126453909116',
+          ),
+          nome_emitente: fs.getString('empresa_razao_social') || 'RD ENGENHARIA E SEGURANCA LTDA',
+          regime_tributario_emitente: 1,
+          nome_destinatario: tomadorPayload.razao_social,
+          cnpj_destinatario: tomadorPayload.cnpj,
+          cpf_destinatario: tomadorPayload.cpf,
+          indicador_inscricao_estadual_destinatario: 9,
+          logradouro_destinatario: tomadorPayload.endereco.logradouro,
+          numero_destinatario: tomadorPayload.endereco.numero,
+          bairro_destinatario: tomadorPayload.endereco.bairro,
+          municipio_destinatario: cliente.getString('cidade') || 'Sao Paulo',
+          uf_destinatario: tomadorPayload.endereco.uf,
+          cep_destinatario: tomadorPayload.endereco.cep,
+          valor_total: invoice.getFloat('valor'),
+          valor_produtos: invoice.getFloat('valor'),
+          modalidade_frete: 9,
+          items: itemsNfe,
+          numero: String(usedNfeNum),
+          serie: String(usedNfeSerie),
+        }
+
+        const res = $http.send({
+          url: baseUrl + '/v2/nfe?ref=' + encodeURIComponent(refNota),
+          method: 'POST',
+          body: JSON.stringify(payload),
+          headers: {
+            Authorization: authHeader,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          timeout: 30,
+        })
+
+        let respData = null
+        try {
+          respData = JSON.parse(res.raw)
+        } catch (_) {
+          respData = res.json || {}
+        }
+
+        const isSuccess = res.statusCode === 200 || res.statusCode === 201 || res.statusCode === 202
+        if (!isSuccess) {
+          return {
+            ok: false,
+            error: respData?.mensagem || respData?.erros?.join('; ') || `HTTP ${res.statusCode}`,
+          }
+        }
+
+        freshFs.set('ultimo_numero_nfe_autorizado', usedNfeNum)
+        freshFs.set('proximo_numero_nfe', usedNfeNum + 1)
+        $app.save(freshFs)
+
+        invoice.set('status', 'Emitida')
+        invoice.set('provedor', 'focus_nfe')
+        invoice.set('numero_provedor', refNota)
+        invoice.set('numero_nfe_oficial', String(usedNfeNum))
+        invoice.set('serie_nfe_oficial', String(usedNfeSerie))
+        invoice.set('url_provedor', `/backend/v1/fiscal/nfe/${encodeURIComponent(refNota)}/danfe`)
+
+        let hist = []
+        try {
+          hist = JSON.parse(invoice.getString('historico_status'))
+        } catch (_) {}
+        if (!Array.isArray(hist)) hist = []
+        hist.unshift({
+          data: new Date().toISOString(),
+          status_anterior: 'Rascunho',
+          novo_status: 'Emitida',
+          motivo: `NF-e de materiais autorizada/transmitida com sucesso ref "${refNota}" (Nº ${usedNfeNum}).`,
+        })
+        invoice.set('historico_status', JSON.stringify(hist.slice(0, 20)))
+        $app.save(invoice)
+
+        return {
+          ok: true,
+          referencia: refNota,
+          status: respData?.status || 'autorizado',
+          mensagem: 'NF-e transmitida com sucesso',
+        }
+      }
+    }
+
+    let body = {}
+    try {
+      body = e.requestInfo().body || {}
+    } catch (_) {}
+
+    const targetContractId = body.contrato_id || ''
+    const forceExecution = Boolean(body.force)
+    const today = new Date()
+    const currentDay = today.getDate()
+    const currentMonth = today.toISOString().slice(0, 7)
+    const todayYmd = today.toISOString().slice(0, 10)
+
+    let fs = null
+    try {
+      fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+    } catch (_) {}
+
+    let cs = null
+    try {
+      cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
+    } catch (_) {}
+
+    let filterExpr = 'status = "Ativo" && recorrente = true'
+    if (targetContractId) {
+      filterExpr = `id = "${targetContractId}"`
+    }
+
+    const contracts = $app.findRecordsByFilter('contracts', filterExpr, 'numero', 100, 0)
+    const invoicesCol = $app.findCollectionByNameOrId('invoices')
+    const invoiceItemsCol = $app.findCollectionByNameOrId('invoice_items')
+
+    const results = []
+    let totalCreated = 0
+    let totalEmitted = 0
+
+    for (let i = 0; i < contracts.length; i++) {
+      const contract = contracts[i]
+      const cNum = contract.getString('numero') || contract.id
+      const diaRef = contract.getInt('dia_referencia') || contract.getInt('dia_emissao') || 1
+      const intervalo = contract.getString('intervalo') || 'Mensal'
+
+      let isDue = false
+      if (forceExecution || targetContractId) {
+        isDue = true
+      } else if (intervalo === 'Mensal') {
+        isDue = diaRef <= currentDay
+      } else if (intervalo === 'Quinzenal') {
+        isDue = currentDay === diaRef || currentDay === diaRef + 15
+      } else if (intervalo === 'Semanal') {
+        isDue = today.getDay() === diaRef % 7
+      }
+
+      if (!isDue) {
+        results.push({
+          contrato_id: contract.id,
+          numero: cNum,
+          nome: contract.getString('nome'),
+          status: 'PULADO',
+          motivo: `Não está na data de emissão programada (Dia ${diaRef}, hoje é ${currentDay}).`,
+        })
+        continue
+      }
+
+      const existingInvoices = $app.findRecordsByFilter(
+        'invoices',
+        `contrato_id = "${contract.id}" && data_emissao ~ "${currentMonth}"`,
+        '-created',
+        10,
+        0,
+      )
+
+      const alreadyEmitted = existingInvoices.find(
+        (inv) => inv.getString('status') === 'Emitida' || Boolean(inv.getString('numero_provedor')),
+      )
+      if (alreadyEmitted) {
+        results.push({
+          contrato_id: contract.id,
+          numero: cNum,
+          nome: contract.getString('nome'),
+          status: 'JA_EMITIDA',
+          fatura_numero: alreadyEmitted.getString('numero'),
+          motivo: `Fatura ${alreadyEmitted.getString('numero')} já foi emitida com sucesso no período ${currentMonth}.`,
+        })
+        continue
+      }
+
+      const validation = validateContractForInvoice(contract)
+      if (!validation.valido) {
+        const msgErro = `Contrato ${cNum} (${contract.getString('nome')}) possui pendências: ${validation.pendencias.join('; ')}`
+        console.warn(`[run-routine] ${msgErro}`)
+        notifyRoutineError(`Pendência de Emissão no Contrato ${cNum}`, msgErro, {
+          contrato_id: contract.id,
+          contrato_numero: cNum,
+          pendencias: validation.pendencias,
+        })
+        results.push({
+          contrato_id: contract.id,
+          numero: cNum,
+          nome: contract.getString('nome'),
+          status: 'PENDENCIA',
+          pendencias: validation.pendencias,
+          motivo: msgErro,
+        })
+        continue
+      }
+
+      // Marcar rascunhos antigos sem itens como cancelados
+      for (let eIdx = 0; eIdx < existingInvoices.length; eIdx++) {
+        const oldInv = existingInvoices[eIdx]
+        if (oldInv.getString('status') === 'Rascunho') {
+          const oldItems = $app.findRecordsByFilter(
+            'invoice_items',
+            `fatura = "${oldInv.id}"`,
+            '',
+            5,
+            0,
+          )
+          if (oldItems.length === 0) {
+            oldInv.set('status', 'Cancelada')
+            oldInv.set(
+              'observacoes',
+              (oldInv.getString('observacoes') || '') +
+                ' | Fatura rascunho anterior sem itens substituída pela rotina REC-',
+            )
+            $app.save(oldInv)
+          }
+        }
+      }
+
+      const contractItems = validation.items
+      let serviceItems = contractItems.filter(
+        (it) => it && (it.tipo_item === 'servico' || it.tipo === 'servico'),
+      )
+      let productItems = contractItems.filter(
+        (it) =>
+          it &&
+          (it.tipo_item === 'produto' ||
+            it.tipo === 'produto' ||
+            contract.getString('modalidade') === 'Locação' ||
+            contract.getString('documento_fiscal_tipo') === 'nfe'),
+      )
+
+      if (serviceItems.length === 0 && productItems.length === 0 && contractItems.length > 0) {
+        if (
+          contract.getString('tipo_contrato') === 'Locação de Equipamentos' ||
+          contract.getString('modalidade') === 'Locação' ||
+          contract.getString('documento_fiscal_tipo') === 'nfe'
+        ) {
+          productItems = contractItems
+        } else {
+          serviceItems = contractItems
+        }
+      }
+
+      const groupsToCreate = []
+      if (serviceItems.length > 0) {
+        const valServ = serviceItems.reduce(
+          (acc, it) =>
+            acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
+          0,
+        )
+        groupsToCreate.push({
+          tipo: 'servico',
+          tipoDoc: 'NFS-e',
+          items: serviceItems,
+          valor: Math.round(valServ * 100) / 100,
+        })
+      }
+      if (productItems.length > 0) {
+        const valProd = productItems.reduce(
+          (acc, it) =>
+            acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
+          0,
+        )
+        groupsToCreate.push({
+          tipo: 'produto',
+          tipoDoc: 'NF-e',
+          items: productItems,
+          valor: Math.round(valProd * 100) / 100,
+        })
+      }
+
+      const createdInvoicesForContract = []
+      for (let g = 0; g < groupsToCreate.length; g++) {
+        const grp = groupsToCreate[g]
+        const nextRecNum = getNextRecInvoiceNumber()
+
+        const inv = new Record(invoicesCol)
+        inv.set('numero', nextRecNum)
+        inv.set('cliente', contract.getString('cliente'))
+        inv.set('tipo', grp.tipo)
+        inv.set('data_emissao', todayYmd)
+
+        const diaVenc = contract.getInt('dia_vencimento') || 10
+        let vencDate = new Date(today.getFullYear(), today.getMonth(), diaVenc)
+        if (vencDate <= today) {
+          vencDate = new Date(today.getFullYear(), today.getMonth() + 1, diaVenc)
+        }
+        inv.set('data_vencimento', vencDate.toISOString().slice(0, 10))
+        inv.set('status', 'Rascunho')
+        inv.set('valor', grp.valor)
+        if (grp.tipo === 'servico') {
+          inv.set('valor_servicos', grp.valor)
+          inv.set('valor_produtos', 0)
+        } else {
+          inv.set('valor_produtos', grp.valor)
+          inv.set('valor_servicos', 0)
+        }
+        inv.set('custo_total', 0)
+        inv.set('margem', 100)
+        inv.set('provedor', fs ? fs.getString('provedor') || 'focus_nfe' : 'focus_nfe')
+        inv.set('contrato_id', contract.id)
+        inv.set(
+          'observacoes',
+          `Fatura recorrente (${grp.tipoDoc}) gerada pelo contrato ${cNum} (${contract.getString('nome')})`,
+        )
+        inv.set('historico_status', [
+          {
+            data: new Date().toISOString(),
+            status_anterior: '',
+            novo_status: 'Rascunho',
+            motivo: `Fatura ${nextRecNum} criada pela rotina manual/agendada de contratos para ${grp.tipoDoc} com ${grp.items.length} item(ns).`,
+          },
+        ])
+
+        $app.save(inv)
+        totalCreated++
+
+        for (let k = 0; k < grp.items.length; k++) {
+          const it = grp.items[k]
+          const qtd = Number(it.quantidade) || 1
+          const precoUnit = Number(it.preco) || 0
+          const subtotal = Number(it.subtotal) || qtd * precoUnit
+
+          const invItem = new Record(invoiceItemsCol)
+          invItem.set('fatura', inv.id)
+          invItem.set(
+            'nome_item',
+            it.nome || (grp.tipo === 'servico' ? 'Serviço Contratual' : 'Equipamento em Locação'),
+          )
+          invItem.set('quantidade', qtd)
+          invItem.set('preco_unitario', precoUnit)
+          invItem.set('subtotal', subtotal)
+          if (it.produtoId) invItem.set('produto', it.produtoId)
+          if (it.ncm) invItem.set('ncm', it.ncm)
+          if (it.cfop) invItem.set('cfop', it.cfop)
+          if (it.lc116) invItem.set('lc116', it.lc116)
+          if (it.cnae) invItem.set('cnae', it.cnae)
+          if (it.codigo_municipal) invItem.set('codigo_municipal', it.codigo_municipal)
+          invItem.set('aliquota_imposto', 0)
+          invItem.set('valor_imposto', 0)
+          $app.save(invItem)
+        }
+
+        createdInvoicesForContract.push({
+          record: inv,
+          numero: nextRecNum,
+          tipo: grp.tipo,
+          tipoDoc: grp.tipoDoc,
+          valor: grp.valor,
+          itemsCount: grp.items.length,
+        })
+      }
+
+      let contractEmittedAny = false
+      const emissionDetails = []
+
+      for (let m = 0; m < createdInvoicesForContract.length; m++) {
+        const invObj = createdInvoicesForContract[m]
+        const invRecord = invObj.record
+
+        try {
+          const emitRes = emitInvoiceThroughFocus(invRecord, fs, cs, validation.cliente)
+          if (emitRes && emitRes.ok) {
+            totalEmitted++
+            contractEmittedAny = true
+            emissionDetails.push({
+              fatura: invObj.numero,
+              sucesso: true,
+              referencia: emitRes.referencia,
+              status: emitRes.status,
+              mensagem: emitRes.mensagem,
+            })
+          } else {
+            const errMsg = emitRes?.error || 'Falha na transmissão fiscal'
+            console.warn(`[run-routine] Fatura ${invObj.numero} não emitida:`, errMsg)
+            notifyRoutineError(
+              `Falha na Emissão - Fatura ${invObj.numero}`,
+              `Contrato ${cNum}: ${errMsg}`,
+              {
+                contrato_id: contract.id,
+                fatura_id: invRecord.id,
+                fatura_numero: invObj.numero,
+                erro: errMsg,
+              },
+            )
+            emissionDetails.push({ fatura: invObj.numero, sucesso: false, erro: errMsg })
+          }
+        } catch (emErr) {
+          const emErrMsg = String(emErr)
+          console.error(`[run-routine] Exceção fatura ${invObj.numero}:`, emErrMsg)
+          notifyRoutineError(
+            `Erro na Emissão - Fatura ${invObj.numero}`,
+            `Contrato ${cNum}: ${emErrMsg}`,
+            {
+              contrato_id: contract.id,
+              fatura_id: invRecord.id,
+              fatura_numero: invObj.numero,
+              erro: emErrMsg,
+            },
+          )
+          emissionDetails.push({ fatura: invObj.numero, sucesso: false, erro: emErrMsg })
+        }
+      }
+
+      results.push({
+        contrato_id: contract.id,
+        numero: cNum,
+        nome: contract.getString('nome'),
+        status: contractEmittedAny ? 'SUCESSO_EMITIDO' : 'FATURAS_GERADAS',
+        faturas: createdInvoicesForContract.map((c) => ({
+          numero: c.numero,
+          tipo: c.tipo,
+          tipoDoc: c.tipoDoc,
+          valor: c.valor,
+        })),
+        emissoes: emissionDetails,
+      })
+    }
+
+    return e.json(200, {
+      ok: true,
+      total_contratos_avaliados: contracts.length,
+      faturas_criadas: totalCreated,
+      faturas_emitidas: totalEmitted,
+      resultados: results,
+    })
   } catch (err) {
-    console.error('[cron_invoices] Erro na execução:', err)
+    console.error('[run-routine] Falha na execução manual:', err)
+    return e.json(500, {
+      ok: false,
+      error: 'Erro interno ao executar rotina de contratos: ' + String(err),
+    })
+  }
+})
+
+// ROTA POST: VALIDAR CONTRATO(S) PARA EMISSÃO
+routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
+  try {
+    const sanitizeCleanDigits = function (str) {
+      if (!str) return ''
+      return String(str).replace(/\D/g, '')
+    }
+
+    const validateContractForInvoice = function (contract) {
+      const issues = []
+      const clienteId = contract.getString('cliente')
+      let cliente = null
+      if (!clienteId) {
+        issues.push('Contrato sem cliente vinculado.')
+      } else {
+        try {
+          cliente = $app.findFirstRecordByData('customers', 'id', clienteId)
+        } catch (_) {}
+        if (!cliente) {
+          issues.push('Registro do cliente não encontrado no sistema.')
+        } else {
+          const doc = sanitizeCleanDigits(cliente.getString('documento'))
+          if (!doc || (doc.length !== 11 && doc.length !== 14)) {
+            issues.push(
+              'Cliente com CPF/CNPJ inválido ou ausente: "' + cliente.getString('documento') + '".',
+            )
+          }
+          const emailFields = [
+            'nota_email',
+            'nota_email_2',
+            'nota_email_3',
+            'nota_email_4',
+            'nota_email_5',
+            'email',
+          ]
+          let hasValidEmail = false
+          for (let ef = 0; ef < emailFields.length; ef++) {
+            const valEm = (cliente.getString(emailFields[ef]) || '').trim()
+            if (valEm && valEm.includes('@')) {
+              hasValidEmail = true
+              break
+            }
+          }
+          if (!hasValidEmail) {
+            issues.push(
+              'Falta de destinatário de e-mail para envio de nota no cadastro do cliente.',
+            )
+          }
+          const logradouro = (cliente.getString('logradouro') || '').trim()
+          const cep = sanitizeCleanDigits(cliente.getString('cep'))
+          if (!logradouro) {
+            issues.push('Endereço do cliente sem logradouro informado.')
+          }
+          if (!cep || cep.length !== 8) {
+            issues.push('CEP do cliente inválido ou ausente.')
+          }
+        }
+      }
+
+      const valorMensal = contract.getFloat('valor_mensal') || 0
+      if (valorMensal <= 0) {
+        issues.push('Valor mensal do contrato zerado ou não informado.')
+      }
+
+      let contractItems = []
+      try {
+        const rawJson = contract.get('itens_json')
+        if (rawJson) {
+          if (Array.isArray(rawJson)) {
+            contractItems = rawJson
+          } else if (typeof rawJson === 'string') {
+            contractItems = JSON.parse(rawJson)
+          }
+        }
+      } catch (parseErr) {
+        issues.push('Erro ao decodificar a lista de itens do contrato (itens_json inválido).')
+      }
+
+      if (contractItems.length === 0) {
+        issues.push('Nenhum item vinculado à composição do contrato.')
+      } else {
+        for (let k = 0; k < contractItems.length; k++) {
+          const it = contractItems[k]
+          const itNome = it?.nome || `Item ${k + 1}`
+          const tipoItem = (it?.tipo_item || it?.tipo || '').toLowerCase()
+          const isServico =
+            tipoItem === 'servico' || (!tipoItem && (it.lc116 || it.codigo_municipal))
+          const isProduto = tipoItem === 'produto' || (!tipoItem && it.ncm)
+
+          if (!isServico && !isProduto) {
+            issues.push(
+              `Item "${itNome}": tipo indefinido (precisa ser produto/locação ou serviço).`,
+            )
+          }
+          if (isServico) {
+            const codMun = (it.codigo_municipal || '').trim()
+            const lc116 = (it.lc116 || '').trim()
+            if (!codMun && !lc116) {
+              issues.push(`Item de serviço "${itNome}" sem Código Municipal nem LC 116.`)
+            }
+          }
+          if (isProduto) {
+            const ncm = sanitizeCleanDigits(it.ncm)
+            const cfop = sanitizeCleanDigits(it.cfop)
+            if (!ncm || ncm.length < 4) {
+              issues.push(`Item de material/locação "${itNome}" sem NCM fiscal válido.`)
+            }
+            if (!cfop || cfop.length < 4) {
+              issues.push(`Item de material/locação "${itNome}" sem CFOP cadastrado.`)
+            }
+          }
+        }
+      }
+
+      return {
+        valido: issues.length === 0,
+        pendencias: issues,
+        cliente: cliente,
+        items: contractItems,
+      }
+    }
+
+    let body = {}
+    try {
+      body = e.requestInfo().body || {}
+    } catch (_) {}
+
+    const targetContractId = body.contrato_id || ''
+    let contracts = []
+
+    if (targetContractId) {
+      const c = $app.findRecordById('contracts', targetContractId)
+      if (c) contracts.push(c)
+    } else {
+      contracts = $app.findRecordsByFilter('contracts', '', 'numero', 200, 0)
+    }
+
+    const report = []
+    for (let i = 0; i < contracts.length; i++) {
+      const c = contracts[i]
+      const val = validateContractForInvoice(c)
+      report.push({
+        id: c.id,
+        numero: c.getString('numero'),
+        nome: c.getString('nome'),
+        cliente_id: c.getString('cliente'),
+        cliente_nome: val.cliente
+          ? val.cliente.getString('nome_razao') || val.cliente.getString('nome_fantasia')
+          : 'Não vinculado',
+        valido: val.valido,
+        pendencias: val.pendencias,
+        itens_total: val.items.length,
+        status: c.getString('status'),
+        recorrente: c.getBool('recorrente'),
+        automatico: c.getBool('automatico'),
+        dia_referencia: c.getInt('dia_referencia') || c.getInt('dia_emissao') || 1,
+        valor_mensal: c.getFloat('valor_mensal') || 0,
+      })
+    }
+
+    return e.json(200, {
+      ok: true,
+      total: report.length,
+      aptos: report.filter((r) => r.valido).length,
+      com_pendencias: report.filter((r) => !r.valido).length,
+      relatorio: report,
+    })
+  } catch (err) {
+    console.error('[validate-routine] Erro ao validar:', err)
+    return e.json(500, {
+      ok: false,
+      error: 'Erro ao validar contratos: ' + String(err),
+    })
   }
 })

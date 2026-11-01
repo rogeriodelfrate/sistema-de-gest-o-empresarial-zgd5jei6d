@@ -26,9 +26,13 @@ import {
   Zap,
   FileText,
   Scale,
+  ShieldCheck,
+  Play,
 } from 'lucide-react'
 import { ContractPdfPreviewDialog } from '@/components/documents/ContractPdfPreviewDialog'
 import { ContractTerminationModal } from '@/components/contracts/ContractTerminationModal'
+import { ContractValidationDialog } from '@/components/contracts/ContractValidationDialog'
+import { RunRoutineModal } from '@/components/contracts/RunRoutineModal'
 
 export default function ContractsList() {
   const [contracts, setContracts] = useState<ContractModel[]>([])
@@ -36,6 +40,12 @@ export default function ContractsList() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+
+  // Modais de Validação e Rotina
+  const [validationDialogOpen, setValidationDialogOpen] = useState(false)
+  const [selectedContractForValidation, setSelectedContractForValidation] =
+    useState<ContractModel | null>(null)
+  const [runRoutineModalOpen, setRunRoutineModalOpen] = useState(false)
 
   // Estados dos modais de PDF e Multa Rescisória
   const [previewContract, setPreviewContract] = useState<ContractModel | null>(null)
@@ -111,16 +121,28 @@ export default function ContractsList() {
             </p>
           </div>
         </div>
-        {hasPermission('propostas_contratos', 'incluir') && (
-          <Link to="/propostas-contratos/contratos/novo">
-            <Button
-              size="sm"
-              className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
-            >
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Contrato
-            </Button>
-          </Link>
-        )}
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setRunRoutineModalOpen(true)}
+            className="border-teal-700/50 text-teal-800 hover:bg-teal-50 font-medium text-xs gap-1.5"
+            title="Executar ou simular varredura de contratos ativos para faturamento e emissão"
+          >
+            <Play className="h-3.5 w-3.5 text-teal-700" /> Rodar Rotina de Contratos Agora
+          </Button>
+
+          {hasPermission('propostas_contratos', 'incluir') && (
+            <Link to="/propostas-contratos/contratos/novo">
+              <Button
+                size="sm"
+                className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> Novo Contrato
+              </Button>
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Filter Bar */}
@@ -229,6 +251,20 @@ export default function ContractsList() {
                       </Badge>
                     </td>
                     <td className="px-4 py-3.5 text-right space-x-1 whitespace-nowrap">
+                      {/* BOTÃO DE VALIDAÇÃO DE PRONTIDÃO PARA EMISSÃO */}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedContractForValidation(c)
+                          setValidationDialogOpen(true)
+                        }}
+                        className="h-7 text-xs border-emerald-300 text-emerald-800 bg-emerald-50/60 hover:bg-emerald-100"
+                        title="Validar pronto para emissão: audita NCM, impostos, tomador, itens e e-mails"
+                      >
+                        <ShieldCheck className="mr-1 h-3 w-3 text-emerald-600" /> Validar Emissão
+                      </Button>
+
                       {/* BOTÃO DO DOCUMENTO FORMAL / PDF DO CONTRATO */}
                       <Button
                         variant="outline"
@@ -318,6 +354,27 @@ export default function ContractsList() {
         contract={terminationContract}
         open={Boolean(terminationContract)}
         onOpenChange={(open) => !open && setTerminationContract(null)}
+        onSuccess={() => {
+          loadContracts()
+        }}
+      />
+
+      {/* Modal de Validação Individual do Contrato */}
+      <ContractValidationDialog
+        open={validationDialogOpen}
+        onOpenChange={setValidationDialogOpen}
+        contractId={selectedContractForValidation?.id || ''}
+        contractNumber={selectedContractForValidation?.numero || ''}
+        contractName={selectedContractForValidation?.nome || ''}
+        onRoutineExecuted={() => {
+          loadContracts()
+        }}
+      />
+
+      {/* Modal de Execução da Rotina de Contratos Geral */}
+      <RunRoutineModal
+        open={runRoutineModalOpen}
+        onOpenChange={setRunRoutineModalOpen}
         onSuccess={() => {
           loadContracts()
         }}

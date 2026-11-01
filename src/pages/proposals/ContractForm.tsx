@@ -12,6 +12,7 @@ import {
   ProductModel,
 } from '@/types/erp'
 import { ContractItemsCompositionCard } from '@/components/contracts/ContractItemsCompositionCard'
+import { ContractValidationDialog } from '@/components/contracts/ContractValidationDialog'
 import { ProposalImportMode } from '@/components/contracts/ImportProposalItemsModal'
 import { appendContractItemsWithoutDuplicates } from '@/lib/contractItemMerge'
 import { formatCurrency } from '@/lib/formatters'
@@ -62,6 +63,7 @@ export default function ContractForm() {
   const [contractItems, setContractItems] = useState<ContractItemComposition[]>([])
   const [loading, setLoading] = useState(false)
   const [loadingProposalItems, setLoadingProposalItems] = useState(false)
+  const [validationDialogOpen, setValidationDialogOpen] = useState(false)
 
   // Itens de cálculo de locação
   const [custoMateriaisCalc, setCustoMateriaisCalc] = useState<number>(10000)
@@ -1931,29 +1933,56 @@ export default function ContractForm() {
           </CardContent>
         </Card>
 
-        <div className="flex items-center justify-end gap-3">
-          <Link to="/propostas-contratos/contratos">
-            <Button type="button" variant="outline" className="text-xs">
-              Cancelar
-            </Button>
-          </Link>
-          <Button
-            type="submit"
-            disabled={loading}
-            className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Salvando...
-              </>
-            ) : (
-              <>
-                <Save className="mr-2 h-4 w-4" /> Salvar Contrato
-              </>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            {isEditing && id && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setValidationDialogOpen(true)}
+                className="text-xs border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 gap-1.5"
+              >
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                Validar Pronto para Emissão
+              </Button>
             )}
-          </Button>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Link to="/propostas-contratos/contratos">
+              <Button type="button" variant="outline" className="text-xs">
+                Cancelar
+              </Button>
+            </Link>
+            <Button
+              type="submit"
+              disabled={loading}
+              className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Salvando...
+                </>
+              ) : (
+                <>
+                  <Save className="mr-2 h-4 w-4" /> Salvar Contrato
+                </>
+              )}
+            </Button>
+          </div>
         </div>
       </form>
+
+      {/* Modal de Validação do Contrato */}
+      {id && (
+        <ContractValidationDialog
+          open={validationDialogOpen}
+          onOpenChange={setValidationDialogOpen}
+          contractId={id}
+          contractNumber={formData.numero}
+          contractName={formData.nome}
+        />
+      )}
     </div>
   )
 }
