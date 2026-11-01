@@ -1876,6 +1876,7 @@ export interface ContractModel extends RecordModel {
   rescisao_dados?: ContractRescisaoDados
   data_rescisao?: string
   multa_rescisoria_valor?: number
+  dias_semana?: string[]
   clausulas_personalizadas?: Record<string, string>
   expand?: {
     cliente?: CustomerModel
