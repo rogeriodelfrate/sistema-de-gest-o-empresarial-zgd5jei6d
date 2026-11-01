@@ -360,6 +360,25 @@ export default function InvoicesList() {
       }
     }
 
+    // Bloqueio de emissão manual sem itens: verificar se a fatura possui linhas de invoice_items
+    try {
+      const itemsCount = await pb.collection('invoice_items').getList(1, 1, {
+        filter: `fatura = "${inv.id}"`,
+        $autoCancel: false,
+      })
+      if (itemsCount.totalItems === 0) {
+        toast({
+          title: 'Emissão Não Permitida',
+          description:
+            'Esta fatura não possui itens de produtos ou serviços vinculados. Adicione os itens da fatura antes de emitir a nota fiscal.',
+          variant: 'destructive',
+        })
+        return
+      }
+    } catch (checkErr) {
+      console.warn('[InvoicesList] Aviso ao verificar itens antes de emitir:', checkErr)
+    }
+
     setEmittingId(inv.id)
     try {
       const res = await pb.send('/backend/v1/fiscal/emit', {

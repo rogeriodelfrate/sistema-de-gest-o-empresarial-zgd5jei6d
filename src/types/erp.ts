@@ -1904,12 +1904,29 @@ export interface ContractModel extends RecordModel {
   multa_rescisoria_valor?: number
   dias_semana?: string[]
   clausulas_personalizadas?: Record<string, string>
+  itens_json?: ContractItemComposition[] | string
   expand?: {
     cliente?: CustomerModel
     endereco_execucao?: ClientAddressModel
     proposta_id?: ProposalModel
     vendedor?: { id: string; name?: string; email: string }
   }
+}
+
+export interface ContractItemComposition {
+  id?: string
+  produtoId?: string
+  tipo_item: 'produto' | 'servico'
+  nome: string
+  quantidade: number
+  preco: number
+  subtotal: number
+  // Códigos fiscais
+  ncm?: string
+  cfop?: string
+  codigo_municipal?: string
+  lc116?: string
+  cnae?: string
 }
 
 export interface ServiceOrderNoteModel extends RecordModel {

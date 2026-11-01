@@ -388,6 +388,29 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
   // Ação de Emissão da Metade Pendente do Par Bipartido
   const handleEmitPendingHalf = async (tipo: 'produto' | 'servico') => {
     if (!invoice) return
+
+    // Bloqueio se a fatura não possuir itens vinculados
+    try {
+      const itemsCount = await pb.collection('invoice_items').getList(1, 1, {
+        filter: `fatura = "${invoice.id}"`,
+        $autoCancel: false,
+      })
+      if (itemsCount.totalItems === 0) {
+        toast({
+          title: 'Emissão Não Permitida',
+          description:
+            'Esta fatura não possui itens de produtos ou serviços vinculados. Adicione os itens da fatura antes de emitir a nota fiscal.',
+          variant: 'destructive',
+        })
+        return
+      }
+    } catch (checkErr) {
+      console.warn(
+        '[InvoiceNotesDialog] Aviso ao verificar itens antes de emitir metade:',
+        checkErr,
+      )
+    }
+
     setEmittingTipo(tipo)
     try {
       const res = await pb.send('/backend/v1/fiscal/emit', {

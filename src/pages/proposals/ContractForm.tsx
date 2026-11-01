@@ -8,7 +8,10 @@ import {
   getNextSequence,
   calculateLocacaoPricing,
   ContractTipo,
+  ContractItemComposition,
+  ProductModel,
 } from '@/types/erp'
+import { ContractItemsCompositionCard } from '@/components/contracts/ContractItemsCompositionCard'
 import { formatCurrency } from '@/lib/formatters'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -53,6 +56,8 @@ export default function ContractForm() {
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [proposals, setProposals] = useState<ProposalModel[]>([])
   const [costCenters, setCostCenters] = useState<CostCenterModel[]>([])
+  const [productsList, setProductsList] = useState<ProductModel[]>([])
+  const [contractItems, setContractItems] = useState<ContractItemComposition[]>([])
   const [loading, setLoading] = useState(false)
   const [loadingProposalItems, setLoadingProposalItems] = useState(false)
 
@@ -113,16 +118,18 @@ export default function ContractForm() {
   useEffect(() => {
     const init = async () => {
       try {
-        const [custRes, propRes, ccRes, usersRes, rolesRes] = await Promise.all([
+        const [custRes, propRes, ccRes, prodsRes, usersRes, rolesRes] = await Promise.all([
           pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
           pb.collection('proposals').getFullList<ProposalModel>({ sort: '-created' }),
           pb.collection('cost_centers').getFullList<CostCenterModel>({ sort: 'codigo' }),
+          pb.collection('products').getFullList<ProductModel>({ sort: 'nome' }),
           pb.collection('users').getFullList(),
           pb.collection('user_roles').getFullList(),
         ])
         setCustomers(custRes)
         setProposals(propRes)
         setCostCenters(ccRes)
+        setProductsList(prodsRes)
 
         const consultores = usersRes.filter((u: any) => {
           const r = rolesRes.find((roleRec: any) => roleRec.user === u.id)
@@ -150,6 +157,22 @@ export default function ContractForm() {
           setCustoMateriaisCalc(custoMat)
           setMarkupCalc(mk)
           setServicosTaxaCalc(taxaImp)
+
+          // Carregar itens_json persistidos no contrato
+          let parsedItens: ContractItemComposition[] = []
+          try {
+            const rawItens = (rec as any).itens_json
+            if (rawItens) {
+              if (Array.isArray(rawItens)) {
+                parsedItens = rawItens
+              } else if (typeof rawItens === 'string') {
+                parsedItens = JSON.parse(rawItens)
+              }
+            }
+          } catch (eParse) {
+            console.warn('[ContractForm] Falha ao ler itens_json:', eParse)
+          }
+          setContractItems(parsedItens)
 
           setFormData({
             numero: rec.numero,
@@ -347,6 +370,118 @@ export default function ContractForm() {
     }
   }
 
+  // Ação explícita: "Importar itens da proposta" preenchendo as linhas com seus códigos fiscais
+  const handleImportProposalItemsAsComposition = async () => {
+    const pId = formData.proposta_id
+    if (!pId) {
+      toast({
+        title: 'Selecione uma proposta',
+        description: 'Vincule uma proposta ao contrato para importar suas linhas.',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setLoadingProposalItems(true)
+    try {
+      const prop = await pb.collection('proposals').getOne<ProposalModel>(pId, {
+        expand: 'orcamento_origem',
+        $autoCancel: false,
+      })
+
+      const prodMap = new Map<string, ProductModel>()
+      productsList.forEach((p) => prodMap.set(p.id, p))
+
+      const imported: ContractItemComposition[] = []
+
+      if (prop.orcamento_origem) {
+        const qItems = await pb.collection('quote_items').getFullList<any>({
+          filter: `orcamento = "${prop.orcamento_origem}"`,
+          expand: 'produto',
+          $autoCancel: false,
+        })
+
+        qItems.forEach((qi, qIdx) => {
+          const matchedProd =
+            qi.expand?.produto || (qi.produto ? prodMap.get(qi.produto) : undefined)
+          const matchedTipo = String(matchedProd?.tipo ?? '')
+            .toLowerCase()
+            .trim()
+          const isServico =
+            qi.tipo_item === 'servico' ||
+            matchedTipo === 'serviço' ||
+            matchedTipo === 'servico' ||
+            Boolean(
+              !matchedProd?.ncm &&
+              (matchedProd?.lc116 || (matchedProd as any)?.codigo_servico_municipal),
+            )
+
+          const qtd = Number(qi.quantidade) || 1
+          const unit = Number(qi.preco_unitario) || 0
+          const sub = Number(qi.subtotal) || qtd * unit
+
+          imported.push({
+            id: 'prop_item_' + qIdx + '_' + Date.now().toString(36),
+            produtoId: qi.produto || '',
+            tipo_item: isServico ? 'servico' : 'produto',
+            nome: qi.nome_item || matchedProd?.nome || 'Item da Proposta',
+            quantidade: qtd,
+            preco: unit,
+            subtotal: sub,
+            ncm: isServico ? '' : matchedProd?.ncm || '',
+            cfop: isServico ? '' : matchedProd?.cfop || '5.102',
+            codigo_municipal: isServico
+              ? (matchedProd as any)?.codigo_servico_municipal ||
+                matchedProd?.codigo_municipal ||
+                '07498'
+              : '',
+            lc116: isServico ? matchedProd?.lc116 || formData.lc116_codigo || '14.01' : '',
+            cnae: isServico ? matchedProd?.cnae || '' : '',
+          })
+        })
+      }
+
+      // Se a proposta não tinha quote_items mas tem valor, gerar linha sintética com o serviço
+      if (imported.length === 0 && Number(prop.valor) > 0) {
+        imported.push({
+          id: 'prop_item_synt_' + Date.now().toString(36),
+          tipo_item: formData.documento_fiscal_tipo === 'nfe' ? 'produto' : 'servico',
+          nome: prop.descricao || `Serviços/Equipamentos ref. Proposta ${prop.numero}`,
+          quantidade: 1,
+          preco: Number(prop.valor),
+          subtotal: Number(prop.valor),
+          ncm: formData.documento_fiscal_tipo === 'nfe' ? '85258019' : '',
+          cfop: formData.documento_fiscal_tipo === 'nfe' ? '5.102' : '',
+          codigo_municipal: formData.documento_fiscal_tipo === 'nfse' ? '07498' : '',
+          lc116: formData.documento_fiscal_tipo === 'nfse' ? formData.lc116_codigo || '14.01' : '',
+          cnae: '',
+        })
+      }
+
+      if (imported.length > 0) {
+        setContractItems(imported)
+        toast({
+          title: 'Itens Importados com Sucesso!',
+          description: `${imported.length} linha(s) da proposta ${prop.numero} copiadas com seus respectivos códigos fiscais.`,
+        })
+      } else {
+        toast({
+          title: 'Aviso',
+          description: 'A proposta vinculada não possui itens cadastrados no orçamento.',
+        })
+      }
+    } catch (eImp: any) {
+      console.error('[ContractForm] Erro ao importar linhas da proposta:', eImp)
+      toast({
+        title: 'Falha ao importar itens',
+        description: eImp?.message || 'Não foi possível carregar os itens da proposta.',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoadingProposalItems(false)
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!formData.cliente || formData.valor_mensal <= 0) {
@@ -402,6 +537,7 @@ export default function ContractForm() {
         taxa_implantacao: formData.taxa_implantacao,
         meses_locacao: formData.meses_locacao,
         dias_semana: formData.dias_semana || [],
+        itens_json: contractItems.length > 0 ? contractItems : null,
       }
 
       if (isEditing && id) {
@@ -1663,6 +1799,25 @@ export default function ContractForm() {
             </CardContent>
           </Card>
         )}
+
+        {/* COMPOSIÇÃO DE ITENS RECORRENTES (PERSISTÊNCIA EM itens_json) */}
+        <ContractItemsCompositionCard
+          items={contractItems}
+          onChange={(newItems) => setContractItems(newItems)}
+          products={productsList}
+          propostaId={formData.proposta_id}
+          propostaNumero={proposals.find((p) => p.id === formData.proposta_id)?.numero}
+          onImportPropostaItems={handleImportProposalItemsAsComposition}
+          loadingImport={loadingProposalItems}
+          valorMensalContrato={formData.valor_mensal}
+          onSyncValorMensal={(total) => {
+            setFormData((prev) => ({ ...prev, valor_mensal: total }))
+            toast({
+              title: 'Valor Mensal Sincronizado',
+              description: `Valor mensal do contrato atualizado para ${formatCurrency(total)}.`,
+            })
+          }}
+        />
 
         {/* AUTOMAÇÃO DE NOTAS FISCAIS & RECORRÊNCIA */}
         <Card className="border-teal-200 shadow-sm bg-teal-50/20">

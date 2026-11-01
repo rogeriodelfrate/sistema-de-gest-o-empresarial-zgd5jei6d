@@ -464,6 +464,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
     }
 
+    // BLOQUEIO DE EMISSÃO SEM ITENS:
+    // Nenhuma chamada ao Focus deve prosseguir quando a fatura não tiver itens
+    if (itensProdutos.length === 0 && itensServicos.length === 0) {
+      return e.json(400, {
+        ok: false,
+        error:
+          'Não é possível emitir nota fiscal para uma fatura sem itens cadastrados. Adicione pelo menos um item de serviço ou produto antes de prosseguir com a emissão.',
+      })
+    }
+
     const totalProdutos = itensProdutos.reduce((acc, it) => acc + it.subtotal, 0)
     const totalServicos = itensServicos.reduce((acc, it) => acc + it.subtotal, 0)
     const hasAmbos = itensProdutos.length > 0 && itensServicos.length > 0
