@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { pb } from '@/lib/pocketbase/client'
+import pb from '@/lib/pocketbase/client'
 import { ProductBrandModel, ProductManufacturerModel } from '@/types/erp'
 import {
   Dialog,
