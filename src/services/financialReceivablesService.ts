@@ -1,5 +1,5 @@
 import pb from '@/lib/pocketbase/client'
-import { ProposalModel, getNextSequence, calculateLocacaoPricing, ProductModel } from '@/types/erp'
+import { ProposalModel, getNextSequence, ProductModel } from '@/types/erp'
 import { sanitizeRelation, sanitizeText } from '@/lib/pocketbase/payload'
 
 export interface GenerateReceivablesResult {
@@ -8,39 +8,22 @@ export interface GenerateReceivablesResult {
   total: number
   alreadyExisted?: boolean
   message: string
+  invoiceMaeId?: string
 }
 
 /**
- * Normaliza número de dias a partir de texto (ex: "30", "45 dias" -> 30)
- */
-function parseDays(detail?: string, fallback = 30): number {
-  if (!detail) return fallback
-  const m = detail.match(/\d+/)
-  return m ? parseInt(m[0], 10) : fallback
-}
-
-/**
- * Normaliza número de parcelas a partir de texto (ex: "3x", "4", "3 parcelas" -> 3)
- */
-function parseInstallments(detail?: string, fallback = 3): number {
-  if (!detail) return fallback
-  const m = detail.match(/\d+/)
-  return m ? Math.max(1, parseInt(m[0], 10)) : fallback
-}
-
-/**
- * Adiciona dias a uma data base
- */
-function addDays(baseDate: Date, days: number): string {
-  const d = new Date(baseDate.getTime())
-  d.setDate(d.getDate() + days)
-  return d.toISOString().slice(0, 10)
-}
-
-/**
- * Gera os lançamentos de Contas a Receber (invoices) no módulo Financeiro
- * a partir de uma proposta que foi marcada como Aceita.
- * Idempotente: se já existirem invoices vinculadas à proposta, não duplica.
+ * NOVO MODELO FINANCEIRO (2026):
+ * Palavras do usuário:
+ * "O financeiro só deve ser gerado a partir da emissão efetiva da nota.
+ * A mudança de status deve gerar o faturamento (trazer a proposta para uma REC)
+ * e ficar aguardando a emissão para gerar os vencimentos de acordo com o indicado
+ * na proposta, separado por produtos e serviços."
+ *
+ * 1. Mudança de status da proposta gera SOMENTE a REC-mãe (bipartida quando houver
+ *    produtos e serviços, com os dois valores separados e as duas notas a emitir),
+ *    status "Aguardando Emissão" (Rascunho), SEM vencimentos (sem parcelas criadas preliminarmente).
+ * 2. Idempotência: se já existir fatura/REC vinculada à proposta, não duplica.
+ * 3. As parcelas/vencimentos nascerão SOMENTE no pós-emissão de cada nota.
  */
 export async function generateReceivablesForProposal(
   proposal: ProposalModel,
@@ -71,199 +54,21 @@ export async function generateReceivablesForProposal(
       count: existingByRelation.totalItems,
       total: 0,
       alreadyExisted: true,
-      message: `Financeiro já foi gerado anteriormente para a Proposta ${proposal.numero}. Lançamentos preservados para não duplicar.`,
+      message: `Faturamento já foi gerado anteriormente para a Proposta ${proposal.numero}. Lançamentos preservados para não duplicar.`,
+      invoiceMaeId: existingByRelation.items[0]?.id,
     }
   }
 
   const baseDate = proposal.data ? new Date(proposal.data) : new Date()
-  // Se a data da proposta for inválida, usar data de hoje
   const acceptanceDate = isNaN(baseDate.getTime()) ? new Date() : baseDate
-  // Se options.customTotal não foi passado, usar proposal.valor (já gravado como líquido).
-  // Se proposal.valor estiver zerado mas houver itens / descontos, calcular líquido
+
   let computedTotal = options?.customTotal ?? proposal.valor ?? 0
   if (!computedTotal && (proposal.desconto_servicos_valor || proposal.desconto_materiais_valor)) {
     const srvDesc = Number(proposal.desconto_servicos_valor) || 0
     const matDesc = Number(proposal.desconto_materiais_valor) || 0
-    // Manter o total líquido coerente
     computedTotal = Math.max(0, computedTotal - srvDesc - matDesc)
   }
   const totalValue = computedTotal
-
-  const formaTipo = (proposal.forma_pagamento_tipo || '50% Sinal + 50% ao Término').trim()
-  const formaDetalhe = (proposal.forma_pagamento_detalhe || '').trim()
-
-  interface InstallmentPlan {
-    dueDate: string
-    value: number
-    label: string
-  }
-
-  const installments: InstallmentPlan[] = []
-
-  // Regra 1: "À Vista"
-  // 1 parcela no valor total, vencimento na data da aceitação
-  if (formaTipo === 'À Vista' || formaTipo === 'a_vista') {
-    installments.push({
-      dueDate: acceptanceDate.toISOString().slice(0, 10),
-      value: totalValue,
-      label: 'Parcela única à vista',
-    })
-  }
-
-  // Regra 2: "Faturado _____ dias"
-  // 1 parcela com vencimento = data de aceitação + N dias
-  else if (formaTipo.startsWith('Faturado')) {
-    const days = parseDays(formaDetalhe, 30)
-    installments.push({
-      dueDate: addDays(acceptanceDate, days),
-      value: totalValue,
-      label: `Faturado para ${days} dias`,
-    })
-  }
-
-  // Regra 3: "Parcelas _____" (2x, 3x, 4x, 5x - a cada 30 dias)
-  // valor total dividido em N parcelas iguais, vencimentos a cada 30 dias
-  else if (formaTipo.startsWith('Parcelas') || formaTipo === 'parcelado') {
-    const n = parseInstallments(formaDetalhe, 3)
-    const partValue = Math.round((totalValue / n) * 100) / 100
-    let accumulated = 0
-
-    for (let i = 1; i <= n; i++) {
-      const isLast = i === n
-      const val = isLast ? Math.round((totalValue - accumulated) * 100) / 100 : partValue
-      accumulated += val
-      installments.push({
-        dueDate: addDays(acceptanceDate, i * 30),
-        value: val,
-        label: `Parcela ${i}/${n}`,
-      })
-    }
-  }
-
-  // Regra 4: "50% Sinal + 50% ao Término"
-  // 2 lançamentos: 50% na aceitação e 50% na data prevista de término/prazo
-  else if (formaTipo.includes('50% Sinal') || formaTipo === '50_50' || formaTipo === 'sinal_50') {
-    const half1 = Math.round(totalValue * 0.5 * 100) / 100
-    const half2 = Math.round((totalValue - half1) * 100) / 100
-
-    // Extrair dias do prazo_execucao se houver (ex: "20 DIAS", "30 dias corridos")
-    const prazoDias = parseDays(proposal.prazo_execucao, 30)
-
-    installments.push({
-      dueDate: acceptanceDate.toISOString().slice(0, 10),
-      value: half1,
-      label: 'Entrada / Sinal 50%',
-    })
-    installments.push({
-      dueDate: addDays(acceptanceDate, prazoDias),
-      value: half2,
-      label: `Término da obra (50% - ${prazoDias} dias)`,
-    })
-  }
-
-  // Regra 5: "Sinal (30% a 50%) + Parcelas (2 a 5)"
-  // sinal de X% na aceitação e o restante em N parcelas a cada 30 dias
-  else if (formaTipo.startsWith('Sinal')) {
-    // Tentar extrair % de sinal do texto ou campos (ex: "Sinal de 30% + 3 parcelas", "30%|3x")
-    let percentualSinal = 30
-    const matchPercent = formaDetalhe.match(/(\d{1,2})\s*%/)
-    if (matchPercent) {
-      percentualSinal = Math.min(95, Math.max(5, parseInt(matchPercent[1], 10)))
-    }
-
-    // Tentar extrair qtd de parcelas
-    let numParcelas = 3
-    const matchParc = formaDetalhe.match(/(\d+)\s*(?:x|vezes|parcelas?)/i)
-    if (matchParc) {
-      numParcelas = Math.min(24, Math.max(1, parseInt(matchParc[1], 10)))
-    } else {
-      // Se tiver formato "30% + 3 parcelas" ou só dígitos adicionais
-      const nums = formaDetalhe.match(/\d+/g)
-      if (nums && nums.length >= 2) {
-        numParcelas = Math.min(24, Math.max(1, parseInt(nums[1], 10)))
-      }
-    }
-
-    const valorSinal = Math.round(totalValue * (percentualSinal / 100) * 100) / 100
-    const restante = totalValue - valorSinal
-
-    installments.push({
-      dueDate: acceptanceDate.toISOString().slice(0, 10),
-      value: valorSinal,
-      label: `Sinal (${percentualSinal}%)`,
-    })
-
-    const valorParcela = Math.round((restante / numParcelas) * 100) / 100
-    let accRestante = 0
-
-    for (let i = 1; i <= numParcelas; i++) {
-      const isLast = i === numParcelas
-      const val = isLast ? Math.round((restante - accRestante) * 100) / 100 : valorParcela
-      accRestante += val
-      installments.push({
-        dueDate: addDays(acceptanceDate, i * 30),
-        value: val,
-        label: `Parcela ${i}/${numParcelas}`,
-      })
-    }
-  }
-
-  // Regra 6: "Locação (12, 24, 36, 48, 60 meses)"
-  // Taxa de implantação (= valor dos serviços) como primeiro lançamento na aceitação,
-  // + N mensalidades conforme o cálculo de locação já implementado no sistema.
-  else if (formaTipo.startsWith('Locação')) {
-    const meses = parseInstallments(formaDetalhe || String(proposal.meses_locacao || 36), 36)
-    const taxaImplantacao = proposal.taxa_implantacao || options?.valorServicos || 0
-
-    // Se temos taxa de implantação definida
-    if (taxaImplantacao > 0) {
-      installments.push({
-        dueDate: acceptanceDate.toISOString().slice(0, 10),
-        value: taxaImplantacao,
-        label: 'Taxa de Implantação (Serviços de Instalação)',
-      })
-    }
-
-    // Se temos valor de mensalidade estimado ou calculável
-    let mensalidade = 0
-    if (options?.custoMateriais && options.custoMateriais > 0) {
-      const pricing = calculateLocacaoPricing({
-        custoMateriais: options.custoMateriais,
-        markup: 1.35,
-        valorServicos: taxaImplantacao,
-        mesesContrato: meses,
-      })
-      mensalidade = Math.round(pricing.mensalidadeLocacao * 100) / 100
-    } else {
-      // Se não temos custo detalhado, divide o valor residual da proposta pelos meses
-      const valorEquip = Math.max(0, totalValue - taxaImplantacao)
-      // Conforme regra de amortização em metade do tempo
-      const mesesAmort = Math.max(1, Math.floor(meses / 2))
-      mensalidade = Math.round((valorEquip / mesesAmort) * 100) / 100
-    }
-
-    if (mensalidade <= 0 && totalValue > 0) {
-      mensalidade = Math.round((totalValue / meses) * 100) / 100
-    }
-
-    // Gerar as N mensalidades a cada 30 dias
-    for (let i = 1; i <= meses; i++) {
-      installments.push({
-        dueDate: addDays(acceptanceDate, i * 30),
-        value: mensalidade,
-        label: `Mensalidade Locação ${i}/${meses}`,
-      })
-    }
-  }
-
-  // Fallback padrão se não caiu em nenhuma das regras
-  else {
-    installments.push({
-      dueDate: acceptanceDate.toISOString().slice(0, 10),
-      value: totalValue,
-      label: 'Valor total da proposta aceita',
-    })
-  }
 
   // 2. Analisar se o orçamento/proposta tem produtos, serviços ou ambos e carregar itens estruturados
   let hasProdutos = false
@@ -336,350 +141,343 @@ export async function generateReceivablesForProposal(
     orcProdutosTotal += proposal.frete || 0
   }
 
-  // Determinar tipo padrão: se tiver apenas produtos -> 'produto', caso contrário 'servico' (se for misto, tipo='servico' com nota_divisao='mae' para desdobramento na emissão fiscal)
-  const isMisto = hasProdutos && hasServicos
-  const defaultTipo: 'servico' | 'produto' = hasProdutos && !hasServicos ? 'produto' : 'servico'
-
-  // 3. Gravar os lançamentos na coleção invoices (Contas a Receber)
-  let createdCount = 0
-  const totalInstallments = installments.length
-
-  // NOVO MODELO FINANCEIRO (FRENTE C):
-  // 1. Geração de Notas Fiscais no valor INTEGRAL por natureza:
-  //    - NF-e de materiais para o valor integral de PRODUTOS (orcProdutosTotal)
-  //    - NFS-e de serviços para o valor integral de SERVIÇOS (orcServicosTotal)
-  //    NUNCA dividir o total pelo número de faturas!
-  // 2. Contas a Receber (vencimentos) gerados SEPARADAMENTE das notas fiscais,
-  //    conforme as condições comerciais descritas na proposta (ex: 3x Cartão de Crédito).
-  // 3. Controle de pagamento: NF-e + NFS-e pagas juntas ou separadas.
-  const modoPagamento = (proposal as any).modo_pagamento_fiscal || 'juntas'
-  const cartaoModo = (proposal as any).cartao_modalidade || 'parcelado'
-  const taxaAntecipacao = (proposal as any).taxa_antecipacao_percentual || 0
-
-  let nfeNotaId: string | null = null
-  let nfseNotaId: string | null = null
-
-  // A) NOTA FISCAL DE MATERIAIS (VALOR INTEGRAL DE PRODUTOS)
-  if (orcProdutosTotal > 0) {
-    const seqNfe = await getNextSequence('invoices', 'REC')
-    const duplicatasNfe = installments.map((inst, di) => {
-      const prop = inst.value / totalValue
-      const isL = di === totalInstallments - 1
-      const val = isL
-        ? Math.round((orcProdutosTotal - inst.value * prop * di) * 100) / 100
-        : Math.round(orcProdutosTotal * prop * 100) / 100
-      return {
-        numero: String(di + 1).padStart(3, '0'),
-        data_vencimento: inst.dueDate,
-        valor: val > 0 ? val : orcProdutosTotal,
-      }
-    })
-
-    const nfeRec = await pb.collection('invoices').create({
-      numero: seqNfe,
-      cliente: proposal.cliente,
-      tipo: 'produto',
-      data_emissao: acceptanceDate.toISOString().slice(0, 10),
-      data_vencimento: installments[0]?.dueDate || acceptanceDate.toISOString().slice(0, 10),
-      status: 'Emitida',
-      valor: orcProdutosTotal,
-      valor_produtos: orcProdutosTotal,
-      valor_servicos: 0,
-      custo_total: 0,
-      margem: 100,
-      provedor: 'manual',
-      link_proposta: proposal.id,
-      link_orcamento: proposal.orcamento_origem || null,
-      nota_divisao: 'desdobrada_produto',
-      tipo_documento_financeiro: 'nota_fiscal',
-      modo_pagamento_fiscal: modoPagamento,
-      duplicatas_json: duplicatasNfe,
-      observacoes:
-        `NF-e de Materiais no valor integral dos produtos (R$ ${orcProdutosTotal.toFixed(2)}) — Proposta ${proposal.numero}. ${proposal.descricao ? `Assunto: ${proposal.descricao}` : ''}`.trim(),
-      historico_status: [
-        {
-          data: new Date().toISOString(),
-          status_anterior: '',
-          novo_status: 'Emitida',
-          motivo: `Nota fiscal de materiais gerada no valor integral dos produtos (R$ ${orcProdutosTotal.toFixed(2)}) conforme novo modelo fiscal`,
-        },
-      ],
-    })
-    nfeNotaId = nfeRec.id
-    createdCount++
-
-    // Gravar itens na tabela invoice_items da NF-e de materiais (produtos)
-    const quoteProdItems = quoteItemsList.filter((qi) => (qi.tipo_item || 'produto') !== 'servico')
-    for (const qi of quoteProdItems) {
-      const prodId = qi.produto || ''
-      const prodMeta = prodId
-        ? (qi.expand?.produto as ProductModel) || productMetaMap.get(prodId)
-        : undefined
-      const sub =
-        Number(qi.subtotal) || (Number(qi.quantidade) || 1) * (Number(qi.preco_unitario) || 0)
-      const unit =
-        Number(qi.preco_unitario) || (Number(qi.quantidade) ? sub / Number(qi.quantidade) : sub)
-
-      await pb
-        .collection('invoice_items')
-        .create({
-          fatura: nfeRec.id,
-          produto: sanitizeRelation(prodId),
-          nome_item: qi.nome_item || prodMeta?.nome || 'Item de Material',
-          quantidade: Number(qi.quantidade) || 1,
-          preco_unitario: unit,
-          subtotal: sub,
-          custo_unitario: Number(prodMeta?.custo_unitario) || 0,
-          ncm: sanitizeText(prodMeta?.ncm),
-          cfop: sanitizeText(prodMeta?.cfop || '5.102'),
-          codigo_emissao: '',
-          codigo_municipal: '',
-          cnae: '',
-          lc116: '',
-          lc116_codigo6: '',
-          aliquota_icms: prodMeta?.aliquota_icms || null,
-          aliquota_ipi: prodMeta?.aliquota_ipi || null,
-        })
-        .catch((itemErr) => {
-          console.warn(
-            `[generateReceivablesForProposal] Falha ao inserir item em invoice_items (NF-e ${seqNfe}):`,
-            itemErr,
-          )
-        })
-    }
+  // Se nada foi discriminado mas há valor total na proposta, fallback para serviços
+  if (!hasProdutos && !hasServicos && totalValue > 0) {
+    hasServicos = true
+    orcServicosTotal = totalValue
   }
 
-  // B) NOTA FISCAL DE SERVIÇOS (VALOR INTEGRAL DE SERVIÇOS)
-  if (orcServicosTotal > 0) {
-    const seqNfse = await getNextSequence('invoices', 'REC')
-    const nfseRec = await pb.collection('invoices').create({
-      numero: seqNfse,
-      cliente: proposal.cliente,
-      tipo: 'servico',
-      data_emissao: acceptanceDate.toISOString().slice(0, 10),
-      data_vencimento: installments[0]?.dueDate || acceptanceDate.toISOString().slice(0, 10),
-      status: 'Emitida',
-      valor: orcServicosTotal,
-      valor_produtos: 0,
-      valor_servicos: orcServicosTotal,
-      custo_total: 0,
-      margem: 100,
-      provedor: 'manual',
-      link_proposta: proposal.id,
-      link_orcamento: proposal.orcamento_origem || null,
-      nota_divisao: 'desdobrada_servico',
-      tipo_documento_financeiro: 'nota_fiscal',
-      modo_pagamento_fiscal: modoPagamento,
-      observacoes:
-        `NFS-e de Serviços no valor integral da mão de obra (R$ ${orcServicosTotal.toFixed(2)}) — Proposta ${proposal.numero}. ${proposal.descricao ? `Assunto: ${proposal.descricao}` : ''}`.trim(),
-      historico_status: [
-        {
-          data: new Date().toISOString(),
-          status_anterior: '',
-          novo_status: 'Emitida',
-          motivo: `Nota fiscal de serviços gerada no valor integral da mão de obra (R$ ${orcServicosTotal.toFixed(2)}) conforme novo modelo fiscal`,
-        },
-      ],
-    })
-    nfseNotaId = nfseRec.id
-    createdCount++
-
-    // Gravar itens na tabela invoice_items da NFS-e de serviços
-    const quoteSrvItems = quoteItemsList.filter((qi) => (qi.tipo_item || 'produto') === 'servico')
-    for (const qi of quoteSrvItems) {
-      const prodId = qi.produto || ''
-      const prodMeta = prodId
-        ? (qi.expand?.produto as ProductModel) || productMetaMap.get(prodId)
-        : undefined
-      const sub =
-        Number(qi.subtotal) || (Number(qi.quantidade) || 1) * (Number(qi.preco_unitario) || 0)
-      const unit =
-        Number(qi.preco_unitario) || (Number(qi.quantidade) ? sub / Number(qi.quantidade) : sub)
-
-      await pb
-        .collection('invoice_items')
-        .create({
-          fatura: nfseRec.id,
-          produto: sanitizeRelation(prodId),
-          nome_item: qi.nome_item || prodMeta?.nome || 'Prestação de Serviço',
-          quantidade: Number(qi.quantidade) || 1,
-          preco_unitario: unit,
-          subtotal: sub,
-          custo_unitario: Number(prodMeta?.custo_unitario) || 0,
-          ncm: '',
-          cfop: '',
-          codigo_emissao: sanitizeText(
-            prodMeta?.codigo_emissao || (prodMeta as any)?.codigo_servico_municipal,
-          ),
-          codigo_municipal: sanitizeText(
-            (prodMeta as any)?.codigo_servico_municipal || prodMeta?.codigo_municipal,
-          ),
-          cnae: sanitizeText(prodMeta?.cnae),
-          lc116: sanitizeText(prodMeta?.lc116 || '14.01'),
-          lc116_codigo6: sanitizeText(qi.lc116_codigo6 || prodMeta?.lc116_codigo6),
-          aliquota_icms: null,
-          aliquota_ipi: null,
-        })
-        .catch((itemErr) => {
-          console.warn(
-            `[generateReceivablesForProposal] Falha ao inserir item em invoice_items (NFS-e ${seqNfse}):`,
-            itemErr,
-          )
-        })
-    }
+  // Ajuste proporcional fino para que a soma de produtos e serviços bata com o total líquido da proposta
+  const somaPartes = orcProdutosTotal + orcServicosTotal
+  if (somaPartes > 0 && Math.abs(somaPartes - totalValue) > 0.05) {
+    const fator = totalValue / somaPartes
+    orcProdutosTotal = Math.round(orcProdutosTotal * fator * 100) / 100
+    orcServicosTotal = Math.round((totalValue - orcProdutosTotal) * 100) / 100
   }
 
-  // C) CONTAS A RECEBER (VENCIMENTOS) SEPARADOS DAS NOTAS
-  if (isMisto && modoPagamento === 'separadas') {
-    // Modo separado: parcelas separadas para produtos e serviços
-    let accP = 0
-    let accS = 0
-    const ratioProd = orcProdutosTotal / (orcProdutosTotal + orcServicosTotal)
-    const ratioServ = 1 - ratioProd
+  const isBipartida = orcProdutosTotal > 0 && orcServicosTotal > 0
+  const defaultTipo: 'servico' | 'produto' =
+    orcProdutosTotal > 0 && orcServicosTotal === 0 ? 'produto' : 'servico'
+  const notaDivisao = isBipartida
+    ? 'mae'
+    : orcProdutosTotal > 0
+      ? 'desdobrada_produto'
+      : 'desdobrada_servico'
 
-    for (let idx = 0; idx < totalInstallments; idx++) {
-      const item = installments[idx]
-      const isLast = idx === totalInstallments - 1
+  const seqNumero = await getNextSequence('invoices', 'REC')
 
-      const valProd = isLast
-        ? Math.round((orcProdutosTotal - accP) * 100) / 100
-        : Math.round(item.value * ratioProd * 100) / 100
-      accP += valProd
+  // GERAÇÃO DA REC-MÃE (Faturamento aguardando emissão, SEM vencimentos):
+  const invoiceMae = await pb.collection('invoices').create({
+    numero: seqNumero,
+    cliente: proposal.cliente,
+    endereco_execucao: (proposal as any).endereco_execucao || undefined,
+    tipo: defaultTipo,
+    data_emissao: acceptanceDate.toISOString().slice(0, 10),
+    data_vencimento: undefined, // Sem vencimento preliminar
+    status: 'Rascunho', // Aguardando emissão
+    valor: totalValue,
+    valor_produtos: orcProdutosTotal,
+    valor_servicos: orcServicosTotal,
+    status_produto: orcProdutosTotal > 0 ? 'Pendente' : undefined,
+    status_servico: orcServicosTotal > 0 ? 'Pendente' : undefined,
+    custo_total: 0,
+    margem: 100,
+    provedor: 'manual',
+    link_proposta: proposal.id,
+    link_orcamento: proposal.orcamento_origem || null,
+    nota_divisao: notaDivisao,
+    tipo_documento_financeiro: 'fatura_mae',
+    financeiro_status_detalhe: 'Aguardando emissão de nota para gerar vencimentos',
+    observacoes:
+      `Faturamento da Proposta ${proposal.numero} — Aguardando emissão fiscal para gerar vencimentos de acordo com a proposta.${
+        isBipartida
+          ? ` Fatura bipartida: Produtos R$ ${orcProdutosTotal.toFixed(2)} e Serviços R$ ${orcServicosTotal.toFixed(2)}.`
+          : ''
+      } ${proposal.descricao ? `Assunto: ${proposal.descricao}` : ''}`.trim(),
+    historico_status: [
+      {
+        data: new Date().toISOString(),
+        status_anterior: '',
+        novo_status: 'Rascunho',
+        motivo: `Faturamento gerado a partir do aceite da Proposta ${proposal.numero} (status: Aguardando Emissão, sem vencimentos prévios)`,
+      },
+    ],
+  })
 
-      const valServ = isLast
-        ? Math.round((orcServicosTotal - accS) * 100) / 100
-        : Math.round(item.value * ratioServ * 100) / 100
-      accS += valServ
+  // Gravar os itens em invoice_items para manter memória dos materiais e serviços a emitir
+  for (const qi of quoteItemsList) {
+    const prodId = qi.produto || ''
+    const prodMeta = prodId
+      ? (qi.expand?.produto as ProductModel) || productMetaMap.get(prodId)
+      : undefined
+    const sub =
+      Number(qi.subtotal) || (Number(qi.quantidade) || 1) * (Number(qi.preco_unitario) || 0)
+    const unit =
+      Number(qi.preco_unitario) || (Number(qi.quantidade) ? sub / Number(qi.quantidade) : sub)
+    const isSrv = (qi.tipo_item || 'produto') === 'servico'
 
-      if (valProd > 0) {
-        const seqP = await getNextSequence('invoices', 'REC')
-        await pb.collection('invoices').create({
-          numero: seqP,
-          cliente: proposal.cliente,
-          tipo: 'produto',
-          data_emissao: acceptanceDate.toISOString().slice(0, 10),
-          data_vencimento: item.dueDate,
-          status: 'Emitida',
-          valor: valProd,
-          custo_total: 0,
-          margem: 100,
-          provedor: 'manual',
-          link_proposta: proposal.id,
-          link_orcamento: proposal.orcamento_origem || null,
-          tipo_documento_financeiro: 'recebivel',
-          fatura_pai: nfeNotaId || undefined,
-          modo_pagamento_fiscal: 'separadas',
-          cartao_modalidade: cartaoModo,
-          parcela_numero: idx + 1,
-          parcelas_total: totalInstallments,
-          observacoes: `Contas a Receber (Produtos) — ${item.label} (${idx + 1}/${totalInstallments}) — Proposta ${proposal.numero}. Vencimento: ${item.dueDate}`,
-          historico_status: [
-            {
-              data: new Date().toISOString(),
-              status_anterior: '',
-              novo_status: 'Emitida',
-              motivo: `Recebível de produtos ${idx + 1}/${totalInstallments} alocado no fluxo financeiro`,
-            },
-          ],
-        })
-        createdCount++
-      }
-
-      if (valServ > 0) {
-        const seqS = await getNextSequence('invoices', 'REC')
-        await pb.collection('invoices').create({
-          numero: seqS,
-          cliente: proposal.cliente,
-          tipo: 'servico',
-          data_emissao: acceptanceDate.toISOString().slice(0, 10),
-          data_vencimento: item.dueDate,
-          status: 'Emitida',
-          valor: valServ,
-          custo_total: 0,
-          margem: 100,
-          provedor: 'manual',
-          link_proposta: proposal.id,
-          link_orcamento: proposal.orcamento_origem || null,
-          tipo_documento_financeiro: 'recebivel',
-          fatura_pai: nfseNotaId || undefined,
-          modo_pagamento_fiscal: 'separadas',
-          cartao_modalidade: cartaoModo,
-          parcela_numero: idx + 1,
-          parcelas_total: totalInstallments,
-          observacoes: `Contas a Receber (Serviços) — ${item.label} (${idx + 1}/${totalInstallments}) — Proposta ${proposal.numero}. Vencimento: ${item.dueDate}`,
-          historico_status: [
-            {
-              data: new Date().toISOString(),
-              status_anterior: '',
-              novo_status: 'Emitida',
-              motivo: `Recebível de serviços ${idx + 1}/${totalInstallments} alocado no fluxo financeiro`,
-            },
-          ],
-        })
-        createdCount++
-      }
-    }
-
-    return {
-      generated: true,
-      count: createdCount,
-      total: totalValue,
-      message: `Novo modelo financeiro aplicado: Notas integrais (NF-e R$ ${orcProdutosTotal.toFixed(2)} e NFS-e R$ ${orcServicosTotal.toFixed(2)}) + Recebíveis separados criados com sucesso!`,
-    }
-  }
-
-  // RECEBÍVEIS UNIFICADOS (modoPagamento === 'juntas' ou proposta só de produtos ou só de serviços)
-  const isCartaoAntecipado = cartaoModo === 'antecipado'
-  for (let idx = 0; idx < totalInstallments; idx++) {
-    const item = installments[idx]
-    const seq = await getNextSequence('invoices', 'REC')
-    const obs =
-      `Contas a Receber — Proposta ${proposal.numero} — ${item.label} (${idx + 1}/${totalInstallments}). Cobre as notas juntas. Vencimento: ${item.dueDate}. ${
-        proposal.descricao ? `Assunto: ${proposal.descricao}` : ''
-      }`.trim()
-
-    await pb.collection('invoices').create({
-      numero: seq,
-      cliente: proposal.cliente,
-      tipo: defaultTipo,
-      data_emissao: acceptanceDate.toISOString().slice(0, 10),
-      data_vencimento: item.dueDate,
-      status: 'Emitida',
-      valor: item.value,
-      custo_total: 0,
-      margem: 100,
-      provedor: 'manual',
-      link_proposta: proposal.id,
-      link_orcamento: proposal.orcamento_origem || null,
-      tipo_documento_financeiro: 'recebivel',
-      fatura_pai: nfeNotaId || nfseNotaId || undefined,
-      modo_pagamento_fiscal: 'juntas',
-      cartao_modalidade: cartaoModo,
-      parcela_numero: idx + 1,
-      parcelas_total: totalInstallments,
-      taxa_antecipacao_percentual: isCartaoAntecipado ? taxaAntecipacao : undefined,
-      valor_antecipado_liquido: isCartaoAntecipado ? item.value : undefined,
-      data_antecipacao: isCartaoAntecipado ? acceptanceDate.toISOString().slice(0, 10) : undefined,
-      observacoes: obs,
-      nota_divisao: 'unica',
-      historico_status: [
-        {
-          data: new Date().toISOString(),
-          status_anterior: '',
-          novo_status: 'Emitida',
-          motivo: `Recebível ${idx + 1}/${totalInstallments} alocado no fluxo financeiro conforme condições da Proposta ${proposal.numero}`,
-        },
-      ],
-    })
-    createdCount++
+    await pb
+      .collection('invoice_items')
+      .create({
+        fatura: invoiceMae.id,
+        produto: sanitizeRelation(prodId),
+        nome_item: qi.nome_item || prodMeta?.nome || (isSrv ? 'Serviço' : 'Material'),
+        quantidade: Number(qi.quantidade) || 1,
+        preco_unitario: unit,
+        subtotal: sub,
+        custo_unitario: Number(prodMeta?.custo_unitario) || 0,
+        ncm: isSrv ? '' : sanitizeText(prodMeta?.ncm),
+        cfop: isSrv ? '' : sanitizeText(prodMeta?.cfop || '5.102'),
+        codigo_emissao: isSrv
+          ? sanitizeText(prodMeta?.codigo_emissao || (prodMeta as any)?.codigo_servico_municipal)
+          : '',
+        codigo_municipal: isSrv
+          ? sanitizeText((prodMeta as any)?.codigo_servico_municipal || prodMeta?.codigo_municipal)
+          : '',
+        cnae: sanitizeText(prodMeta?.cnae),
+        lc116: isSrv ? sanitizeText(prodMeta?.lc116 || '14.01') : '',
+        lc116_codigo6: isSrv ? sanitizeText(qi.lc116_codigo6 || prodMeta?.lc116_codigo6) : '',
+        aliquota_icms: isSrv ? null : prodMeta?.aliquota_icms || null,
+        aliquota_ipi: isSrv ? null : prodMeta?.aliquota_ipi || null,
+      })
+      .catch((itemErr) => {
+        console.warn(
+          `[generateReceivablesForProposal] Falha ao vincular item à fatura ${seqNumero}:`,
+          itemErr,
+        )
+      })
   }
 
   return {
     generated: true,
-    count: createdCount,
-    total: installments.reduce((acc, i) => acc + i.value, 0),
-    message: `Financeiro gerado com sucesso: ${createdCount} ${
-      createdCount === 1 ? 'parcela a receber criada' : 'parcelas a receber criadas'
-    }.`,
+    count: 1,
+    total: totalValue,
+    invoiceMaeId: invoiceMae.id,
+    message: `Faturamento gerado com sucesso: REC ${seqNumero} criada com status 'Aguardando Emissão' (sem vencimentos antecipados). Os vencimentos nascerão da emissão efetiva das notas.`,
+  }
+}
+
+/**
+ * GERAÇÃO IDEMPOTENTE DE VENCIMENTOS NO PÓS-EMISSÃO DE CADA NOTA:
+ * Chamada quando a NF-e (produtos) e/ou NFS-e (serviços) for emitida/autorizada.
+ * Segue as condições de pagamento indicadas na proposta, na OS ou informado manualmente.
+ * Proteção explícita: NUNCA aplica regra fixa de parcelamento ("3x" era apenas exemplo).
+ */
+export async function generateInstallmentsAfterEmission(params: {
+  invoiceId: string
+  componente: 'produto' | 'servico' | 'ambos'
+  valorEmitido?: number
+  manualInstallments?: Array<{ dueDate: string; value: number; label?: string }>
+}): Promise<{ count: number; total: number; message: string }> {
+  const { invoiceId, componente, manualInstallments } = params
+
+  const invoice = await pb.collection('invoices').getOne(invoiceId, {
+    expand: 'link_proposta,link_os',
+  })
+
+  // PROTEÇÃO INEGOCIÁVEL: REC 005, 006, 007, 008, 0012 e 0013 protegidas
+  const numLimpo = (invoice.numero || '').toUpperCase().trim()
+  if (['REC-005', 'REC-006', 'REC-007', 'REC-008', 'REC-0012', 'REC-0013'].includes(numLimpo)) {
+    return {
+      count: 0,
+      total: 0,
+      message: `Fatura ${numLimpo} protegida por regra de integridade histórica — vencimentos não alterados.`,
+    }
+  }
+
+  // Idempotência: verificar se já existem recebíveis deste componente para esta fatura-mãe
+  const existingReceivables = await pb.collection('invoices').getFullList({
+    filter: `fatura_pai = "${invoiceId}" && tipo_documento_financeiro = "recebivel"`,
+  })
+
+  const hasReceivablesProd = existingReceivables.some((r) => r.tipo === 'produto')
+  const hasReceivablesServ = existingReceivables.some((r) => r.tipo === 'servico')
+
+  const componentsToGenerate: ('produto' | 'servico')[] = []
+  if (componente === 'produto' && !hasReceivablesProd) componentsToGenerate.push('produto')
+  if (componente === 'servico' && !hasReceivablesServ) componentsToGenerate.push('servico')
+  if (componente === 'ambos') {
+    if (!hasReceivablesProd) componentsToGenerate.push('produto')
+    if (!hasReceivablesServ) componentsToGenerate.push('servico')
+  }
+
+  if (componentsToGenerate.length === 0) {
+    return {
+      count: 0,
+      total: 0,
+      message:
+        'Vencimentos já foram gerados anteriormente para este componente fiscal (idempotência preservada).',
+    }
+  }
+
+  const proposal = invoice.expand?.link_proposta as ProposalModel | undefined
+  const formaTipo = (proposal?.forma_pagamento_tipo || 'À Vista').trim()
+  const formaDetalhe = (proposal?.forma_pagamento_detalhe || '').trim()
+
+  const today = new Date()
+
+  // Helper para somar dias a uma data
+  const addDays = (d: Date, days: number) => {
+    const nd = new Date(d.getTime())
+    nd.setDate(nd.getDate() + days)
+    return nd.toISOString().slice(0, 10)
+  }
+
+  const parseDays = (txt?: string, fb = 30) => {
+    if (!txt) return fb
+    const m = txt.match(/\d+/)
+    return m ? parseInt(m[0], 10) : fb
+  }
+
+  const parseN = (txt?: string, fb = 1) => {
+    if (!txt) return fb
+    const m = txt.match(/\d+/)
+    return m ? Math.max(1, parseInt(m[0], 10)) : fb
+  }
+
+  let totalCreated = 0
+  let totalValue = 0
+
+  for (const comp of componentsToGenerate) {
+    const compValor =
+      comp === 'produto'
+        ? Number(invoice.valor_produtos) ||
+          (componente === 'produto' ? Number(params.valorEmitido || invoice.valor) : 0)
+        : Number(invoice.valor_servicos) ||
+          (componente === 'servico' ? Number(params.valorEmitido || invoice.valor) : 0)
+
+    if (compValor <= 0) continue
+
+    // Montar plano de parcelas conforme informado manualmente, ou pela proposta
+    interface Plan {
+      dueDate: string
+      value: number
+      label: string
+    }
+    const plans: Plan[] = []
+
+    if (Array.isArray(manualInstallments) && manualInstallments.length > 0) {
+      manualInstallments.forEach((mi, idx) => {
+        plans.push({
+          dueDate: mi.dueDate || today.toISOString().slice(0, 10),
+          value: Number(mi.value) || compValor,
+          label: mi.label || `Parcela ${idx + 1}/${manualInstallments.length}`,
+        })
+      })
+    } else if (formaTipo === 'À Vista' || formaTipo === 'a_vista') {
+      plans.push({
+        dueDate: today.toISOString().slice(0, 10),
+        value: compValor,
+        label: 'À vista no ato da emissão',
+      })
+    } else if (formaTipo.startsWith('Faturado')) {
+      const dias = parseDays(formaDetalhe, 30)
+      plans.push({
+        dueDate: addDays(today, dias),
+        value: compValor,
+        label: `Faturado para ${dias} dias da emissão`,
+      })
+    } else if (formaTipo.startsWith('Parcelas') || formaTipo === 'parcelado') {
+      const n = parseN(formaDetalhe, 3)
+      const part = Math.round((compValor / n) * 100) / 100
+      let acc = 0
+      for (let i = 1; i <= n; i++) {
+        const isLast = i === n
+        const v = isLast ? Math.round((compValor - acc) * 100) / 100 : part
+        acc += v
+        plans.push({
+          dueDate: addDays(today, i * 30),
+          value: v,
+          label: `Parcela ${i}/${n}`,
+        })
+      }
+    } else if (formaTipo.includes('50% Sinal')) {
+      // No momento da emissão, se houver término/parcela restante
+      const half1 = Math.round(compValor * 0.5 * 100) / 100
+      const half2 = Math.round((compValor - half1) * 100) / 100
+      const prazoDias = parseDays(proposal?.prazo_execucao, 30)
+      plans.push({
+        dueDate: today.toISOString().slice(0, 10),
+        value: half1,
+        label: '1ª Parcela (50%)',
+      })
+      plans.push({
+        dueDate: addDays(today, prazoDias),
+        value: half2,
+        label: `2ª Parcela (50% - ${prazoDias} dias)`,
+      })
+    } else {
+      plans.push({
+        dueDate: today.toISOString().slice(0, 10),
+        value: compValor,
+        label: 'Vencimento integral',
+      })
+    }
+
+    // Gravar cada recebível no banco
+    const totalInst = plans.length
+    for (let pi = 0; pi < totalInst; pi++) {
+      const pl = plans[pi]
+      const seq = await getNextSequence('invoices', 'REC')
+      const compLabel = comp === 'produto' ? 'Materiais (NF-e)' : 'Serviços (NFS-e)'
+
+      await pb.collection('invoices').create({
+        numero: seq,
+        cliente: invoice.cliente,
+        endereco_execucao: invoice.endereco_execucao || undefined,
+        tipo: comp,
+        data_emissao: today.toISOString().slice(0, 10),
+        data_vencimento: pl.dueDate,
+        status: 'Emitida',
+        valor: pl.value,
+        custo_total: 0,
+        margem: 100,
+        provedor: 'manual',
+        link_proposta: invoice.link_proposta || undefined,
+        link_orcamento: invoice.link_orcamento || undefined,
+        link_os: invoice.link_os || undefined,
+        fatura_pai: invoice.id,
+        tipo_documento_financeiro: 'recebivel',
+        parcela_numero: pi + 1,
+        parcelas_total: totalInst,
+        observacoes: `Contas a Receber — ${compLabel} — ${pl.label} (${pi + 1}/${totalInst}) — Origem: Fatura ${invoice.numero}. Vencimento: ${pl.dueDate}`,
+        historico_status: [
+          {
+            data: new Date().toISOString(),
+            status_anterior: '',
+            novo_status: 'Emitida',
+            motivo: `Vencimento ${pi + 1}/${totalInst} gerado na emissão efetiva da nota de ${compLabel}`,
+          },
+        ],
+      })
+
+      totalCreated++
+      totalValue += pl.value
+    }
+
+    // Atualizar data de vencimento correspondente na fatura-mãe
+    const firstDue = plans[0]?.dueDate
+    const updatePayload: Record<string, any> = {}
+    if (comp === 'produto') {
+      updatePayload.data_vencimento_produto = firstDue
+      updatePayload.status_produto = 'Pendente'
+    } else {
+      updatePayload.data_vencimento_servico = firstDue
+      updatePayload.status_servico = 'Pendente'
+    }
+    if (!invoice.data_vencimento && firstDue) {
+      updatePayload.data_vencimento = firstDue
+    }
+
+    await pb
+      .collection('invoices')
+      .update(invoice.id, updatePayload)
+      .catch(() => {})
+  }
+
+  return {
+    count: totalCreated,
+    total: totalValue,
+    message: `${totalCreated} vencimento(s) gerado(s) com sucesso a partir da emissão efetiva das notas (R$ ${totalValue.toFixed(2)}).`,
   }
 }

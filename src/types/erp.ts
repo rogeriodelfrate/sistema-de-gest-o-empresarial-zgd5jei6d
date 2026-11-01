@@ -1867,6 +1867,12 @@ export interface ContractModel extends RecordModel {
   composicao_campos?: Record<string, any>
   documento_fiscal_tipo?: 'nfe' | 'nfse'
   lc116_codigo?: string
+  // Cláusulas e condições financeiras/operacionais (Frente 2)
+  tipo_pagamento?: 'Boleto Bancário' | 'Pix' | 'Transferência Bancária' | 'Outro'
+  dia_vencimento?: number
+  valor_visita_improdutiva?: number
+  prazo_chamado_ordinario?: string
+  prazo_chamado_urgente?: string
   rescisao_dados?: ContractRescisaoDados
   data_rescisao?: string
   multa_rescisoria_valor?: number

@@ -341,6 +341,36 @@ export default function InvoicesList() {
       })
 
       if (res.ok) {
+        // NOVO MODELO FINANCEIRO 2026:
+        // No momento da emissão efetiva de cada nota (NF-e materiais e/ou NFS-e serviços),
+        // gerar de forma idempotente os vencimentos daquele componente no Contas a Receber,
+        // conforme indicado na proposta ou OS.
+        const emissaoComponente: 'produto' | 'servico' | 'ambos' = res.divisao
+          ? 'ambos'
+          : finalTargetTipo === 'produto'
+            ? 'produto'
+            : finalTargetTipo === 'servico'
+              ? 'servico'
+              : inv.tipo === 'produto'
+                ? 'produto'
+                : 'servico'
+
+        try {
+          const vencRes = await generateInstallmentsAfterEmission({
+            invoiceId: inv.id,
+            componente: emissaoComponente,
+            valorEmitido: res.divisao ? undefined : res.valor || inv.valor,
+          })
+          if (vencRes.count > 0) {
+            toast({
+              title: 'Vencimentos Financeiros Gerados!',
+              description: vencRes.message,
+            })
+          }
+        } catch (vencErr: any) {
+          console.warn('[InvoicesList] Aviso ao gerar vencimentos pós-emissão:', vencErr)
+        }
+
         if (res.divisao) {
           const avancoNotice = res.numeracao_avancada_info
             ? ` (${res.numeracao_avancada_info})`
