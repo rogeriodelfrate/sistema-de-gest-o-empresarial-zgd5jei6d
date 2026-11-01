@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-01T19:46:39.059Z",
+  "generatedAt": "2026-11-01T20:12:10.161Z",
   "collections": [
     {
       "name": "users",
@@ -390,6 +390,30 @@
             "nao_aplicavel",
             "orgao_publico_sem_retencao"
           ]
+        },
+        {
+          "name": "nota_email_2",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nota_email_3",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nota_email_4",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nota_email_5",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

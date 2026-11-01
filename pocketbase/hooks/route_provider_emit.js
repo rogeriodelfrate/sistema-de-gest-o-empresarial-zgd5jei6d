@@ -249,11 +249,33 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // Tomador / Cliente
     const docCliente = cliente ? cleanDigits(cliente.getString('documento')) : ''
     const isCnpjTomador = docCliente.length === 14
+
+    // E-mail para a Focus: priorizar e-mails de envio de nota fiscal cadastrados
+    let emailTomadorFocus = ''
+    if (cliente) {
+      const emailNotaFields = [
+        'nota_email',
+        'nota_email_2',
+        'nota_email_3',
+        'nota_email_4',
+        'nota_email_5',
+        'email',
+      ]
+      const emailsList = []
+      for (let ef = 0; ef < emailNotaFields.length; ef++) {
+        const valEm = (cliente.getString(emailNotaFields[ef]) || '').trim()
+        if (valEm && valEm.includes('@') && !emailsList.includes(valEm)) {
+          emailsList.push(valEm)
+        }
+      }
+      emailTomadorFocus = emailsList.join(',')
+    }
+
     const tomadorPayload = {
       razao_social: cliente
         ? (cliente.getString('nome_razao') || 'Tomador').substring(0, 115)
         : 'Tomador do Serviço',
-      email: cliente ? (cliente.getString('email') || '').trim() : '',
+      email: emailTomadorFocus,
       telefone: cliente ? cleanDigits(cliente.getString('telefone')).substring(0, 11) : '',
       endereco: {
         logradouro: cliente

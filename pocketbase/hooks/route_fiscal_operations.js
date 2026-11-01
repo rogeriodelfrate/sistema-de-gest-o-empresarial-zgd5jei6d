@@ -682,9 +682,9 @@ routerAdd(
         } catch (_) {}
       }
 
-      // 2. Determinar destinatário (cliente)
+      // 2. Determinar destinatários (cliente) — suporta até 5 e-mails simultâneos
       let cliente = null
-      let targetEmail = (body.email || body.target_email || '').trim()
+      let explicitTarget = (body.email || body.target_email || '').trim()
       let clienteNome = ''
 
       if (invoice) {
@@ -696,25 +696,68 @@ routerAdd(
         }
       }
 
-      if (cliente) {
-        clienteNome = cliente.getString('razao_social') || cliente.getString('nome_fantasia') || ''
-        if (!targetEmail) {
-          targetEmail = (
-            cliente.getString('email') ||
-            cliente.getString('email_xml') ||
-            cliente.getString('email_financeiro') ||
-            ''
-          ).trim()
+      // Lista de todos os e-mails válidos do cliente para envio de notas
+      const allRecipientEmails = []
+
+      // Se o usuário passou e-mail(s) explícito(s) no modal (pode ser separado por vírgula ou ponto-e-vírgula)
+      if (explicitTarget) {
+        const parts = explicitTarget.split(/[,;\n]+/)
+        for (let p = 0; p < parts.length; p++) {
+          const em = parts[p].trim()
+          if (em && em.includes('@') && !allRecipientEmails.includes(em)) {
+            allRecipientEmails.push(em)
+          }
         }
       }
 
-      if (!targetEmail || !targetEmail.includes('@')) {
+      if (cliente) {
+        clienteNome =
+          cliente.getString('razao_social') ||
+          cliente.getString('nome_razao') ||
+          cliente.getString('nome_fantasia') ||
+          ''
+
+        // Se nenhum e-mail foi passado no body, coletar os e-mails de nota do cliente
+        if (allRecipientEmails.length === 0) {
+          const candidateFields = [
+            'nota_email',
+            'nota_email_2',
+            'nota_email_3',
+            'nota_email_4',
+            'nota_email_5',
+            'email',
+            'email_xml',
+            'email_financeiro',
+          ]
+          for (let f = 0; f < candidateFields.length; f++) {
+            const val = (cliente.getString(candidateFields[f]) || '').trim()
+            if (val && val.includes('@') && !allRecipientEmails.includes(val)) {
+              allRecipientEmails.push(val)
+            }
+          }
+        } else {
+          // Se passou um target explicitamente mas há emails secundários cadastrados nota_email_2..5,
+          // podemos checar se o body enviou apenas 1 e enriquecer com os demais se desejado
+          const extraFields = ['nota_email_2', 'nota_email_3', 'nota_email_4', 'nota_email_5']
+          for (let f = 0; f < extraFields.length; f++) {
+            const val = (cliente.getString(extraFields[f]) || '').trim()
+            if (val && val.includes('@') && !allRecipientEmails.includes(val)) {
+              allRecipientEmails.push(val)
+            }
+          }
+        }
+      }
+
+      if (allRecipientEmails.length === 0) {
         return e.json(400, {
           ok: false,
           error:
-            'E-mail do cliente não encontrado no cadastro nem informado na requisição. Verifique o cadastro do cliente em Clientes.',
+            'Nenhum e-mail de envio válido foi encontrado no cadastro do cliente nem informado na requisição. Verifique o cadastro do cliente em Clientes.',
         })
       }
+
+      const primaryEmail = allRecipientEmails[0]
+      const ccEmails = allRecipientEmails.slice(1)
 
       // 3. Obter configurações do SMTP próprio
       let smtpRec = null
@@ -910,7 +953,8 @@ routerAdd(
             address: senderEmail || username,
             name: senderName || 'RD ENGENHARIA E SEGURANÇA',
           },
-          to: [{ address: targetEmail }],
+          to: [{ address: primaryEmail }],
+          cc: ccEmails.map((em) => ({ address: em })),
           subject: subject,
           html: htmlBody,
         })
@@ -930,23 +974,27 @@ routerAdd(
 
         const userNome = e.auth ? e.auth.getString('name') || e.auth.getString('email') : 'Usuário'
 
+        const destinatariosStr = allRecipientEmails.join(', ')
         existingHistory.unshift({
           data: new Date().toISOString(),
           usuario: e.auth ? e.auth.id : 'sistema',
           usuario_nome: userNome,
           status_anterior: invoice.getString('status') || 'Emitida',
           novo_status: invoice.getString('status') || 'Emitida',
-          motivo: `PDF da nota fiscal (${tipoDocNome} ${numNotaStr}) reenviado com sucesso para o cliente no e-mail "${targetEmail}" via SMTP próprio.`,
+          motivo: `PDF da nota fiscal (${tipoDocNome} ${numNotaStr}) reenviado com sucesso para o cliente nos e-mails [${destinatariosStr}] via SMTP próprio.`,
         })
 
         invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
         $app.save(invoice)
       }
 
+      const destinatariosStr = allRecipientEmails.join(', ')
       return e.json(200, {
         ok: true,
-        message: `PDF da nota fiscal enviado com sucesso para ${targetEmail} via servidor SMTP configurado!`,
-        destinatario: targetEmail,
+        message: `PDF da nota fiscal enviado com sucesso para ${destinatariosStr} via servidor SMTP configurado!`,
+        destinatario: primaryEmail,
+        destinatarios: allRecipientEmails,
+        copia_oculta_ou_cc: ccEmails,
         tipo_documento: tipoDocNome,
         numero_nota: numeroNotaFocus,
         referencia: numProvedorParam,
