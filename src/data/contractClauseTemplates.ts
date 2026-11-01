@@ -238,19 +238,52 @@ export function getContractClauses(
       : `O faturamento mensal será instruído mediante Nota Fiscal de Serviços Eletrônica (NFS-e), com base no subitem ${contract.lc116_codigo || fiscal.lc116_padrao || '14.01'} da Lei Complementar nº 116/2003${fiscal.codigo_municipal_sp ? ` e código de serviço municipal ${fiscal.codigo_municipal_sp} de São Paulo` : ''}.`
 
   // Nova regra permanente: o que está salvo no contrato PREVALECE SEMPRE.
-  // 1. Vencimento e Meio de Pagamento:
+  // 1. Emissão, Vencimento e Meio de Pagamento:
+  // Nunca ter fallback fixo para "5" quando o campo tiver valor.
   const diaVencimentoEfetivo =
-    contract.dia_vencimento !== undefined && contract.dia_vencimento !== null
-      ? contract.dia_vencimento
-      : diaRef
+    contract.dia_vencimento !== undefined &&
+    contract.dia_vencimento !== null &&
+    !isNaN(Number(contract.dia_vencimento))
+      ? Number(contract.dia_vencimento)
+      : contract.dia_referencia !== undefined &&
+          contract.dia_referencia !== null &&
+          !isNaN(Number(contract.dia_referencia))
+        ? Number(contract.dia_referencia)
+        : null
+
+  const diaEmissaoEfetivo =
+    contract.dia_emissao !== undefined &&
+    contract.dia_emissao !== null &&
+    !isNaN(Number(contract.dia_emissao))
+      ? Number(contract.dia_emissao)
+      : contract.dia_referencia !== undefined &&
+          contract.dia_referencia !== null &&
+          !isNaN(Number(contract.dia_referencia))
+        ? Number(contract.dia_referencia)
+        : null
+
   const tipoPagamentoEfetivo =
     contract.tipo_pagamento && contract.tipo_pagamento.trim()
       ? contract.tipo_pagamento.trim()
       : 'Boleto Bancário'
-  const valorVisitaImprodutivaEfetivo = contract.valor_visita_improdutiva ?? 350
+
+  // 2. Visita Improdutiva:
+  // O campo é opcional: se o usuário zerar (0) ou alterar para outro valor, esse valor deve ser aceito e refletido.
+  // Zero significa sem cobrança (isenção de cobrança de visita improdutiva), não voltar ao default 350.
+  // O valor default 350 só vale quando o campo for undefined/null (nunca preenchido).
+  const isVisitaImprodutivaDefinida =
+    contract.valor_visita_improdutiva !== undefined &&
+    contract.valor_visita_improdutiva !== null &&
+    !isNaN(Number(contract.valor_visita_improdutiva))
+  const valorVisitaImprodutivaEfetivo = isVisitaImprodutivaDefinida
+    ? Number(contract.valor_visita_improdutiva)
+    : 350
+  const isVisitaImprodutivaIsenta =
+    isVisitaImprodutivaDefinida && valorVisitaImprodutivaEfetivo === 0
   const valorVisitaImprodutivaFmt = formatCurrency(valorVisitaImprodutivaEfetivo)
 
-  // 2. SLA: verificar composicao_campos.sla (salvo no ContractForm) bem como prazo_chamado_ordinario/urgente
+  // 3. SLA: prazo digitado no formulário (prazo_chamado_ordinario / prazo_chamado_urgente) ou em composicao_campos.sla
+  // Se o usuário digitou prazo ordinário, ele prevalece SEMPRE.
   const composicaoSla =
     contract.composicao_campos && typeof contract.composicao_campos === 'object'
       ? (contract.composicao_campos as Record<string, any>).sla
@@ -260,23 +293,40 @@ export function getContractClauses(
       ? /^\d+$/.test(composicaoSla.trim())
         ? `até ${composicaoSla.trim()} horas`
         : composicaoSla.trim()
-      : null
+      : typeof composicaoSla === 'number' && !isNaN(composicaoSla)
+        ? `até ${composicaoSla} horas`
+        : null
 
   const prazoOrdinarioEfetivo =
-    slaConfiguradoTexto || contract.prazo_chamado_ordinario || 'até 24 (vinte e quatro) horas úteis'
+    (contract.prazo_chamado_ordinario && contract.prazo_chamado_ordinario.trim()) ||
+    slaConfiguradoTexto ||
+    'até 24 (vinte e quatro) horas úteis'
+
   const prazoUrgenteEfetivo =
-    contract.prazo_chamado_urgente ||
+    (contract.prazo_chamado_urgente && contract.prazo_chamado_urgente.trim()) ||
     (slaConfiguradoTexto ? `prioritário (${slaConfiguradoTexto})` : 'até 4 (quatro) horas')
 
-  const condicoesPagamentoDinamico = `Pelos serviços e direitos pactuados no presente instrumento, a CONTRATANTE pagará à CONTRATADA a mensalidade recorrente de ${valorMensalFmt} (${contract.intervalo || 'Mensal'}), considerando a data de emissão da respectiva nota fiscal e com vencimento fixado para todo dia ${diaVencimentoEfetivo} de cada mês, a ser liquidado preferencialmente via ${tipoPagamentoEfetivo} (ou mediante Transferência Bancária, Pix ou Boleto Bancário conforme emissão de cobrança).${
+  // Construção textual da emissão e do vencimento da fatura
+  const emissaoTexto =
+    diaEmissaoEfetivo !== null
+      ? `com emissão da respectiva nota fiscal/fatura todo dia ${diaEmissaoEfetivo} de cada mês`
+      : 'considerando a data de emissão da respectiva nota fiscal'
+
+  const vencimentoTexto =
+    diaVencimentoEfetivo !== null
+      ? `com vencimento fixado para todo dia ${diaVencimentoEfetivo} de cada mês`
+      : 'com vencimento pactuado entre as partes'
+
+  const condicoesPagamentoDinamico = `Pelos serviços e direitos pactuados no presente instrumento, a CONTRATANTE pagará à CONTRATADA a mensalidade recorrente de ${valorMensalFmt} (${contract.intervalo || 'Mensal'}), ${emissaoTexto} e ${vencimentoTexto}, a ser liquidado preferencialmente via ${tipoPagamentoEfetivo} (ou mediante Transferência Bancária, Pix ou Boleto Bancário conforme emissão de cobrança).${
     contract.taxa_implantacao && contract.taxa_implantacao > 0
       ? ` Fica estabelecida ainda uma Taxa de Implantação e Infraestrutura inicial no valor único de ${taxaImplantacaoFmt}, faturada na data de assinatura ou início da operação.`
       : ''
   } ${docFiscalDetalhe} Os valores sofrerão reajuste monetário a cada período ${periodoReajuste.toLowerCase()} com base na variação positiva do índice ${indiceReajuste}. Em caso de mora ou inadimplência, incidirão juros de 1% (um por cento) ao mês e multa moratória de 2% (dois por cento) sobre o saldo devedor. Ademais, atrasos superiores a 5 (cinco) dias poderão causar a suspensão do serviço e acima de 30 (trinta) dias poderão, a critério da Contratada, evoluir para encerramento imediato por justa causa, sem prejuízo dos valores devidos até o encerramento.`
 
-  // Se o contrato tem dia de vencimento, tipo de pagamento ou valor definido, os valores salvos prevalecem sempre
+  // Se o contrato tem dia de vencimento, dia de emissão, tipo de pagamento ou valor definido, os valores salvos prevalecem sempre
   const hasCondicoesSalvas = Boolean(
-    contract.dia_vencimento ||
+    (contract.dia_vencimento !== undefined && contract.dia_vencimento !== null) ||
+    (contract.dia_emissao !== undefined && contract.dia_emissao !== null) ||
     (contract.tipo_pagamento && contract.tipo_pagamento.trim()) ||
     contract.valor_mensal !== undefined,
   )
@@ -287,15 +337,20 @@ export function getContractClauses(
   // SLA prevalece sempre que houver sla em composicao_campos ou prazos de chamados salvos
   const slaDinamico = `A assistência técnica e os atendimentos serão prestados em conformidade com as seguintes diretrizes de SLA (Nível de Serviço): a) Chamados Ordinários: atendimento em ${prazoOrdinarioEfetivo}; b) Chamados Urgentes ou Críticos: atendimento prioritário em ${prazoUrgenteEfetivo}. Parágrafo Primeiro: O prazo final da solução poderá depender de ações futuras, que poderão depender de serviços externos, como consertos em assistências técnicas de fabricantes ou outros, que possam impactar no prazo final, não podendo exceder 30 dias, ou outro prazo, a depender do entendimento entre as partes.`
   const hasSlaSalvo = Boolean(
-    slaConfiguradoTexto || contract.prazo_chamado_ordinario || contract.prazo_chamado_urgente,
+    (contract.prazo_chamado_ordinario && contract.prazo_chamado_ordinario.trim()) ||
+    (contract.prazo_chamado_urgente && contract.prazo_chamado_urgente.trim()) ||
+    slaConfiguradoTexto,
   )
   const slaAtendimentoTexto = hasSlaSalvo
     ? slaDinamico
     : customClausulas['sla_atendimento'] || slaDinamico
 
+  // Texto de visitas improdutivas (se zero = isenção / sem cobrança adicional)
   const visitasImprodutivasTexto =
     customClausulas['visitas_improdutivas'] ||
-    `Visitas improdutivas ou chamados indevidos serão cobradas à parte no valor de ${valorVisitaImprodutivaFmt} cada, caracterizadas por impedimento para realizar os serviços, ou chamados para problemas que não existam, ou sejam de sistemas não cobertos pelo contrato, sendo este valor discriminado e sujeito ao reajuste do índice do contrato (${indiceReajuste}).`
+    (isVisitaImprodutivaIsenta
+      ? `Fica estabelecida a isenção de cobrança para visitas improdutivas ou chamados adicionais no âmbito deste contrato, não havendo incidência de taxas extras decorrentes de impedimentos ou reincidentes técnicos.`
+      : `Visitas improdutivas ou chamados indevidos serão cobradas à parte no valor de ${valorVisitaImprodutivaFmt} cada, caracterizadas por impedimento para realizar os serviços, ou chamados para problemas que não existam, ou sejam de sistemas não cobertos pelo contrato, sendo este valor discriminado e sujeito ao reajuste do índice do contrato (${indiceReajuste}).`)
 
   // Regra de rescisão:
   // - Contratos com fornecimento de equipamentos (Locação de Equipamentos ou modalidade Locação): multa de 50% do saldo devedor

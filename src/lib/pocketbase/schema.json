@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-01T16:52:14.627Z",
+  "generatedAt": "2026-11-01T18:07:23.894Z",
   "collections": [
     {
       "name": "users",
@@ -1800,6 +1800,43 @@
         {
           "name": "tipo_contrato_outro",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dia_vencimento",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_visita_improdutiva",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prazo_chamado_ordinario",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prazo_chamado_urgente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tipo_pagamento",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["Boleto Bancário", "Pix", "Transferência Bancária", "Outro"]
+        },
+        {
+          "name": "dia_emissao",
+          "type": "number",
           "required": false,
           "system": false
         }

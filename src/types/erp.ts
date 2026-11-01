@@ -1885,6 +1885,7 @@ export interface ContractModel extends RecordModel {
   // Cláusulas e condições financeiras/operacionais (Frente 2)
   tipo_pagamento?: 'Boleto Bancário' | 'Pix' | 'Transferência Bancária' | 'Outro'
   dia_vencimento?: number
+  dia_emissao?: number
   valor_visita_improdutiva?: number
   prazo_chamado_ordinario?: string
   prazo_chamado_urgente?: string

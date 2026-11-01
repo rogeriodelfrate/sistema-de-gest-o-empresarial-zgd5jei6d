@@ -102,8 +102,9 @@ export default function ContractForm() {
       | 'Pix'
       | 'Transferência Bancária'
       | 'Outro',
-    dia_vencimento: 5 as number,
-    valor_visita_improdutiva: 350 as number,
+    dia_vencimento: '' as number | string,
+    dia_emissao: '' as number | string,
+    valor_visita_improdutiva: '' as number | string,
     prazo_chamado_ordinario: 'até 24 horas úteis',
     prazo_chamado_urgente: 'até 4 horas',
     dias_semana: ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'] as string[],
@@ -184,9 +185,27 @@ export default function ContractForm() {
             documento_fiscal_tipo: rec.documento_fiscal_tipo || fiscalDefault.documento_fiscal_tipo,
             lc116_codigo: rec.lc116_codigo || fiscalDefault.lc116_padrao || '',
             tipo_pagamento: rec.tipo_pagamento || 'Boleto Bancário',
-            dia_vencimento: rec.dia_vencimento || rec.dia_referencia || 5,
-            valor_visita_improdutiva: rec.valor_visita_improdutiva ?? 350,
-            prazo_chamado_ordinario: rec.prazo_chamado_ordinario || 'até 24 horas úteis',
+            dia_vencimento:
+              rec.dia_vencimento !== undefined && rec.dia_vencimento !== null
+                ? rec.dia_vencimento
+                : rec.dia_referencia !== undefined && rec.dia_referencia !== null
+                  ? rec.dia_referencia
+                  : '',
+            dia_emissao:
+              (rec as any).dia_emissao !== undefined && (rec as any).dia_emissao !== null
+                ? (rec as any).dia_emissao
+                : rec.dia_referencia !== undefined && rec.dia_referencia !== null
+                  ? rec.dia_referencia
+                  : '',
+            valor_visita_improdutiva:
+              rec.valor_visita_improdutiva !== undefined && rec.valor_visita_improdutiva !== null
+                ? rec.valor_visita_improdutiva
+                : '',
+            prazo_chamado_ordinario:
+              rec.prazo_chamado_ordinario ||
+              (rec.composicao_campos?.sla
+                ? `até ${rec.composicao_campos.sla} horas`
+                : 'até 24 horas úteis'),
             prazo_chamado_urgente: rec.prazo_chamado_urgente || 'até 4 horas',
             dias_semana: Array.isArray(rec.dias_semana)
               ? rec.dias_semana
@@ -349,6 +368,35 @@ export default function ContractForm() {
         vendedor: formData.vendedor || null,
         tipo_contrato_outro:
           formData.tipo_contrato === 'Outro' ? (formData.tipo_contrato_outro || '').trim() : '',
+        dia_vencimento:
+          formData.dia_vencimento !== '' &&
+          formData.dia_vencimento !== null &&
+          formData.dia_vencimento !== undefined
+            ? Number(formData.dia_vencimento)
+            : null,
+        dia_emissao:
+          formData.dia_emissao !== '' &&
+          formData.dia_emissao !== null &&
+          formData.dia_emissao !== undefined
+            ? Number(formData.dia_emissao)
+            : formData.dia_referencia
+              ? Number(formData.dia_referencia)
+              : null,
+        dia_referencia:
+          formData.dia_emissao !== '' &&
+          formData.dia_emissao !== null &&
+          formData.dia_emissao !== undefined
+            ? Number(formData.dia_emissao)
+            : formData.dia_referencia ||
+              (formData.dia_vencimento !== '' ? Number(formData.dia_vencimento) : 5),
+        valor_visita_improdutiva:
+          formData.valor_visita_improdutiva !== '' &&
+          formData.valor_visita_improdutiva !== null &&
+          formData.valor_visita_improdutiva !== undefined
+            ? Number(formData.valor_visita_improdutiva)
+            : null,
+        prazo_chamado_ordinario: formData.prazo_chamado_ordinario?.trim() || 'até 24 horas úteis',
+        prazo_chamado_urgente: formData.prazo_chamado_urgente?.trim() || 'até 4 horas',
         custo_materiais: custoMateriaisCalc,
         markup: markupCalc,
         taxa_implantacao: formData.taxa_implantacao,
@@ -839,46 +887,85 @@ export default function ContractForm() {
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">
-                Dia do Vencimento Mensal *
+                Dia de Emissão da Fatura / NF
               </Label>
               <Input
                 type="number"
                 min="1"
                 max="31"
-                value={formData.dia_vencimento || 5}
-                onChange={(e) =>
+                placeholder="Ex: 1, 10, 15... (opcional)"
+                value={formData.dia_emissao === '' ? '' : formData.dia_emissao}
+                onChange={(e) => {
+                  const val =
+                    e.target.value === ''
+                      ? ''
+                      : Math.max(1, Math.min(31, parseInt(e.target.value) || 1))
                   setFormData({
                     ...formData,
-                    dia_vencimento: parseInt(e.target.value) || 5,
-                    dia_referencia: parseInt(e.target.value) || 5,
+                    dia_emissao: val,
+                    dia_referencia: val !== '' ? val : formData.dia_referencia,
                   })
-                }
+                }}
                 className="h-9 text-xs font-bold"
               />
               <span className="text-[11px] text-slate-500">
-                Considera emissão da nota fiscal e vencimento no dia acordado.
+                Dia do mês em que a nota/fatura é emitida (livre configuração).
               </span>
             </div>
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">
-                Valor Visita Improdutiva (R$) *
+                Dia do Vencimento da Fatura *
               </Label>
               <Input
                 type="number"
-                step="10"
-                min="0"
-                value={formData.valor_visita_improdutiva ?? 350}
-                onChange={(e) =>
+                min="1"
+                max="31"
+                placeholder="Ex: 5, 10, 20..."
+                value={formData.dia_vencimento === '' ? '' : formData.dia_vencimento}
+                onChange={(e) => {
+                  const val =
+                    e.target.value === ''
+                      ? ''
+                      : Math.max(1, Math.min(31, parseInt(e.target.value) || 1))
                   setFormData({
                     ...formData,
-                    valor_visita_improdutiva: parseFloat(e.target.value) || 0,
+                    dia_vencimento: val,
                   })
+                }}
+                className="h-9 text-xs font-bold text-emerald-900"
+                required
+              />
+              <span className="text-[11px] text-slate-500">
+                Dia do mês pactuado para vencimento (obedecerá exatamente ao digitado).
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Valor Visita Improdutiva (R$)
+              </Label>
+              <Input
+                type="number"
+                step="1"
+                min="0"
+                placeholder="0 = sem cobrança / isenção (ou R$ 350)"
+                value={
+                  formData.valor_visita_improdutiva === '' ? '' : formData.valor_visita_improdutiva
                 }
+                onChange={(e) => {
+                  const val =
+                    e.target.value === '' ? '' : Math.max(0, parseFloat(e.target.value) || 0)
+                  setFormData({
+                    ...formData,
+                    valor_visita_improdutiva: val,
+                  })
+                }}
                 className="h-9 text-xs font-bold text-amber-900"
               />
               <span className="text-[11px] text-slate-500">
-                Campo configurável, cobrado à parte e sujeito a reajuste do índice do contrato.
+                Opcional. Se zerar (0), indica <strong>isenção de cobrança</strong>. Em branco usa
+                padrão R$ 350,00.
               </span>
             </div>
 
@@ -917,9 +1004,15 @@ export default function ContractForm() {
               </div>
               <ul className="list-disc pl-5 space-y-1 text-[11px]">
                 <li>
-                  <strong>Pagamento & Vencimento:</strong> Considera emissão da nota fiscal,
-                  vencimento todo dia {formData.dia_vencimento || 5} e pagamento via{' '}
-                  {formData.tipo_pagamento}.
+                  <strong>Emissão & Vencimento:</strong>{' '}
+                  {formData.dia_emissao !== ''
+                    ? `Emissão todo dia ${formData.dia_emissao}`
+                    : 'Conforme emissão mensal'}{' '}
+                  e vencimento todo dia{' '}
+                  <strong className="text-emerald-800">
+                    {formData.dia_vencimento !== '' ? formData.dia_vencimento : 'pactuado'}
+                  </strong>{' '}
+                  via {formData.tipo_pagamento}.
                 </li>
                 <li>
                   <strong>Mora & Justa Causa:</strong> Atrasos &gt; 5 dias podem suspender o
@@ -928,15 +1021,34 @@ export default function ContractForm() {
                 </li>
                 <li>
                   <strong>SLA & Serviços Externos:</strong> Ordinários (
-                  {formData.prazo_chamado_ordinario}) e Urgentes ({formData.prazo_chamado_urgente}).
-                  Prazo final de solução dependente de ações/serviços externos (ex: fábrica) até 30
-                  dias.
+                  <strong className="text-slate-800">
+                    {formData.prazo_chamado_ordinario || 'até 24 horas úteis'}
+                  </strong>
+                  ) e Urgentes (
+                  <strong className="text-slate-800">
+                    {formData.prazo_chamado_urgente || 'até 4 horas'}
+                  </strong>
+                  ). Prazo final de solução dependente de ações/serviços externos (ex: fábrica) até
+                  30 dias.
                 </li>
                 <li>
                   <strong>Visitas Improdutivas:</strong>{' '}
-                  {formatCurrency(formData.valor_visita_improdutiva ?? 350)} por impedimento de
-                  acesso ou chamado para sistemas não cobertos, corrigido pelo índice (
-                  {formData.indice_reajuste}).
+                  {formData.valor_visita_improdutiva !== '' &&
+                  Number(formData.valor_visita_improdutiva) === 0 ? (
+                    <span className="text-emerald-700 font-bold">
+                      Sem cobrança (isento de taxa de visita improdutiva)
+                    </span>
+                  ) : (
+                    <span>
+                      {formatCurrency(
+                        formData.valor_visita_improdutiva !== ''
+                          ? Number(formData.valor_visita_improdutiva)
+                          : 350,
+                      )}{' '}
+                      por impedimento de acesso ou chamado indevido, corrigido por{' '}
+                      {formData.indice_reajuste}.
+                    </span>
+                  )}
                 </li>
               </ul>
             </div>
@@ -1454,17 +1566,19 @@ export default function ContractForm() {
                   </div>
                   <div className="space-y-1">
                     <Label className="text-[11px] font-semibold text-slate-700">
-                      SLA Máximo de Atendimento
+                      SLA Máximo de Atendimento (Composição)
                     </Label>
                     <Input
                       placeholder="Ex: 4 horas para emergências"
-                      defaultValue={formData.composicao_campos?.sla || ''}
-                      onChange={(e) =>
+                      value={formData.composicao_campos?.sla || ''}
+                      onChange={(e) => {
+                        const val = e.target.value
                         setFormData((prev) => ({
                           ...prev,
-                          composicao_campos: { ...prev.composicao_campos, sla: e.target.value },
+                          prazo_chamado_urgente: val || prev.prazo_chamado_urgente,
+                          composicao_campos: { ...prev.composicao_campos, sla: val },
                         }))
-                      }
+                      }}
                       className="h-8 text-xs"
                     />
                   </div>
