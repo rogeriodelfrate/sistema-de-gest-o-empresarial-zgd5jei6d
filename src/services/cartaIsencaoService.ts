@@ -12,6 +12,43 @@ export interface CartaIsencaoOptions {
   dataEmissao?: string | Date | null
 }
 
+/**
+ * Verifica se um cliente ou objeto com classificação fiscal pertence à categoria
+ * "Órgão Público sem Retenção" (ou regime tomador 'orgao_publico_sem_retencao').
+ */
+export function isClienteOrgaoPublicoSemRetencao(client?: Partial<CustomerModel> | null): boolean {
+  if (!client) return false
+  const classif = (client.classificacao || '').trim().toLowerCase()
+  const regime = (client.regime_tributario_tomador || '').trim().toLowerCase()
+  return (
+    classif === 'órgão público sem retenção' ||
+    classif === 'orgao publico sem retencao' ||
+    regime === 'orgao_publico_sem_retencao'
+  )
+}
+
+/**
+ * Verifica se uma fatura é elegível para exibição do botão da Carta de Isenção:
+ * 1. O cliente vinculado (via expand ou objeto) é "Órgão Público sem Retenção".
+ * 2. A fatura contempla prestação de serviços (tipo === 'servico', valor_servicos > 0, ou fatura mista).
+ */
+export function isCartaIsencaoApplicable(
+  invoice?: InvoiceModel | null,
+  clientOverride?: CustomerModel | null,
+): boolean {
+  if (!invoice) return false
+  const client = clientOverride || invoice.expand?.cliente || null
+  if (!isClienteOrgaoPublicoSemRetencao(client)) return false
+
+  // Se for explicitamente apenas produto e não tiver valor de serviços, não se aplica
+  if (invoice.tipo === 'produto' && (!invoice.valor_servicos || invoice.valor_servicos <= 0)) {
+    return false
+  }
+
+  // É fatura de serviço ou contém serviços
+  return true
+}
+
 const PALETTE = {
   navyDark: rgb(0.06, 0.09, 0.16), // #0f172a
   navyPrimary: rgb(0.12, 0.23, 0.54), // #1e3a8a

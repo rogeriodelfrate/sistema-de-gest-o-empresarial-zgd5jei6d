@@ -12,7 +12,8 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
-import { InvoiceModel } from '@/types/erp'
+import { InvoiceModel, CompanySettingsModel } from '@/types/erp'
+import { downloadCartaIsencaoPdf, isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
 import {
   FileText,
   RefreshCw,
@@ -29,6 +30,7 @@ import {
   FileCode2,
   Info,
   Hash,
+  Download,
 } from 'lucide-react'
 
 export interface InvoiceNotesDialogProps {
@@ -75,8 +77,38 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
   const [customEmail, setCustomEmail] = useState('')
   const [emailModalRef, setEmailModalRef] = useState<NoteAttempt | null>(null)
 
-  // Carregar filhas vinculadas da fatura mãe (se for bipartida)
+  // Carregar filhas vinculadas da fatura mãe (se for bipartida) e configurações da empresa para PDF
   const [childrenInvoices, setChildrenInvoices] = useState<InvoiceModel[]>([])
+  const [companySettings, setCompanySettings] = useState<CompanySettingsModel | null>(null)
+  const [generatingCarta, setGeneratingCarta] = useState(false)
+
+  const handleDownloadCarta = async () => {
+    if (!invoice) return
+    setGeneratingCarta(true)
+    try {
+      const client = invoice.expand?.cliente || null
+      await downloadCartaIsencaoPdf({
+        invoice,
+        client,
+        company: companySettings,
+        nomeCliente: client?.nome_razao || undefined,
+        dataEmissao: invoice.data_emissao || invoice.created || new Date(),
+      })
+      toast({
+        title: 'Carta de Isenção gerada com sucesso!',
+        description: 'O download do PDF oficial com a declaração de não-retenção foi iniciado.',
+      })
+    } catch (err: any) {
+      console.error('Erro ao gerar Carta de Isenção:', err)
+      toast({
+        title: 'Erro ao gerar Carta de Isenção',
+        description: err?.message || 'Falha ao processar o documento PDF.',
+        variant: 'destructive',
+      })
+    } finally {
+      setGeneratingCarta(false)
+    }
+  }
 
   useEffect(() => {
     let isMounted = true
@@ -95,13 +127,27 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             invoice.valor_servicos > 0)
         const maeId = invoice.fatura_pai || (isMae ? invoice.id : null)
 
-        if (maeId) {
-          const records = await pb.collection('invoices').getFullList<InvoiceModel>({
-            filter: `fatura_pai = "${maeId}" || id = "${maeId}"`,
-            sort: 'numero',
-          })
-          if (isMounted) {
+        const [records, comps] = await Promise.all([
+          maeId
+            ? pb.collection('invoices').getFullList<InvoiceModel>({
+                filter: `fatura_pai = "${maeId}" || id = "${maeId}"`,
+                sort: 'numero',
+              })
+            : Promise.resolve([]),
+          pb
+            .collection('company_settings')
+            .getFullList<CompanySettingsModel>({
+              filter: 'singleton_key = "only"',
+            })
+            .catch(() => []),
+        ])
+
+        if (isMounted) {
+          if (maeId) {
             setChildrenInvoices(records.filter((r) => r.id !== invoice.id))
+          }
+          if (comps.length > 0) {
+            setCompanySettings(comps[0])
           }
         }
       } catch (_) {
@@ -873,6 +919,25 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                                   <span>PDF</span>
                                 </a>
 
+                                {/* Botão Carta de Isenção (para NFS-e de Órgão Público sem Retenção) */}
+                                {att.tipo === 'servico' && isCartaIsencaoApplicable(invoice) && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={handleDownloadCarta}
+                                    disabled={generatingCarta}
+                                    className="h-7 px-2 text-[11px] font-bold border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 shadow-2xs"
+                                    title="Gerar/Baixar Carta de Isenção (Declaração de Não Retenção de 11% - Simples Nacional Anexo III)"
+                                  >
+                                    {generatingCarta ? (
+                                      <Loader2 className="h-3 w-3 animate-spin mr-1 text-amber-700" />
+                                    ) : (
+                                      <Download className="h-3 w-3 mr-1 text-amber-700" />
+                                    )}
+                                    <span>Carta de Isenção</span>
+                                  </Button>
+                                )}
+
                                 {/* Botão XML (quando disponível) */}
                                 {att.isAutorizada && (
                                   <a
@@ -931,9 +996,28 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
               <Layers className="h-3.5 w-3.5 text-slate-400" />
               <span>Total de notas mapeadas: {deduplicatedAttempts.length}</span>
             </div>
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
-              Fechar
-            </Button>
+            <div className="flex items-center gap-2">
+              {isCartaIsencaoApplicable(invoice) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleDownloadCarta}
+                  disabled={generatingCarta}
+                  className="h-8 px-2.5 text-xs font-semibold border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100"
+                  title="Baixar Carta de Isenção da Fatura"
+                >
+                  {generatingCarta ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin mr-1 text-amber-700" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5 mr-1 text-amber-700" />
+                  )}
+                  <span>Carta de Isenção</span>
+                </Button>
+              )}
+              <Button variant="outline" onClick={() => onOpenChange(false)}>
+                Fechar
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>

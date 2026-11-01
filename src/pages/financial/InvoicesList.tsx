@@ -49,7 +49,7 @@ import { generateInstallmentsAfterEmission } from '@/services/financialReceivabl
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
 import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
 import { ServiceOrderModel, CompanySettingsModel, CustomerModel } from '@/types/erp'
-import { downloadCartaIsencaoPdf } from '@/services/cartaIsencaoService'
+import { downloadCartaIsencaoPdf, isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
 
 export default function InvoicesList() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
@@ -64,6 +64,33 @@ export default function InvoicesList() {
   const [emittingId, setEmittingId] = useState<string | null>(null)
   const [generatingCartaId, setGeneratingCartaId] = useState<string | null>(null)
   const [consultingId, setConsultingId] = useState<string | null>(null)
+
+  const handleDownloadCarta = async (inv: InvoiceModel) => {
+    setGeneratingCartaId(inv.id)
+    try {
+      const client = inv.expand?.cliente || null
+      await downloadCartaIsencaoPdf({
+        invoice: inv,
+        client,
+        company: companySettings,
+        nomeCliente: client?.nome_razao || undefined,
+        dataEmissao: inv.data_emissao || inv.created || new Date(),
+      })
+      toast({
+        title: 'Carta de Isenção gerada com sucesso!',
+        description: 'O download do PDF oficial com a declaração de não-retenção foi iniciado.',
+      })
+    } catch (err: any) {
+      console.error('Erro ao gerar Carta de Isenção:', err)
+      toast({
+        title: 'Erro ao gerar Carta de Isenção',
+        description: err?.message || 'Falha ao processar o documento PDF.',
+        variant: 'destructive',
+      })
+    } finally {
+      setGeneratingCartaId(null)
+    }
+  }
   const [warningModalOpen, setWarningModalOpen] = useState(false)
   const [wallets, setWallets] = useState<FinancialWalletModel[]>([])
 
@@ -1976,6 +2003,25 @@ export default function InvoicesList() {
                             <FileText className="h-3 w-3 mr-1 text-teal-700" />
                             <span>Notas da Fatura</span>
                           </Button>
+
+                          {/* 3.1.1 Carta de Isenção (Órgão Público sem Retenção para NFS-e / Serviços) */}
+                          {isCartaIsencaoApplicable(inv) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleDownloadCarta(inv)}
+                              disabled={generatingCartaId === inv.id}
+                              className="h-7 px-2 text-xs border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 font-semibold"
+                              title="Gerar/Baixar Carta de Isenção (Declaração de Não Retenção de 11% - Simples Nacional Anexo III)"
+                            >
+                              {generatingCartaId === inv.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin mr-1 text-amber-700" />
+                              ) : (
+                                <Download className="h-3 w-3 mr-1 text-amber-700" />
+                              )}
+                              <span>Carta de Isenção</span>
+                            </Button>
+                          )}
 
                           {/* 3.2 Botão de Ajuda / Reemissão Dividida (especialmente útil para faturas mistas como REC-002) */}
                           {inv.status !== 'Cancelada' &&

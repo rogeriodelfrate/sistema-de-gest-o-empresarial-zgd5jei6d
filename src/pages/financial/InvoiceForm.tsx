@@ -53,6 +53,10 @@ import {
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
 import {
+  downloadCartaIsencaoPdf,
+  isClienteOrgaoPublicoSemRetencao,
+} from '@/services/cartaIsencaoService'
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -164,11 +168,13 @@ export default function InvoiceForm() {
   // Painel "Notas da Fatura" (Item 1)
   const [notesModalOpen, setNotesModalOpen] = useState(false)
   const [currentInvoiceData, setCurrentInvoiceData] = useState<InvoiceModel | null>(null)
+  const [companySettings, setCompanySettings] = useState<CompanySettingsModel | null>(null)
+  const [generatingCarta, setGeneratingCarta] = useState(false)
 
   useEffect(() => {
     const init = async () => {
       try {
-        const [custRes, prodRes, wallRes] = await Promise.all([
+        const [custRes, prodRes, wallRes, compRes] = await Promise.all([
           pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
           pb.collection('products').getFullList<ProductModel>({
             sort: 'nome',
@@ -181,7 +187,16 @@ export default function InvoiceForm() {
               filter: 'ativo = true',
             })
             .catch(() => []),
+          pb
+            .collection('company_settings')
+            .getFullList<CompanySettingsModel>({
+              filter: 'singleton_key = "only"',
+            })
+            .catch(() => []),
         ])
+        if (compRes.length > 0) {
+          setCompanySettings(compRes[0])
+        }
         setCustomers(sortByNome(custRes, (c) => c.nome_razao))
         setProducts(sortByNome(prodRes, (p) => p.nome))
         setWallets(wallRes)
@@ -734,6 +749,46 @@ export default function InvoiceForm() {
       })
     } finally {
       setSendingCce(false)
+    }
+  }
+
+  const handleDownloadCarta = async () => {
+    setGeneratingCarta(true)
+    try {
+      const selectedCust =
+        customers.find((c) => c.id === cliente) || currentInvoiceData?.expand?.cliente || null
+      await downloadCartaIsencaoPdf({
+        invoice:
+          currentInvoiceData ||
+          ({
+            id,
+            numero,
+            cliente,
+            data_emissao: dataEmissao,
+            tipo,
+            status,
+            valor: totalFatura,
+            valor_produtos: valorProdutos,
+            valor_servicos: valorServicos,
+          } as unknown as InvoiceModel),
+        client: selectedCust,
+        company: companySettings,
+        nomeCliente: selectedCust?.nome_razao || undefined,
+        dataEmissao: dataEmissao || new Date(),
+      })
+      toast({
+        title: 'Carta de Isenção gerada com sucesso!',
+        description: 'O download do PDF oficial com a declaração de não-retenção foi iniciado.',
+      })
+    } catch (err: any) {
+      console.error('Erro ao gerar Carta de Isenção:', err)
+      toast({
+        title: 'Erro ao gerar Carta de Isenção',
+        description: err?.message || 'Falha ao processar o documento PDF.',
+        variant: 'destructive',
+      })
+    } finally {
+      setGeneratingCarta(false)
     }
   }
 
