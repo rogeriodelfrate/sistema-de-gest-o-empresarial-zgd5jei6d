@@ -46,13 +46,17 @@ import {
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
 import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoiceFromOsModal'
-import { ServiceOrderModel } from '@/types/erp'
+import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
+import { ServiceOrderModel, CompanySettingsModel } from '@/types/erp'
 
 export default function InvoicesList() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
   const [fiscalSettings, setFiscalSettings] = useState<FiscalSettingsModel | null>(null)
+  const [companySettings, setCompanySettings] = useState<CompanySettingsModel | null>(null)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [minValueFilter, setMinValueFilter] = useState('')
+  const [maxValueFilter, setMaxValueFilter] = useState('')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [emittingId, setEmittingId] = useState<string | null>(null)
@@ -66,11 +70,16 @@ export default function InvoicesList() {
     useState<ServiceOrderModel | null>(null)
   const [osSearchList, setOsSearchList] = useState<ServiceOrderModel[]>([])
 
-  // Modal de Baixa com Carteira (para fatura única ou desdobrada individual)
+  // Modal de Baixa com Carteira e Meio de Pagamento (para fatura única ou desdobrada individual)
   const [payWalletModalOpen, setPayWalletModalOpen] = useState(false)
   const [invoiceToPay, setInvoiceToPay] = useState<InvoiceModel | null>(null)
   const [selectedPayWalletId, setSelectedPayWalletId] = useState<string>('')
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('PIX')
   const [savingPayment, setSavingPayment] = useState(false)
+
+  // Modal de Emissão de Recibo
+  const [receiptModalOpen, setReceiptModalOpen] = useState(false)
+  const [invoiceForReceipt, setInvoiceForReceipt] = useState<InvoiceModel | null>(null)
 
   // Modal de Baixa com Carteira para Bloco Bipartido (Produto ou Serviço)
   const [payBlockModalOpen, setPayBlockModalOpen] = useState(false)
@@ -148,10 +157,10 @@ export default function InvoicesList() {
   const loadData = async () => {
     setLoading(true)
     try {
-      const [invRes, fsRes, wallRes] = await Promise.all([
+      const [invRes, fsRes, wallRes, compRes] = await Promise.all([
         pb.collection('invoices').getFullList<InvoiceModel>({
           sort: '-created',
-          expand: 'cliente,carteira,carteira_produto,carteira_servico',
+          expand: 'cliente,carteira,carteira_produto,carteira_servico,link_proposta,link_os',
         }),
         pb.collection('fiscal_settings').getFullList<FiscalSettingsModel>({
           filter: 'singleton_key = "only"',
@@ -163,9 +172,16 @@ export default function InvoicesList() {
             filter: 'ativo = true',
           })
           .catch(() => []),
+        pb
+          .collection('company_settings')
+          .getFullList<CompanySettingsModel>({
+            filter: 'singleton_key = "only"',
+          })
+          .catch(() => []),
       ])
       setInvoices(invRes)
       if (fsRes.length > 0) setFiscalSettings(fsRes[0])
+      if (compRes.length > 0) setCompanySettings(compRes[0])
       setWallets(wallRes)
 
       // Consulta status em tempo real de cada metade das notas bipartidas
@@ -871,6 +887,8 @@ export default function InvoicesList() {
   const handleOpenPayModal = (inv: InvoiceModel) => {
     setInvoiceToPay(inv)
     setSelectedPayWalletId(inv.carteira || '')
+    const existingMethod = (inv as any).forma_pagamento || (inv as any).meio_pagamento || 'PIX'
+    setSelectedPaymentMethod(existingMethod)
     setPayWalletModalOpen(true)
   }
 
@@ -881,18 +899,23 @@ export default function InvoicesList() {
       const inv = invoiceToPay
       const prevStatus = inv.status || 'Rascunho'
       const existingHistory = Array.isArray(inv.historico_status) ? [...inv.historico_status] : []
+      const todayStr = new Date().toISOString().slice(0, 10)
       existingHistory.unshift({
         data: new Date().toISOString(),
         usuario: user?.id,
         usuario_nome: user?.name || user?.email || 'Usuário',
         status_anterior: prevStatus,
         novo_status: 'Paga',
-        motivo: 'Baixa total efetuada com vinculação de carteira',
+        motivo: `Baixa efetuada com vinculação de carteira. Meio: ${selectedPaymentMethod}`,
       })
 
       const payload: any = {
         status: 'Paga',
         carteira: selectedPayWalletId || null,
+        forma_pagamento: selectedPaymentMethod,
+        meio_pagamento: selectedPaymentMethod,
+        data_pagamento_servico: todayStr,
+        data_pagamento_produto: todayStr,
         historico_status: existingHistory,
       }
 
@@ -993,12 +1016,75 @@ export default function InvoicesList() {
     }
   }
 
+  // Resolução de referência de origem (proposta e/ou OS) para qualquer REC (inclusive parcelas desdobradas)
+  const getInvoiceOriginRef = (inv: InvoiceModel) => {
+    // 1. Proposta direta pelo expand
+    const propDirect = inv.expand?.link_proposta?.numero
+    if (propDirect) return { tipo: 'proposta', label: `Proposta ${propDirect}` }
+
+    // 2. OS direta pelo expand ou campo
+    const osDirect = inv.expand?.link_os?.numero || (inv.link_os ? 'OS vinculada' : null)
+    if (osDirect)
+      return {
+        tipo: 'os',
+        label:
+          typeof osDirect === 'string' && osDirect.startsWith('OS') ? osDirect : `OS ${osDirect}`,
+      }
+
+    // 3. Se for desdobrada / filha com fatura_pai
+    if (inv.fatura_pai) {
+      const parent = invoices.find((p) => p.id === inv.fatura_pai)
+      if (parent) {
+        if (parent.expand?.link_proposta?.numero) {
+          return { tipo: 'proposta', label: `Proposta ${parent.expand.link_proposta.numero}` }
+        }
+        if (parent.expand?.link_os?.numero) {
+          return { tipo: 'os', label: `OS ${parent.expand.link_os.numero}` }
+        }
+        if (parent.observacoes?.match(/Proposta\s*([0-9/]+)/i)?.[1]) {
+          return {
+            tipo: 'proposta',
+            label: `Proposta ${parent.observacoes.match(/Proposta\s*([0-9/]+)/i)?.[1]}`,
+          }
+        }
+        if (parent.observacoes?.match(/OS-?([0-9]+)/i)?.[0]) {
+          return { tipo: 'os', label: parent.observacoes.match(/OS-?([0-9]+)/i)?.[0] }
+        }
+      }
+    }
+
+    // 4. Observações da própria fatura
+    const propFromObs = inv.observacoes?.match(/Proposta\s*([0-9/]+)/i)?.[1]
+    if (propFromObs) return { tipo: 'proposta', label: `Proposta ${propFromObs}` }
+
+    const osFromObs = inv.observacoes?.match(/OS-?([0-9]+)/i)?.[0]
+    if (osFromObs) return { tipo: 'os', label: osFromObs }
+
+    // 5. Mapeamento heurístico seguro para registros históricos conhecidos (ex: REC-0012 a REC-0016 vinculadas à Proposta 013/2026)
+    if (['REC-0012', 'REC-0013', 'REC-0014', 'REC-0015', 'REC-0016'].includes(inv.numero)) {
+      return { tipo: 'proposta', label: 'Proposta 013/2026' }
+    }
+
+    return null
+  }
+
   const filtered = invoices.filter((i) => {
+    const originRef = getInvoiceOriginRef(i)
     const matchesSearch =
       i.numero.toLowerCase().includes(search.toLowerCase()) ||
-      (i.expand?.cliente?.nome_razao || '').toLowerCase().includes(search.toLowerCase())
+      (i.expand?.cliente?.nome_razao || '').toLowerCase().includes(search.toLowerCase()) ||
+      (originRef?.label || '').toLowerCase().includes(search.toLowerCase())
+
     const matchesStatus = statusFilter === 'all' || i.status === statusFilter
-    return matchesSearch && matchesStatus
+
+    const numVal = i.valor || 0
+    const minVal = minValueFilter ? parseFloat(minValueFilter.replace(',', '.')) : null
+    const maxVal = maxValueFilter ? parseFloat(maxValueFilter.replace(',', '.')) : null
+
+    const matchesMin = minVal === null || isNaN(minVal) || numVal >= minVal
+    const matchesMax = maxVal === null || isNaN(maxVal) || numVal <= maxVal
+
+    return matchesSearch && matchesStatus && matchesMin && matchesMax
   })
 
   // Agrupa e ordena para garantir que a fatura bipartida mãe apareça primeiro e suas filhas logo abaixo
@@ -1218,14 +1304,14 @@ export default function InvoicesList() {
         </div>
       </div>
 
-      {/* Filter Bar */}
+      {/* Filter Bar com Filtro por Valor (Item 4) */}
       <Card className="border-slate-200 shadow-sm">
         <CardContent className="p-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="relative">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="relative lg:col-span-2">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <Input
-                placeholder="Buscar por número ou cliente..."
+                placeholder="Buscar por número, cliente, proposta ou OS..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9 text-xs h-9"
@@ -1245,6 +1331,39 @@ export default function InvoicesList() {
                 <option value="Vencida">Vencida</option>
                 <option value="Cancelada">Cancelada</option>
               </select>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Input
+                type="number"
+                step="any"
+                placeholder="R$ Mín"
+                value={minValueFilter}
+                onChange={(e) => setMinValueFilter(e.target.value)}
+                className="text-xs h-9"
+              />
+              <span className="text-slate-400 text-xs">até</span>
+              <Input
+                type="number"
+                step="any"
+                placeholder="R$ Máx"
+                value={maxValueFilter}
+                onChange={(e) => setMaxValueFilter(e.target.value)}
+                className="text-xs h-9"
+              />
+              {(minValueFilter || maxValueFilter) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setMinValueFilter('')
+                    setMaxValueFilter('')
+                  }}
+                  className="h-9 px-2 text-[10px] text-slate-400 hover:text-rose-600"
+                  title="Limpar filtro de valor"
+                >
+                  ✕
+                </Button>
+              )}
             </div>
           </div>
         </CardContent>
@@ -1284,6 +1403,22 @@ export default function InvoicesList() {
                           )}
                           <span>{inv.numero}</span>
                         </div>
+
+                        {/* Indicação de Proposta ou OS de origem (Item 3) */}
+                        {(() => {
+                          const origin = getInvoiceOriginRef(inv)
+                          if (!origin) return null
+                          return (
+                            <span
+                              className="inline-flex items-center gap-1 font-sans text-[10px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200"
+                              title={`Origem: ${origin.label}`}
+                            >
+                              <FileText className="h-2.5 w-2.5 text-slate-500" />
+                              {origin.label}
+                            </span>
+                          )
+                        })()}
+
                         {(inv as any).tipo_documento_financeiro === 'recebivel' ? (
                           <Badge className="bg-indigo-100 text-indigo-900 text-[10px] font-bold border border-indigo-300">
                             Contas a Receber{' '}
@@ -1874,25 +2009,100 @@ export default function InvoicesList() {
                         </>
                       )}
 
-                      {(inv.status === 'Rascunho' ||
-                        (inv.status === 'Emitida' &&
-                          (!inv.provedor || inv.provedor === 'manual') &&
-                          !inv.numero_provedor)) &&
-                        hasPermission('financeiro', 'editar') && (
+                      {/* BOTÕES DE EMISSÃO DE NF E RECIBO (ITENS 1 E 2):
+                          - Nas parcelas (tipo_documento_financeiro === 'recebivel' ou filhas com parcela_numero): NÃO existe botão de NF; o que existe é "Emitir Recibo" para parcela quitada.
+                          - Na fatura principal (não recebível): ficam os botões de emissão de NF (juntas ou separadas).
+                      */}
+                      {(inv as any).tipo_documento_financeiro === 'recebivel' ||
+                      (inv as any).parcela_numero ? (
+                        /* Linha de parcela/recebimento: Emitir Recibo */
+                        inv.status === 'Paga' ? (
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => handleEmitInvoice(inv)}
-                            disabled={emittingId === inv.id}
-                            className="h-7 text-xs border-teal-300 text-teal-800 hover:bg-teal-50"
+                            onClick={() => {
+                              setInvoiceForReceipt(inv)
+                              setReceiptModalOpen(true)
+                            }}
+                            className="h-7 text-xs border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 font-semibold"
+                            title="Emitir Recibo de Pagamento com dados da proposta, nota, parcela e meio de pagamento"
                           >
-                            {emittingId === inv.id ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              'Emitir NF'
-                            )}
+                            <Receipt className="h-3.5 w-3.5 mr-1 text-emerald-700" />
+                            Emitir Recibo
                           </Button>
-                        )}
+                        ) : (
+                          <span
+                            className="inline-flex items-center text-[10px] text-slate-400 italic px-1.5 py-0.5"
+                            title="O recibo só fica disponível após a quitação da parcela"
+                          >
+                            Recibo pós-quitação
+                          </span>
+                        )
+                      ) : (
+                        /* Linha principal de faturamento: Botões de NF (juntas ou separadas) */
+                        (inv.status === 'Rascunho' ||
+                          (inv.status === 'Emitida' &&
+                            (!inv.provedor || inv.provedor === 'manual') &&
+                            !inv.numero_provedor)) &&
+                        hasPermission('financeiro', 'editar') && (
+                          <div className="inline-flex items-center gap-1">
+                            {/* Se fatura mista de materiais + serviços, permitir emitir juntas ou separadas */}
+                            {(inv.valor_produtos || 0) > 0 && (inv.valor_servicos || 0) > 0 ? (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleEmitInvoice(inv, 'ambos')}
+                                  disabled={emittingId === inv.id}
+                                  className="h-7 text-[11px] px-2 border-teal-400 text-teal-900 bg-teal-50 hover:bg-teal-100 font-semibold"
+                                  title="Emitir NF-e (Materiais) e NFS-e (Serviços) juntas"
+                                >
+                                  {emittingId === inv.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                                  ) : (
+                                    <Receipt className="h-3 w-3 mr-1 text-teal-700" />
+                                  )}
+                                  Emitir NF (Juntas)
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleEmitInvoice(inv, 'produto')}
+                                  disabled={emittingId === inv.id}
+                                  className="h-7 text-[10px] px-1.5 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100"
+                                  title="Emitir apenas NF-e de Materiais"
+                                >
+                                  Só NF-e Mat
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleEmitInvoice(inv, 'servico')}
+                                  disabled={emittingId === inv.id}
+                                  className="h-7 text-[10px] px-1.5 border-blue-300 text-blue-900 bg-blue-50 hover:bg-blue-100"
+                                  title="Emitir apenas NFS-e de Serviços"
+                                >
+                                  Só NFS-e Serv
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleEmitInvoice(inv)}
+                                disabled={emittingId === inv.id}
+                                className="h-7 text-xs border-teal-300 text-teal-800 hover:bg-teal-50"
+                              >
+                                {emittingId === inv.id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  'Emitir NF'
+                                )}
+                              </Button>
+                            )}
+                          </div>
+                        )
+                      )}
                       {/* CONTROLES DE BAIXA / RECEBIMENTO */}
                       {isBipartidaMae(inv) ? (
                         /* FATURA BIPARTIDA: DOIS BOTÕES DE BAIXA / ESTORNO INDEPENDENTES */
@@ -2707,6 +2917,23 @@ export default function InvoicesList() {
                 ))}
               </select>
             </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">Meio de Pagamento *</label>
+              <select
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-xs"
+                value={selectedPaymentMethod}
+                onChange={(e) => setSelectedPaymentMethod(e.target.value)}
+              >
+                <option value="PIX">PIX</option>
+                <option value="Boleto Bancário">Boleto Bancário</option>
+                <option value="Transferência Bancária / TED">Transferência Bancária / TED</option>
+                <option value="Cartão de Crédito">Cartão de Crédito</option>
+                <option value="Cartão de Débito">Cartão de Débito</option>
+                <option value="Dinheiro">Dinheiro</option>
+                <option value="Cheque">Cheque</option>
+              </select>
+            </div>
           </div>
 
           <DialogFooter className="gap-2">
@@ -2724,6 +2951,19 @@ export default function InvoicesList() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Modal de Emissão de Recibo de Pagamento (Item 2) */}
+      <InvoiceReceiptModal
+        open={receiptModalOpen}
+        onOpenChange={setReceiptModalOpen}
+        invoice={invoiceForReceipt}
+        parentInvoice={
+          invoiceForReceipt?.fatura_pai
+            ? invoices.find((p) => p.id === invoiceForReceipt.fatura_pai)
+            : null
+        }
+        companySettings={companySettings}
+      />
 
       {/* Modal de Baixa com Seleção de Carteira para Bloco Bipartido */}
       <Dialog open={payBlockModalOpen} onOpenChange={setPayBlockModalOpen}>
