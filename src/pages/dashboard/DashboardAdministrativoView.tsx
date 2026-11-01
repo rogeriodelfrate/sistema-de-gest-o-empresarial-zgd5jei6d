@@ -77,6 +77,8 @@ import {
   ExternalLink,
   Check,
   Save,
+  RefreshCw,
+  Calendar,
 } from 'lucide-react'
 import {
   DashboardDrilldownModal,
@@ -152,6 +154,30 @@ export function DashboardAdministrativoView() {
   // Bloco 2: Provisões de Férias e 13º
   const [hrProvisionHistory, setHrProvisionHistory] = useState<HrProvisionModel[]>([])
   const [savingSnapshot, setSavingSnapshot] = useState(false)
+
+  // Seletor de Competência Dinâmica (Ano / Mês)
+  const currentYear = new Date().getFullYear()
+  const currentMonthNum = new Date().getMonth() + 1
+  const [selectedAno, setSelectedAno] = useState<number>(currentYear)
+  const [selectedMes, setSelectedMes] = useState<string>(String(currentMonthNum))
+
+  const monthOptions = [
+    { value: '1', label: 'Janeiro' },
+    { value: '2', label: 'Fevereiro' },
+    { value: '3', label: 'Março' },
+    { value: '4', label: 'Abril' },
+    { value: '5', label: 'Maio' },
+    { value: '6', label: 'Junho' },
+    { value: '7', label: 'Julho' },
+    { value: '8', label: 'Agosto' },
+    { value: '9', label: 'Setembro' },
+    { value: '10', label: 'Outubro' },
+    { value: '11', label: 'Novembro' },
+    { value: '12', label: 'Dezembro' },
+  ]
+
+  const competenciaFormatada = `${selectedAno}-${String(selectedMes).padStart(2, '0')}`
+  const selectedMonthName = monthOptions.find((m) => m.value === selectedMes)?.label || 'Mês'
 
   // Estados dos modais de drill-down administrativo
   const [adminDrilldownModal, setAdminDrilldownModal] = useState<
@@ -349,15 +375,16 @@ export function DashboardAdministrativoView() {
     return Array.from(map.values())
   }, [departments, employees])
 
-  // 2. Faturamento x Impostos a Provisionar (Faturas emitidas no mês atual — sem duplicar filhas bipartidas)
+  // 2. Faturamento x Impostos a Provisionar (Faturas emitidas na competência selecionada — sem duplicar filhas bipartidas)
   const provisaoImpostos = useMemo(() => {
-    const curMonth = new Date().toISOString().slice(0, 7)
     const faturasMes = invoices.filter((inv) => {
       // Se for filha desdobrada vinculada a fatura-mãe existente, desconsidera para não duplicar faturamento
       if (inv.fatura_pai && invoices.some((m) => m.id === inv.fatura_pai)) {
         return false
       }
-      const isCur = inv.data_emissao?.startsWith(curMonth) || inv.created?.startsWith(curMonth)
+      const isCur =
+        inv.data_emissao?.startsWith(competenciaFormatada) ||
+        inv.created?.startsWith(competenciaFormatada)
       return isCur && inv.status !== 'Cancelada'
     })
     const totalFaturamento = faturasMes.reduce((acc, inv) => acc + (Number(inv.valor) || 0), 0)
@@ -369,7 +396,7 @@ export function DashboardAdministrativoView() {
       qtdNotas: faturasMes.length,
       aliquota: aliquotaImposto,
     }
-  }, [invoices, aliquotaImposto])
+  }, [invoices, aliquotaImposto, competenciaFormatada])
 
   // 3. Painel de Ponto do Dia (No Horário, Atrasados, Faltaram)
   const resumoPontoDia = useMemo(() => {
@@ -483,12 +510,12 @@ export function DashboardAdministrativoView() {
     return invoices.slice(0, 8)
   }, [invoices])
 
-  // 8. Gastos mensais (Pontuais e Recorrentes — excluindo materiais de projetos/OS)
+  // 8. Gastos mensais (Pontuais e Recorrentes — excluindo materiais de projetos/OS, competência dinâmica)
   const custosMensais = useMemo(() => {
-    const curMonth = new Date().toISOString().slice(0, 7)
     // Exclui despesas explicitamente vinculadas a ordem de serviço / projeto de materiais
     const despesasAdm = expenses.filter((e) => {
-      const isCur = e.data?.startsWith(curMonth) || e.created?.startsWith(curMonth)
+      const isCur =
+        e.data?.startsWith(competenciaFormatada) || e.created?.startsWith(competenciaFormatada)
       const hasOsVinculada = !!e.ordem_servico
       const isMaterial =
         (e.tipo || '').toLowerCase().includes('material') ||
@@ -514,7 +541,7 @@ export function DashboardAdministrativoView() {
       recorrentes,
       qtd: despesasAdm.length,
     }
-  }, [expenses])
+  }, [expenses, competenciaFormatada])
 
   // Ações de Sanções
   const handleAvaliarSancao = async () => {
@@ -690,6 +717,49 @@ export function DashboardAdministrativoView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Seletor de Competência (Mês / Ano) */}
+          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg p-1 text-xs">
+            <Calendar className="w-3.5 h-3.5 text-slate-500 ml-1" />
+            <Select value={selectedMes} onValueChange={(val) => setSelectedMes(val)}>
+              <SelectTrigger className="h-7 w-28 text-xs border-0 bg-transparent shadow-none focus:ring-0">
+                <SelectValue placeholder="Mês" />
+              </SelectTrigger>
+              <SelectContent>
+                {monthOptions.map((m) => (
+                  <SelectItem key={m.value} value={m.value}>
+                    {m.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={String(selectedAno)}
+              onValueChange={(val) => setSelectedAno(Number(val))}
+            >
+              <SelectTrigger className="h-7 w-20 text-xs border-0 bg-transparent shadow-none focus:ring-0">
+                <SelectValue placeholder="Ano" />
+              </SelectTrigger>
+              <SelectContent>
+                {[currentYear - 2, currentYear - 1, currentYear, currentYear + 1].map((y) => (
+                  <SelectItem key={y} value={String(y)}>
+                    {y}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs h-9 border-slate-300 text-slate-700 hover:bg-slate-50"
+            onClick={loadAll}
+            title="Atualizar dados do painel"
+          >
+            <RefreshCw className="h-3.5 w-3.5 mr-1" /> Atualizar
+          </Button>
+
           <Button
             size="sm"
             variant="outline"
@@ -1218,7 +1288,7 @@ export function DashboardAdministrativoView() {
               </div>
               <div>
                 <CardTitle className="text-base font-bold text-slate-900">
-                  Custos & Gastos Administrativos do Mês
+                  Custos & Gastos Administrativos ({selectedMonthName}/{selectedAno})
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
                   Pontuais e Recorrentes (excluídos materiais vinculados a projetos/OS)
@@ -2121,12 +2191,12 @@ export function DashboardAdministrativoView() {
       <DashboardDrilldownModal
         open={adminDrilldownModal === 'faturamento_emitido'}
         onOpenChange={(open) => !open && setAdminDrilldownModal(null)}
-        title="Faturamento Emitido no Mês Atual"
-        subtitle={`Faturas com emissão no mês com projeção de imposto de ${aliquotaImposto}%`}
+        title={`Faturamento Emitido em ${selectedMonthName} de ${selectedAno}`}
+        subtitle={`Faturas com emissão em ${competenciaFormatada} com projeção de imposto de ${aliquotaImposto}%`}
         data={invoices.filter((inv) => {
-          const m = new Date().toISOString().slice(0, 7)
           return (
-            (inv.data_emissao?.startsWith(m) || inv.created?.startsWith(m)) &&
+            (inv.data_emissao?.startsWith(competenciaFormatada) ||
+              inv.created?.startsWith(competenciaFormatada)) &&
             inv.status !== 'Cancelada'
           )
         })}
@@ -2200,8 +2270,9 @@ export function DashboardAdministrativoView() {
         }
         subtitle="Lançamentos do módulo financeiro (excluídos insumos de obras/OS)"
         data={expenses.filter((exp) => {
-          const currentM = new Date().toISOString().slice(0, 7)
-          const inMonth = exp.data?.startsWith(currentM) || exp.created?.startsWith(currentM)
+          const inMonth =
+            exp.data?.startsWith(competenciaFormatada) ||
+            exp.created?.startsWith(competenciaFormatada)
           if (!inMonth) return false
           if (adminDrilldownModal === 'despesas_recorrentes')
             return (exp as any).recorrente === true

@@ -67,6 +67,7 @@ import {
   Eye,
   RotateCcw,
   Truck,
+  RefreshCw,
 } from 'lucide-react'
 import {
   Select as UiSelect,
@@ -766,13 +767,22 @@ export function DashboardOperacionalView() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs h-9 border-slate-300 text-slate-700 hover:bg-slate-50"
+            onClick={loadAll}
+            title="Atualizar dados operacionais"
+          >
+            <RefreshCw className="h-3.5 w-3.5 mr-1" /> Atualizar
+          </Button>
           <Link to="/ordens-servico/novo">
-            <Button size="sm" className="bg-sky-700 hover:bg-sky-800 text-white text-xs">
+            <Button size="sm" className="bg-sky-700 hover:bg-sky-800 text-white text-xs h-9">
               <Wrench className="h-3.5 w-3.5 mr-1" /> Nova OS
             </Button>
           </Link>
           <Link to="/frota">
-            <Button size="sm" variant="outline" className="text-xs border-sky-300 text-sky-800">
+            <Button size="sm" variant="outline" className="text-xs h-9 border-sky-300 text-sky-800">
               <Car className="h-3.5 w-3.5 mr-1" /> Frota
             </Button>
           </Link>

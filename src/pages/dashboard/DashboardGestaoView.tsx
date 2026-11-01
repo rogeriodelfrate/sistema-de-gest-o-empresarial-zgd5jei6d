@@ -23,7 +23,16 @@ import {
   ShieldCheck,
   Car,
   Briefcase,
+  RefreshCw,
+  Calendar,
 } from 'lucide-react'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   InvoiceModel,
   QuoteModel,
@@ -52,6 +61,30 @@ export function DashboardGestaoView() {
   const [projects, setProjects] = useState<ProjectModel[]>([])
   const [costEntries, setCostEntries] = useState<ProjectCostEntryModel[]>([])
   const [loading, setLoading] = useState(true)
+
+  // Competência dinâmica (Mês / Ano)
+  const currentYear = new Date().getFullYear()
+  const currentMonthNum = new Date().getMonth() + 1
+  const [selectedAno, setSelectedAno] = useState<number>(currentYear)
+  const [selectedMes, setSelectedMes] = useState<string>(String(currentMonthNum))
+
+  const monthOptions = [
+    { value: '1', label: 'Janeiro' },
+    { value: '2', label: 'Fevereiro' },
+    { value: '3', label: 'Março' },
+    { value: '4', label: 'Abril' },
+    { value: '5', label: 'Maio' },
+    { value: '6', label: 'Junho' },
+    { value: '7', label: 'Julho' },
+    { value: '8', label: 'Agosto' },
+    { value: '9', label: 'Setembro' },
+    { value: '10', label: 'Outubro' },
+    { value: '11', label: 'Novembro' },
+    { value: '12', label: 'Dezembro' },
+  ]
+
+  const competenciaFormatada = `${selectedAno}-${String(selectedMes).padStart(2, '0')}`
+  const selectedMonthName = monthOptions.find((m) => m.value === selectedMes)?.label || 'Mês'
 
   // Estados dos modais de drill-down
   const [drilldownModal, setDrilldownModal] = useState<
@@ -90,14 +123,20 @@ export function DashboardGestaoView() {
     try {
       const [invRes, quoRes, soRes, completedSoRes, prodRes, movRes, vehRes, projRes, costRes] =
         await Promise.all([
-          pb.collection('invoices').getList<InvoiceModel>(1, 10, {
-            sort: '-created',
-            expand: 'cliente',
-          }),
-          pb.collection('quotes').getList<QuoteModel>(1, 10, {
-            sort: '-created',
-            expand: 'cliente',
-          }),
+          pb
+            .collection('invoices')
+            .getFullList<InvoiceModel>({
+              sort: '-created',
+              expand: 'cliente',
+            })
+            .catch(() => [] as InvoiceModel[]),
+          pb
+            .collection('quotes')
+            .getFullList<QuoteModel>({
+              sort: '-created',
+              expand: 'cliente',
+            })
+            .catch(() => [] as QuoteModel[]),
           pb.collection('service_orders').getList<ServiceOrderModel>(1, 100, {
             filter: 'status != "Concluida" && status != "Cancelada"',
           }),
@@ -133,8 +172,8 @@ export function DashboardGestaoView() {
             .catch(() => [] as ProjectCostEntryModel[]),
         ])
 
-      setInvoices(invRes.items)
-      setQuotes(quoRes.items)
+      setInvoices(invRes)
+      setQuotes(quoRes)
       setServiceOrders(soRes.items)
       setCompletedOrders(completedSoRes)
       setProducts(prodRes)
@@ -155,17 +194,19 @@ export function DashboardGestaoView() {
     return () => clearInterval(interval)
   }, [])
 
-  // 1. KPI Faturamento do Mês
+  // 1. KPI Faturamento do Mês (Competência dinâmica, sem limite artificial de registros)
   const faturamentoMes = useMemo(() => {
-    const currentMonth = new Date().toISOString().slice(0, 7)
     return invoices
       .filter(
         (inv) =>
           inv.status === 'Paga' &&
-          (inv.data_emissao?.startsWith(currentMonth) || inv.created?.startsWith(currentMonth)),
+          (inv.data_emissao?.startsWith(competenciaFormatada) ||
+            inv.created?.startsWith(competenciaFormatada) ||
+            inv.data_pagamento_servico?.startsWith(competenciaFormatada) ||
+            inv.data_pagamento_produto?.startsWith(competenciaFormatada)),
       )
       .reduce((acc, curr) => acc + (curr.valor || 0), 0)
-  }, [invoices])
+  }, [invoices, competenciaFormatada])
 
   // 2. Orçamentos Pendentes
   const orcamentosPendentes = useMemo(() => {
@@ -381,17 +422,60 @@ export function DashboardGestaoView() {
             Visão consolidada em tempo real da operação, orçamentos, faturamento e inventário.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Seletor de Competência Dinâmica */}
+          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg p-1 text-xs">
+            <Calendar className="w-3.5 h-3.5 text-slate-500 ml-1" />
+            <Select value={selectedMes} onValueChange={(val) => setSelectedMes(val)}>
+              <SelectTrigger className="h-7 w-28 text-xs border-0 bg-transparent shadow-none focus:ring-0">
+                <SelectValue placeholder="Mês" />
+              </SelectTrigger>
+              <SelectContent>
+                {monthOptions.map((m) => (
+                  <SelectItem key={m.value} value={m.value}>
+                    {m.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={String(selectedAno)}
+              onValueChange={(val) => setSelectedAno(Number(val))}
+            >
+              <SelectTrigger className="h-7 w-20 text-xs border-0 bg-transparent shadow-none focus:ring-0">
+                <SelectValue placeholder="Ano" />
+              </SelectTrigger>
+              <SelectContent>
+                {[currentYear - 2, currentYear - 1, currentYear, currentYear + 1].map((y) => (
+                  <SelectItem key={y} value={String(y)}>
+                    {y}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <Button
+            size="sm"
+            variant="outline"
+            className="text-xs h-9 border-slate-300 text-slate-700 hover:bg-slate-50"
+            onClick={loadData}
+            title="Atualizar dados do painel"
+          >
+            <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Atualizar
+          </Button>
+
           <Link to="/orcamentos/novo">
             <Button
               size="sm"
-              className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs"
+              className="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs h-9"
             >
               <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" /> Novo Orçamento
             </Button>
           </Link>
           <Link to="/financeiro/faturas/novo">
-            <Button size="sm" variant="outline" className="text-xs border-slate-300">
+            <Button size="sm" variant="outline" className="text-xs h-9 border-slate-300">
               <Receipt className="mr-1.5 h-3.5 w-3.5" /> Emitir Fatura
             </Button>
           </Link>
@@ -518,9 +602,9 @@ export function DashboardGestaoView() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Faturamento do Mês */}
         <DashboardKpiCard
-          title="Faturamento do Mês"
+          title={`Faturamento (${selectedMonthName}/${selectedAno})`}
           value={<CountUp end={faturamentoMes} prefix="R$ " decimals={2} />}
-          subtitle="Receitas líquidas confirmadas"
+          subtitle="Receitas líquidas quitadas no período"
           icon={<DollarSign className="h-4 w-4 text-teal-700" />}
           trend={
             <span className="flex items-center gap-1 text-[11px] text-emerald-600 font-medium">
@@ -949,13 +1033,15 @@ export function DashboardGestaoView() {
       <DashboardDrilldownModal
         open={drilldownModal === 'faturamento_mes'}
         onOpenChange={(open) => !open && setDrilldownModal(null)}
-        title="Faturamento do Mês Atual"
-        subtitle="Faturas quitadas com emissão ou liquidação no mês corrente"
+        title={`Faturamento de ${selectedMonthName} de ${selectedAno}`}
+        subtitle={`Faturas quitadas com emissão ou liquidação em ${competenciaFormatada}`}
         data={invoices.filter(
           (inv) =>
             inv.status === 'Paga' &&
-            (inv.data_emissao?.startsWith(new Date().toISOString().slice(0, 7)) ||
-              inv.created?.startsWith(new Date().toISOString().slice(0, 7))),
+            (inv.data_emissao?.startsWith(competenciaFormatada) ||
+              inv.created?.startsWith(competenciaFormatada) ||
+              inv.data_pagamento_servico?.startsWith(competenciaFormatada) ||
+              inv.data_pagamento_produto?.startsWith(competenciaFormatada)),
         )}
         columns={[
           {

@@ -2105,6 +2105,7 @@ export interface InvoiceModel extends RecordModel {
     cliente?: CustomerModel
     endereco_execucao?: ClientAddressModel
     link_proposta?: ProposalModel
+    link_os?: ServiceOrderModel
     fatura_pai?: InvoiceModel
     carteira?: FinancialWalletModel
     carteira_produto?: FinancialWalletModel
