@@ -2009,12 +2009,15 @@ export default function InvoicesList() {
                         </>
                       )}
 
-                      {/* BOTÕES DE EMISSÃO DE NF E RECIBO (ITENS 1 E 2):
-                          - Nas parcelas (tipo_documento_financeiro === 'recebivel' ou filhas com parcela_numero): NÃO existe botão de NF; o que existe é "Emitir Recibo" para parcela quitada.
-                          - Na fatura principal (não recebível): ficam os botões de emissão de NF (juntas ou separadas).
+                      {/* BOTÕES DE EMISSÃO DE NF E RECIBO (REGRA UNIVERSAL v0.0.414):
+                          - Botão de emitir NF (juntas/separadas) SOMENTE na linha principal da fatura (mãe / fatura_mae ou não-filha e não-recebível).
+                          - Em recebimentos/parcelas (desdobradas -PRD/-SRV, recebíveis, filhas de qualquer origem proposta/OS/manual): NUNCA botão de Emitir NF, SEMPRE 'Emitir Recibo' (com estado pós-quitação).
                       */}
                       {(inv as any).tipo_documento_financeiro === 'recebivel' ||
-                      (inv as any).parcela_numero ? (
+                      Boolean((inv as any).parcela_numero && (inv as any).parcela_numero > 0) ||
+                      inv.nota_divisao === 'desdobrada_produto' ||
+                      inv.nota_divisao === 'desdobrada_servico' ||
+                      Boolean(inv.fatura_pai) ? (
                         /* Linha de parcela/recebimento: Emitir Recibo */
                         inv.status === 'Paga' ? (
                           <Button
@@ -2033,13 +2036,13 @@ export default function InvoicesList() {
                         ) : (
                           <span
                             className="inline-flex items-center text-[10px] text-slate-400 italic px-1.5 py-0.5"
-                            title="O recibo só fica disponível após a quitação da parcela"
+                            title="O recibo fica disponível após a quitação da parcela ou recebimento"
                           >
                             Recibo pós-quitação
                           </span>
                         )
                       ) : (
-                        /* Linha principal de faturamento: Botões de NF (juntas ou separadas) */
+                        /* Linha principal de faturamento (mãe): Botões de NF (juntas ou separadas) */
                         (inv.status === 'Rascunho' ||
                           (inv.status === 'Emitida' &&
                             (!inv.provedor || inv.provedor === 'manual') &&
