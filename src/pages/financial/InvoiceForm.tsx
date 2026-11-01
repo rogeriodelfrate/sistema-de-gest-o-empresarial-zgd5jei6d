@@ -10,6 +10,7 @@ import {
   InvoiceStatus,
   SplitBlockStatus,
   FinancialWalletModel,
+  CompanySettingsModel,
   getNextSequence,
 } from '@/types/erp'
 import { formatCurrency, formatPercent } from '@/lib/formatters'

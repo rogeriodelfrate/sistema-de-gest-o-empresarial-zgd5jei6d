@@ -451,6 +451,7 @@ export default function ProductForm() {
         payload.ultimo_preco_pago = 0
         payload.foto_url = formData.foto_url?.trim() || ''
         payload.ncm = ''
+        // CFOP fixado em 5.933 para operações internas (SP); no banco de serviços preserva 5.933
         payload.cfop = formData.cfop?.trim() || '5.933'
         payload.codigo_emissao = formData.codigo_emissao?.trim() || ''
         payload.lc116 = formData.lc116?.trim() || ''
@@ -458,7 +459,8 @@ export default function ProductForm() {
         payload.cnae = formData.cnae?.trim() || ''
         payload.codigo_municipal = formData.codigo_municipal?.trim() || ''
         payload.nao_faturavel = Boolean(formData.nao_faturavel)
-        payload.aliquota_icms = Number(formData.aliquota_icms) || 0 // usado para ISS municipal
+        // Serviços são tributados exclusivamente via ISS (LC 116/CNAE/Código Municipal); ICMS e IPI não se aplicam (alíquotas zeradas)
+        payload.aliquota_icms = 0
         payload.aliquota_ipi = 0
         // Bloco 1: Tempo de execução e equipe de serviços
         payload.tempo_execucao_horas = Number(formData.tempo_execucao_horas) || 0
@@ -1609,50 +1611,48 @@ export default function ProductForm() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      CFOP Padrão (Serviço)
-                    </Label>
-                    <Select
-                      value={formData.cfop}
-                      onValueChange={(val) => setFormData({ ...formData, cfop: val })}
-                    >
-                      <SelectTrigger className="h-9 text-xs font-mono">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {COMMON_CFOPS.filter(
-                          (c) => c.code.endsWith('.933') || c.type === 'saida',
-                        ).map((c) => (
-                          <SelectItem key={c.code} value={c.code} className="text-xs">
-                            <span className="font-mono font-bold mr-1.5">{c.code}</span> -{' '}
-                            {c.description}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                <div className="pt-2 border-t border-slate-100 space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* CFOP Somente Leitura para Serviços */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs font-semibold text-slate-700">
+                          CFOP (Prestação de Serviço)
+                        </Label>
+                        <span className="text-[10px] text-purple-700 font-medium bg-purple-100 px-2 py-0.5 rounded">
+                          Fixo / Somente Leitura
+                        </span>
+                      </div>
+                      <Input
+                        value={formData.cfop || '5.933'}
+                        readOnly
+                        disabled
+                        className="h-9 text-xs font-mono font-bold bg-slate-100 text-slate-700 border-slate-300 cursor-not-allowed"
+                      />
+                      <p className="text-[11px] text-slate-600">
+                        <span className="font-semibold text-purple-900">5.933</span> para prestação
+                        dentro do estado (SP). O CFOP{' '}
+                        <span className="font-semibold text-purple-900">6.933</span> é aplicado
+                        automaticamente na emissão da nota quando o cliente/tomador for de outro
+                        estado.
+                      </p>
+                    </div>
 
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-700">
-                      Alíquota ISSQN Municipal (%)
-                    </Label>
-                    <Input
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      max="10"
-                      value={formData.aliquota_icms || ''}
-                      onChange={(e) =>
-                        setFormData({ ...formData, aliquota_icms: parseFloat(e.target.value) || 0 })
-                      }
-                      placeholder="Ex: 2.00% a 5.00% (ou 0 se Simples Nacional)"
-                      className="h-9 text-xs"
-                    />
-                    <p className="text-[10px] text-slate-400">
-                      Para optantes pelo Simples Nacional, o ISS é recolhido pelo DAS unificado.
-                    </p>
+                    {/* Nota de enquadramento tributário do ISS */}
+                    <div className="space-y-1.5 bg-purple-50/60 p-3 rounded-md border border-purple-200">
+                      <Label className="text-xs font-semibold text-purple-950 flex items-center gap-1.5">
+                        <Info className="h-3.5 w-3.5 text-purple-700" />
+                        Tributação Municipal (ISS)
+                      </Label>
+                      <p className="text-[11px] text-purple-800 leading-relaxed">
+                        Serviços são tributados exclusivamente pelo ISSQN municipal através do
+                        código da LC 116, CNAE fiscal e código municipal de serviço.
+                      </p>
+                      <p className="text-[10px] text-purple-700 font-medium">
+                        Campos de mercadoria (ICMS, IPI, CST/CSOSN, NCM) não se aplicam a prestação
+                        de serviços.
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>
