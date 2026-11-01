@@ -37,6 +37,7 @@ import {
   ListOrdered,
   Receipt,
   Users,
+  ShieldCheck,
 } from 'lucide-react'
 import {
   PricingSettingsModel,
@@ -99,6 +100,7 @@ export function PricingSettingsTab() {
     Array<{ mes: string; total: number; qtdNotas: number }>
   >([])
   const [isCalculatingSimples, setIsCalculatingSimples] = useState<boolean>(false)
+  const [recalculoAutomaticoAtivo, setRecalculoAutomaticoAtivo] = useState<boolean>(false)
 
   // Taxa administrativa oficial geral
   const [taxaOficial, setTaxaOficial] = useState<number>(15)
@@ -169,6 +171,7 @@ export function PricingSettingsTab() {
       setSalarioRefAuxiliar(Number(pricingData.salario_ref_auxiliar) || 2200)
       setSalarioRefEngenheiro(Number(pricingData.salario_ref_engenheiro) || 6250)
       setEncargosMediosPercentual(Number(pricingData.encargos_medios_folha_percentual) || 70)
+      setRecalculoAutomaticoAtivo(pricingData.simples_recalculo_automatico === true)
 
       // Bloco 3: Faixas do Simples
       if (pricingData.simples_faixas_produtos && pricingData.simples_faixas_produtos.length > 0) {
@@ -189,50 +192,15 @@ export function PricingSettingsTab() {
       const labor = await getLaborRateReferences(pricingData)
       setLaborReferences(labor)
 
-      // Calcular RBT12 real a partir do financeiro
+      // Calcular RBT12 real a partir do financeiro (apenas para exibição e referência)
       const rbtRes = await calculateRBT12FromFinancial()
       setRbt12Calculado(rbtRes.rbt12)
       setRbt12MesesDetalhe(rbtRes.faturamentoMeses)
 
-      // Se o mês vigente estiver desatualizado em relação ao mês atual e houver faturamento real (RBT12 > 0),
-      // disparar sincronização automática da virada de mês com feedback visível ao usuário.
-      // Sem base de receita (rbt12 <= 0), não sobrescreve edições manuais com a 1ª faixa.
-      const mesAtual = new Date().toISOString().slice(0, 7)
-      if (pricingData.simples_mes_vigente !== mesAtual && rbtRes.rbt12 > 0) {
-        const prodEff = calculateSimplesEffectiveRate(
-          rbtRes.rbt12,
-          pricingData.simples_faixas_produtos || DEFAULT_SIMPLES_FAIXAS_PRODUTOS,
-        )
-        const servEff = calculateSimplesEffectiveRate(
-          rbtRes.rbt12,
-          pricingData.simples_faixas_servicos || DEFAULT_SIMPLES_FAIXAS_SERVICOS,
-        )
-        updateSimplesTaxInPricingSettings(
-          {
-            aliquotaProdutos: prodEff.aliquotaEfetiva,
-            aliquotaServicos: servEff.aliquotaEfetiva,
-            rbt12: rbtRes.rbt12,
-            faixaProdutosNome: prodEff.faixaNome,
-            faixaServicosNome: servEff.faixaNome,
-            origem: 'on_demand_view',
-          },
-          pricingData,
-        )
-          .then((res) => {
-            setSettings(res.settings)
-            if (res.settings.componentes_produtos) {
-              setComponentesProdutos(res.settings.componentes_produtos)
-            }
-            if (res.settings.componentes_servicos) {
-              setComponentesServicos(res.settings.componentes_servicos)
-            }
-            toast({
-              title: 'Alíquota do Simples sincronizada',
-              description: `Alíquota do Simples sincronizada para o mês ${mesAtual}: produtos ${prodEff.aliquotaEfetiva}%, serviços ${servEff.aliquotaEfetiva}%`,
-            })
-          })
-          .catch((err) => console.warn('Aviso ao sincronizar alíquota do mês:', err))
-      }
+      // REGRA: Ao abrir a tela, o sistema NÃO regrava nem sobrescreve os componentes
+      // manuais informados pelo usuário. Apenas se o usuário tiver expressamente ativado
+      // a flag simples_recalculo_automatico (desligada por padrão) poder-se-ia cogitar atualização.
+      // Por segurança e padrão estrito, a abertura de tela agora é 100% somente leitura.
     } catch (err: any) {
       console.error('Erro ao carregar dados de precificação:', err)
       toast({
@@ -379,6 +347,7 @@ export function PricingSettingsTab() {
           // Bloco 3: Faixas do Simples
           simples_faixas_produtos: faixasProdutos,
           simples_faixas_servicos: faixasServicos,
+          simples_recalculo_automatico: recalculoAutomaticoAtivo,
         },
         settings?.id,
       )
@@ -403,8 +372,35 @@ export function PricingSettingsTab() {
   }
 
   // Execução do Recálculo Geral em Massa
-  // Executar recálculo do Simples Nacional agora (on-demand)
-  const handleRecalcularSimplesAgora = async () => {
+  // Calcular alíquotas sugeridas pela tabela do Simples (somente informativo em tela)
+  const handleCalcularSimplesInformativo = async () => {
+    try {
+      setIsCalculatingSimples(true)
+      const rbtRes = await calculateRBT12FromFinancial()
+      setRbt12Calculado(rbtRes.rbt12)
+      setRbt12MesesDetalhe(rbtRes.faturamentoMeses)
+
+      const prodEff = calculateSimplesEffectiveRate(rbtRes.rbt12, faixasProdutos)
+      const servEff = calculateSimplesEffectiveRate(rbtRes.rbt12, faixasServicos)
+
+      toast({
+        title: 'Alíquota sugerida calculada (informativa)',
+        description: `RBT12 apurado: ${formatCurrency(rbtRes.rbt12)} → Produtos: ${prodEff.aliquotaEfetiva.toFixed(2)}% (${prodEff.faixaNome}) | Serviços: ${servEff.aliquotaEfetiva.toFixed(2)}% (${servEff.faixaNome}). Nada foi gravado em seus componentes.`,
+      })
+    } catch (err: any) {
+      console.error('Erro ao calcular sugestão do Simples Nacional:', err)
+      toast({
+        title: 'Erro ao calcular alíquota sugerida',
+        description: err?.message || 'Falha ao processar simulação das alíquotas.',
+        variant: 'destructive',
+      })
+    } finally {
+      setIsCalculatingSimples(false)
+    }
+  }
+
+  // Aplicar explicitamente as alíquotas calculadas aos componentes de imposto (ação intencional do usuário)
+  const handleAplicarAliquotasCalculadas = async () => {
     try {
       setIsCalculatingSimples(true)
       const rbtRes = await calculateRBT12FromFinancial()
@@ -421,7 +417,7 @@ export function PricingSettingsTab() {
         faixaProdutosNome: prodEff.faixaNome,
         faixaServicosNome: servEff.faixaNome,
         origem: 'manual_painel',
-        executadoPor: 'Gestor (Painel)',
+        executadoPor: 'Gestor (Ação explícita no Painel)',
       })
 
       setSettings(updateRes.settings)
@@ -433,14 +429,14 @@ export function PricingSettingsTab() {
       }
 
       toast({
-        title: 'Alíquotas do Simples recalculadas!',
-        description: `RBT12: ${formatCurrency(rbtRes.rbt12)} → Produtos: ${prodEff.aliquotaEfetiva.toFixed(2)}% | Serviços: ${servEff.aliquotaEfetiva.toFixed(2)}%. ${updateRes.recalculateResult.recalculados} itens atualizados.`,
+        title: 'Alíquotas aplicadas aos componentes!',
+        description: `Alíquotas atualizadas: Produtos ${prodEff.aliquotaEfetiva.toFixed(2)}% | Serviços ${servEff.aliquotaEfetiva.toFixed(2)}%. ${updateRes.recalculateResult.recalculados} itens atualizados na base.`,
       })
     } catch (err: any) {
-      console.error('Erro ao recalcular Simples Nacional:', err)
+      console.error('Erro ao aplicar alíquotas do Simples:', err)
       toast({
-        title: 'Erro ao recalcular Simples',
-        description: err?.message || 'Falha ao processar alíquotas do Simples.',
+        title: 'Erro ao aplicar alíquotas',
+        description: err?.message || 'Falha ao gravar alíquotas na estrutura.',
         variant: 'destructive',
       })
     } finally {
@@ -689,35 +685,104 @@ export function PricingSettingsTab() {
         {/* SUB-ABA: SIMPLES NACIONAL (BLOCO 3) */}
         {activeChainTab === 'simples' && (
           <div className="mt-4 space-y-6">
-            {/* QUADRO ALÍQUOTA EFETIVA VIGENTE */}
+            {/* CONTROLE DE RECÁLCULO AUTOMÁTICO (DESLIGADO POR PADRÃO) */}
+            <Card className="border-slate-200 bg-white shadow-sm">
+              <CardContent className="pt-4 pb-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                      <span className="text-sm font-bold text-slate-900">
+                        Recalcular impostos automaticamente pela tabela do Simples
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={
+                          recalculoAutomaticoAtivo
+                            ? 'bg-amber-50 text-amber-800 border-amber-300 text-[10px]'
+                            : 'bg-emerald-50 text-emerald-800 border-emerald-300 text-[10px]'
+                        }
+                      >
+                        {recalculoAutomaticoAtivo ? 'Ligado' : 'Desligado (Padrão — Seguro)'}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      Quando <strong>desligado</strong>, nem o cron mensal nem a abertura de tela
+                      alteram os percentuais de impostos digitados por você. Seus valores manuais
+                      permanecem intocados.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <Label
+                      htmlFor="toggle-recalc-auto"
+                      className="text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      {recalculoAutomaticoAtivo ? 'Automático Ativo' : 'Manual Protegido'}
+                    </Label>
+                    <Switch
+                      id="toggle-recalc-auto"
+                      checked={recalculoAutomaticoAtivo}
+                      onCheckedChange={(checked) => {
+                        setRecalculoAutomaticoAtivo(checked)
+                        toast({
+                          title: checked
+                            ? 'Recálculo automático ativado'
+                            : 'Recálculo automático desativado (Valores manuais protegidos)',
+                          description: checked
+                            ? 'Lembre-se de clicar em "Salvar Estrutura" para confirmar no servidor.'
+                            : 'Seus componentes de imposto não serão alterados por crons ou aberturas de tela.',
+                        })
+                      }}
+                    />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* QUADRO ALÍQUOTA EFETIVA VIGENTE (INFORMATIVO DE REFERÊNCIA) */}
             <Card className="border-blue-200 bg-gradient-to-br from-blue-50/60 to-white shadow-sm">
               <CardHeader className="pb-3 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <CardTitle className="text-sm font-bold text-blue-950 flex items-center gap-2">
                     <Receipt className="h-4 w-4 text-blue-700" />
-                    Alíquota Efetiva Vigente (Simples Nacional)
+                    Alíquota do Simples Nacional (Referência e Cálculo Informativo)
                   </CardTitle>
                   <CardDescription className="text-xs text-blue-800/80 mt-0.5">
-                    Calculada automaticamente no início de cada mês ou on-demand pela fórmula
-                    oficial:
+                    Valores sugeridos pela tabela oficial baseados no faturamento apurado:
                     <code className="font-mono ml-1 px-1 py-0.5 bg-blue-100/60 rounded text-[11px]">
                       ((RBT12 × Alíquota Nominal) − Parcela a Deduzir) ÷ RBT12
                     </code>
                   </CardDescription>
                 </div>
 
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleRecalcularSimplesAgora}
-                  disabled={isCalculatingSimples}
-                  className="h-8 text-xs bg-blue-800 hover:bg-blue-900 text-white font-semibold gap-1.5 shrink-0"
-                >
-                  <RotateCcw
-                    className={`h-3.5 w-3.5 ${isCalculatingSimples ? 'animate-spin' : ''}`}
-                  />
-                  {isCalculatingSimples ? 'Calculando...' : 'Recalcular Agora'}
-                </Button>
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleCalcularSimplesInformativo}
+                    disabled={isCalculatingSimples}
+                    className="h-8 text-xs border-blue-300 text-blue-900 hover:bg-blue-100 font-semibold gap-1.5"
+                    title="Apenas simula o cálculo e exibe na tela, sem alterar os componentes salvos"
+                  >
+                    <RotateCcw
+                      className={`h-3.5 w-3.5 ${isCalculatingSimples ? 'animate-spin' : ''}`}
+                    />
+                    {isCalculatingSimples ? 'Calculando...' : 'Consultar Alíquota Sugerida'}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleAplicarAliquotasCalculadas}
+                    disabled={isCalculatingSimples}
+                    className="h-8 text-xs bg-blue-800 hover:bg-blue-900 text-white font-semibold gap-1.5"
+                    title="Grava a alíquota calculada diretamente nos componentes de produtos e serviços"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Aplicar Alíquota Calculada
+                  </Button>
+                </div>
               </CardHeader>
 
               <CardContent className="pt-4">
@@ -788,7 +853,9 @@ export function PricingSettingsTab() {
                     )}
                   </span>
                   <span className="text-slate-500 italic">
-                    Cron automático ativo todo dia 01 às 04:00 (pb_hooks)
+                    {recalculoAutomaticoAtivo
+                      ? 'Cron mensal ativo todo dia 01 às 04:00 (gravará alíquotas porque recálculo automático está LIGADO)'
+                      : 'Cron mensal e abertura de tela NÃO alteram componentes (recálculo automático está DESLIGADO)'}
                   </span>
                 </div>
               </CardContent>
@@ -1169,14 +1236,29 @@ export function PricingSettingsTab() {
                             </div>
 
                             <div className="flex-1 min-w-0 space-y-1">
-                              <Input
-                                value={comp.nome}
-                                onChange={(e) =>
-                                  handleUpdateComponent(comp.id, { nome: e.target.value })
-                                }
-                                placeholder="Nome do componente (ex: Impostos)"
-                                className="h-8 text-xs font-semibold bg-white"
-                              />
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <Input
+                                  value={comp.nome}
+                                  onChange={(e) =>
+                                    handleUpdateComponent(comp.id, { nome: e.target.value })
+                                  }
+                                  placeholder="Nome do componente (ex: Impostos)"
+                                  className="h-8 text-xs font-semibold bg-white flex-1 min-w-[160px]"
+                                />
+                                {(comp.tipo === 'imposto' ||
+                                  comp.nome.toLowerCase().includes('imposto') ||
+                                  comp.id.includes('imposto')) && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] bg-slate-50 text-slate-600 border-slate-300 font-normal shrink-0"
+                                    title="Percentual definido manualmente por você. O recálculo automático pelo Simples está desligado por padrão e não alterará este valor."
+                                  >
+                                    {recalculoAutomaticoAtivo
+                                      ? 'Alíquota Simples (Recálculo ligado)'
+                                      : 'Valor manual — recálculo automático desligado'}
+                                  </Badge>
+                                )}
+                              </div>
                             </div>
                           </div>
 

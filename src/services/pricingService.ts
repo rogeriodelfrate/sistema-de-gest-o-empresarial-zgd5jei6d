@@ -1065,6 +1065,7 @@ export async function getPricingSettings(): Promise<PricingSettingsModel> {
       componentes: DEFAULT_PRICING_COMPONENTS,
       componentes_produtos: DEFAULT_PRODUTOS_COMPONENTS,
       componentes_servicos: DEFAULT_SERVICOS_COMPONENTS,
+      simples_recalculo_automatico: false,
     })
     return created
   } catch (err) {
@@ -1083,6 +1084,7 @@ export async function getPricingSettings(): Promise<PricingSettingsModel> {
       componentes: DEFAULT_PRICING_COMPONENTS,
       componentes_produtos: DEFAULT_PRODUTOS_COMPONENTS,
       componentes_servicos: DEFAULT_SERVICOS_COMPONENTS,
+      simples_recalculo_automatico: false,
       created: '',
       updated: '',
       collectionId: '',
@@ -1152,6 +1154,9 @@ export async function savePricingSettings(
   }
   if (settings.simples_mes_vigente !== undefined) {
     payload.simples_mes_vigente = settings.simples_mes_vigente
+  }
+  if (settings.simples_recalculo_automatico !== undefined) {
+    payload.simples_recalculo_automatico = !!settings.simples_recalculo_automatico
   }
   if (existingId && existingId !== 'default') {
     return await pb.collection('pricing_settings').update<PricingSettingsModel>(existingId, payload)

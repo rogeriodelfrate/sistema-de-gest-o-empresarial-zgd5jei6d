@@ -330,6 +330,7 @@ export interface PricingSettingsModel extends RecordModel {
   simples_aliquota_servicos?: number
   simples_ultimo_calculo?: string
   simples_mes_vigente?: string
+  simples_recalculo_automatico?: boolean
 }
 
 export interface HrProvisionDetailEmployee {

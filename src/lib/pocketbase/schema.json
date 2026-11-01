@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-01T20:22:40.889Z",
+  "generatedAt": "2026-11-01T20:43:21.411Z",
   "collections": [
     {
       "name": "users",
@@ -10150,6 +10150,12 @@
         {
           "name": "salario_ref_engenheiro",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "simples_recalculo_automatico",
+          "type": "bool",
           "required": false,
           "system": false
         }

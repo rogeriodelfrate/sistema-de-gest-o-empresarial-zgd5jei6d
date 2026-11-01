@@ -74,21 +74,26 @@ cronAdd('simples_nacional_monthly_calc', '0 4 1 * *', () => {
       `[cron_simples] Iniciando apuração mensal do Simples Nacional para ${mesVigente}...`,
     )
 
-    // 1. Buscar ou inicializar pricing_settings singleton
+    // 1. Buscar pricing_settings singleton correto ('default')
     let settingsRec = null
     try {
-      settingsRec = $app.findFirstRecordByData('pricing_settings', 'singleton_key', 'only')
+      settingsRec = $app.findFirstRecordByData('pricing_settings', 'singleton_key', 'default')
     } catch (_) {}
 
     if (!settingsRec) {
-      console.warn('[cron_simples] pricing_settings não encontrado. Criando registro padrão...')
-      const col = $app.findCollectionByNameOrId('pricing_settings')
-      settingsRec = new Record(col)
-      settingsRec.set('singleton_key', 'only')
-      settingsRec.set('taxa_administrativa_oficial', 15)
-      settingsRec.set('simples_faixas_produtos', DEFAULT_SIMPLES_FAIXAS_PROD)
-      settingsRec.set('simples_faixas_servicos', DEFAULT_SIMPLES_FAIXAS_SERV)
-      $app.save(settingsRec)
+      console.warn('[cron_simples] pricing_settings (default) não encontrado. Abortando execução.')
+      return
+    }
+
+    // REGRA DO USUÁRIO: Recálculo automático DESLIGADO por padrão.
+    // O cron mensal NUNCA deve alterar componentes de produtos/serviços nem alíquotas
+    // se o usuário não tiver ativado explicitamente a flag simples_recalculo_automatico.
+    const autoRecalcAtivo = settingsRec.getBool('simples_recalculo_automatico') === true
+    if (!autoRecalcAtivo) {
+      console.log(
+        `[cron_simples] Recálculo automático do Simples está DESLIGADO (simples_recalculo_automatico=false). Nenhuma alteração foi realizada em pricing_settings.`,
+      )
+      return
     }
 
     // 2. Calcular RBT12 com base nas faturas financeiras dos últimos 12 meses
