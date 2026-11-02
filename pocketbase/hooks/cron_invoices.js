@@ -212,6 +212,11 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         const key = getContractItemDeduplicationKey(it)
         const qtd = round2Digits(Number(it.quantidade) || 1)
         const preco = round2Digits(it.preco !== undefined ? it.preco : it.preco_unitario)
+        const isRecorrente =
+          it.cobrar_mensalmente === true ||
+          it.recorrente === true ||
+          it.cobrar_na_mensalidade === true ||
+          (it.cobrar_mensalmente === undefined && it.informativo !== true)
 
         if (indexMap[key] !== undefined) {
           const targetIdx = indexMap[key]
@@ -219,6 +224,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           const novaQtd = round2Digits((Number(target.quantidade) || 0) + qtd)
           target.quantidade = novaQtd
           target.subtotal = round2Digits(novaQtd * (Number(target.preco) || preco))
+          if (isRecorrente) target.cobrar_mensalmente = true
         } else {
           const tipoRaw = (it.tipo_item || it.tipo || '').toLowerCase().trim()
           let isServ =
@@ -262,6 +268,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
             codigo_municipal: (it.codigo_municipal || '').trim(),
             lc116: (it.lc116 || '').trim(),
             cnae: (it.cnae || '').trim(),
+            cobrar_mensalmente: isRecorrente,
+            informativo: !isRecorrente,
           }
           result.push(normalizedItem)
           indexMap[key] = result.length - 1
@@ -390,6 +398,22 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       }
     }
 
+    const isContratoDeLocacao = function (contract) {
+      if (!contract) return false
+      const tipo = (contract.getString('tipo_contrato') || '').toLowerCase()
+      const modalidade = (contract.getString('modalidade') || '').toLowerCase()
+      const modelo = (contract.getString('modelo_cobranca') || '').toLowerCase()
+      return (
+        tipo.includes('locaç') ||
+        tipo.includes('locac') ||
+        modalidade.includes('locaç') ||
+        modalidade.includes('locac') ||
+        modelo.includes('mensal') ||
+        modelo.includes('locaç') ||
+        modelo.includes('locac')
+      )
+    }
+
     const validateContractForInvoice = function (contract) {
       const issues = []
       const clienteId = contract.getString('cliente')
@@ -446,6 +470,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
+      const isLocacao = isContratoDeLocacao(contract)
       const rawContractItems = getContractEffectiveItems(contract)
       // Filtrar linhas completamente vazias para nunca validar nem virar material/pendência
       const contractItems = rawContractItems.filter((it) => {
@@ -469,11 +494,27 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         return !isCompletelyEmpty
       })
 
+      // Se for contrato de locação / cobrança mensal: não exige composição de itens nem códigos fiscais nos itens
+      if (isLocacao) {
+        return {
+          valido: issues.length === 0,
+          pendencias: issues,
+          cliente: cliente,
+          items: contractItems,
+          isLocacao: true,
+        }
+      }
+
       if (contractItems.length === 0) {
         issues.push('Nenhum item vinculado à composição do contrato.')
       } else {
-        for (let k = 0; k < contractItems.length; k++) {
-          const it = contractItems[k]
+        const itemsToValidate = contractItems.filter(
+          (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
+        )
+        const effectiveToValidate = itemsToValidate.length > 0 ? itemsToValidate : contractItems
+
+        for (let k = 0; k < effectiveToValidate.length; k++) {
+          const it = effectiveToValidate[k]
           const itNome = (it?.nome || '').trim()
           const labelNome = itNome ? `"${itNome}"` : 'linha sem descrição'
           if (!itNome) {
@@ -688,52 +729,73 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         }
       }
 
-      const contractItems = validation.items
-      let serviceItems = contractItems.filter(
-        (it) => it && (it.tipo_item === 'servico' || it.tipo === 'servico'),
-      )
-      let productItems = contractItems.filter(
-        (it) => it && (it.tipo_item === 'produto' || it.tipo === 'produto'),
-      )
-
-      if (serviceItems.length === 0 && productItems.length === 0 && contractItems.length > 0) {
-        if (
-          contract.getString('tipo_contrato') === 'Locação de Equipamentos' ||
-          contract.getString('modalidade') === 'Locação' ||
-          contract.getString('documento_fiscal_tipo') === 'nfe'
-        ) {
-          productItems = contractItems
-        } else {
-          serviceItems = contractItems
-        }
-      }
-
+      const isLocacao = validation.isLocacao || isContratoDeLocacao(contract)
       const groupsToCreate = []
-      if (serviceItems.length > 0) {
-        const valServ = serviceItems.reduce(
-          (acc, it) =>
-            acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
-          0,
-        )
+
+      if (isLocacao) {
+        const vMensal = Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+        const compAnoMes = currentMonth.slice(5, 7) + '/' + currentMonth.slice(0, 4)
         groupsToCreate.push({
           tipo: 'servico',
           tipoDoc: 'NFS-e',
-          items: serviceItems,
-          valor: Math.round(valServ * 100) / 100,
+          items: [
+            {
+              nome: `Locação de equipamentos - Ref. ${compAnoMes}`,
+              quantidade: 1,
+              preco: vMensal,
+              subtotal: vMensal,
+              lc116: (contract.getString('lc116') || '3.05').trim(),
+              codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+              cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+            },
+          ],
+          valor: vMensal,
         })
-      }
-      if (productItems.length > 0) {
-        const valProd = productItems.reduce(
-          (acc, it) =>
-            acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
-          0,
+      } else {
+        const contractItems = (validation.items || []).filter(
+          (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
         )
-        groupsToCreate.push({
-          tipo: 'produto',
-          tipoDoc: 'NF-e',
-          items: productItems,
-          valor: Math.round(valProd * 100) / 100,
-        })
+        let serviceItems = contractItems.filter(
+          (it) => it && (it.tipo_item === 'servico' || it.tipo === 'servico'),
+        )
+        let productItems = contractItems.filter(
+          (it) => it && (it.tipo_item === 'produto' || it.tipo === 'produto'),
+        )
+
+        if (serviceItems.length === 0 && productItems.length === 0 && contractItems.length > 0) {
+          if (contract.getString('documento_fiscal_tipo') === 'nfe') {
+            productItems = contractItems
+          } else {
+            serviceItems = contractItems
+          }
+        }
+
+        if (serviceItems.length > 0) {
+          const valServ = serviceItems.reduce(
+            (acc, it) =>
+              acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
+            0,
+          )
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            items: serviceItems,
+            valor: Math.round(valServ * 100) / 100,
+          })
+        }
+        if (productItems.length > 0) {
+          const valProd = productItems.reduce(
+            (acc, it) =>
+              acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
+            0,
+          )
+          groupsToCreate.push({
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
+            items: productItems,
+            valor: Math.round(valProd * 100) / 100,
+          })
+        }
       }
 
       for (let g = 0; g < groupsToCreate.length; g++) {
@@ -998,6 +1060,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const key = getContractItemDeduplicationKey(it)
         const qtd = round2Digits(Number(it.quantidade) || 1)
         const preco = round2Digits(it.preco !== undefined ? it.preco : it.preco_unitario)
+        const isRecorrente =
+          it.cobrar_mensalmente === true ||
+          it.recorrente === true ||
+          it.cobrar_na_mensalidade === true ||
+          (it.cobrar_mensalmente === undefined && it.informativo !== true)
 
         if (indexMap[key] !== undefined) {
           const targetIdx = indexMap[key]
@@ -1005,6 +1072,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           const novaQtd = round2Digits((Number(target.quantidade) || 0) + qtd)
           target.quantidade = novaQtd
           target.subtotal = round2Digits(novaQtd * (Number(target.preco) || preco))
+          if (isRecorrente) target.cobrar_mensalmente = true
         } else {
           const tipoRaw = (it.tipo_item || it.tipo || '').toLowerCase().trim()
           let isServ =
@@ -1048,6 +1116,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             codigo_municipal: (it.codigo_municipal || '').trim(),
             lc116: (it.lc116 || '').trim(),
             cnae: (it.cnae || '').trim(),
+            cobrar_mensalmente: isRecorrente,
+            informativo: !isRecorrente,
           }
           result.push(normalizedItem)
           indexMap[key] = result.length - 1
@@ -1176,6 +1246,22 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       }
     }
 
+    const isContratoDeLocacao = function (contract) {
+      if (!contract) return false
+      const tipo = (contract.getString('tipo_contrato') || '').toLowerCase()
+      const modalidade = (contract.getString('modalidade') || '').toLowerCase()
+      const modelo = (contract.getString('modelo_cobranca') || '').toLowerCase()
+      return (
+        tipo.includes('locaç') ||
+        tipo.includes('locac') ||
+        modalidade.includes('locaç') ||
+        modalidade.includes('locac') ||
+        modelo.includes('mensal') ||
+        modelo.includes('locaç') ||
+        modelo.includes('locac')
+      )
+    }
+
     const validateContractForInvoice = function (contract) {
       const issues = []
       const clienteId = contract.getString('cliente')
@@ -1232,6 +1318,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
+      const isLocacao = isContratoDeLocacao(contract)
       const rawContractItems = getContractEffectiveItems(contract)
       // Filtrar linhas completamente vazias para nunca validar nem virar material/pendência
       const contractItems = rawContractItems.filter((it) => {
@@ -1254,6 +1341,17 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const isCompletelyEmpty = !hasText && !hasFiscal && !hasValue && (!tipo || tipo === '')
         return !isCompletelyEmpty
       })
+
+      // Se for contrato de locação / cobrança mensal: não exige itens nem códigos fiscais nos itens
+      if (isLocacao) {
+        return {
+          valido: issues.length === 0,
+          pendencias: issues,
+          cliente: cliente,
+          items: contractItems,
+          isLocacao: true,
+        }
+      }
 
       if (contractItems.length === 0) {
         issues.push('Nenhum item vinculado à composição do contrato.')
@@ -1899,52 +1997,73 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         }
       }
 
-      const contractItems = validation.items
-      let serviceItems = contractItems.filter(
-        (it) => it && (it.tipo_item === 'servico' || it.tipo === 'servico'),
-      )
-      let productItems = contractItems.filter(
-        (it) => it && (it.tipo_item === 'produto' || it.tipo === 'produto'),
-      )
-
-      if (serviceItems.length === 0 && productItems.length === 0 && contractItems.length > 0) {
-        if (
-          contract.getString('tipo_contrato') === 'Locação de Equipamentos' ||
-          contract.getString('modalidade') === 'Locação' ||
-          contract.getString('documento_fiscal_tipo') === 'nfe'
-        ) {
-          productItems = contractItems
-        } else {
-          serviceItems = contractItems
-        }
-      }
-
+      const isLocacao = validation.isLocacao || isContratoDeLocacao(contract)
       const groupsToCreate = []
-      if (serviceItems.length > 0) {
-        const valServ = serviceItems.reduce(
-          (acc, it) =>
-            acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
-          0,
-        )
+
+      if (isLocacao) {
+        const vMensal = Math.round((contract.getFloat('valor_mensal') || 0) * 100) / 100
+        const compAnoMes = currentMonth.slice(5, 7) + '/' + currentMonth.slice(0, 4)
         groupsToCreate.push({
           tipo: 'servico',
           tipoDoc: 'NFS-e',
-          items: serviceItems,
-          valor: Math.round(valServ * 100) / 100,
+          items: [
+            {
+              nome: `Locação de equipamentos - Ref. ${compAnoMes}`,
+              quantidade: 1,
+              preco: vMensal,
+              subtotal: vMensal,
+              lc116: (contract.getString('lc116') || '3.05').trim(),
+              codigo_municipal: (contract.getString('codigo_municipal') || '07498').trim(),
+              cnae: (contract.getString('cnae') || '7739-0/99').trim(),
+            },
+          ],
+          valor: vMensal,
         })
-      }
-      if (productItems.length > 0) {
-        const valProd = productItems.reduce(
-          (acc, it) =>
-            acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
-          0,
+      } else {
+        const contractItems = (validation.items || []).filter(
+          (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
         )
-        groupsToCreate.push({
-          tipo: 'produto',
-          tipoDoc: 'NF-e',
-          items: productItems,
-          valor: Math.round(valProd * 100) / 100,
-        })
+        let serviceItems = contractItems.filter(
+          (it) => it && (it.tipo_item === 'servico' || it.tipo === 'servico'),
+        )
+        let productItems = contractItems.filter(
+          (it) => it && (it.tipo_item === 'produto' || it.tipo === 'produto'),
+        )
+
+        if (serviceItems.length === 0 && productItems.length === 0 && contractItems.length > 0) {
+          if (contract.getString('documento_fiscal_tipo') === 'nfe') {
+            productItems = contractItems
+          } else {
+            serviceItems = contractItems
+          }
+        }
+
+        if (serviceItems.length > 0) {
+          const valServ = serviceItems.reduce(
+            (acc, it) =>
+              acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
+            0,
+          )
+          groupsToCreate.push({
+            tipo: 'servico',
+            tipoDoc: 'NFS-e',
+            items: serviceItems,
+            valor: Math.round(valServ * 100) / 100,
+          })
+        }
+        if (productItems.length > 0) {
+          const valProd = productItems.reduce(
+            (acc, it) =>
+              acc + (Number(it.subtotal) || (Number(it.quantidade) || 1) * (Number(it.preco) || 0)),
+            0,
+          )
+          groupsToCreate.push({
+            tipo: 'produto',
+            tipoDoc: 'NF-e',
+            items: productItems,
+            valor: Math.round(valProd * 100) / 100,
+          })
+        }
       }
 
       const createdInvoicesForContract = []
@@ -2206,6 +2325,11 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         const key = getContractItemDeduplicationKey(it)
         const qtd = round2Digits(Number(it.quantidade) || 1)
         const preco = round2Digits(it.preco !== undefined ? it.preco : it.preco_unitario)
+        const isRecorrente =
+          it.cobrar_mensalmente === true ||
+          it.recorrente === true ||
+          it.cobrar_na_mensalidade === true ||
+          (it.cobrar_mensalmente === undefined && it.informativo !== true)
 
         if (indexMap[key] !== undefined) {
           const targetIdx = indexMap[key]
@@ -2213,6 +2337,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
           const novaQtd = round2Digits((Number(target.quantidade) || 0) + qtd)
           target.quantidade = novaQtd
           target.subtotal = round2Digits(novaQtd * (Number(target.preco) || preco))
+          if (isRecorrente) target.cobrar_mensalmente = true
         } else {
           const tipoRaw = (it.tipo_item || it.tipo || '').toLowerCase().trim()
           let isServ =
@@ -2256,6 +2381,8 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
             codigo_municipal: (it.codigo_municipal || '').trim(),
             lc116: (it.lc116 || '').trim(),
             cnae: (it.cnae || '').trim(),
+            cobrar_mensalmente: isRecorrente,
+            informativo: !isRecorrente,
           }
           result.push(normalizedItem)
           indexMap[key] = result.length - 1
@@ -2384,6 +2511,22 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       }
     }
 
+    const isContratoDeLocacao = function (contract) {
+      if (!contract) return false
+      const tipo = (contract.getString('tipo_contrato') || '').toLowerCase()
+      const modalidade = (contract.getString('modalidade') || '').toLowerCase()
+      const modelo = (contract.getString('modelo_cobranca') || '').toLowerCase()
+      return (
+        tipo.includes('locaç') ||
+        tipo.includes('locac') ||
+        modalidade.includes('locaç') ||
+        modalidade.includes('locac') ||
+        modelo.includes('mensal') ||
+        modelo.includes('locaç') ||
+        modelo.includes('locac')
+      )
+    }
+
     const validateContractForInvoice = function (contract) {
       const issues = []
       const clienteId = contract.getString('cliente')
@@ -2440,6 +2583,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
+      const isLocacao = isContratoDeLocacao(contract)
       const rawContractItems = getContractEffectiveItems(contract)
       // Filtrar linhas completamente vazias para nunca validar nem virar material/pendência
       const contractItems = rawContractItems.filter((it) => {
@@ -2463,11 +2607,27 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         return !isCompletelyEmpty
       })
 
+      // Se for contrato de locação / cobrança mensal: não exige composição de itens nem códigos fiscais nos itens
+      if (isLocacao) {
+        return {
+          valido: issues.length === 0,
+          pendencias: issues,
+          cliente: cliente,
+          items: contractItems,
+          isLocacao: true,
+        }
+      }
+
       if (contractItems.length === 0) {
         issues.push('Nenhum item vinculado à composição do contrato.')
       } else {
-        for (let k = 0; k < contractItems.length; k++) {
-          const it = contractItems[k]
+        const itemsToValidate = contractItems.filter(
+          (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
+        )
+        const effectiveToValidate = itemsToValidate.length > 0 ? itemsToValidate : contractItems
+
+        for (let k = 0; k < effectiveToValidate.length; k++) {
+          const it = effectiveToValidate[k]
           const itNome = (it?.nome || '').trim()
           const labelNome = itNome ? `"${itNome}"` : 'linha sem descrição'
           if (!itNome) {
@@ -2587,6 +2747,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         pendencias: issues,
         cliente: cliente,
         items: contractItems,
+        isLocacao: false,
       }
     }
 
