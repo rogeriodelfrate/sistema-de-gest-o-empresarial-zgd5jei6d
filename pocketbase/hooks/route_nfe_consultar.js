@@ -92,9 +92,11 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
         invoice.getString('tipo') === 'servico' &&
         invoiceNumProvedor.indexOf('_PRD_') < 0)
 
-    // Variações de endpoints para NF-e e NFS-e na Focus NFe
+    // Variações de endpoints para NF-e e NFS-e (Nacional e Municipal) na Focus NFe
     const endpointCandidates = isServico
       ? [
+          '/v2/nfsen/' + encodeURIComponent(invoiceNumProvedor),
+          '/v2/nfsen/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
           '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
           '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor),
           '/v2/nfses/' + encodeURIComponent(invoiceNumProvedor),
@@ -183,6 +185,15 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
       danfePdfCandidates.push(directDanfeUrl)
     }
     if (isServico) {
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfsen/' + encodeURIComponent(invoiceNumProvedor) + '/danfe.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfsen/' + encodeURIComponent(invoiceNumProvedor) + '.pdf',
+      )
+      danfePdfCandidates.push(
+        baseUrl + '/v2/nfsen/' + encodeURIComponent(invoiceNumProvedor) + '/danfse.pdf',
+      )
       danfePdfCandidates.push(
         baseUrl + '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor) + '/danfe.pdf',
       )
@@ -787,8 +798,12 @@ routerAdd(
           invoiceNumProvedor.indexOf('NFS') >= 0 ||
           (invoice.getString('tipo') === 'servico' && invoiceNumProvedor.indexOf('_PRD_') < 0)
 
+        // Priorizar endpoint NFS-e Nacional /v2/nfsen, com fallback para /v2/nfse
         const consultCandidates = isServico
-          ? ['/v2/nfse/' + encodeURIComponent(invoiceNumProvedor)]
+          ? [
+              '/v2/nfsen/' + encodeURIComponent(invoiceNumProvedor),
+              '/v2/nfse/' + encodeURIComponent(invoiceNumProvedor),
+            ]
           : [
               '/v2/nfe/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',
               '/v2/nfes/' + encodeURIComponent(invoiceNumProvedor) + '?completa=1',

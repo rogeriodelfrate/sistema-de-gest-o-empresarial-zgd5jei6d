@@ -1296,16 +1296,38 @@ export default function InvoicesList() {
       )
       if (hasFalha) {
         return (
-          <Badge
-            className="bg-rose-600 text-white hover:bg-rose-700 font-semibold text-[10px] whitespace-nowrap cursor-pointer shadow-xs"
-            onClick={() => {
-              setSelectedInvoiceForNotes(inv)
-              setNotesModalOpen(true)
-            }}
-            title="Clique para ver o histórico detalhado da falha na emissão"
-          >
-            Falha na emissão — ver histórico
-          </Badge>
+          <div className="flex flex-col items-center gap-1">
+            <Badge
+              className="bg-rose-600 text-white hover:bg-rose-700 font-semibold text-[10px] whitespace-nowrap cursor-pointer shadow-xs"
+              onClick={() => {
+                setSelectedInvoiceForNotes(inv)
+                setNotesModalOpen(true)
+              }}
+              title="Clique para ver o histórico detalhado da falha na emissão"
+            >
+              Falha na emissão — ver histórico
+            </Badge>
+            {hasPermission('financeiro', 'editar') && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={emittingId === inv.id}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleEmitInvoice(inv)
+                }}
+                className="h-5 px-1.5 text-[10px] font-bold border-teal-500 text-teal-800 bg-teal-50 hover:bg-teal-100 shadow-2xs"
+                title="Tentar emitir a nota fiscal novamente"
+              >
+                {emittingId === inv.id ? (
+                  <Loader2 className="h-2.5 w-2.5 animate-spin mr-1" />
+                ) : (
+                  <RotateCcw className="h-2.5 w-2.5 mr-0.5 text-teal-700" />
+                )}
+                Tentar novamente
+              </Button>
+            )}
+          </div>
         )
       }
     }

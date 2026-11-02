@@ -250,32 +250,52 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     const docCliente = cliente ? cleanDigits(cliente.getString('documento')) : ''
     const isCnpjTomador = docCliente.length === 14
 
-    // E-mail para a Focus: priorizar e-mails de envio de nota fiscal cadastrados
-    let emailTomadorFocus = ''
+    // E-mail para a Focus: coletar todos os e-mails de envio de nota fiscal e e-mails de cadastro
+    // Campos mapeados: nota_email (ou email_envio_1), nota_email_2 a nota_email_5, email_envio_1 a email_envio_4, e email principal
+    const emailNotaFields = [
+      'nota_email',
+      'email_envio_1',
+      'nota_email_2',
+      'email_envio_2',
+      'nota_email_3',
+      'email_envio_3',
+      'nota_email_4',
+      'email_envio_4',
+      'nota_email_5',
+      'email',
+    ]
+    const emailsList = []
     if (cliente) {
-      const emailNotaFields = [
-        'nota_email',
-        'nota_email_2',
-        'nota_email_3',
-        'nota_email_4',
-        'nota_email_5',
-        'email',
-      ]
-      const emailsList = []
       for (let ef = 0; ef < emailNotaFields.length; ef++) {
         const valEm = (cliente.getString(emailNotaFields[ef]) || '').trim()
         if (valEm && valEm.includes('@') && !emailsList.includes(valEm)) {
           emailsList.push(valEm)
         }
       }
-      emailTomadorFocus = emailsList.join(',')
     }
+
+    // REGRA REQUISITADA: Validação prévia estrita de e-mail do tomador
+    // Se o cliente não possuir NENHUM e-mail cadastrado, recusar ANTES de chamar o provedor
+    if (emailsList.length === 0) {
+      const errSemEmail =
+        'Cliente sem e-mail cadastrado — cadastre ao menos um e-mail de envio antes de emitir a nota.'
+      registrarFalhaFatura(invoice, 'Validação de E-mail do Cliente', errSemEmail)
+      return e.json(400, {
+        ok: false,
+        error: errSemEmail,
+      })
+    }
+
+    const emailPrincipalTomador = emailsList[0] || ''
+    const emailTomadorFocus = emailsList.join(',')
 
     const tomadorPayload = {
       razao_social: cliente
         ? (cliente.getString('nome_razao') || 'Tomador').substring(0, 115)
         : 'Tomador do Serviço',
       email: emailTomadorFocus,
+      email_principal: emailPrincipalTomador,
+      emails_lista: emailsList,
       telefone: cliente ? cleanDigits(cliente.getString('telefone')).substring(0, 11) : '',
       endereco: {
         logradouro: cliente
@@ -591,7 +611,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
     }
 
-    // FUNÇÃO AUXILIAR DE EMISSÃO DE NFS-e NA FOCUS
+    // FUNÇÃO AUXILIAR DE EMISSÃO DE NFS-e NO PADRÃO NACIONAL (/v2/nfsen)
+    // O Ambiente Nacional da NFS-e (SNNFSe / CNC) é obrigatório a partir de 01/11/2026
+    // Substitui o endpoint municipal /v2/nfse pelo endpoint nacional /v2/nfsen da Focus NFe.
     function emitirNfseFocus(refNota, valorTotalSrv, listaSrv) {
       const codMunicipalItem = (
         listaSrv.find((it) => it.codigo_servico_municipal)?.codigo_servico_municipal || ''
@@ -605,6 +627,33 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const codLc116Final = codLc116Item || '14.01'
       const itemListaServicoEnvio = isSaoPaulo ? codMunicipalFinal : codLc116Final
       const codMunTribEnvio = codMunicipalFinal
+
+      // Resolver código de tributação nacional do ISSQN (6 dígitos numéricos)
+      // Se não vier formatado com 6 dígitos, deriva a partir do item LC 116 ou fallback seguro
+      let codTribNacionalIss = cleanDigits(codLc116_6Item)
+      if (!codTribNacionalIss || codTribNacionalIss.length < 6) {
+        const lcClean = cleanDigits(codLc116Final)
+        if (lcClean.startsWith('0105') || lcClean.startsWith('105')) {
+          codTribNacionalIss = '010501'
+        } else if (lcClean.startsWith('1401')) {
+          codTribNacionalIss = '140101'
+        } else if (lcClean.startsWith('1402')) {
+          codTribNacionalIss = '140201'
+        } else if (lcClean.startsWith('1406')) {
+          codTribNacionalIss = '140601'
+        } else if (lcClean.startsWith('0701') || lcClean.startsWith('701')) {
+          codTribNacionalIss = '070101'
+        } else if (lcClean.startsWith('0702') || lcClean.startsWith('702')) {
+          codTribNacionalIss = '070201'
+        } else if (lcClean.startsWith('0703') || lcClean.startsWith('703')) {
+          codTribNacionalIss = '070301'
+        } else if (lcClean.startsWith('1102')) {
+          codTribNacionalIss = '110201'
+        } else {
+          // Normalizar código de 4 dígitos para 6 dígitos completando '01'
+          codTribNacionalIss = (lcClean.padStart(4, '0') + '01').slice(0, 6)
+        }
+      }
 
       let discriminacao = listaSrv
         .map((it) => `${it.quantidade}x ${it.item} (R$ ${it.subtotal.toFixed(2)})`)
@@ -659,7 +708,6 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       const tomadorEnvio = getTomadorPayloadFor('servico')
 
-      const endpoint = '/v2/nfse?ref=' + encodeURIComponent(refNota)
       // Avaliação de regras tributárias do cliente para serviços:
       // 1. Tomador Órgão Público: retenção de ISS na fonte aplicável em qualquer município
       // 2. Tomador Empresa (PJ com CNPJ) no município de Curitiba (IBGE 4106902): retenção obrigatória de ISS na fonte conforme legislação municipal de Curitiba
@@ -669,7 +717,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const codMunTomador = (
         (tomadorEnvio && tomadorEnvio.endereco && tomadorEnvio.endereco.codigo_municipio) ||
         (cliente ? cliente.getString('codigo_municipio_ibge') : '') ||
-        ''
+        '3550308'
       ).trim()
       const isCuritiba = codMunTomador === '4106902'
       const clienteClassificacao = cliente ? (cliente.getString('classificacao') || '').trim() : ''
@@ -700,40 +748,85 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           '\n\n[RETENÇÃO TRIBUTÁRIA] Tomador PJ estabelecido em Curitiba/PR (IBGE 4106902): ISS retido na fonte pelo tomador conforme legislação tributária do Município de Curitiba.'
       }
 
-      const servicoPayload = {
-        valor_servicos: valorTotalSrv,
-        iss_retido: deveReterIss,
-        item_lista_servico: itemListaServicoEnvio,
-        codigo_tributario_municipio: codMunTribEnvio,
-        discriminacao: (discriminacao + avisoRetencao).substring(0, 2000),
-        codigo_municipio:
-          (tomadorEnvio && tomadorEnvio.endereco && tomadorEnvio.endereco.codigo_municipio) ||
-          '3550308',
-      }
-      if (codLc116_6Item) {
-        servicoPayload.codigo_servico_nacional = codLc116_6Item
-        servicoPayload.codigo_tributacao_nacional = codLc116_6Item
-      }
+      const isoEmissao = getSaoPauloIsoDateTime()
+      const dataCompetencia = isoEmissao.slice(0, 10)
+
+      // Payload compatível com o Padrão Nacional da Focus NFe (/v2/nfsen)
+      // A Focus NFe aceita os campos planos e também mapeia para a DPS do Ambiente Nacional
+      const endpoint = '/v2/nfsen?ref=' + encodeURIComponent(refNota)
 
       const payload = {
-        data_emissao: getSaoPauloIsoDateTime(),
-        natureza_operacao: '1',
+        data_emissao: isoEmissao,
+        data_competencia: dataCompetencia,
+        codigo_municipio_emissora: parseInt(codigoMunPrestador, 10) || 3550308,
+        cnpj_prestador: cnpjEmitente,
+        inscricao_municipal_prestador: imEmitente || '554433',
+        // Situação perante Simples Nacional: 3 = Optante ME/EPP, 1 = Não Optante
+        codigo_opcao_simples_nacional: 3,
+        regime_especial_tributacao: 0,
         optante_simples_nacional: true,
         incentivador_cultural: false,
+        natureza_operacao: '1',
+
+        // Prestador estruturado (compatibilidade com schemas Focus)
         prestador: {
           cnpj: cnpjEmitente,
           inscricao_municipal: imEmitente,
           codigo_municipio: codigoMunPrestador,
         },
+
+        // Tomador no padrão nacional e estruturado
+        razao_social_tomador: tomadorEnvio.razao_social,
+        codigo_municipio_tomador: parseInt(codMunTomador, 10) || 3550308,
+        cep_tomador: tomadorEnvio.endereco.cep,
+        logradouro_tomador: tomadorEnvio.endereco.logradouro,
+        numero_tomador: tomadorEnvio.endereco.numero,
+        complemento_tomador: tomadorEnvio.endereco.complemento || '',
+        bairro_tomador: tomadorEnvio.endereco.bairro,
+        telefone_tomador: tomadorEnvio.telefone || '',
+        email_tomador: tomadorEnvio.email || '',
         tomador: tomadorEnvio,
-        servico: servicoPayload,
+
+        // Serviço no padrão nacional e estruturado
+        codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
+        codigo_tributacao_nacional_iss: codTribNacionalIss,
+        codigo_tributacao_municipal_iss: codMunTribEnvio,
+        descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
+        valor_servico: valorTotalSrv,
+        valor_servicos: valorTotalSrv,
+        tributacao_iss: deveReterIss ? 2 : 1,
+        tipo_retencao_iss: deveReterIss ? 2 : 1,
+        iss_retido: deveReterIss,
+        item_lista_servico: itemListaServicoEnvio,
+        codigo_tributario_municipio: codMunTribEnvio,
+        servico: {
+          valor_servicos: valorTotalSrv,
+          iss_retido: deveReterIss,
+          item_lista_servico: itemListaServicoEnvio,
+          codigo_tributario_municipio: codMunTribEnvio,
+          codigo_tributacao_nacional_iss: codTribNacionalIss,
+          discriminacao: (discriminacao + avisoRetencao).substring(0, 2000),
+          codigo_municipio: codMunTomador,
+        },
       }
+
+      if (isCnpjTomador) {
+        payload.cnpj_tomador = docCliente
+      } else if (docCliente.length === 11) {
+        payload.cpf_tomador = docCliente
+      }
+
       if (nfseNumberingInfo.usedRpsNumero) {
         payload.numero_rps = String(nfseNumberingInfo.usedRpsNumero)
         payload.serie_rps = String(nfseNumberingInfo.usedRpsSerie || '1')
+        payload.numero_dps = String(nfseNumberingInfo.usedRpsNumero)
+        payload.serie_dps = String(nfseNumberingInfo.usedRpsSerie || '1')
       }
 
-      console.log('[route_provider_emit] POST Focus NFS-e:', baseUrl + endpoint)
+      console.log(
+        '[route_provider_emit] POST Focus NFS-e Nacional (/v2/nfsen):',
+        baseUrl + endpoint,
+      )
       const res = $http.send({
         url: baseUrl + endpoint,
         method: 'POST',
@@ -742,7 +835,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           Authorization: authHeader,
           'Content-Type': 'application/json',
           Accept: 'application/json',
-          'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Emit)',
+          'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional /v2/nfsen)',
         },
         timeout: 30,
       })
@@ -1002,36 +1095,40 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
     // Consulta Focus NFe para verificar status real de uma referência
     function checkRefFocusStatus(refStr, isSrv) {
-      const ep = isSrv
-        ? '/v2/nfse/' + encodeURIComponent(refStr)
-        : '/v2/nfe/' + encodeURIComponent(refStr) + '?completa=1'
-      try {
-        const r = $http.send({
-          url: baseUrl + ep,
-          method: 'GET',
-          headers: {
-            Authorization: authHeader,
-            Accept: 'application/json',
-            'User-Agent': 'RD-Gestao-ERP/1.0 (Blindagem Check)',
-          },
-          timeout: 10,
-        })
-        if (r.statusCode === 200) {
-          let j = null
-          try {
-            j = JSON.parse(r.raw)
-          } catch (_) {
-            j = r.json || {}
+      const endpoints = isSrv
+        ? ['/v2/nfsen/' + encodeURIComponent(refStr), '/v2/nfse/' + encodeURIComponent(refStr)]
+        : ['/v2/nfe/' + encodeURIComponent(refStr) + '?completa=1']
+
+      for (let epIdx = 0; epIdx < endpoints.length; epIdx++) {
+        const ep = endpoints[epIdx]
+        try {
+          const r = $http.send({
+            url: baseUrl + ep,
+            method: 'GET',
+            headers: {
+              Authorization: authHeader,
+              Accept: 'application/json',
+              'User-Agent': 'RD-Gestao-ERP/1.0 (Blindagem Check)',
+            },
+            timeout: 10,
+          })
+          if (r.statusCode === 200) {
+            let j = null
+            try {
+              j = JSON.parse(r.raw)
+            } catch (_) {
+              j = r.json || {}
+            }
+            return {
+              ref: refStr,
+              status: j?.status || '',
+              numero: j?.numero || j?.numero_nfe || j?.numero_nfse || j?.numero_dps || '',
+              raw: j,
+            }
           }
-          return {
-            ref: refStr,
-            status: j?.status || '',
-            numero: j?.numero || j?.numero_nfe || j?.numero_nfse || '',
-            raw: j,
-          }
+        } catch (errCheck) {
+          console.warn('[route_provider_emit] Erro ao consultar ref Focus:', refStr, errCheck)
         }
-      } catch (errCheck) {
-        console.warn('[route_provider_emit] Erro ao consultar ref Focus:', refStr, errCheck)
       }
       return { ref: refStr, status: 'desconhecido', numero: '', raw: null }
     }
@@ -1078,8 +1175,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     function getTomadorPayloadFor(tipoDoc) {
       const isReemissao = tipoDoc === 'servico' ? isReemissaoSrv : isReemissaoPrd
       const payloadCopy = JSON.parse(JSON.stringify(tomadorPayload))
-      if (isReemissao) {
-        // Omite / limpa o campo email para impedir que a Focus envie o PDF automaticamente
+      // No padrão NFS-e Nacional, a SEFAZ Nacional exige o campo e-mail do tomador no payload para processar.
+      // Se for reemissão de NF-e de materiais, pode omitir para evitar disparo duplo do DANFE,
+      // mas para NFS-e mantemos o e-mail cadastrado do tomador.
+      if (isReemissao && tipoDoc === 'produto') {
         delete payloadCopy.email
       }
       return payloadCopy

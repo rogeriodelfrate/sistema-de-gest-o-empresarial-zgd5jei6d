@@ -14,6 +14,7 @@ import { useToast } from '@/hooks/use-toast'
 import pb from '@/lib/pocketbase/client'
 import { InvoiceModel, CompanySettingsModel } from '@/types/erp'
 import { downloadCartaIsencaoPdf, isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
+import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import {
   FileText,
   RefreshCw,
@@ -664,19 +665,51 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
               })()
 
             return (
-              <div className="p-3.5 bg-rose-50 border border-rose-300 rounded-lg text-rose-950 text-xs space-y-1 shadow-2xs">
-                <div className="flex items-center gap-2 font-bold text-rose-900">
-                  <XCircle className="h-4 w-4 text-rose-600 shrink-0" />
-                  <span>Falha na emissão fiscal ({etapa}):</span>
-                </div>
-                <p className="text-[11px] text-rose-800 leading-relaxed pl-6 whitespace-pre-wrap font-medium">
-                  {msgLimpa}
-                </p>
-                {falhaEvent.data && (
-                  <div className="text-[10px] text-rose-600 pl-6 pt-0.5">
-                    Data do erro: {new Date(falhaEvent.data).toLocaleString('pt-BR')}
+              <div className="space-y-2">
+                <div className="p-3.5 bg-rose-50 border border-rose-300 rounded-lg text-rose-950 text-xs space-y-2 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-bold text-rose-900">
+                      <XCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                      <span>Falha na emissão fiscal ({etapa}):</span>
+                    </div>
+                    {invoice.status === 'Rascunho' && (
+                      <Button
+                        size="sm"
+                        disabled={Boolean(emittingTipo)}
+                        onClick={() =>
+                          handleEmitPendingHalf(
+                            invoice.tipo === 'produto'
+                              ? 'produto'
+                              : invoice.tipo === 'servico'
+                                ? 'servico'
+                                : 'servico',
+                          )
+                        }
+                        className="h-7 px-3 text-xs font-bold bg-teal-700 hover:bg-teal-800 text-white shadow-xs"
+                        title="Tentar emitir novamente no ambiente da Focus NFe"
+                      >
+                        {emittingTipo ? (
+                          <Loader2 className="h-3 w-3 animate-spin mr-1.5" />
+                        ) : (
+                          <RefreshCw className="h-3 w-3 mr-1.5" />
+                        )}
+                        Tentar novamente
+                      </Button>
+                    )}
                   </div>
-                )}
+                  <div className="pl-6">
+                    <SefazStatusDisplay
+                      codigo={(falhaEvent as any).codigo_erro_sefaz || (falhaEvent as any).codigo}
+                      mensagem={msgLimpa}
+                      showTitle={false}
+                    />
+                  </div>
+                  {falhaEvent.data && (
+                    <div className="text-[10px] text-rose-600 pl-6 pt-0.5">
+                      Data do erro: {new Date(falhaEvent.data).toLocaleString('pt-BR')}
+                    </div>
+                  )}
+                </div>
               </div>
             )
           })()}
