@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-02T16:50:06.933Z",
+  "generatedAt": "2026-11-02T19:20:25.806Z",
   "collections": [
     {
       "name": "users",
@@ -3219,6 +3219,12 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "codigo_tributacao_municipal",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_fiscal_singleton ON fiscal_settings (singleton_key)"]
@@ -3425,6 +3431,12 @@
         },
         {
           "name": "banco_favorecido",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "codigo_tributacao_municipal",
           "type": "text",
           "required": false,
           "system": false

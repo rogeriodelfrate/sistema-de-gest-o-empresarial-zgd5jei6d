@@ -416,6 +416,7 @@ export default function SettingsPage() {
           nome: res[0].nome || 'RD ENGENHARIA E SEGURANÇA',
           cnpj: formatCPFCNPJ(res[0].cnpj || '34.324.237/0001-40'),
           ie: res[0].ie || '126.453.909.116',
+          codigo_tributacao_municipal: (res[0] as any).codigo_tributacao_municipal || '001',
           endereco: rawEnd,
           latitude: typeof res[0].latitude === 'number' ? res[0].latitude : undefined,
           longitude: typeof res[0].longitude === 'number' ? res[0].longitude : undefined,
@@ -1105,6 +1106,28 @@ export default function SettingsPage() {
                     value={companyForm.ie}
                     onChange={(e) => setCompanyForm({ ...companyForm, ie: e.target.value })}
                     className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label
+                    className="text-xs font-semibold text-slate-700 flex items-center justify-between"
+                    title="Código de tributação municipal (3 dígitos — padrão NFS-e Nacional / cTribMun)"
+                  >
+                    <span>Cód. Tributação Municipal (3 dígitos)</span>
+                  </Label>
+                  <Input
+                    maxLength={3}
+                    value={(companyForm as any).codigo_tributacao_municipal || ''}
+                    onChange={(e) =>
+                      setCompanyForm({
+                        ...companyForm,
+                        codigo_tributacao_municipal: e.target.value.replace(/\D/g, '').slice(0, 3),
+                      } as any)
+                    }
+                    placeholder="001"
+                    title="Código de tributação municipal (3 dígitos — padrão NFS-e Nacional)"
+                    className="h-9 text-xs font-mono font-bold text-teal-800"
                   />
                 </div>
 

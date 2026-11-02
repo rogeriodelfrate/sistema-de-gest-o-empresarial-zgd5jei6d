@@ -70,6 +70,7 @@ export default function FiscalModule() {
     simples_faixa_rbt12: 180000,
     cnae_principal: '43.21-5-00',
     cnaes_secundarios: ['43.22-3-01', '43.29-1-04', '71.12-0-00', '80.20-0-01', '95.21-5-00'],
+    codigo_tributacao_municipal: '001',
     serie_nfse: '1',
     proximo_numero_nfse: 1,
     ultimo_numero_nfse_autorizado: 0,
@@ -132,6 +133,7 @@ export default function FiscalModule() {
             Array.isArray(s.cnaes_secundarios) && s.cnaes_secundarios.length > 0
               ? s.cnaes_secundarios
               : ['43.22-3-01', '43.29-1-04', '71.12-0-00', '80.20-0-01', '95.21-5-00'],
+          codigo_tributacao_municipal: (s as any).codigo_tributacao_municipal || '001',
           serie_nfse: s.serie_nfse || '1',
           proximo_numero_nfse: s.proximo_numero_nfse ?? 1,
           ultimo_numero_nfse_autorizado: s.ultimo_numero_nfse_autorizado ?? 0,
@@ -621,7 +623,7 @@ export default function FiscalModule() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="grid grid-cols-4 gap-2 text-xs">
                   <div className="space-y-1">
                     <Label className="text-[11px] font-semibold text-slate-700">Série RPS</Label>
                     <Input
@@ -630,6 +632,30 @@ export default function FiscalModule() {
                       onChange={(e) => setFormData({ ...formData, serie_nfse: e.target.value })}
                       placeholder="Ex: 1 ou NFS"
                       className="h-8 text-xs font-mono font-bold disabled:opacity-60 disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label
+                      className="text-[11px] font-semibold text-slate-700 flex items-center justify-between"
+                      title="Código de tributação municipal (3 dígitos — padrão NFS-e Nacional / cTribMun)"
+                    >
+                      <span>Cód. Trib. Mun. (3 dígitos)</span>
+                    </Label>
+                    <Input
+                      disabled={!canEditFiscal}
+                      maxLength={3}
+                      value={formData.codigo_tributacao_municipal}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          codigo_tributacao_municipal: e.target.value
+                            .replace(/\D/g, '')
+                            .slice(0, 3),
+                        })
+                      }
+                      placeholder="Ex: 001"
+                      title="Código de tributação municipal (3 dígitos — padrão NFS-e Nacional)"
+                      className="h-8 text-xs font-mono font-bold text-teal-800 disabled:opacity-60 disabled:bg-slate-100"
                     />
                   </div>
                   <div className="space-y-1">

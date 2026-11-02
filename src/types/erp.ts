@@ -2242,6 +2242,7 @@ export interface FiscalSettingsModel extends RecordModel {
   ultimo_numero_nfe_autorizado?: number
   verificacao_automatica_numeracao?: boolean
   focus_account_token?: string
+  codigo_tributacao_municipal?: string
 }
 
 export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor'
@@ -2396,6 +2397,7 @@ export interface CompanySettingsModel extends RecordModel {
   cnaes?: string[]
   tipo_operacao?: CompanyTipoOperacao
   custo_deslocamento_km?: number
+  codigo_tributacao_municipal?: string
 }
 
 // Helper de cálculo de locação conforme Regra do Item 25:

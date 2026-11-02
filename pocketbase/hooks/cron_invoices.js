@@ -1610,7 +1610,53 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           codTribNacionalIss = (lcClean.padStart(4, '0') + '01').slice(0, 6)
         }
 
-        const codMunTribEnvio = codMunItem
+        // cTribMun: Código de tributação municipal exigido pelo Padrão Nacional ([0-9]{3})
+        let cTribMun3Digitos = ''
+        try {
+          const rawConfigTribMun = (
+            (freshFs ? freshFs.getString('codigo_tributacao_municipal') : '') ||
+            (cs ? cs.getString('codigo_tributacao_municipal') : '')
+          ).trim()
+          const cleanTribDigits = sanitizeCleanDigits(rawConfigTribMun)
+          if (cleanTribDigits.length === 3) {
+            cTribMun3Digitos = cleanTribDigits
+          } else if (cleanTribDigits.length > 0 && cleanTribDigits.length <= 3) {
+            cTribMun3Digitos = cleanTribDigits.padStart(3, '0')
+          }
+        } catch (_) {}
+        if (!cTribMun3Digitos) {
+          cTribMun3Digitos = '001'
+        }
+
+        // Situação perante Simples Nacional no padrão nacional: opSimpNac ('1' | '2' | '3')
+        let regimeTribStr = ''
+        try {
+          regimeTribStr = (freshFs ? freshFs.getString('regime_tributario') : '').toLowerCase()
+        } catch (_) {}
+        const isSimplesEmpresa =
+          regimeTribStr.includes('simples') ||
+          regimeTribStr.includes('mei') ||
+          !regimeTribStr ||
+          regimeTribStr === '1'
+
+        let opSimpNacEnum = '2'
+        let codigoOpcaoSimplesNum = 2
+        if (
+          !isSimplesEmpresa ||
+          regimeTribStr.includes('lucro') ||
+          regimeTribStr.includes('real') ||
+          regimeTribStr.includes('presumido')
+        ) {
+          opSimpNacEnum = '1'
+          codigoOpcaoSimplesNum = 1
+        } else if (regimeTribStr.includes('mei')) {
+          opSimpNacEnum = '2'
+          codigoOpcaoSimplesNum = 2
+        } else {
+          opSimpNacEnum = '2'
+          codigoOpcaoSimplesNum = 2
+        }
+
         const itemListaServicoEnvio = codMunItem
         const codMunTomador = (tomadorPayload.endereco.codigo_municipio || '3550308').trim()
 
@@ -1618,7 +1664,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           valor_servicos: invoice.getFloat('valor'),
           iss_retido: false,
           item_lista_servico: itemListaServicoEnvio,
-          codigo_tributario_municipio: codMunTribEnvio,
+          codigo_tributario_municipio: cTribMun3Digitos,
+          codigo_tributacao_municipal_iss: cTribMun3Digitos,
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           discriminacao: discriminacao.substring(0, 2000),
           codigo_municipio: codMunTomador,
@@ -1629,8 +1676,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           data_emissao: isoEmissao,
           data_competencia: isoEmissao.slice(0, 10),
           natureza_operacao: '1',
-          codigo_opcao_simples_nacional: 3,
-          optante_simples_nacional: true,
+          codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
+          optante_simples_nacional: opSimpNacEnum,
           regime_especial_tributacao: 0,
           incentivador_cultural: false,
           codigo_municipio_emissora: 3550308,
@@ -1640,6 +1687,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             cnpj: cnpjEmitente,
             inscricao_municipal: imEmitente,
             codigo_municipio: '3550308',
+            op_simp_nac: opSimpNacEnum,
+            codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
           },
           razao_social_tomador: tomadorPayload.razao_social,
           codigo_municipio_tomador: parseInt(codMunTomador, 10) || 3550308,
@@ -1653,7 +1702,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           tomador: tomadorPayload,
           codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
           codigo_tributacao_nacional_iss: codTribNacionalIss,
-          codigo_tributacao_municipal_iss: codMunTribEnvio,
+          codigo_tributacao_municipal_iss: cTribMun3Digitos,
           descricao_servico: discriminacao.substring(0, 2000),
           valor_servico: invoice.getFloat('valor'),
           valor_servicos: invoice.getFloat('valor'),
@@ -1661,7 +1710,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           tipo_retencao_iss: 1,
           iss_retido: false,
           item_lista_servico: itemListaServicoEnvio,
-          codigo_tributario_municipio: codMunTribEnvio,
+          codigo_tributario_municipio: cTribMun3Digitos,
           servico: servicoPayload,
           numero_rps: String(usedRpsNum),
           serie_rps: String(usedRpsSerie),
@@ -2911,5 +2960,113 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
       ok: false,
       error: 'Erro ao limpar linhas vazias dos contratos: ' + String(err),
     })
+  }
+})
+
+/**
+ * Endpoint de simulação / pré-visualização do payload da NFS-e Nacional
+ * GET /backend/v1/fiscal/simulate-nfsen-payload?invoice_id=...
+ */
+routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
+  try {
+    const invId = e.requestInfo().query.invoice_id || 'ole77tod3okcaiu'
+    const invoice = $app.findRecordById('invoices', invId)
+    if (!invoice) {
+      return e.json(404, { ok: false, error: 'Fatura não encontrada' })
+    }
+
+    let freshFs = null
+    try {
+      freshFs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+    } catch (_) {}
+
+    let cs = null
+    try {
+      cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
+    } catch (_) {}
+
+    const items = $app.findRecordsByFilter(
+      'invoice_items',
+      `fatura = "${invoice.id}"`,
+      'ordem',
+      50,
+      0,
+    )
+
+    let cTribMun3Digitos = ''
+    try {
+      const rawConfigTribMun = (
+        (freshFs ? freshFs.getString('codigo_tributacao_municipal') : '') ||
+        (cs ? cs.getString('codigo_tributacao_municipal') : '')
+      ).trim()
+      const cleanTribDigits = rawConfigTribMun.replace(/\D/g, '')
+      if (cleanTribDigits.length === 3) {
+        cTribMun3Digitos = cleanTribDigits
+      } else if (cleanTribDigits.length > 0 && cleanTribDigits.length <= 3) {
+        cTribMun3Digitos = cleanTribDigits.padStart(3, '0')
+      }
+    } catch (_) {}
+    if (!cTribMun3Digitos) {
+      cTribMun3Digitos = '001'
+    }
+
+    let regimeTribStr = ''
+    try {
+      regimeTribStr = (freshFs ? freshFs.getString('regime_tributario') : '').toLowerCase()
+    } catch (_) {}
+    const isSimplesEmpresa =
+      regimeTribStr.includes('simples') ||
+      regimeTribStr.includes('mei') ||
+      !regimeTribStr ||
+      regimeTribStr === '1'
+
+    let opSimpNacEnum = '2'
+    let codigoOpcaoSimplesNum = 2
+    if (
+      !isSimplesEmpresa ||
+      regimeTribStr.includes('lucro') ||
+      regimeTribStr.includes('real') ||
+      regimeTribStr.includes('presumido')
+    ) {
+      opSimpNacEnum = '1'
+      codigoOpcaoSimplesNum = 1
+    } else if (regimeTribStr.includes('mei')) {
+      opSimpNacEnum = '2'
+      codigoOpcaoSimplesNum = 2
+    } else {
+      opSimpNacEnum = '2'
+      codigoOpcaoSimplesNum = 2
+    }
+
+    const item0 = items.length > 0 ? items[0] : null
+    const codMunItem = item0 ? (item0.getString('codigo_municipal') || '02798').trim() : '02798'
+    const codLc116Item = item0 ? (item0.getString('lc116') || '1.05').trim() : '1.05'
+
+    return e.json(200, {
+      ok: true,
+      invoice_numero: invoice.getString('numero'),
+      opSimpNac: opSimpNacEnum,
+      codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
+      cTribMun: cTribMun3Digitos,
+      item_lista_servico: codMunItem,
+      lc116: codLc116Item,
+      sample_payload: {
+        codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
+        optante_simples_nacional: opSimpNacEnum,
+        codigo_tributacao_municipal_iss: cTribMun3Digitos,
+        codigo_tributario_municipio: cTribMun3Digitos,
+        prestador: {
+          op_simp_nac: opSimpNacEnum,
+          codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
+        },
+        servico: {
+          item_lista_servico: codMunItem,
+          codigo_tributario_municipio: cTribMun3Digitos,
+          codigo_tributacao_municipal_iss: cTribMun3Digitos,
+        },
+      },
+    })
+  } catch (err) {
+    return e.json(500, { ok: false, error: String(err) })
   }
 })
