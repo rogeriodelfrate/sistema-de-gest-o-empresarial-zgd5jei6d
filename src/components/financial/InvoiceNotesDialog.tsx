@@ -627,6 +627,19 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
               Histórico completo de emissões, autorizações e rejeições na Focus NFe vinculadas a
               esta fatura.
             </DialogDescription>
+            {invoice?.observacoes && (
+              <div className="mt-2 p-2.5 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-700 flex items-start gap-2">
+                <FileText className="h-3.5 w-3.5 text-teal-700 shrink-0 mt-0.5" />
+                <div className="space-y-0.5 min-w-0">
+                  <span className="font-semibold text-slate-800 text-[11px] block">
+                    Observações da REC:
+                  </span>
+                  <p className="text-[11px] text-slate-600 whitespace-pre-wrap leading-relaxed">
+                    {invoice.observacoes}
+                  </p>
+                </div>
+              </div>
+            )}
           </DialogHeader>
 
           {/* Banner de Falha na Emissão Fiscal Gravada */}

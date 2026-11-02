@@ -42,7 +42,9 @@ import {
   Split,
   AlertCircle,
   FileSpreadsheet,
+  MessageSquare,
 } from 'lucide-react'
+import { Textarea } from '@/components/ui/textarea'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
 import { generateInstallmentsAfterEmission } from '@/services/financialReceivablesService'
@@ -180,6 +182,45 @@ export default function InvoicesList() {
   // Painel "Notas da Fatura" (Item 1)
   const [notesModalOpen, setNotesModalOpen] = useState(false)
   const [selectedInvoiceForNotes, setSelectedInvoiceForNotes] = useState<InvoiceModel | null>(null)
+
+  // Diálogo rápido de Observação da REC
+  const [obsModalOpen, setObsModalOpen] = useState(false)
+  const [invoiceForObs, setInvoiceForObs] = useState<InvoiceModel | null>(null)
+  const [obsText, setObsText] = useState('')
+  const [savingObs, setSavingObs] = useState(false)
+
+  const handleOpenObsModal = (inv: InvoiceModel) => {
+    setInvoiceForObs(inv)
+    setObsText(inv.observacoes || '')
+    setObsModalOpen(true)
+  }
+
+  const handleSaveObs = async () => {
+    if (!invoiceForObs) return
+    setSavingObs(true)
+    try {
+      const sanitized = obsText.trim()
+      await pb.collection('invoices').update(invoiceForObs.id, {
+        observacoes: sanitized,
+      })
+      toast({
+        title: 'Observação salva',
+        description: `Observação da REC ${invoiceForObs.numero} atualizada com sucesso.`,
+      })
+      setObsModalOpen(false)
+      setInvoiceForObs(null)
+      loadData()
+    } catch (err: any) {
+      console.error('Erro ao salvar observação da REC:', err)
+      toast({
+        title: 'Erro ao salvar observação',
+        description: err?.message || 'Falha ao atualizar observações no banco de dados.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingObs(false)
+    }
+  }
 
   const { user, hasPermission } = useAuth()
   const { toast } = useToast()
@@ -1152,7 +1193,8 @@ export default function InvoicesList() {
     const matchesSearch =
       i.numero.toLowerCase().includes(search.toLowerCase()) ||
       (i.expand?.cliente?.nome_razao || '').toLowerCase().includes(search.toLowerCase()) ||
-      (originRef?.label || '').toLowerCase().includes(search.toLowerCase())
+      (originRef?.label || '').toLowerCase().includes(search.toLowerCase()) ||
+      (i.observacoes || '').toLowerCase().includes(search.toLowerCase())
 
     const matchesStatus = statusFilter === 'all' || i.status === statusFilter
 
@@ -1481,6 +1523,22 @@ export default function InvoicesList() {
                             </span>
                           )}
                           <span>{inv.numero}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenObsModal(inv)}
+                            className={`p-1 rounded transition-colors ${
+                              inv.observacoes
+                                ? 'text-teal-700 hover:text-teal-900 bg-teal-50 hover:bg-teal-100'
+                                : 'text-slate-300 hover:text-slate-600 hover:bg-slate-100'
+                            }`}
+                            title={
+                              inv.observacoes
+                                ? `Observação: ${inv.observacoes} (clique para editar)`
+                                : 'Adicionar observação nesta REC'
+                            }
+                          >
+                            <MessageSquare className="h-3 w-3" />
+                          </button>
                         </div>
 
                         {/* Indicação de Proposta ou OS de origem (Item 3) */}
@@ -1524,6 +1582,17 @@ export default function InvoicesList() {
                           <Badge className="bg-purple-100 text-purple-800 text-[10px] font-semibold border border-purple-300">
                             Fatura Bipartida (Mãe)
                           </Badge>
+                        )}
+
+                        {inv.observacoes && (
+                          <div
+                            onClick={() => handleOpenObsModal(inv)}
+                            className="mt-0.5 text-[11px] text-slate-600 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded px-1.5 py-0.5 max-w-[280px] sm:max-w-[340px] truncate cursor-pointer transition-colors"
+                            title={`Observação da REC: ${inv.observacoes} (clique para editar)`}
+                          >
+                            <span className="font-semibold text-slate-700 mr-1">Obs:</span>
+                            <span>{inv.observacoes}</span>
+                          </div>
                         )}
                       </div>
                     </td>
@@ -3205,6 +3274,74 @@ export default function InvoicesList() {
           loadData()
         }}
       />
+
+      {/* Diálogo de Observações da REC (Edição Rápida e Visualização) */}
+      <Dialog open={obsModalOpen} onOpenChange={setObsModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900 text-base">
+              <MessageSquare className="h-4 w-4 text-teal-700" />
+              Observações da REC {invoiceForObs?.numero}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Campo de texto livre para anotações internas, alinhamentos e detalhes operacionais
+              desta fatura.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-xs">
+            <div className="p-2.5 bg-slate-50 rounded border border-slate-200 space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Cliente:</span>
+                <span className="font-semibold text-slate-800">
+                  {invoiceForObs?.expand?.cliente?.nome_razao || '-'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Valor Total:</span>
+                <span className="font-bold text-slate-900 font-mono">
+                  {formatCurrency(invoiceForObs?.valor)}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700">Observações (texto livre):</label>
+              <Textarea
+                placeholder="Digite aqui as observações desta REC (ex.: Condição combinada, dados para conferência, aviso de entrega)..."
+                value={obsText}
+                onChange={(e) => setObsText(e.target.value)}
+                rows={4}
+                className="text-xs min-h-[90px] leading-relaxed resize-y"
+              />
+              <p className="text-[11px] text-slate-400">
+                Não afeta valores, itens ou status da fatura.
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              disabled={savingObs}
+              onClick={() => {
+                setObsModalOpen(false)
+                setInvoiceForObs(null)
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              className="bg-teal-700 hover:bg-teal-800 text-white font-semibold"
+              disabled={savingObs}
+              onClick={handleSaveObs}
+            >
+              {savingObs ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
+              Salvar Observação
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Dialog */}
       <Dialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>
