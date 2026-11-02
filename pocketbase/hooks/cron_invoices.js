@@ -257,15 +257,32 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       let contractItems = []
       try {
         const rawJson = contract.get('itens_json')
-        if (rawJson) {
-          if (Array.isArray(rawJson)) {
+        const strJson = contract.getString('itens_json')
+
+        if (typeof strJson === 'string' && strJson.trim() !== '' && strJson.trim() !== 'null') {
+          const parsed = JSON.parse(strJson)
+          if (Array.isArray(parsed)) {
+            contractItems = parsed
+          }
+        } else if (Array.isArray(rawJson)) {
+          // No Goja/PocketBase v0.36, campos JSON do SQLite vêm como []byte (Array de números)
+          if (rawJson.length > 0 && typeof rawJson[0] === 'number') {
+            const strFromBytes = String.fromCharCode.apply(null, rawJson)
+            const parsed = JSON.parse(strFromBytes)
+            if (Array.isArray(parsed)) {
+              contractItems = parsed
+            }
+          } else {
             contractItems = rawJson
-          } else if (
-            typeof rawJson === 'string' &&
-            rawJson.trim() !== '' &&
-            rawJson.trim() !== 'null'
-          ) {
-            contractItems = JSON.parse(rawJson)
+          }
+        } else if (
+          typeof rawJson === 'string' &&
+          rawJson.trim() !== '' &&
+          rawJson.trim() !== 'null'
+        ) {
+          const parsed = JSON.parse(rawJson)
+          if (Array.isArray(parsed)) {
+            contractItems = parsed
           }
         }
       } catch (parseErr) {
@@ -1029,15 +1046,32 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       let contractItems = []
       try {
         const rawJson = contract.get('itens_json')
-        if (rawJson) {
-          if (Array.isArray(rawJson)) {
+        const strJson = contract.getString('itens_json')
+
+        if (typeof strJson === 'string' && strJson.trim() !== '' && strJson.trim() !== 'null') {
+          const parsed = JSON.parse(strJson)
+          if (Array.isArray(parsed)) {
+            contractItems = parsed
+          }
+        } else if (Array.isArray(rawJson)) {
+          // No Goja/PocketBase v0.36, campos JSON do SQLite vêm como []byte (Array de números)
+          if (rawJson.length > 0 && typeof rawJson[0] === 'number') {
+            const strFromBytes = String.fromCharCode.apply(null, rawJson)
+            const parsed = JSON.parse(strFromBytes)
+            if (Array.isArray(parsed)) {
+              contractItems = parsed
+            }
+          } else {
             contractItems = rawJson
-          } else if (
-            typeof rawJson === 'string' &&
-            rawJson.trim() !== '' &&
-            rawJson.trim() !== 'null'
-          ) {
-            contractItems = JSON.parse(rawJson)
+          }
+        } else if (
+          typeof rawJson === 'string' &&
+          rawJson.trim() !== '' &&
+          rawJson.trim() !== 'null'
+        ) {
+          const parsed = JSON.parse(rawJson)
+          if (Array.isArray(parsed)) {
+            contractItems = parsed
           }
         }
       } catch (parseErr) {
@@ -2151,15 +2185,32 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       let contractItems = []
       try {
         const rawJson = contract.get('itens_json')
-        if (rawJson) {
-          if (Array.isArray(rawJson)) {
+        const strJson = contract.getString('itens_json')
+
+        if (typeof strJson === 'string' && strJson.trim() !== '' && strJson.trim() !== 'null') {
+          const parsed = JSON.parse(strJson)
+          if (Array.isArray(parsed)) {
+            contractItems = parsed
+          }
+        } else if (Array.isArray(rawJson)) {
+          // No Goja/PocketBase v0.36, campos JSON do SQLite vêm como []byte (Array de números)
+          if (rawJson.length > 0 && typeof rawJson[0] === 'number') {
+            const strFromBytes = String.fromCharCode.apply(null, rawJson)
+            const parsed = JSON.parse(strFromBytes)
+            if (Array.isArray(parsed)) {
+              contractItems = parsed
+            }
+          } else {
             contractItems = rawJson
-          } else if (
-            typeof rawJson === 'string' &&
-            rawJson.trim() !== '' &&
-            rawJson.trim() !== 'null'
-          ) {
-            contractItems = JSON.parse(rawJson)
+          }
+        } else if (
+          typeof rawJson === 'string' &&
+          rawJson.trim() !== '' &&
+          rawJson.trim() !== 'null'
+        ) {
+          const parsed = JSON.parse(rawJson)
+          if (Array.isArray(parsed)) {
+            contractItems = parsed
           }
         }
       } catch (parseErr) {
@@ -2528,18 +2579,33 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
       const c = contracts[i]
       const cNum = c.getString('numero') || c.id
       const rawItens = c.get('itens_json')
+      const strItens = c.getString('itens_json')
 
-      if (!rawItens) continue
+      if (!rawItens && !strItens) continue
 
       let parsedItens = []
-      if (Array.isArray(rawItens)) {
-        parsedItens = rawItens
-      } else if (typeof rawItens === 'string') {
-        try {
-          parsedItens = JSON.parse(rawItens)
-        } catch (_) {
-          parsedItens = []
+      try {
+        if (typeof strItens === 'string' && strItens.trim() !== '' && strItens.trim() !== 'null') {
+          const p = JSON.parse(strItens)
+          if (Array.isArray(p)) parsedItens = p
+        } else if (Array.isArray(rawItens)) {
+          if (rawItens.length > 0 && typeof rawItens[0] === 'number') {
+            const strFromBytes = String.fromCharCode.apply(null, rawItens)
+            const p = JSON.parse(strFromBytes)
+            if (Array.isArray(p)) parsedItens = p
+          } else {
+            parsedItens = rawItens
+          }
+        } else if (
+          typeof rawItens === 'string' &&
+          rawItens.trim() !== '' &&
+          rawItens.trim() !== 'null'
+        ) {
+          const p = JSON.parse(rawItens)
+          if (Array.isArray(p)) parsedItens = p
         }
+      } catch (_) {
+        parsedItens = []
       }
 
       if (!Array.isArray(parsedItens) || parsedItens.length === 0) continue
