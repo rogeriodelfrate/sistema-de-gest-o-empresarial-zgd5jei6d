@@ -153,6 +153,7 @@ export default function SettingsPage() {
     nome: 'RD ENGENHARIA E SEGURANÇA',
     cnpj: '34.324.237/0001-40',
     ie: '126.453.909.116',
+    codigo_tributacao_municipal: '001',
     endereco: 'São Paulo - SP',
     latitude: undefined as number | undefined,
     longitude: undefined as number | undefined,
@@ -416,7 +417,7 @@ export default function SettingsPage() {
           nome: res[0].nome || 'RD ENGENHARIA E SEGURANÇA',
           cnpj: formatCPFCNPJ(res[0].cnpj || '34.324.237/0001-40'),
           ie: res[0].ie || '126.453.909.116',
-          codigo_tributacao_municipal: (res[0] as any).codigo_tributacao_municipal || '001',
+          codigo_tributacao_municipal: res[0].codigo_tributacao_municipal || '001',
           endereco: rawEnd,
           latitude: typeof res[0].latitude === 'number' ? res[0].latitude : undefined,
           longitude: typeof res[0].longitude === 'number' ? res[0].longitude : undefined,
@@ -1118,12 +1119,12 @@ export default function SettingsPage() {
                   </Label>
                   <Input
                     maxLength={3}
-                    value={(companyForm as any).codigo_tributacao_municipal || ''}
+                    value={companyForm.codigo_tributacao_municipal || ''}
                     onChange={(e) =>
                       setCompanyForm({
                         ...companyForm,
                         codigo_tributacao_municipal: e.target.value.replace(/\D/g, '').slice(0, 3),
-                      } as any)
+                      })
                     }
                     placeholder="001"
                     title="Código de tributação municipal (3 dígitos — padrão NFS-e Nacional)"
