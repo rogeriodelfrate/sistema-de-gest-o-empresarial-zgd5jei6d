@@ -1921,6 +1921,9 @@ export interface ContractItemComposition {
   quantidade: number
   preco: number
   subtotal: number
+  // Cobrança recorrente vs informativo
+  cobrar_mensalmente?: boolean
+  informativo?: boolean
   // Códigos fiscais
   ncm?: string
   cfop?: string

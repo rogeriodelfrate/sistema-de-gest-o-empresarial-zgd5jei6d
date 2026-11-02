@@ -63,6 +63,19 @@ export function ImportProposalItemsModal({
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          {/* AVISO IMPORTANTE: ITENS IMPORTADOS ENTRAM COMO INFORMATIVOS */}
+          <div className="p-3.5 rounded-lg border border-teal-300 bg-teal-50/80 text-xs text-teal-950 flex items-start gap-2.5 shadow-sm">
+            <Info className="h-4 w-4 text-teal-700 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-bold text-teal-900">
+                Itens importados ficam como INFORMATIVOS — não entram na nota mensal.
+              </p>
+              <p className="text-[11px] text-teal-800 leading-relaxed">
+                Marque como &quot;Cobrar na mensalidade&quot; os itens que devem faturar todo mês.
+              </p>
+            </div>
+          </div>
+
           {currentItemsCount > 0 ? (
             <>
               <div className="p-3 rounded-lg border border-amber-200 bg-amber-50/70 text-xs text-amber-900 flex items-start gap-2.5">

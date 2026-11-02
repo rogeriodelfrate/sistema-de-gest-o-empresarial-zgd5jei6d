@@ -90,6 +90,11 @@ export function appendContractItemsWithoutDuplicates(
       const novaQtd = round2((Number(targetItem.quantidade) || 0) + incQtd)
       targetItem.quantidade = novaQtd
       targetItem.subtotal = round2(novaQtd * (Number(targetItem.preco) || incPreco))
+      // Preserva o flag se já estava definido no item existente; se não estava, mantém informativo
+      if (inc.cobrar_mensalmente === true) {
+        targetItem.cobrar_mensalmente = true
+        targetItem.informativo = false
+      }
       updatedCount++
     } else {
       // Item novo: adicionar linha
@@ -99,6 +104,8 @@ export function appendContractItemsWithoutDuplicates(
         quantidade: incQtd,
         preco: incPreco,
         subtotal: round2(incQtd * incPreco),
+        cobrar_mensalmente: inc.cobrar_mensalmente ?? false,
+        informativo: inc.informativo ?? true,
       }
       result.push(newItem)
       existingMap.set(key, result.length - 1)

@@ -41,6 +41,27 @@ describe('contractItemMerge', () => {
     expect(res.addedCount).toBe(0)
   })
 
+  it('mantém e define flags cobrar_mensalmente e informativo em novos itens', () => {
+    const current: ContractItemComposition[] = []
+    const incoming: ContractItemComposition[] = [
+      {
+        id: '1',
+        tipo_item: 'produto',
+        nome: 'DVR 16 Canais',
+        quantidade: 1,
+        preco: 800,
+        subtotal: 800,
+        cobrar_mensalmente: false,
+        informativo: true,
+      },
+    ]
+
+    const res = appendContractItemsWithoutDuplicates(current, incoming)
+    expect(res.mergedItems).toHaveLength(1)
+    expect(res.mergedItems[0].cobrar_mensalmente).toBe(false)
+    expect(res.mergedItems[0].informativo).toBe(true)
+  })
+
   it('adiciona novo item quando descrição ou códigos fiscais forem diferentes', () => {
     const current: ContractItemComposition[] = [
       {

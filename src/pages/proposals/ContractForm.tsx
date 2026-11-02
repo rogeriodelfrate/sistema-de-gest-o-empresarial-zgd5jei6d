@@ -167,10 +167,26 @@ export default function ContractForm() {
           try {
             const rawItens = (rec as any).itens_json
             if (rawItens) {
+              let rawArr: any[] = []
               if (Array.isArray(rawItens)) {
-                parsedItens = rawItens
-              } else if (typeof rawItens === 'string') {
-                parsedItens = JSON.parse(rawItens)
+                rawArr = rawItens
+              } else if (typeof rawItens === 'string' && rawItens.trim() !== '') {
+                rawArr = JSON.parse(rawItens)
+              }
+              if (Array.isArray(rawArr)) {
+                parsedItens = rawArr.map((it: any) => {
+                  // Se o flag não existir no item antigo:
+                  // De acordo com cron_invoices: cobrar_mensalmente === true || (cobrar_mensalmente === undefined && informativo !== true)
+                  // Mas se for item informativo explícito ou importado antigo com informativo=true
+                  const isCobrar =
+                    it.cobrar_mensalmente === true ||
+                    (it.cobrar_mensalmente === undefined && it.informativo !== true)
+                  return {
+                    ...it,
+                    cobrar_mensalmente: isCobrar,
+                    informativo: !isCobrar,
+                  }
+                })
               }
             }
           } catch (eParse) {
@@ -433,6 +449,9 @@ export default function ContractForm() {
             quantidade: qtd,
             preco: unit,
             subtotal: sub,
+            // Itens importados da proposta são INFORMATIVOS por padrão
+            cobrar_mensalmente: false,
+            informativo: true,
             ncm: isServico ? '' : matchedProd?.ncm || '',
             cfop: isServico ? '' : matchedProd?.cfop || '5.102',
             codigo_municipal: isServico
@@ -455,6 +474,9 @@ export default function ContractForm() {
           quantidade: 1,
           preco: Number(prop.valor),
           subtotal: Number(prop.valor),
+          // Informativo por padrão ao importar
+          cobrar_mensalmente: false,
+          informativo: true,
           ncm: formData.documento_fiscal_tipo === 'nfe' ? '85258019' : '',
           cfop: formData.documento_fiscal_tipo === 'nfe' ? '5.102' : '',
           codigo_municipal: formData.documento_fiscal_tipo === 'nfse' ? '07498' : '',
@@ -571,34 +593,44 @@ export default function ContractForm() {
           // Sanitização rigorosa ao salvar:
           // Remover linhas que estejam completamente vazias (sem nome E sem tipo E sem códigos fiscais E sem quantidade/valor).
           // NUNCA remover linha que tenha algum conteúdo.
-          const cleaned = contractItems.filter((it) => {
-            if (!it) return false
-            const rawNome = String(it.nome || '').trim()
-            const isPlaceholderName =
-              !rawNome ||
-              /^item\s*\d+$/i.test(rawNome) ||
-              rawNome.toLowerCase() === 'novo item' ||
-              rawNome.toLowerCase() === 'item'
+          // Garantir que os flags cobrar_mensalmente e informativo estão SEMPRE explícitos em todas as linhas.
+          const cleaned = contractItems
+            .filter((it) => {
+              if (!it) return false
+              const rawNome = String(it.nome || '').trim()
+              const isPlaceholderName =
+                !rawNome ||
+                /^item\s*\d+$/i.test(rawNome) ||
+                rawNome.toLowerCase() === 'novo item' ||
+                rawNome.toLowerCase() === 'item'
 
-            const prodId = String(it.produtoId || (it as any).produto || '').trim()
-            const hasFiscal = Boolean(
-              String(it.ncm || '').trim() ||
-              String(it.cfop || '').trim() ||
-              String(it.lc116 || '').trim() ||
-              String(it.codigo_municipal || '').trim() ||
-              String(it.cnae || '').trim(),
-            )
-            const qtd = Number(it.quantidade) || 0
-            const preco = Number(it.preco) || 0
-            const hasValue = qtd > 0 && preco > 0
+              const prodId = String(it.produtoId || (it as any).produto || '').trim()
+              const hasFiscal = Boolean(
+                String(it.ncm || '').trim() ||
+                String(it.cfop || '').trim() ||
+                String(it.lc116 || '').trim() ||
+                String(it.codigo_municipal || '').trim() ||
+                String(it.cnae || '').trim(),
+              )
+              const qtd = Number(it.quantidade) || 0
+              const preco = Number(it.preco) || 0
+              const hasValue = qtd > 0 && preco > 0
 
-            // Descartar se for placeholder sem produtoId, sem fiscal e sem valor
-            if (isPlaceholderName && !prodId && !hasFiscal && !hasValue) {
-              return false
-            }
+              // Descartar se for placeholder sem produtoId, sem fiscal e sem valor
+              if (isPlaceholderName && !prodId && !hasFiscal && !hasValue) {
+                return false
+              }
 
-            return true
-          })
+              return true
+            })
+            .map((it) => {
+              const cobrar = it.cobrar_mensalmente !== false && it.informativo !== true
+              return {
+                ...it,
+                cobrar_mensalmente: cobrar,
+                informativo: !cobrar,
+              }
+            })
           return cleaned.length > 0 ? cleaned : null
         })(),
       }
@@ -1880,6 +1912,12 @@ export default function ContractForm() {
               description: `Valor mensal do contrato atualizado para ${formatCurrency(total)}.`,
             })
           }}
+          isLocacao={
+            formData.tipo_contrato === 'Locação de Equipamentos' ||
+            formData.modalidade === 'Locação' ||
+            (formData.tipo_contrato || '').toLowerCase().includes('locaç') ||
+            (formData.tipo_contrato || '').toLowerCase().includes('locac')
+          }
         />
 
         {/* AUTOMAÇÃO DE NOTAS FISCAIS & RECORRÊNCIA */}

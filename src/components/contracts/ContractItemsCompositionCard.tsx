@@ -8,11 +8,16 @@ import {
   AlertCircle,
   Sparkles,
   PlusCircle,
+  HelpCircle,
+  CheckCircle2,
+  Info,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Badge } from '@/components/ui/badge'
 import {
   Select,
   SelectContent,
@@ -36,6 +41,7 @@ interface ContractItemsCompositionCardProps {
   loadingImport?: boolean
   valorMensalContrato?: number
   onSyncValorMensal?: (totalItens: number) => void
+  isLocacao?: boolean
 }
 
 export function ContractItemsCompositionCard({
@@ -48,6 +54,7 @@ export function ContractItemsCompositionCard({
   loadingImport,
   valorMensalContrato,
   onSyncValorMensal,
+  isLocacao = false,
 }: ContractItemsCompositionCardProps) {
   const [modalImportOpen, setModalImportOpen] = useState(false)
   const handleAddItemFromProduct = (productId: string) => {
@@ -71,6 +78,8 @@ export function ContractItemsCompositionCard({
       quantidade: 1,
       preco: Number(prod.preco_venda || 0),
       subtotal: Number(prod.preco_venda || 0),
+      cobrar_mensalmente: true,
+      informativo: false,
       ncm: isServico ? '' : prod.ncm || '',
       cfop: isServico ? '' : prod.cfop || '5.102',
       codigo_municipal: isServico
@@ -94,6 +103,8 @@ export function ContractItemsCompositionCard({
       quantidade: 1,
       preco: 0,
       subtotal: 0,
+      cobrar_mensalmente: true,
+      informativo: false,
       ncm: isServico ? '' : '85258019',
       cfop: isServico ? '' : '5.102',
       codigo_municipal: isServico ? '07498' : '',
@@ -119,19 +130,28 @@ export function ContractItemsCompositionCard({
     onChange(items.filter((_, idx) => idx !== index))
   }
 
-  const totalServicos = items
+  // Apenas itens marcados como cobrar_mensalmente entram no faturamento mensal
+  const itensCobrados = items.filter(
+    (it) => it.cobrar_mensalmente !== false && it.informativo !== true,
+  )
+  const itensInformativos = items.filter(
+    (it) => it.cobrar_mensalmente === false || it.informativo === true,
+  )
+
+  const totalServicos = itensCobrados
     .filter((it) => it.tipo_item === 'servico')
     .reduce((acc, it) => acc + (Number(it.subtotal) || 0), 0)
 
-  const totalProdutos = items
+  const totalProdutos = itensCobrados
     .filter((it) => it.tipo_item === 'produto')
     .reduce((acc, it) => acc + (Number(it.subtotal) || 0), 0)
 
   const totalGeral = Math.round((totalServicos + totalProdutos) * 100) / 100
   const temDivergenciaValor =
+    !isLocacao &&
     valorMensalContrato !== undefined &&
     valorMensalContrato > 0 &&
-    items.length > 0 &&
+    itensCobrados.length > 0 &&
     Math.abs(totalGeral - valorMensalContrato) > 0.05
 
   return (
@@ -146,7 +166,10 @@ export function ContractItemsCompositionCard({
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Cadastre as linhas recorrentes que instruirão a fatura mensal e as notas fiscais (NFS-e
-            de serviços e NF-e de materiais, mantidas separadas).
+            de serviços e NF-e de materiais, mantidas separadas).{' '}
+            <span className="font-semibold text-teal-800">
+              Itens informativos não entram na nota mensal.
+            </span>
           </p>
         </div>
 
@@ -181,6 +204,23 @@ export function ContractItemsCompositionCard({
       )}
 
       <CardContent className="pt-4 space-y-4">
+        {/* AVISO QUANDO FOR CONTRATO DE LOCAÇÃO */}
+        {isLocacao && (
+          <div className="p-3 rounded-lg border border-blue-200 bg-blue-50/80 text-xs text-blue-900 flex items-start gap-2.5">
+            <Info className="h-4 w-4 text-blue-700 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-semibold text-blue-950">
+                Contrato de locação: a nota mensal é gerada com o valor mensal do contrato,
+                independentemente dos itens informativos.
+              </p>
+              <p className="text-[11px] text-blue-800">
+                Os itens listados abaixo servem como discriminação dos equipamentos locados e de
+                patrimônio, sem alterar o valor fixo da nota mensal de locação.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Seção de Adição de Itens (Opção 1: Manual / Catálogo e Opção 2: Importar da Proposta) */}
         <div className="p-3 bg-slate-50/80 rounded-lg border border-slate-200 flex flex-col md:flex-row items-stretch md:items-center gap-2">
           <div className="flex-1">
@@ -279,98 +319,159 @@ export function ContractItemsCompositionCard({
           <div className="space-y-2.5">
             {items.map((item, idx) => {
               const isServico = item.tipo_item === 'servico'
+              const isCobrarMensal = item.cobrar_mensalmente !== false && item.informativo !== true
               return (
                 <div
                   key={item.id || idx}
                   className={`p-3 rounded-lg border transition-all ${
-                    isServico
-                      ? 'bg-indigo-50/20 border-indigo-200/80'
-                      : 'bg-amber-50/20 border-amber-200/80'
+                    !isCobrarMensal
+                      ? 'bg-slate-50/70 border-slate-300 opacity-90'
+                      : isServico
+                        ? 'bg-indigo-50/20 border-indigo-200/80'
+                        : 'bg-amber-50/20 border-amber-200/80'
                   }`}
                 >
-                  <div className="flex flex-col lg:flex-row items-start lg:items-center gap-2.5">
-                    {/* Badge Tipo & Seletor */}
-                    <div className="w-full lg:w-32 shrink-0">
-                      <Select
-                        value={item.tipo_item}
-                        onValueChange={(val: 'produto' | 'servico') =>
-                          handleUpdateItem(idx, {
-                            tipo_item: val,
-                            // Limpar códigos do tipo oposto
-                            ncm: val === 'servico' ? '' : item.ncm || '85258019',
-                            cfop: val === 'servico' ? '' : item.cfop || '5.102',
-                            codigo_municipal:
-                              val === 'produto' ? '' : item.codigo_municipal || '07498',
-                            lc116: val === 'produto' ? '' : item.lc116 || '14.01',
-                          })
-                        }
+                  <div className="space-y-2.5">
+                    <div className="flex flex-col lg:flex-row items-start lg:items-center gap-2.5">
+                      {/* Badge Tipo & Seletor */}
+                      <div className="w-full lg:w-32 shrink-0">
+                        <Select
+                          value={item.tipo_item}
+                          onValueChange={(val: 'produto' | 'servico') =>
+                            handleUpdateItem(idx, {
+                              tipo_item: val,
+                              // Limpar códigos do tipo oposto
+                              ncm: val === 'servico' ? '' : item.ncm || '85258019',
+                              cfop: val === 'servico' ? '' : item.cfop || '5.102',
+                              codigo_municipal:
+                                val === 'produto' ? '' : item.codigo_municipal || '07498',
+                              lc116: val === 'produto' ? '' : item.lc116 || '14.01',
+                            })
+                          }
+                        >
+                          <SelectTrigger className="h-8 text-[11px] font-bold">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="servico">🛠️ Serviço (NFS-e)</SelectItem>
+                            <SelectItem value="produto">📦 Material (NF-e)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      {/* Descrição do item */}
+                      <div className="flex-1 w-full">
+                        <Input
+                          value={item.nome}
+                          onChange={(e) => handleUpdateItem(idx, { nome: e.target.value })}
+                          placeholder="Descrição do item recorrente..."
+                          className="h-8 text-xs font-medium bg-white"
+                        />
+                      </div>
+
+                      {/* Quantidade */}
+                      <div className="w-20 shrink-0">
+                        <Input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={item.quantidade}
+                          onChange={(e) =>
+                            handleUpdateItem(idx, { quantidade: parseFloat(e.target.value) || 0 })
+                          }
+                          placeholder="Qtd"
+                          className="h-8 text-xs text-center bg-white"
+                        />
+                      </div>
+
+                      {/* Valor Unitário */}
+                      <div className="w-28 shrink-0">
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={item.preco}
+                          onChange={(e) =>
+                            handleUpdateItem(idx, { preco: parseFloat(e.target.value) || 0 })
+                          }
+                          placeholder="R$ Unit"
+                          className="h-8 text-xs text-right font-medium bg-white"
+                        />
+                      </div>
+
+                      {/* Subtotal */}
+                      <div className="w-28 text-right font-bold text-xs text-slate-800 shrink-0 px-1">
+                        {formatCurrency(item.subtotal || 0)}
+                      </div>
+
+                      {/* Excluir */}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => handleRemoveItem(idx)}
+                        className="h-8 w-8 text-slate-400 hover:text-red-600 shrink-0"
+                        title="Remover item da composição"
                       >
-                        <SelectTrigger className="h-8 text-[11px] font-bold">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="servico">🛠️ Serviço (NFS-e)</SelectItem>
-                          <SelectItem value="produto">📦 Material (NF-e)</SelectItem>
-                        </SelectContent>
-                      </Select>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
                     </div>
 
-                    {/* Descrição do item */}
-                    <div className="flex-1 w-full">
-                      <Input
-                        value={item.nome}
-                        onChange={(e) => handleUpdateItem(idx, { nome: e.target.value })}
-                        placeholder="Descrição do item recorrente..."
-                        className="h-8 text-xs font-medium bg-white"
-                      />
-                    </div>
+                    {/* CONTROLE: Cobrar na mensalidade vs Informativo */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1 py-1 rounded bg-white/60 border border-slate-200/50 text-[11px]">
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id={`cobrar-${item.id || idx}`}
+                          checked={isCobrarMensal}
+                          onCheckedChange={(checked) => {
+                            const cobrar = Boolean(checked)
+                            handleUpdateItem(idx, {
+                              cobrar_mensalmente: cobrar,
+                              informativo: !cobrar,
+                            })
+                          }}
+                          className="data-[state=checked]:bg-teal-700 data-[state=checked]:border-teal-700"
+                        />
+                        <Label
+                          htmlFor={`cobrar-${item.id || idx}`}
+                          className="text-xs font-semibold cursor-pointer text-slate-800 flex items-center gap-1.5"
+                        >
+                          {isCobrarMensal ? (
+                            <span className="text-teal-900 font-bold flex items-center gap-1">
+                              Cobrar na mensalidade
+                            </span>
+                          ) : (
+                            <span className="text-slate-600 font-medium">
+                              Cobrar na mensalidade
+                            </span>
+                          )}
+                        </Label>
 
-                    {/* Quantidade */}
-                    <div className="w-20 shrink-0">
-                      <Input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={item.quantidade}
-                        onChange={(e) =>
-                          handleUpdateItem(idx, { quantidade: parseFloat(e.target.value) || 0 })
-                        }
-                        placeholder="Qtd"
-                        className="h-8 text-xs text-center bg-white"
-                      />
-                    </div>
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] font-semibold ${
+                            isCobrarMensal
+                              ? 'bg-teal-100 text-teal-900 border-teal-300'
+                              : 'bg-slate-200 text-slate-700 border-slate-300'
+                          }`}
+                        >
+                          {isCobrarMensal ? 'Faturar todo mês' : 'Informativo'}
+                        </Badge>
+                      </div>
 
-                    {/* Valor Unitário */}
-                    <div className="w-28 shrink-0">
-                      <Input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={item.preco}
-                        onChange={(e) =>
-                          handleUpdateItem(idx, { preco: parseFloat(e.target.value) || 0 })
-                        }
-                        placeholder="R$ Unit"
-                        className="h-8 text-xs text-right font-medium bg-white"
-                      />
+                      <div className="text-[11px] text-slate-500 flex items-center gap-1">
+                        {isCobrarMensal ? (
+                          <span className="text-teal-800 font-medium">
+                            Entra no cálculo da fatura/nota mensal
+                          </span>
+                        ) : (
+                          <span className="text-amber-800 font-medium flex items-center gap-1">
+                            <Info className="h-3 w-3 text-amber-600 inline shrink-0" />
+                            Item informativo — não entra na nota mensal
+                          </span>
+                        )}
+                      </div>
                     </div>
-
-                    {/* Subtotal */}
-                    <div className="w-28 text-right font-bold text-xs text-slate-800 shrink-0 px-1">
-                      {formatCurrency(item.subtotal || 0)}
-                    </div>
-
-                    {/* Excluir */}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => handleRemoveItem(idx)}
-                      className="h-8 w-8 text-slate-400 hover:text-red-600 shrink-0"
-                      title="Remover item da composição"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
                   </div>
 
                   {/* Linha de Códigos Fiscais (Específica por tipo) */}
@@ -449,19 +550,24 @@ export function ContractItemsCompositionCard({
         {/* Resumo e Totais da Composição */}
         {items.length > 0 && (
           <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-slate-50 p-3 rounded-lg text-xs">
-            <div className="flex items-center gap-4 text-slate-600 flex-wrap">
+            <div className="flex items-center gap-3 text-slate-600 flex-wrap">
               <span>
-                Serviços (NFS-e):{' '}
+                Serviços faturados (NFS-e):{' '}
                 <strong className="text-indigo-900">{formatCurrency(totalServicos)}</strong>
               </span>
               <span>
-                Materiais (NF-e):{' '}
+                Materiais faturados (NF-e):{' '}
                 <strong className="text-amber-900">{formatCurrency(totalProdutos)}</strong>
               </span>
-              <span className="text-slate-800 font-bold border-l pl-4 border-slate-300">
-                Total da Composição:{' '}
+              <span className="text-slate-800 font-bold border-l pl-3 border-slate-300">
+                Total a Faturar:{' '}
                 <strong className="text-teal-900 text-sm">{formatCurrency(totalGeral)}</strong>
               </span>
+              {itensInformativos.length > 0 && (
+                <span className="text-[11px] text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded">
+                  {itensInformativos.length} item(ns) informativo(s) fora da nota
+                </span>
+              )}
             </div>
 
             {temDivergenciaValor && onSyncValorMensal && (
@@ -471,7 +577,7 @@ export function ContractItemsCompositionCard({
                 variant="outline"
                 onClick={() => onSyncValorMensal(totalGeral)}
                 className="h-7 text-[11px] bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100 gap-1 shrink-0"
-                title="Ajustar o valor mensal do contrato para bater com o somatório dos itens"
+                title="Ajustar o valor mensal do contrato para bater com o somatório dos itens que faturam todo mês"
               >
                 <Sparkles className="h-3 w-3 text-amber-600" />
                 Sincronizar Valor Mensal ({formatCurrency(totalGeral)})
