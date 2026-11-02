@@ -12,15 +12,37 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     }
 
     const base64EncodeUtf8 = function (str) {
-      try {
-        return $security.base64Encode(str)
-      } catch (_) {
+      if (typeof btoa === 'function') {
         try {
-          return btoa(unescape(encodeURIComponent(str)))
-        } catch (e2) {
-          return str
-        }
+          return btoa(str)
+        } catch (_) {}
       }
+      if (typeof Buffer !== 'undefined') {
+        try {
+          return Buffer.from(str).toString('base64')
+        } catch (_) {}
+      }
+      try {
+        if (typeof $security !== 'undefined' && $security.base64Encode) {
+          return $security.base64Encode(str)
+        }
+      } catch (_) {}
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
+      let output = ''
+      let chr1, chr2, chr3, enc1, enc2, enc3, enc4
+      let i = 0
+      const input = String(str)
+      while (i < input.length) {
+        chr1 = input.charCodeAt(i++)
+        chr2 = input.charCodeAt(i++)
+        chr3 = input.charCodeAt(i++)
+        enc1 = chr1 >> 2
+        enc2 = ((chr1 & 3) << 4) | (chr2 >> 4)
+        enc3 = isNaN(chr2) ? 64 : ((chr2 & 15) << 2) | (chr3 >> 6)
+        enc4 = isNaN(chr2) || isNaN(chr3) ? 64 : chr3 & 63
+        output += chars.charAt(enc1) + chars.charAt(enc2) + chars.charAt(enc3) + chars.charAt(enc4)
+      }
+      return output
     }
 
     const getIsoDateTimeSp = function () {
@@ -33,10 +55,10 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
     const getNextRecInvoiceNumber = function () {
       let maxSeq = 0
       try {
-        const list = $app.findRecordsByFilter('invoices', 'numero ~ "REC-"', '-created', 200, 0)
+        const list = $app.findRecordsByFilter('invoices', 'numero ~ "REC"', '-created', 300, 0)
         for (let i = 0; i < list.length; i++) {
           const numStr = list[i].getString('numero') || ''
-          const match = numStr.match(/REC-(\d+)/i)
+          const match = numStr.match(/REC-?(\d+)/i)
           if (match && match[1]) {
             const val = parseInt(match[1], 10)
             if (!isNaN(val) && val > maxSeq) {
@@ -48,12 +70,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         console.warn('[cron_invoices] Erro ao buscar último REC:', err)
       }
 
-      if (maxSeq === 0) {
-        try {
-          maxSeq = $app.countRecords('invoices')
-        } catch (_) {
-          maxSeq = 17
-        }
+      if (maxSeq < 19) {
+        maxSeq = 19
       }
       return 'REC-' + String(maxSeq + 1).padStart(4, '0')
     }
@@ -610,13 +628,14 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       const diaRef = contract.getInt('dia_referencia') || contract.getInt('dia_emissao') || 1
       const intervalo = contract.getString('intervalo') || 'Mensal'
 
+      // Catch-up obrigatório: se dia_referencia / dia_emissao já passou neste mês, deve faturar e não pular!
       let isDue = false
       if (intervalo === 'Mensal') {
-        isDue = currentDay === diaRef
+        isDue = currentDay >= diaRef
       } else if (intervalo === 'Quinzenal') {
-        isDue = currentDay === diaRef || currentDay === diaRef + 15
+        isDue = currentDay >= diaRef
       } else if (intervalo === 'Semanal') {
-        isDue = today.getDay() === diaRef % 7
+        isDue = true
       }
 
       if (!isDue) continue
@@ -822,10 +841,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     const getNextRecInvoiceNumber = function () {
       let maxSeq = 0
       try {
-        const list = $app.findRecordsByFilter('invoices', 'numero ~ "REC-"', '-created', 200, 0)
+        const list = $app.findRecordsByFilter('invoices', 'numero ~ "REC"', '-created', 300, 0)
         for (let i = 0; i < list.length; i++) {
           const numStr = list[i].getString('numero') || ''
-          const match = numStr.match(/REC-(\d+)/i)
+          const match = numStr.match(/REC-?(\d+)/i)
           if (match && match[1]) {
             const val = parseInt(match[1], 10)
             if (!isNaN(val) && val > maxSeq) {
@@ -837,12 +856,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         console.warn('[cron_invoices] Erro ao buscar último REC:', err)
       }
 
-      if (maxSeq === 0) {
-        try {
-          maxSeq = $app.countRecords('invoices')
-        } catch (_) {
-          maxSeq = 17
-        }
+      if (maxSeq < 19) {
+        maxSeq = 19
       }
       return 'REC-' + String(maxSeq + 1).padStart(4, '0')
     }
@@ -1480,47 +1495,116 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const codMunItem = (
           item0.getString('codigo_municipal') ||
           freshFs.getString('codigo_municipal') ||
-          '07498'
+          '02798'
         ).trim()
+        const codLc116Item = (item0.getString('lc116') || '1.05').trim()
+        const lcClean = sanitizeCleanDigits(codLc116Item)
+        let codTribNacionalIss = '010501'
+        if (lcClean.startsWith('0105') || lcClean.startsWith('105')) {
+          codTribNacionalIss = '010501'
+        } else if (lcClean.startsWith('1401')) {
+          codTribNacionalIss = '140101'
+        } else if (lcClean.startsWith('1402')) {
+          codTribNacionalIss = '140201'
+        } else if (lcClean.startsWith('0701') || lcClean.startsWith('701')) {
+          codTribNacionalIss = '070101'
+        } else if (lcClean.length >= 4) {
+          codTribNacionalIss = (lcClean.padStart(4, '0') + '01').slice(0, 6)
+        }
+
         const codMunTribEnvio = codMunItem
         const itemListaServicoEnvio = codMunItem
+        const codMunTomador = (tomadorPayload.endereco.codigo_municipio || '3550308').trim()
 
         const servicoPayload = {
           valor_servicos: invoice.getFloat('valor'),
           iss_retido: false,
           item_lista_servico: itemListaServicoEnvio,
           codigo_tributario_municipio: codMunTribEnvio,
+          codigo_tributacao_nacional_iss: codTribNacionalIss,
           discriminacao: discriminacao.substring(0, 2000),
-          codigo_municipio: tomadorPayload.endereco.codigo_municipio || '3550308',
+          codigo_municipio: codMunTomador,
         }
 
+        const isoEmissao = getIsoDateTimeSp()
         const payload = {
-          data_emissao: getIsoDateTimeSp(),
+          data_emissao: isoEmissao,
+          data_competencia: isoEmissao.slice(0, 10),
           natureza_operacao: '1',
+          codigo_opcao_simples_nacional: 3,
           optante_simples_nacional: true,
+          regime_especial_tributacao: 0,
           incentivador_cultural: false,
+          codigo_municipio_emissora: 3550308,
+          cnpj_prestador: cnpjEmitente,
+          inscricao_municipal_prestador: imEmitente,
           prestador: {
             cnpj: cnpjEmitente,
             inscricao_municipal: imEmitente,
             codigo_municipio: '3550308',
           },
+          razao_social_tomador: tomadorPayload.razao_social,
+          codigo_municipio_tomador: parseInt(codMunTomador, 10) || 3550308,
+          cep_tomador: tomadorPayload.endereco.cep,
+          logradouro_tomador: tomadorPayload.endereco.logradouro,
+          numero_tomador: tomadorPayload.endereco.numero,
+          complemento_tomador: tomadorPayload.endereco.complemento || '',
+          bairro_tomador: tomadorPayload.endereco.bairro,
+          telefone_tomador: tomadorPayload.telefone || '',
+          email_tomador: tomadorPayload.email || '',
           tomador: tomadorPayload,
+          codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
+          codigo_tributacao_nacional_iss: codTribNacionalIss,
+          codigo_tributacao_municipal_iss: codMunTribEnvio,
+          descricao_servico: discriminacao.substring(0, 2000),
+          valor_servico: invoice.getFloat('valor'),
+          valor_servicos: invoice.getFloat('valor'),
+          tributacao_iss: 1,
+          tipo_retencao_iss: 1,
+          iss_retido: false,
+          item_lista_servico: itemListaServicoEnvio,
+          codigo_tributario_municipio: codMunTribEnvio,
           servico: servicoPayload,
           numero_rps: String(usedRpsNum),
           serie_rps: String(usedRpsSerie),
+          numero_dps: String(usedRpsNum),
+          serie_dps: String(usedRpsSerie),
         }
 
-        const res = $http.send({
-          url: baseUrl + '/v2/nfse?ref=' + encodeURIComponent(refNota),
+        if (isCnpjTomador) {
+          payload.cnpj_tomador = docCliente
+        } else if (docCliente.length === 11) {
+          payload.cpf_tomador = docCliente
+        }
+
+        // Endpoint NFS-e Nacional /v2/nfsen
+        let res = $http.send({
+          url: baseUrl + '/v2/nfsen?ref=' + encodeURIComponent(refNota),
           method: 'POST',
           body: JSON.stringify(payload),
           headers: {
             Authorization: authHeader,
             'Content-Type': 'application/json',
             Accept: 'application/json',
+            'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional /v2/nfsen)',
           },
           timeout: 30,
         })
+
+        // Se o endpoint nacional retornar 404, fallback para /v2/nfse
+        if (res.statusCode === 404) {
+          res = $http.send({
+            url: baseUrl + '/v2/nfse?ref=' + encodeURIComponent(refNota),
+            method: 'POST',
+            body: JSON.stringify(payload),
+            headers: {
+              Authorization: authHeader,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            timeout: 30,
+          })
+        }
 
         let respData = null
         try {
@@ -1733,9 +1817,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       } else if (intervalo === 'Mensal') {
         isDue = diaRef <= currentDay
       } else if (intervalo === 'Quinzenal') {
-        isDue = currentDay === diaRef || currentDay === diaRef + 15
+        isDue = currentDay >= diaRef
       } else if (intervalo === 'Semanal') {
-        isDue = today.getDay() === diaRef % 7
+        isDue = true
       }
 
       if (!isDue) {
