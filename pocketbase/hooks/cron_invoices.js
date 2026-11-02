@@ -152,6 +152,35 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       return 'produto|' + produtoId + '|' + nome + '|' + preco + '|' + ncm + '|' + cfop
     }
 
+    const isMeaningfulRawContractItem = function (it) {
+      if (!it) return false
+      const rawNome = String(it.nome || it.nome_item || '').trim()
+      const isPlaceholderName =
+        !rawNome ||
+        /^item\s*\d+$/i.test(rawNome) ||
+        rawNome.toLowerCase() === 'novo item' ||
+        rawNome.toLowerCase() === 'item'
+
+      const prodId = String(it.produtoId || it.produto || '').trim()
+      const hasFiscal = Boolean(
+        String(it.ncm || '').trim() ||
+        String(it.cfop || '').trim() ||
+        String(it.lc116 || '').trim() ||
+        String(it.codigo_municipal || '').trim() ||
+        String(it.cnae || '').trim(),
+      )
+      const qtd = Number(it.quantidade) || 0
+      const preco = Number(it.preco !== undefined ? it.preco : it.preco_unitario) || 0
+      const hasValue = qtd > 0 && preco > 0
+
+      // Descartar se não tiver nome significativo, nem produtoId, nem código fiscal, nem valor
+      if (isPlaceholderName && !prodId && !hasFiscal && !hasValue) {
+        return false
+      }
+
+      return true
+    }
+
     const deduplicateContractItemsList = function (rawList) {
       if (!rawList || !Array.isArray(rawList)) return []
       const result = []
@@ -160,6 +189,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       for (let i = 0; i < rawList.length; i++) {
         const it = rawList[i]
         if (!it) continue
+        if (!isMeaningfulRawContractItem(it)) continue
+
         const key = getContractItemDeduplicationKey(it)
         const qtd = round2Digits(Number(it.quantidade) || 1)
         const preco = round2Digits(it.preco !== undefined ? it.preco : it.preco_unitario)
@@ -196,16 +227,20 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
             } catch (_) {}
           }
 
+          const rawNome = (it.nome || it.nome_item || '').trim()
+          const ncmClean = isServ ? '' : sanitizeCleanDigits(it.ncm)
+          const cfopClean = isServ ? '' : sanitizeCleanDigits(it.cfop)
+
           const normalizedItem = {
             id: it.id || 'item_' + i,
             produtoId: it.produtoId || it.produto || '',
             tipo_item: isServ ? 'servico' : 'produto',
-            nome: it.nome || it.nome_item || 'Item ' + (i + 1),
+            nome: rawNome,
             quantidade: qtd,
             preco: preco,
             subtotal: round2Digits(it.subtotal !== undefined ? it.subtotal : qtd * preco),
-            ncm: isServ ? '' : sanitizeCleanDigits(it.ncm),
-            cfop: isServ ? '' : sanitizeCleanDigits(it.cfop) || '5102',
+            ncm: ncmClean,
+            cfop: cfopClean,
             codigo_municipal: (it.codigo_municipal || '').trim(),
             lc116: (it.lc116 || '').trim(),
             cnae: (it.cnae || '').trim(),
@@ -404,7 +439,12 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       } else {
         for (let k = 0; k < contractItems.length; k++) {
           const it = contractItems[k]
-          const itNome = (it?.nome || '').trim() || `Item ${k + 1}`
+          const itNome = (it?.nome || '').trim()
+          const labelNome = itNome ? `"${itNome}"` : 'linha sem descrição'
+          if (!itNome) {
+            issues.push(`Composição com linha sem descrição (preencher o nome do item).`)
+          }
+
           const tipoItem = (it?.tipo_item || it?.tipo || '').toLowerCase().trim()
           let isServico =
             tipoItem === 'servico' ||
@@ -448,9 +488,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           }
 
           if (!isServico && !isProduto) {
-            issues.push(
-              `Item ${k + 1} da composição do contrato ${cNum} sem classificação (preencher tipo produto/serviço).`,
-            )
+            issues.push(`Item ${labelNome} sem classificação (preencher tipo produto/serviço).`)
           }
 
           if (isServico) {
@@ -475,13 +513,13 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
             }
 
             if (!lc116) {
-              issues.push(`Item de serviço "${itNome}" sem código de serviço LC 116.`)
+              issues.push(`Item de serviço ${labelNome} sem código de serviço LC 116.`)
             }
             if (!codMun) {
-              issues.push(`Item de serviço "${itNome}" sem código municipal.`)
+              issues.push(`Item de serviço ${labelNome} sem código municipal.`)
             }
             if (!cnae) {
-              issues.push(`Item de serviço "${itNome}" sem CNAE cadastrado.`)
+              issues.push(`Item de serviço ${labelNome} sem CNAE cadastrado.`)
             }
           }
 
@@ -499,11 +537,17 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
               } catch (_) {}
             }
 
-            if (!ncm || ncm.length < 4) {
-              issues.push(`Item de material "${itNome}" sem NCM fiscal válido.`)
-            }
-            if (!cfop || cfop.length < 4) {
-              issues.push(`Item de material "${itNome}" sem CFOP cadastrado.`)
+            if (!ncm && !cfop && !it.produtoId && !it.produto) {
+              issues.push(
+                `Item ${labelNome} sem dados fiscais (precisa NCM/CFOP ou classificação como serviço).`,
+              )
+            } else {
+              if (!ncm || ncm.length < 4) {
+                issues.push(`Item de material ${labelNome} sem NCM fiscal válido.`)
+              }
+              if (!cfop || cfop.length < 4) {
+                issues.push(`Item de material ${labelNome} sem CFOP cadastrado.`)
+              }
             }
           }
         }
@@ -880,6 +924,35 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       return 'produto|' + produtoId + '|' + nome + '|' + preco + '|' + ncm + '|' + cfop
     }
 
+    const isMeaningfulRawContractItem = function (it) {
+      if (!it) return false
+      const rawNome = String(it.nome || it.nome_item || '').trim()
+      const isPlaceholderName =
+        !rawNome ||
+        /^item\s*\d+$/i.test(rawNome) ||
+        rawNome.toLowerCase() === 'novo item' ||
+        rawNome.toLowerCase() === 'item'
+
+      const prodId = String(it.produtoId || it.produto || '').trim()
+      const hasFiscal = Boolean(
+        String(it.ncm || '').trim() ||
+        String(it.cfop || '').trim() ||
+        String(it.lc116 || '').trim() ||
+        String(it.codigo_municipal || '').trim() ||
+        String(it.cnae || '').trim(),
+      )
+      const qtd = Number(it.quantidade) || 0
+      const preco = Number(it.preco !== undefined ? it.preco : it.preco_unitario) || 0
+      const hasValue = qtd > 0 && preco > 0
+
+      // Descartar se não tiver nome significativo, nem produtoId, nem código fiscal, nem valor
+      if (isPlaceholderName && !prodId && !hasFiscal && !hasValue) {
+        return false
+      }
+
+      return true
+    }
+
     const deduplicateContractItemsList = function (rawList) {
       if (!rawList || !Array.isArray(rawList)) return []
       const result = []
@@ -888,6 +961,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       for (let i = 0; i < rawList.length; i++) {
         const it = rawList[i]
         if (!it) continue
+        if (!isMeaningfulRawContractItem(it)) continue
+
         const key = getContractItemDeduplicationKey(it)
         const qtd = round2Digits(Number(it.quantidade) || 1)
         const preco = round2Digits(it.preco !== undefined ? it.preco : it.preco_unitario)
@@ -924,16 +999,20 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             } catch (_) {}
           }
 
+          const rawNome = (it.nome || it.nome_item || '').trim()
+          const ncmClean = isServ ? '' : sanitizeCleanDigits(it.ncm)
+          const cfopClean = isServ ? '' : sanitizeCleanDigits(it.cfop)
+
           const normalizedItem = {
             id: it.id || 'item_' + i,
             produtoId: it.produtoId || it.produto || '',
             tipo_item: isServ ? 'servico' : 'produto',
-            nome: it.nome || it.nome_item || 'Item ' + (i + 1),
+            nome: rawNome,
             quantidade: qtd,
             preco: preco,
             subtotal: round2Digits(it.subtotal !== undefined ? it.subtotal : qtd * preco),
-            ncm: isServ ? '' : sanitizeCleanDigits(it.ncm),
-            cfop: isServ ? '' : sanitizeCleanDigits(it.cfop) || '5102',
+            ncm: ncmClean,
+            cfop: cfopClean,
             codigo_municipal: (it.codigo_municipal || '').trim(),
             lc116: (it.lc116 || '').trim(),
             cnae: (it.cnae || '').trim(),
@@ -1132,7 +1211,12 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       } else {
         for (let k = 0; k < contractItems.length; k++) {
           const it = contractItems[k]
-          const itNome = (it?.nome || '').trim() || `Item ${k + 1}`
+          const itNome = (it?.nome || '').trim()
+          const labelNome = itNome ? `"${itNome}"` : 'linha sem descrição'
+          if (!itNome) {
+            issues.push(`Composição com linha sem descrição (preencher o nome do item).`)
+          }
+
           const tipoItem = (it?.tipo_item || it?.tipo || '').toLowerCase().trim()
           let isServico =
             tipoItem === 'servico' ||
@@ -1176,9 +1260,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           }
 
           if (!isServico && !isProduto) {
-            issues.push(
-              `Item ${k + 1} da composição do contrato ${cNum} sem classificação (preencher tipo produto/serviço).`,
-            )
+            issues.push(`Item ${labelNome} sem classificação (preencher tipo produto/serviço).`)
           }
 
           if (isServico) {
@@ -1203,13 +1285,13 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             }
 
             if (!lc116) {
-              issues.push(`Item de serviço "${itNome}" sem código de serviço LC 116.`)
+              issues.push(`Item de serviço ${labelNome} sem código de serviço LC 116.`)
             }
             if (!codMun) {
-              issues.push(`Item de serviço "${itNome}" sem código municipal.`)
+              issues.push(`Item de serviço ${labelNome} sem código municipal.`)
             }
             if (!cnae) {
-              issues.push(`Item de serviço "${itNome}" sem CNAE cadastrado.`)
+              issues.push(`Item de serviço ${labelNome} sem CNAE cadastrado.`)
             }
           }
 
@@ -1227,11 +1309,17 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               } catch (_) {}
             }
 
-            if (!ncm || ncm.length < 4) {
-              issues.push(`Item de material "${itNome}" sem NCM fiscal válido.`)
-            }
-            if (!cfop || cfop.length < 4) {
-              issues.push(`Item de material "${itNome}" sem CFOP cadastrado.`)
+            if (!ncm && !cfop && !it.produtoId && !it.produto) {
+              issues.push(
+                `Item ${labelNome} sem dados fiscais (precisa NCM/CFOP ou classificação como serviço).`,
+              )
+            } else {
+              if (!ncm || ncm.length < 4) {
+                issues.push(`Item de material ${labelNome} sem NCM fiscal válido.`)
+              }
+              if (!cfop || cfop.length < 4) {
+                issues.push(`Item de material ${labelNome} sem CFOP cadastrado.`)
+              }
             }
           }
         }
@@ -1958,6 +2046,35 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       return 'produto|' + produtoId + '|' + nome + '|' + preco + '|' + ncm + '|' + cfop
     }
 
+    const isMeaningfulRawContractItem = function (it) {
+      if (!it) return false
+      const rawNome = String(it.nome || it.nome_item || '').trim()
+      const isPlaceholderName =
+        !rawNome ||
+        /^item\s*\d+$/i.test(rawNome) ||
+        rawNome.toLowerCase() === 'novo item' ||
+        rawNome.toLowerCase() === 'item'
+
+      const prodId = String(it.produtoId || it.produto || '').trim()
+      const hasFiscal = Boolean(
+        String(it.ncm || '').trim() ||
+        String(it.cfop || '').trim() ||
+        String(it.lc116 || '').trim() ||
+        String(it.codigo_municipal || '').trim() ||
+        String(it.cnae || '').trim(),
+      )
+      const qtd = Number(it.quantidade) || 0
+      const preco = Number(it.preco !== undefined ? it.preco : it.preco_unitario) || 0
+      const hasValue = qtd > 0 && preco > 0
+
+      // Descartar se não tiver nome significativo, nem produtoId, nem código fiscal, nem valor
+      if (isPlaceholderName && !prodId && !hasFiscal && !hasValue) {
+        return false
+      }
+
+      return true
+    }
+
     const deduplicateContractItemsList = function (rawList) {
       if (!rawList || !Array.isArray(rawList)) return []
       const result = []
@@ -1966,6 +2083,8 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       for (let i = 0; i < rawList.length; i++) {
         const it = rawList[i]
         if (!it) continue
+        if (!isMeaningfulRawContractItem(it)) continue
+
         const key = getContractItemDeduplicationKey(it)
         const qtd = round2Digits(Number(it.quantidade) || 1)
         const preco = round2Digits(it.preco !== undefined ? it.preco : it.preco_unitario)
@@ -2002,16 +2121,20 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
             } catch (_) {}
           }
 
+          const rawNome = (it.nome || it.nome_item || '').trim()
+          const ncmClean = isServ ? '' : sanitizeCleanDigits(it.ncm)
+          const cfopClean = isServ ? '' : sanitizeCleanDigits(it.cfop)
+
           const normalizedItem = {
             id: it.id || 'item_' + i,
             produtoId: it.produtoId || it.produto || '',
             tipo_item: isServ ? 'servico' : 'produto',
-            nome: it.nome || it.nome_item || 'Item ' + (i + 1),
+            nome: rawNome,
             quantidade: qtd,
             preco: preco,
             subtotal: round2Digits(it.subtotal !== undefined ? it.subtotal : qtd * preco),
-            ncm: isServ ? '' : sanitizeCleanDigits(it.ncm),
-            cfop: isServ ? '' : sanitizeCleanDigits(it.cfop) || '5102',
+            ncm: ncmClean,
+            cfop: cfopClean,
             codigo_municipal: (it.codigo_municipal || '').trim(),
             lc116: (it.lc116 || '').trim(),
             cnae: (it.cnae || '').trim(),
@@ -2210,7 +2333,12 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       } else {
         for (let k = 0; k < contractItems.length; k++) {
           const it = contractItems[k]
-          const itNome = (it?.nome || '').trim() || `Item ${k + 1}`
+          const itNome = (it?.nome || '').trim()
+          const labelNome = itNome ? `"${itNome}"` : 'linha sem descrição'
+          if (!itNome) {
+            issues.push(`Composição com linha sem descrição (preencher o nome do item).`)
+          }
+
           const tipoItem = (it?.tipo_item || it?.tipo || '').toLowerCase().trim()
           let isServico =
             tipoItem === 'servico' ||
@@ -2254,9 +2382,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
           }
 
           if (!isServico && !isProduto) {
-            issues.push(
-              `Item ${k + 1} da composição do contrato ${cNum} sem classificação (preencher tipo produto/serviço).`,
-            )
+            issues.push(`Item ${labelNome} sem classificação (preencher tipo produto/serviço).`)
           }
 
           if (isServico) {
@@ -2281,13 +2407,13 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
             }
 
             if (!lc116) {
-              issues.push(`Item de serviço "${itNome}" sem código de serviço LC 116.`)
+              issues.push(`Item de serviço ${labelNome} sem código de serviço LC 116.`)
             }
             if (!codMun) {
-              issues.push(`Item de serviço "${itNome}" sem código municipal.`)
+              issues.push(`Item de serviço ${labelNome} sem código municipal.`)
             }
             if (!cnae) {
-              issues.push(`Item de serviço "${itNome}" sem CNAE cadastrado.`)
+              issues.push(`Item de serviço ${labelNome} sem CNAE cadastrado.`)
             }
           }
 
@@ -2305,11 +2431,17 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
               } catch (_) {}
             }
 
-            if (!ncm || ncm.length < 4) {
-              issues.push(`Item de material "${itNome}" sem NCM fiscal válido.`)
-            }
-            if (!cfop || cfop.length < 4) {
-              issues.push(`Item de material "${itNome}" sem CFOP cadastrado.`)
+            if (!ncm && !cfop && !it.produtoId && !it.produto) {
+              issues.push(
+                `Item ${labelNome} sem dados fiscais (precisa NCM/CFOP ou classificação como serviço).`,
+              )
+            } else {
+              if (!ncm || ncm.length < 4) {
+                issues.push(`Item de material ${labelNome} sem NCM fiscal válido.`)
+              }
+              if (!cfop || cfop.length < 4) {
+                issues.push(`Item de material ${labelNome} sem CFOP cadastrado.`)
+              }
             }
           }
         }
@@ -2415,23 +2547,29 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
       const originalCount = parsedItens.length
       const filtered = parsedItens.filter((it) => {
         if (!it) return false
-        const nome = String(it.nome || '').trim()
-        const tipo = String(it.tipo_item || it.tipo || '')
-          .trim()
-          .toLowerCase()
-        const ncm = String(it.ncm || '').trim()
-        const cfop = String(it.cfop || '').trim()
-        const lc116 = String(it.lc116 || '').trim()
-        const codMun = String(it.codigo_municipal || '').trim()
-        const cnae = String(it.cnae || '').trim()
+        const rawNome = String(it.nome || it.nome_item || '').trim()
+        const isPlaceholderName =
+          !rawNome ||
+          /^item\s*\d+$/i.test(rawNome) ||
+          rawNome.toLowerCase() === 'novo item' ||
+          rawNome.toLowerCase() === 'item'
+
         const prodId = String(it.produtoId || it.produto || '').trim()
+        const hasFiscal = Boolean(
+          String(it.ncm || '').trim() ||
+          String(it.cfop || '').trim() ||
+          String(it.lc116 || '').trim() ||
+          String(it.codigo_municipal || '').trim() ||
+          String(it.cnae || '').trim(),
+        )
         const qtd = Number(it.quantidade) || 0
-        const preco = Number(it.preco) || 0
-        const hasText = Boolean(nome || prodId)
-        const hasFiscal = Boolean(ncm || cfop || lc116 || codMun || cnae)
+        const preco = Number(it.preco !== undefined ? it.preco : it.preco_unitario) || 0
         const hasValue = qtd > 0 && preco > 0
-        const isCompletelyEmpty = !hasText && !hasFiscal && !hasValue && (!tipo || tipo === '')
-        return !isCompletelyEmpty
+
+        if (isPlaceholderName && !prodId && !hasFiscal && !hasValue) {
+          return false
+        }
+        return true
       })
 
       const removedCount = originalCount - filtered.length

@@ -573,28 +573,31 @@ export default function ContractForm() {
           // NUNCA remover linha que tenha algum conteúdo.
           const cleaned = contractItems.filter((it) => {
             if (!it) return false
-            const nome = String(it.nome || '').trim()
-            const tipo = String(it.tipo_item || (it as any).tipo || '')
-              .trim()
-              .toLowerCase()
-            const ncm = String(it.ncm || '').trim()
-            const cfop = String(it.cfop || '').trim()
-            const lc116 = String(it.lc116 || '').trim()
-            const codMun = String(it.codigo_municipal || '').trim()
-            const cnae = String(it.cnae || '').trim()
+            const rawNome = String(it.nome || '').trim()
+            const isPlaceholderName =
+              !rawNome ||
+              /^item\s*\d+$/i.test(rawNome) ||
+              rawNome.toLowerCase() === 'novo item' ||
+              rawNome.toLowerCase() === 'item'
+
             const prodId = String(it.produtoId || (it as any).produto || '').trim()
+            const hasFiscal = Boolean(
+              String(it.ncm || '').trim() ||
+              String(it.cfop || '').trim() ||
+              String(it.lc116 || '').trim() ||
+              String(it.codigo_municipal || '').trim() ||
+              String(it.cnae || '').trim(),
+            )
             const qtd = Number(it.quantidade) || 0
             const preco = Number(it.preco) || 0
-            const subtotal = Number(it.subtotal) || 0
-
-            const hasAnyText = Boolean(nome || prodId)
-            const hasFiscal = Boolean(ncm || cfop || lc116 || codMun || cnae)
             const hasValue = qtd > 0 && preco > 0
-            const isCompletelyEmpty =
-              !hasAnyText && !hasFiscal && !hasValue && (!tipo || tipo === '')
 
-            // Se for completamente vazia, descartar
-            return !isCompletelyEmpty
+            // Descartar se for placeholder sem produtoId, sem fiscal e sem valor
+            if (isPlaceholderName && !prodId && !hasFiscal && !hasValue) {
+              return false
+            }
+
+            return true
           })
           return cleaned.length > 0 ? cleaned : null
         })(),
