@@ -57,6 +57,21 @@ export interface ContractRoutineResponse {
   error?: string
 }
 
+export interface ContractCleanupResponse {
+  ok: boolean
+  mensagem: string
+  total_contratos_limpos: number
+  total_linhas_removidas: number
+  contratos_limpos: Array<{
+    id: string
+    numero: string
+    nome: string
+    linhas_removidas: number
+    linhas_restantes: number
+  }>
+  error?: string
+}
+
 export const contractRoutineService = {
   /**
    * Valida um ou todos os contratos quanto aos requisitos fiscais e cadastrais
@@ -114,6 +129,32 @@ export const contractRoutineService = {
         faturas_emitidas: 0,
         resultados: [],
         error: err?.message || 'Erro ao executar rotina de contratos',
+      }
+    }
+  },
+
+  /**
+   * Varre todos os contratos e remove apenas linhas completamente vazias de itens_json.
+   * Não altera itens com conteúdo nem faturamento/itens de OS.
+   */
+  async cleanupEmptyItems(): Promise<ContractCleanupResponse> {
+    try {
+      const res = await pb.send<ContractCleanupResponse>(
+        '/backend/v1/contracts/cleanup-empty-items',
+        {
+          method: 'POST',
+        },
+      )
+      return res
+    } catch (err: any) {
+      console.error('[contractRoutineService] Erro ao limpar linhas vazias:', err)
+      return {
+        ok: false,
+        mensagem: 'Falha ao executar limpeza de linhas vazias',
+        total_contratos_limpos: 0,
+        total_linhas_removidas: 0,
+        contratos_limpos: [],
+        error: err?.message || 'Erro ao limpar linhas vazias',
       }
     }
   },

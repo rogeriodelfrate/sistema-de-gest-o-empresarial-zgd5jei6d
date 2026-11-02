@@ -51,6 +51,7 @@ export function ContractItemsCompositionCard({
 }: ContractItemsCompositionCardProps) {
   const [modalImportOpen, setModalImportOpen] = useState(false)
   const handleAddItemFromProduct = (productId: string) => {
+    if (!productId) return
     const prod = products.find((p) => p.id === productId)
     if (!prod) return
 
@@ -82,7 +83,9 @@ export function ContractItemsCompositionCard({
     onChange([...items, newItem])
   }
 
-  const handleAddManualItem = (tipo: 'servico' | 'produto') => {
+  const handleAddManualItem = (e: React.MouseEvent, tipo: 'servico' | 'produto') => {
+    e.preventDefault()
+    e.stopPropagation()
     const isServico = tipo === 'servico'
     const newItem: ContractItemComposition = {
       id: 'item_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -195,7 +198,7 @@ export function ContractItemsCompositionCard({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => handleAddManualItem('servico')}
+              onClick={(e) => handleAddManualItem(e, 'servico')}
               className="h-9 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50 gap-1"
               title="Adicionar linha manual de serviço recorrente"
             >
@@ -205,7 +208,7 @@ export function ContractItemsCompositionCard({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => handleAddManualItem('produto')}
+              onClick={(e) => handleAddManualItem(e, 'produto')}
               className="h-9 text-xs border-amber-200 text-amber-800 hover:bg-amber-50 gap-1"
               title="Adicionar linha manual de material/equipamento recorrente"
             >
@@ -244,7 +247,7 @@ export function ContractItemsCompositionCard({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => handleAddManualItem('servico')}
+                onClick={(e) => handleAddManualItem(e, 'servico')}
                 className="h-8 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50 gap-1"
               >
                 <Wrench className="h-3 w-3" /> + Serviço Manual
@@ -253,7 +256,7 @@ export function ContractItemsCompositionCard({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => handleAddManualItem('produto')}
+                onClick={(e) => handleAddManualItem(e, 'produto')}
                 className="h-8 text-xs border-amber-200 text-amber-800 hover:bg-amber-50 gap-1"
               >
                 <Package className="h-3 w-3" /> + Material Manual

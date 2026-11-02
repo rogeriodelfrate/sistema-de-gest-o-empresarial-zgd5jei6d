@@ -28,11 +28,13 @@ import {
   Scale,
   ShieldCheck,
   Play,
+  Eraser,
 } from 'lucide-react'
 import { ContractPdfPreviewDialog } from '@/components/documents/ContractPdfPreviewDialog'
 import { ContractTerminationModal } from '@/components/contracts/ContractTerminationModal'
 import { ContractValidationDialog } from '@/components/contracts/ContractValidationDialog'
 import { RunRoutineModal } from '@/components/contracts/RunRoutineModal'
+import { contractRoutineService } from '@/services/contractRoutineService'
 
 export default function ContractsList() {
   const [contracts, setContracts] = useState<ContractModel[]>([])
@@ -50,6 +52,7 @@ export default function ContractsList() {
   // Estados dos modais de PDF e Multa Rescisória
   const [previewContract, setPreviewContract] = useState<ContractModel | null>(null)
   const [terminationContract, setTerminationContract] = useState<ContractModel | null>(null)
+  const [cleaningUp, setCleaningUp] = useState(false)
 
   const { user, isAdmin, isGestor, isSupervisor, isConsultor, hasPermission } = useAuth()
   const { toast } = useToast()
@@ -83,6 +86,37 @@ export default function ContractsList() {
       loadContracts()
     } catch (err: any) {
       toast({ title: 'Erro ao remover', description: err?.message, variant: 'destructive' })
+    }
+  }
+
+  const handleCleanupEmptyItems = async () => {
+    setCleaningUp(true)
+    try {
+      const res = await contractRoutineService.cleanupEmptyItems()
+      if (res.ok) {
+        toast({
+          title: 'Limpeza de Linhas Vazias Concluída',
+          description:
+            res.total_linhas_removidas > 0
+              ? `${res.total_linhas_removidas} linhas vazias removidas em ${res.total_contratos_limpos} contrato(s) (${res.contratos_limpos.map((c) => c.numero).join(', ')}).`
+              : 'Nenhuma linha vazia encontrada. Todos os contratos já estavam limpos.',
+        })
+        loadContracts()
+      } else {
+        toast({
+          title: 'Erro na limpeza',
+          description: res.error || 'Não foi possível limpar linhas vazias.',
+          variant: 'destructive',
+        })
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Erro ao limpar',
+        description: err?.message || 'Falha na comunicação com o servidor',
+        variant: 'destructive',
+      })
+    } finally {
+      setCleaningUp(false)
     }
   }
 
@@ -122,6 +156,20 @@ export default function ContractsList() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {(isAdmin || isGestor) && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={cleaningUp}
+              onClick={handleCleanupEmptyItems}
+              className="border-slate-300 text-slate-700 hover:bg-slate-100 font-medium text-xs gap-1.5"
+              title="Varre todos os contratos e remove apenas linhas completamente vazias da composição de itens"
+            >
+              <Eraser className="h-3.5 w-3.5 text-slate-600" />
+              {cleaningUp ? 'Limpando...' : 'Limpar Linhas Vazias'}
+            </Button>
+          )}
+
           <Button
             size="sm"
             variant="outline"

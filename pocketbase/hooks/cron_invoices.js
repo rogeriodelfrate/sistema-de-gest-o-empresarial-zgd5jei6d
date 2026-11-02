@@ -376,14 +376,35 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
-      const contractItems = getContractEffectiveItems(contract)
+      const rawContractItems = getContractEffectiveItems(contract)
+      // Filtrar linhas completamente vazias para nunca validar nem virar material/pendência
+      const contractItems = rawContractItems.filter((it) => {
+        if (!it) return false
+        const nome = String(it.nome || '').trim()
+        const tipo = String(it.tipo_item || it.tipo || '')
+          .trim()
+          .toLowerCase()
+        const ncm = String(it.ncm || '').trim()
+        const cfop = String(it.cfop || '').trim()
+        const lc116 = String(it.lc116 || '').trim()
+        const codMun = String(it.codigo_municipal || '').trim()
+        const cnae = String(it.cnae || '').trim()
+        const prodId = String(it.produtoId || it.produto || '').trim()
+        const qtd = Number(it.quantidade) || 0
+        const preco = Number(it.preco) || 0
+        const hasText = Boolean(nome || prodId)
+        const hasFiscal = Boolean(ncm || cfop || lc116 || codMun || cnae)
+        const hasValue = qtd > 0 && preco > 0
+        const isCompletelyEmpty = !hasText && !hasFiscal && !hasValue && (!tipo || tipo === '')
+        return !isCompletelyEmpty
+      })
 
       if (contractItems.length === 0) {
         issues.push('Nenhum item vinculado à composição do contrato.')
       } else {
         for (let k = 0; k < contractItems.length; k++) {
           const it = contractItems[k]
-          const itNome = it?.nome || `Item ${k + 1}`
+          const itNome = (it?.nome || '').trim() || `Item ${k + 1}`
           const tipoItem = (it?.tipo_item || it?.tipo || '').toLowerCase().trim()
           let isServico =
             tipoItem === 'servico' ||
@@ -428,7 +449,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
 
           if (!isServico && !isProduto) {
             issues.push(
-              `Item "${itNome}": tipo indefinido (precisa ser produto/locação ou serviço).`,
+              `Item ${k + 1} da composição do contrato ${cNum} sem classificação (preencher tipo produto/serviço).`,
             )
           }
 
@@ -1083,14 +1104,35 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
-      const contractItems = getContractEffectiveItems(contract)
+      const rawContractItems = getContractEffectiveItems(contract)
+      // Filtrar linhas completamente vazias para nunca validar nem virar material/pendência
+      const contractItems = rawContractItems.filter((it) => {
+        if (!it) return false
+        const nome = String(it.nome || '').trim()
+        const tipo = String(it.tipo_item || it.tipo || '')
+          .trim()
+          .toLowerCase()
+        const ncm = String(it.ncm || '').trim()
+        const cfop = String(it.cfop || '').trim()
+        const lc116 = String(it.lc116 || '').trim()
+        const codMun = String(it.codigo_municipal || '').trim()
+        const cnae = String(it.cnae || '').trim()
+        const prodId = String(it.produtoId || it.produto || '').trim()
+        const qtd = Number(it.quantidade) || 0
+        const preco = Number(it.preco) || 0
+        const hasText = Boolean(nome || prodId)
+        const hasFiscal = Boolean(ncm || cfop || lc116 || codMun || cnae)
+        const hasValue = qtd > 0 && preco > 0
+        const isCompletelyEmpty = !hasText && !hasFiscal && !hasValue && (!tipo || tipo === '')
+        return !isCompletelyEmpty
+      })
 
       if (contractItems.length === 0) {
         issues.push('Nenhum item vinculado à composição do contrato.')
       } else {
         for (let k = 0; k < contractItems.length; k++) {
           const it = contractItems[k]
-          const itNome = it?.nome || `Item ${k + 1}`
+          const itNome = (it?.nome || '').trim() || `Item ${k + 1}`
           const tipoItem = (it?.tipo_item || it?.tipo || '').toLowerCase().trim()
           let isServico =
             tipoItem === 'servico' ||
@@ -1135,7 +1177,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
           if (!isServico && !isProduto) {
             issues.push(
-              `Item "${itNome}": tipo indefinido (precisa ser produto/locação ou serviço).`,
+              `Item ${k + 1} da composição do contrato ${cNum} sem classificação (preencher tipo produto/serviço).`,
             )
           }
 
@@ -2140,14 +2182,35 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         issues.push('Valor mensal do contrato zerado ou não informado.')
       }
 
-      const contractItems = getContractEffectiveItems(contract)
+      const rawContractItems = getContractEffectiveItems(contract)
+      // Filtrar linhas completamente vazias para nunca validar nem virar material/pendência
+      const contractItems = rawContractItems.filter((it) => {
+        if (!it) return false
+        const nome = String(it.nome || '').trim()
+        const tipo = String(it.tipo_item || it.tipo || '')
+          .trim()
+          .toLowerCase()
+        const ncm = String(it.ncm || '').trim()
+        const cfop = String(it.cfop || '').trim()
+        const lc116 = String(it.lc116 || '').trim()
+        const codMun = String(it.codigo_municipal || '').trim()
+        const cnae = String(it.cnae || '').trim()
+        const prodId = String(it.produtoId || it.produto || '').trim()
+        const qtd = Number(it.quantidade) || 0
+        const preco = Number(it.preco) || 0
+        const hasText = Boolean(nome || prodId)
+        const hasFiscal = Boolean(ncm || cfop || lc116 || codMun || cnae)
+        const hasValue = qtd > 0 && preco > 0
+        const isCompletelyEmpty = !hasText && !hasFiscal && !hasValue && (!tipo || tipo === '')
+        return !isCompletelyEmpty
+      })
 
       if (contractItems.length === 0) {
         issues.push('Nenhum item vinculado à composição do contrato.')
       } else {
         for (let k = 0; k < contractItems.length; k++) {
           const it = contractItems[k]
-          const itNome = it?.nome || `Item ${k + 1}`
+          const itNome = (it?.nome || '').trim() || `Item ${k + 1}`
           const tipoItem = (it?.tipo_item || it?.tipo || '').toLowerCase().trim()
           let isServico =
             tipoItem === 'servico' ||
@@ -2192,7 +2255,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
 
           if (!isServico && !isProduto) {
             issues.push(
-              `Item "${itNome}": tipo indefinido (precisa ser produto/locação ou serviço).`,
+              `Item ${k + 1} da composição do contrato ${cNum} sem classificação (preencher tipo produto/serviço).`,
             )
           }
 
@@ -2310,6 +2373,94 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
     return e.json(500, {
       ok: false,
       error: 'Erro ao validar contratos: ' + String(err),
+    })
+  }
+})
+
+/**
+ * Endpoint de limpeza em lote de linhas completamente vazias de itens_json
+ * POST /backend/v1/contracts/cleanup-empty-items
+ */
+routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
+  try {
+    const authRecord = e.auth
+    if (!authRecord) {
+      return e.json(401, { ok: false, error: 'Não autenticado' })
+    }
+
+    const contracts = $app.findRecordsByFilter('contracts', '', 'numero', 500, 0)
+    const cleanedContracts = []
+    let totalRemovedLines = 0
+
+    for (let i = 0; i < contracts.length; i++) {
+      const c = contracts[i]
+      const cNum = c.getString('numero') || c.id
+      const rawItens = c.get('itens_json')
+
+      if (!rawItens) continue
+
+      let parsedItens = []
+      if (Array.isArray(rawItens)) {
+        parsedItens = rawItens
+      } else if (typeof rawItens === 'string') {
+        try {
+          parsedItens = JSON.parse(rawItens)
+        } catch (_) {
+          parsedItens = []
+        }
+      }
+
+      if (!Array.isArray(parsedItens) || parsedItens.length === 0) continue
+
+      const originalCount = parsedItens.length
+      const filtered = parsedItens.filter((it) => {
+        if (!it) return false
+        const nome = String(it.nome || '').trim()
+        const tipo = String(it.tipo_item || it.tipo || '')
+          .trim()
+          .toLowerCase()
+        const ncm = String(it.ncm || '').trim()
+        const cfop = String(it.cfop || '').trim()
+        const lc116 = String(it.lc116 || '').trim()
+        const codMun = String(it.codigo_municipal || '').trim()
+        const cnae = String(it.cnae || '').trim()
+        const prodId = String(it.produtoId || it.produto || '').trim()
+        const qtd = Number(it.quantidade) || 0
+        const preco = Number(it.preco) || 0
+        const hasText = Boolean(nome || prodId)
+        const hasFiscal = Boolean(ncm || cfop || lc116 || codMun || cnae)
+        const hasValue = qtd > 0 && preco > 0
+        const isCompletelyEmpty = !hasText && !hasFiscal && !hasValue && (!tipo || tipo === '')
+        return !isCompletelyEmpty
+      })
+
+      const removedCount = originalCount - filtered.length
+      if (removedCount > 0) {
+        c.set('itens_json', filtered.length > 0 ? filtered : null)
+        $app.save(c)
+        totalRemovedLines += removedCount
+        cleanedContracts.push({
+          id: c.id,
+          numero: cNum,
+          nome: c.getString('nome'),
+          linhas_removidas: removedCount,
+          linhas_restantes: filtered.length,
+        })
+      }
+    }
+
+    return e.json(200, {
+      ok: true,
+      mensagem: `Limpeza concluída. ${totalRemovedLines} linhas vazias removidas em ${cleanedContracts.length} contrato(s).`,
+      total_contratos_limpos: cleanedContracts.length,
+      total_linhas_removidas: totalRemovedLines,
+      contratos_limpos: cleanedContracts,
+    })
+  } catch (err) {
+    console.error('[cleanup-empty-items] Erro ao limpar linhas vazias:', err)
+    return e.json(500, {
+      ok: false,
+      error: 'Erro ao limpar linhas vazias dos contratos: ' + String(err),
     })
   }
 })
