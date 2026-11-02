@@ -627,8 +627,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const codLc116Final = codLc116Item || '14.01'
       const itemListaServicoEnvio = isSaoPaulo ? codMunicipalFinal : codLc116Final
 
-      // cTribMun: Código de tributação municipal exigido pelo Padrão Nacional ([0-9]{3})
-      // Deve ter exatamente 3 dígitos numéricos (ex: "001"). Nunca enviar o código de 5 dígitos (ex: "02798" ou "07498").
+      // cTribMun: Código de tributação municipal opcional no Padrão Nacional ([0-9]{3})
+      // Só envia se o usuário tiver preenchido um valor real diferente do default '001'
       let cTribMun3Digitos = ''
       try {
         const rawConfigTribMun = (
@@ -636,15 +636,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           (cs ? cs.getString('codigo_tributacao_municipal') : '')
         ).trim()
         const cleanTribDigits = cleanDigits(rawConfigTribMun)
-        if (cleanTribDigits.length === 3) {
-          cTribMun3Digitos = cleanTribDigits
-        } else if (cleanTribDigits.length > 0 && cleanTribDigits.length <= 3) {
-          cTribMun3Digitos = cleanTribDigits.padStart(3, '0')
+        if (cleanTribDigits && cleanTribDigits !== '001' && cleanTribDigits !== '1') {
+          if (cleanTribDigits.length === 3) {
+            cTribMun3Digitos = cleanTribDigits
+          } else if (cleanTribDigits.length > 0 && cleanTribDigits.length <= 3) {
+            cTribMun3Digitos = cleanTribDigits.padStart(3, '0')
+          }
         }
       } catch (_) {}
-      if (!cTribMun3Digitos) {
-        cTribMun3Digitos = '001'
-      }
 
       // Resolver código de tributação nacional do ISSQN (6 dígitos numéricos)
       // Se não vier formatado com 6 dígitos, deriva a partir do item LC 116 ou fallback seguro
@@ -675,19 +674,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       // Situação perante Simples Nacional no padrão nacional:
       // opSimpNac: '1' | '2' | '3' (1 = Não Optante; 2 = Optante Simples Nacional / MEI; 3 = Optante ME/EPP)
-      // Mapeamento a partir do regime tributário real da empresa:
+      // Padrão da empresa: LTDA optante do Simples Nacional -> opSimpNac = '3' (ME/EPP), regApTribSN = 1 (apuração normal)
       let regimeTribStr = ''
       try {
         regimeTribStr = (fs ? fs.getString('regime_tributario') : '').toLowerCase()
       } catch (_) {}
       const isSimplesEmpresa =
         regimeTribStr.includes('simples') ||
-        regimeTribStr.includes('mei') ||
         !regimeTribStr || // Padrão da RD Engenharia é Simples Nacional
         regimeTribStr === '1'
 
-      let opSimpNacEnum = '2'
-      let codigoOpcaoSimplesNum = 2
+      let opSimpNacEnum = '3'
+      let codigoOpcaoSimplesNum = 3
+      let regApTribSNNum = 1
       if (
         !isSimplesEmpresa ||
         regimeTribStr.includes('lucro') ||
@@ -696,13 +695,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       ) {
         opSimpNacEnum = '1'
         codigoOpcaoSimplesNum = 1
-      } else if (regimeTribStr.includes('mei')) {
-        opSimpNacEnum = '2'
-        codigoOpcaoSimplesNum = 2
+        regApTribSNNum = 0
       } else {
-        // Optante do Simples Nacional (ME/EPP)
-        opSimpNacEnum = '2'
-        codigoOpcaoSimplesNum = 2
+        // Optante do Simples Nacional (ME/EPP optante, empresa LTDA)
+        opSimpNacEnum = '3'
+        codigoOpcaoSimplesNum = 3
+        regApTribSNNum = 1
       }
 
       let discriminacao = listaSrv
@@ -816,6 +814,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
         optante_simples_nacional: opSimpNacEnum,
         regime_especial_tributacao: 0,
+        regime_tributario_simples_nacional: regApTribSNNum,
+        reg_ap_trib_sn: regApTribSNNum,
         incentivador_cultural: false,
         natureza_operacao: '1',
 
@@ -826,6 +826,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           codigo_municipio: codigoMunPrestador,
           op_simp_nac: opSimpNacEnum,
           codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
+          regime_tributario_simples_nacional: regApTribSNNum,
+          reg_ap_trib_sn: regApTribSNNum,
         },
 
         // Tomador no padrão nacional e estruturado
@@ -843,7 +845,6 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         // Serviço no padrão nacional e estruturado
         codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
         codigo_tributacao_nacional_iss: codTribNacionalIss,
-        codigo_tributacao_municipal_iss: cTribMun3Digitos,
         descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
         valor_servico: valorTotalSrv,
         valor_servicos: valorTotalSrv,
@@ -851,17 +852,21 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         tipo_retencao_iss: deveReterIss ? 2 : 1,
         iss_retido: deveReterIss,
         item_lista_servico: itemListaServicoEnvio,
-        codigo_tributario_municipio: cTribMun3Digitos,
         servico: {
           valor_servicos: valorTotalSrv,
           iss_retido: deveReterIss,
           item_lista_servico: itemListaServicoEnvio,
-          codigo_tributario_municipio: cTribMun3Digitos,
-          codigo_tributacao_municipal_iss: cTribMun3Digitos,
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           discriminacao: (discriminacao + avisoRetencao).substring(0, 2000),
           codigo_municipio: codMunTomador,
         },
+      }
+
+      if (cTribMun3Digitos) {
+        payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
+        payload.codigo_tributario_municipio = cTribMun3Digitos
+        payload.servico.codigo_tributario_municipio = cTribMun3Digitos
+        payload.servico.codigo_tributacao_municipal_iss = cTribMun3Digitos
       }
 
       if (isCnpjTomador) {

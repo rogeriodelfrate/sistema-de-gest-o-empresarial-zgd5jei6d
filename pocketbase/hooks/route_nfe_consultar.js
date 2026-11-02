@@ -867,34 +867,34 @@ routerAdd(
               invoice.set('url_provedor', currentUrlProvedor)
             }
 
+            const statusAtualFatura = invoice.getString('status') || 'Emitida'
+            // REGRA: consulta fiscal NÃO altera o status principal da fatura (não rebaixa Emitida para Rascunho).
+            // A situação do provedor é informativa e fica registrada no historico_status e na resposta.
+            situacaoNota = statusAtualFatura
+
             if (
               focusData.status === 'autorizado' ||
               focusData.status === 'emitido' ||
               focusData.status === 'aprovado'
             ) {
-              situacaoNota = 'Emitida'
               consultaMensagem =
                 'Nota autorizada e ativa na SEFAZ/Prefeitura via Focus NFe (' +
                 (isProducao ? 'Produção' : 'Homologação') +
                 ').'
             } else if (focusData.status === 'cancelado') {
-              situacaoNota = 'Cancelada'
               consultaMensagem = 'Nota cancelada na SEFAZ/Prefeitura via Focus NFe.'
             } else if (focusData.status === 'processando_autorizacao') {
-              situacaoNota = 'Emitida'
               consultaMensagem = 'Nota em processamento de autorização na SEFAZ/Prefeitura.'
             } else if (
               focusData.status === 'erro_autorizacao' ||
               focusData.status === 'rejeitado' ||
               focusData.status === 'erro'
             ) {
-              // Rejeição na SEFAZ: NÃO manter como emitida se a SEFAZ rejeitou
-              situacaoNota = 'Rascunho'
               const codSefaz = focusData.codigo_sefaz || focusData.codigo_status || ''
               const msgSefaz = focusData.mensagem_sefaz || focusData.mensagem || ''
               const corrSefaz = focusData.correcao ? ` Sugestão: ${focusData.correcao}` : ''
               consultaMensagem =
-                'Rejeição na SEFAZ' +
+                'Rejeição na SEFAZ/Ambiente Nacional' +
                 (codSefaz ? ` [Código ${codSefaz}]` : '') +
                 ': ' +
                 (msgSefaz || JSON.stringify(focusData.erros || '') || 'Erro de validação fiscal.') +
@@ -953,7 +953,8 @@ routerAdd(
           ? e.auth.getString('name') || e.auth.getString('email')
           : 'Consulta Fiscal',
         status_anterior: invoice.getString('status') || 'Emitida',
-        novo_status: situacaoNota,
+        novo_status: invoice.getString('status') || 'Emitida',
+        situacao_provedor: focusData?.status || 'desconhecido',
         motivo:
           'Consulta de situação fiscal (' +
           invoiceProvedor +

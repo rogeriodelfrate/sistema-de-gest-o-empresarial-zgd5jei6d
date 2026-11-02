@@ -1113,9 +1113,9 @@ export default function SettingsPage() {
                 <div className="space-y-1.5">
                   <Label
                     className="text-xs font-semibold text-slate-700 flex items-center justify-between"
-                    title="Código de tributação municipal (3 dígitos — padrão NFS-e Nacional / cTribMun)"
+                    title="Código de tributação municipal (3 dígitos — opcional no padrão NFS-e Nacional / cTribMun). Se em branco ou padrão '001', é omitido no payload nacional para evitar rejeição E0313."
                   >
-                    <span>Cód. Tributação Municipal (3 dígitos)</span>
+                    <span>Cód. Tributação Municipal (opcional)</span>
                   </Label>
                   <Input
                     maxLength={3}
@@ -1126,8 +1126,8 @@ export default function SettingsPage() {
                         codigo_tributacao_municipal: e.target.value.replace(/\D/g, '').slice(0, 3),
                       })
                     }
-                    placeholder="001"
-                    title="Código de tributação municipal (3 dígitos — padrão NFS-e Nacional)"
+                    placeholder="Opcional (ex: 001)"
+                    title="Código de tributação municipal (opcional — se vazio ou '001' é omitido no padrão nacional)"
                     className="h-9 text-xs font-mono font-bold text-teal-800"
                   />
                 </div>
