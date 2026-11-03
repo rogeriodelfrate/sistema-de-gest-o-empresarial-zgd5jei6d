@@ -6,10 +6,36 @@
 
 // Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
 // Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
-// Carga tardia ao final deste arquivo: funções globais declaradas via load() são visíveis
-// dentro dos callbacks quando o módulo é carregado antes da primeira execução.
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): no JSVM (goja) a carga via load() NÃO reconcilia escopos entre pools
+// de VM — funções do módulo não ficam visíveis nos callbacks apenas por terem sido carregadas.
+// JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
+// e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
+// const locais que lêem o export no momento da execução.
 cronAdd('contract_recurring_invoices', '@hourly', () => {
   try {
+    // Forward declaration dereferenceGlobal — o export do módulo fiscal_nfse_nacional_payload
+    // é perceptado AQUI, no momento da execução do cron, e recriado como variável local.
+    // Se o export ainda não existir (execução em VM pool diferente da carga), carrega o módulo.
+    try {
+      if (
+        !globalThis.__fiscalNfseNacionalPayload ||
+        typeof globalThis.__fiscalNfseNacionalPayload.buildNfseNacionalTributoCampos !== 'function'
+      ) {
+        load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+      }
+    } catch (errLoadDeps) {
+      console.error('[cron_invoices] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoadDeps)
+    }
+    const depsNfseNacional = globalThis.__fiscalNfseNacionalPayload || {}
+    const buildNfseNacionalTributoCampos = depsNfseNacional.buildNfseNacionalTributoCampos
+    const debugNfseNacionalPayload = depsNfseNacional.debugNfseNacionalPayload
+    if (typeof buildNfseNacionalTributoCampos !== 'function') {
+      console.error(
+        '[cron_invoices] buildNfseNacionalTributoCampos indisponível mesmo após a carga do módulo.',
+      )
+    }
+
     const sanitizeCleanDigits = function (str) {
       if (!str) return ''
       return String(str).replace(/\D/g, '')
@@ -879,6 +905,24 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
 
 // ROTA POST: DISPARAR ROTINA AGORA
 routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
+  // Forward declaration dereferenceGlobal — liga o export globalThis.__fiscalNfseNacionalPayload
+  // em variáveis locais deste callback (o load() não reconcilia escopos entre pools de VM).
+  try {
+    if (
+      !globalThis.__fiscalNfseNacionalPayload ||
+      typeof globalThis.__fiscalNfseNacionalPayload.buildNfseNacionalTributoCampos !== 'function'
+    ) {
+      load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+    }
+  } catch (errLoadDeps) {
+    console.error('[run-routine] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoadDeps)
+  }
+  const depsNfseNacional = globalThis.__fiscalNfseNacionalPayload || {}
+  const buildNfseNacionalTributoCampos = depsNfseNacional.buildNfseNacionalTributoCampos
+  const debugNfseNacionalPayload = depsNfseNacional.debugNfseNacionalPayload
+  if (typeof buildNfseNacionalTributoCampos !== 'function') {
+    console.error('[run-routine] buildNfseNacionalTributoCampos indisponível após a carga do módulo.')
+  }
   try {
     const sanitizeCleanDigits = function (str) {
       if (!str) return ''
@@ -2307,6 +2351,24 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
 // ROTA POST: VALIDAR CONTRATO(S) PARA EMISSÃO
 routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
+  // Forward declaration dereferenceGlobal — liga o export globalThis.__fiscalNfseNacionalPayload
+  // em variáveis locais deste callback (o load() não reconcilia escopos entre pools de VM).
+  try {
+    if (
+      !globalThis.__fiscalNfseNacionalPayload ||
+      typeof globalThis.__fiscalNfseNacionalPayload.buildNfseNacionalTributoCampos !== 'function'
+    ) {
+      load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+    }
+  } catch (errLoadDeps) {
+    console.error('[validate-routine] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoadDeps)
+  }
+  const depsNfseNacional = globalThis.__fiscalNfseNacionalPayload || {}
+  const buildNfseNacionalTributoCampos = depsNfseNacional.buildNfseNacionalTributoCampos
+  const debugNfseNacionalPayload = depsNfseNacional.debugNfseNacionalPayload
+  if (typeof buildNfseNacionalTributoCampos !== 'function') {
+    console.error('[validate-routine] buildNfseNacionalTributoCampos indisponível após a carga do módulo.')
+  }
   try {
     const sanitizeCleanDigits = function (str) {
       if (!str) return ''
@@ -2885,6 +2947,24 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
  * POST /backend/v1/contracts/cleanup-empty-items
  */
 routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
+  // Forward declaration dereferenceGlobal — liga o export globalThis.__fiscalNfseNacionalPayload
+  // em variáveis locais deste callback (o load() não reconcilia escopos entre pools de VM).
+  try {
+    if (
+      !globalThis.__fiscalNfseNacionalPayload ||
+      typeof globalThis.__fiscalNfseNacionalPayload.buildNfseNacionalTributoCampos !== 'function'
+    ) {
+      load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+    }
+  } catch (errLoadDeps) {
+    console.error('[cleanup-empty-items] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoadDeps)
+  }
+  const depsNfseNacional = globalThis.__fiscalNfseNacionalPayload || {}
+  const buildNfseNacionalTributoCampos = depsNfseNacional.buildNfseNacionalTributoCampos
+  const debugNfseNacionalPayload = depsNfseNacional.debugNfseNacionalPayload
+  if (typeof buildNfseNacionalTributoCampos !== 'function') {
+    console.error('[cleanup-empty-items] buildNfseNacionalTributoCampos indisponível após a carga do módulo.')
+  }
   try {
     const authRecord = e.auth
     if (!authRecord) {
@@ -2994,6 +3074,24 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
  * GET /backend/v1/fiscal/simulate-nfsen-payload?invoice_id=...
  */
 routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
+  // Forward declaration dereferenceGlobal — liga o export globalThis.__fiscalNfseNacionalPayload
+  // em variáveis locais deste callback (o load() não reconcilia escopos entre pools de VM).
+  try {
+    if (
+      !globalThis.__fiscalNfseNacionalPayload ||
+      typeof globalThis.__fiscalNfseNacionalPayload.buildNfseNacionalTributoCampos !== 'function'
+    ) {
+      load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+    }
+  } catch (errLoadDeps) {
+    console.error('[simulate-nfsen-payload] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoadDeps)
+  }
+  const depsNfseNacional = globalThis.__fiscalNfseNacionalPayload || {}
+  const buildNfseNacionalTributoCampos = depsNfseNacional.buildNfseNacionalTributoCampos
+  const debugNfseNacionalPayload = depsNfseNacional.debugNfseNacionalPayload
+  if (typeof buildNfseNacionalTributoCampos !== 'function') {
+    console.error('[simulate-nfsen-payload] buildNfseNacionalTributoCampos indisponível após a carga do módulo.')
+  }
   try {
     const invId = e.requestInfo().query.invoice_id || 'ole77tod3okcaiu'
     const invoice = $app.findRecordById('invoices', invId)
@@ -3105,11 +3203,13 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
   }
 })
 
-// Carga tardia dos campos PLANOS da Reforma Tributária (NOMES oficiais da doc Focus
-// EmissaoDPSXml). Necessário porque os callbacks acima referenciam
-// buildNfseNacionalTributoCampos() e debugNfseNacionalPayload().
+// Carga tardia defensiva no load deste arquivo: garante que o export
+// globalThis.__fiscalNfseNacionalPayload exista já no load (a VINCULAÇÃO efetiva nos
+// callbacks faz o dereferenceGlobal no topo de cada routerAdd/cronAdd — ver acima).
 try {
-  load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+  if (!globalThis.__fiscalNfseNacionalPayload) {
+    load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+  }
 } catch (errLoad) {
   console.warn('[cron_invoices] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoad)
 }

@@ -20,10 +20,37 @@
 //
 // GOTCHA (não regredir): campos JSON em hooks voltam de record.get() como bytes brutos
 // (JSONRaw) — sempre getString() + JSON.parse.
+//
+// VÍNCULO ENTRE MÓDULOS (correção do ReferenceError de produção v0.0.452): no JSVM
+// (goja) do PocketBase/Skip Cloud a carga tardia via load() de módulo script NÃO reconcilia
+// escopos entre pools de VM — funções declaradas neste arquivo não ficam visíveis para os
+// callbacks de rota/cron, que lançavam "ReferenceError: buildNfseNacionalTributoCampos is
+// not defined" na emissão real. Correção em duas partes:
+//   1. ESTE módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload);
+//   2. cada consumidor (route_provider_emit.js, cron_invoices.js) faz FORWARD DECLARATION
+//      dereferenceGlobal no topo do próprio callback antes de espalhar os campos PLANOS.
+// As funções exportadas usam declaração içada (hoisting) — exportar no topo é seguro.
 
 var DEFAULT_C_CLASS_TRIB_FED = '62000010' // 62000010 — Tributação regular (IBS/CBS)
 var DEFAULT_CST_IBS_CBS = '000' // 000 — Tributação integral (CST IBS/CBS)
 var DEFAULT_CST_PIS_COFINS = '01' // 01 — Tributação integral (CST PIS/COFINS)
+
+// Export em self-scope global (ponto 1 acima). O objeto é recriado limpo a cada carga para
+// não manter referência de uma carga anterior com funções de outro pool de VM.
+var __nfseNacionalScope =
+  typeof globalThis !== 'undefined' ? globalThis : typeof this !== 'undefined' ? this : null
+try {
+  if (__nfseNacionalScope) {
+    __nfseNacionalScope.__fiscalNfseNacionalPayload = {
+      buildNfseNacionalTributoCampos: buildNfseNacionalTributoCampos,
+      debugNfseNacionalPayload: debugNfseNacionalPayload,
+      exported_at: new Date().toISOString(),
+    }
+    console.log('[NFSE_NACIONAL][EXPORT] Módulo exportado em globalThis.__fiscalNfseNacionalPayload')
+  }
+} catch (errExport) {
+  console.warn('[NFSE_NACIONAL][EXPORT] Falha ao exportar no self-scope globalThis:', errExport)
+}
 
 function sanitizeNfseNacionalConfigValue(value, minDigits, maxDigits) {
   var digits = String(value || '')
@@ -187,4 +214,17 @@ try {
   )
 } catch (errSelftest) {
   console.warn('[NFSE_NACIONAL][SELFTEST] Falha no auto-teste:', errSelftest)
+}
+
+// Export RE executado por último: garante que o self-scope recebe as referências finais das
+// funções (redundante com o export do topo, mas protege contra ambientes sem hoisting).
+try {
+  if (__nfseNacionalScope && __nfseNacionalScope.__fiscalNfseNacionalPayload) {
+    __nfseNacionalScope.__fiscalNfseNacionalPayload.buildNfseNacionalTributoCampos =
+      buildNfseNacionalTributoCampos
+    __nfseNacionalScope.__fiscalNfseNacionalPayload.debugNfseNacionalPayload =
+      debugNfseNacionalPayload
+  }
+} catch (errExport2) {
+  console.warn('[NFSE_NACIONAL][EXPORT] Falha no export final:', errExport2)
 }

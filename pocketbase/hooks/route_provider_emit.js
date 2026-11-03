@@ -11,9 +11,36 @@
 
 // Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
 // Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
-// Depende de load(): carregado após a declaração da rota, na carga do módulo (ver fim do arquivo).
+// VÍNCULO DO MÓDULO (corrige o ReferenceError "buildNfseNacionalTributoCampos is not defined"
+// de produção v0.0.452): a carga via load() NÃO reconcilia escopos entre pools de VM do JSVM
+// (goja) — funções declaradas em fiscal_nfse_nacional_payload.js não são vistas aqui. Por
+// isso: (1) o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload);
+// (2) AQUI, no topo do callback, o export global é perceptado ANTES do uso (forward
+// declaration dereferenceGlobal) recriando os nomes como variáveis locais; e (3) se o export
+// ainda não existir (carga em outro pool), o módulo é carregado no momento pelo load().
+// A carga simples no fim do arquivo (load tardio) NÃO resolve — não é a fonte da função.
 routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
+  try {
+    const depsGlobais = globalThis.__fiscalNfseNacionalPayload || null
+    if (!depsGlobais || typeof depsGlobais.buildNfseNacionalTributoCampos !== 'function') {
+      console.warn(
+        '[route_provider_emit] Export global ausente no primeiro uso — carregando fiscal_nfse_nacional_payload.js agora.',
+      )
+      load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+    }
+  } catch (errLoadDeps) {
+    console.error('[route_provider_emit] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoadDeps)
+  }
+  const depsNfseNacional = globalThis.__fiscalNfseNacionalPayload || {}
+  const buildNfseNacionalTributoCampos = depsNfseNacional.buildNfseNacionalTributoCampos
+  const debugNfseNacionalPayload = depsNfseNacional.debugNfseNacionalPayload
+  if (typeof buildNfseNacionalTributoCampos !== 'function') {
+    console.error('[route_provider_emit] buildNfseNacionalTributoCampos indisponível após a carga do módulo.')
+  }
+
   // Funções de validação estrita de itens para NF-e e NFS-e (declaradas internamente no escopo da rota)
+  // As consts buildNfseNacionalTributoCampos / debugNfseNacionalPayload acima fazem o
+  // dereferenceGlobal do export do módulo (self-scope) e alimentam o payload PLANOS abaixo.
   function validarItensNfe(listaProd) {
     if (!Array.isArray(listaProd) || listaProd.length === 0) {
       return { valido: false, erro: 'Nenhum item de produto para emitir NF-e de materiais.' }
@@ -895,6 +922,18 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         payload.serie_rps = String(nfseNumberingInfo.usedRpsSerie || '1')
         payload.numero_dps = String(nfseNumberingInfo.usedRpsNumero)
         payload.serie_dps = String(nfseNumberingInfo.usedRpsSerie || '1')
+      }
+
+      // Prova de auditoria nos logs de hooks: bloco de tributação PLANOS preenchido e
+      // nenhuma chave aninhada inventada (trib/tribFed/totTrib) sobrevivendo no payload.
+      try {
+        if (typeof debugNfseNacionalPayload === 'function') {
+          debugNfseNacionalPayload(payload)
+        } else {
+          console.warn('[route_provider_emit] debugNfseNacionalPayload indisponível — sem prova de payload.')
+        }
+      } catch (errDebugNfse) {
+        console.warn('[route_provider_emit] debugNfseNacionalPayload falhou:', errDebugNfse)
       }
 
       console.log(
@@ -2004,10 +2043,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
   }
 })
 
-// Carga tardia dos campos PLANOS da Reforma Tributária (deps declaradas no topo do arquivo).
-// Necessário porque o corpo da rota acima referencia buildNfseNacionalTributoCampos().
+// Carga tardia do módulo (defensiva no load deste arquivo): garante que o export
+// globalThis.__fiscalNfseNacionalPayload exista mesmo quando este arquivo for o primeiro a
+// rodar. A VINCULAÇÃO efetiva acontece no topo do callback da rota (ver linhas do topo).
 try {
-  load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
-} catch (errLoad) {
-  console.warn('[route_provider_emit] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoad)
+  if (!globalThis.__fiscalNfseNacionalPayload) {
+    load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+  }
+} catch (errLoadTardio) {
+  console.warn('[route_provider_emit] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoadTardio)
 }
