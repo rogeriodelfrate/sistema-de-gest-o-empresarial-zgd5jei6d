@@ -1673,9 +1673,6 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           discriminacao: discriminacao.substring(0, 2000),
           codigo_municipio: codMunTomador,
-          indicador_total_tributos: 0,
-          ind_tot_trib: 0,
-          indTotTrib: 0,
           codigo_classificacao_tributaria_federal: cClassTribFedConfig,
           c_class_trib_nf: cClassTribFedConfig,
           trib_fed: {
@@ -1691,13 +1688,6 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
               cst: '07',
             },
           },
-          tot_trib: {
-            ind_tot_trib: 0,
-            indTotTrib: 0,
-          },
-          totTrib: {
-            indTotTrib: 0,
-          },
           trib: {
             trib_fed: {
               c_class_trib_nf: cClassTribFedConfig,
@@ -1712,14 +1702,18 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                 cst: '07',
               },
             },
-            tot_trib: {
-              ind_tot_trib: 0,
-              indTotTrib: 0,
-            },
-            totTrib: {
-              indTotTrib: 0,
-            },
           },
+        }
+        // REGRA E0712 (SEFIN): ME/EPP optante do Simples (opSimpNac='3') NÃO informa
+        // totTrib/indTotTrib (omitidos acima). Não-optante (opSimpNac='1') pode informar:
+        if (opSimpNacEnum === '1') {
+          servicoPayload.indicador_total_tributos = 0
+          servicoPayload.ind_tot_trib = 0
+          servicoPayload.indTotTrib = 0
+          servicoPayload.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+          servicoPayload.totTrib = { indTotTrib: 0 }
+          servicoPayload.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+          servicoPayload.trib.totTrib = { indTotTrib: 0 }
         }
         if (cTribMun3Digitos) {
           servicoPayload.codigo_tributario_municipio = cTribMun3Digitos
@@ -1771,20 +1765,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
           // Tributos e transparência fiscal Lei 12.741 / Simples Nacional
           // Exigência schema SEFAZ NFS-e Nacional: elemento trib exige tribFed ou totTrib
-          // Para optantes do Simples Nacional com apuração normal (regApTribSN=1), indTotTrib=0
-          indicador_total_tributos: 0,
-          indicador_total_tributacao: 0,
-          ind_tot_trib: 0,
-          indTotTrib: 0,
+          // REGRA E0712 (SEFIN): para ME/EPP optante do Simples Nacional (opSimpNac='3') o bloco
+          // totTrib/indTotTrib NÃO pode ser informado — omitido aqui, mantendo somente tribFed
+          // com cClassTribNF e CST PIS/COFINS. Não-optante (opSimpNac='1') recebe totTrib abaixo.
           codigo_classificacao_tributaria_federal: cClassTribFedConfig,
           c_class_trib_nf: cClassTribFedConfig,
-          tot_trib: {
-            ind_tot_trib: 0,
-            indTotTrib: 0,
-          },
-          totTrib: {
-            indTotTrib: 0,
-          },
           trib_fed: {
             c_class_trib_nf: cClassTribFedConfig,
             cClassTribNF: cClassTribFedConfig,
@@ -1812,13 +1797,6 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
                 cst: '07',
               },
             },
-            tot_trib: {
-              ind_tot_trib: 0,
-              indTotTrib: 0,
-            },
-            totTrib: {
-              indTotTrib: 0,
-            },
           },
 
           servico: servicoPayload,
@@ -1826,6 +1804,18 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           serie_rps: String(usedRpsSerie),
           numero_dps: String(usedRpsNum),
           serie_dps: String(usedRpsSerie),
+        }
+        // REGRA E0712 (SEFIN): emitente não-optante (opSimpNac='1') pode informar totTrib/indTotTrib;
+        // para ME/EPP optante do Simples (opSimpNac='3') esses campos permanecem omitidos.
+        if (opSimpNacEnum === '1') {
+          payload.indicador_total_tributos = 0
+          payload.indicador_total_tributacao = 0
+          payload.ind_tot_trib = 0
+          payload.indTotTrib = 0
+          payload.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+          payload.totTrib = { indTotTrib: 0 }
+          payload.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+          payload.trib.totTrib = { indTotTrib: 0 }
         }
         if (cTribMun3Digitos) {
           payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
@@ -3163,19 +3153,8 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       optante_simples_nacional: opSimpNacEnum,
       regime_tributario_simples_nacional: regApTribSNNum,
       reg_ap_trib_sn: regApTribSNNum,
-      indicador_total_tributos: 0,
-      indicador_total_tributacao: 0,
-      ind_tot_trib: 0,
-      indTotTrib: 0,
       codigo_classificacao_tributaria_federal: cClassTribFedConfig,
       c_class_trib_nf: cClassTribFedConfig,
-      tot_trib: {
-        ind_tot_trib: 0,
-        indTotTrib: 0,
-      },
-      totTrib: {
-        indTotTrib: 0,
-      },
       trib_fed: {
         c_class_trib_nf: cClassTribFedConfig,
         cClassTribNF: cClassTribFedConfig,
@@ -3203,13 +3182,6 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
             cst: '07',
           },
         },
-        tot_trib: {
-          ind_tot_trib: 0,
-          indTotTrib: 0,
-        },
-        totTrib: {
-          indTotTrib: 0,
-        },
       },
       prestador: {
         op_simp_nac: opSimpNacEnum,
@@ -3219,9 +3191,6 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       },
       servico: {
         item_lista_servico: codMunItem,
-        indicador_total_tributos: 0,
-        ind_tot_trib: 0,
-        indTotTrib: 0,
         codigo_classificacao_tributaria_federal: cClassTribFedConfig,
         c_class_trib_nf: cClassTribFedConfig,
         trib_fed: {
@@ -3237,13 +3206,6 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
             cst: '07',
           },
         },
-        tot_trib: {
-          ind_tot_trib: 0,
-          indTotTrib: 0,
-        },
-        totTrib: {
-          indTotTrib: 0,
-        },
         trib: {
           trib_fed: {
             c_class_trib_nf: cClassTribFedConfig,
@@ -3258,15 +3220,27 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
               cst: '07',
             },
           },
-          tot_trib: {
-            ind_tot_trib: 0,
-            indTotTrib: 0,
-          },
-          totTrib: {
-            indTotTrib: 0,
-          },
         },
       },
+    }
+    // REGRA E0712 (SEFIN): ME/EPP optante do Simples (opSimpNac='3') NÃO informa
+    // totTrib/indTotTrib (omitidos acima). Não-optante (opSimpNac='1') pode informar:
+    if (opSimpNacEnum === '1') {
+      samplePayload.indicador_total_tributos = 0
+      samplePayload.indicador_total_tributacao = 0
+      samplePayload.ind_tot_trib = 0
+      samplePayload.indTotTrib = 0
+      samplePayload.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+      samplePayload.totTrib = { indTotTrib: 0 }
+      samplePayload.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+      samplePayload.trib.totTrib = { indTotTrib: 0 }
+      samplePayload.servico.indicador_total_tributos = 0
+      samplePayload.servico.ind_tot_trib = 0
+      samplePayload.servico.indTotTrib = 0
+      samplePayload.servico.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+      samplePayload.servico.totTrib = { indTotTrib: 0 }
+      samplePayload.servico.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+      samplePayload.servico.trib.totTrib = { indTotTrib: 0 }
     }
     if (cTribMun3Digitos) {
       samplePayload.codigo_tributacao_municipal_iss = cTribMun3Digitos

@@ -870,21 +870,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         // Tributos e transparência fiscal Lei 12.741 / Simples Nacional
         // Exigência schema SEFAZ NFS-e Nacional (layout DPS):
         // Elemento <trib> exige obrigatoriamente um filho: <tribFed> ou <totTrib>.
-        // Enviar <tribFed> com classificação tributária federal cClassTribNF configurável (padrão 62000010 - Tributação Regular Simples Nacional ME/EPP)
-        // e também <totTrib> com indTotTrib=0 (Não informado / Simples Nacional).
-        indicador_total_tributos: 0,
-        indicador_total_tributacao: 0,
-        ind_tot_trib: 0,
-        indTotTrib: 0,
+        // Enviar <tribFed> com classificação tributária federal cClassTribNF configurável (padrão 62000010 - Tributação Regular Simples Nacional ME/EPP).
+        // REGRA E0712 (Ambiente Nacional/SEFIN): para ME/EPP optante do Simples Nacional (opSimpNac = '3')
+        // o indicador de valor total de tributos NÃO pode ser informado — nesse caso o bloco <totTrib>
+        // (e os campos indTotTrib) são OMITIDOS logo abaixo, mantendo somente <tribFed>.
+        // Para emitente não-optante (opSimpNac = '1') o <totTrib> pode ser enviado normalmente.
         codigo_classificacao_tributaria_federal: cClassTribFedConfig,
         c_class_trib_nf: cClassTribFedConfig,
-        tot_trib: {
-          ind_tot_trib: 0,
-          indTotTrib: 0,
-        },
-        totTrib: {
-          indTotTrib: 0,
-        },
         trib_fed: {
           c_class_trib_nf: cClassTribFedConfig,
           cClassTribNF: cClassTribFedConfig,
@@ -912,15 +904,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               cst: '07',
             },
           },
-          tot_trib: {
-            ind_tot_trib: 0,
-            indTotTrib: 0,
-          },
-          totTrib: {
-            indTotTrib: 0,
-          },
         },
-
         servico: {
           valor_servicos: valorTotalSrv,
           iss_retido: deveReterIss,
@@ -928,9 +912,6 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           discriminacao: (discriminacao + avisoRetencao).substring(0, 2000),
           codigo_municipio: codMunTomador,
-          indicador_total_tributos: 0,
-          ind_tot_trib: 0,
-          indTotTrib: 0,
           codigo_classificacao_tributaria_federal: cClassTribFedConfig,
           c_class_trib_nf: cClassTribFedConfig,
           trib_fed: {
@@ -946,13 +927,6 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               cst: '07',
             },
           },
-          tot_trib: {
-            ind_tot_trib: 0,
-            indTotTrib: 0,
-          },
-          totTrib: {
-            indTotTrib: 0,
-          },
           trib: {
             trib_fed: {
               c_class_trib_nf: cClassTribFedConfig,
@@ -967,15 +941,28 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
                 cst: '07',
               },
             },
-            tot_trib: {
-              ind_tot_trib: 0,
-              indTotTrib: 0,
-            },
-            totTrib: {
-              indTotTrib: 0,
-            },
           },
         },
+      }
+
+      // REGRA E0712 (SEFIN): emitente não-optante (opSimpNac='1') pode informar totTrib/indTotTrib;
+      // para ME/EPP optante do Simples (opSimpNac='3') esses campos permanecem omitidos.
+      if (opSimpNacEnum === '1') {
+        payload.indicador_total_tributos = 0
+        payload.indicador_total_tributacao = 0
+        payload.ind_tot_trib = 0
+        payload.indTotTrib = 0
+        payload.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+        payload.totTrib = { indTotTrib: 0 }
+        payload.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+        payload.trib.totTrib = { indTotTrib: 0 }
+        payload.servico.indicador_total_tributos = 0
+        payload.servico.ind_tot_trib = 0
+        payload.servico.indTotTrib = 0
+        payload.servico.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+        payload.servico.totTrib = { indTotTrib: 0 }
+        payload.servico.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
+        payload.servico.trib.totTrib = { indTotTrib: 0 }
       }
 
       if (cTribMun3Digitos) {
