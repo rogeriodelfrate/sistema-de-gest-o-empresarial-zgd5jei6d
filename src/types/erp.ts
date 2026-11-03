@@ -2243,6 +2243,8 @@ export interface FiscalSettingsModel extends RecordModel {
   verificacao_automatica_numeracao?: boolean
   focus_account_token?: string
   codigo_tributacao_municipal?: string
+  c_class_trib_nf?: string
+  codigo_classificacao_tributaria_federal?: string
 }
 
 export type UserRole = 'Admin' | 'Financeiro' | 'Operador' | 'Consultor'
@@ -2398,6 +2400,8 @@ export interface CompanySettingsModel extends RecordModel {
   tipo_operacao?: CompanyTipoOperacao
   custo_deslocamento_km?: number
   codigo_tributacao_municipal?: string
+  c_class_trib_nf?: string
+  codigo_classificacao_tributaria_federal?: string
 }
 
 // Helper de cálculo de locação conforme Regra do Item 25:

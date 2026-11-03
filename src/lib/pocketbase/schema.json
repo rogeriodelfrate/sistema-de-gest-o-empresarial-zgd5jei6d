@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-03T14:25:40.112Z",
+  "generatedAt": "2026-11-03T14:43:41.574Z",
   "collections": [
     {
       "name": "users",
@@ -3225,6 +3225,18 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "c_class_trib_nf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "codigo_classificacao_tributaria_federal",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": ["CREATE UNIQUE INDEX idx_fiscal_singleton ON fiscal_settings (singleton_key)"]
@@ -3437,6 +3449,18 @@
         },
         {
           "name": "codigo_tributacao_municipal",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "c_class_trib_nf",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "codigo_classificacao_tributaria_federal",
           "type": "text",
           "required": false,
           "system": false

@@ -703,6 +703,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         regApTribSNNum = 1
       }
 
+      // Classificação tributária federal (cClassTribNF / Reforma Tributária IBS/CBS)
+      // Padrão para Simples Nacional ME/EPP: 62000010 (Tributação Regular)
+      const cClassTribFedConfig = (
+        (fs
+          ? fs.getString('c_class_trib_nf') ||
+            fs.getString('codigo_classificacao_tributaria_federal')
+          : '') ||
+        (cs
+          ? cs.getString('c_class_trib_nf') ||
+            cs.getString('codigo_classificacao_tributaria_federal')
+          : '') ||
+        '62000010'
+      ).trim()
+
       let discriminacao = listaSrv
         .map((it) => `${it.quantidade}x ${it.item} (R$ ${it.subtotal.toFixed(2)})`)
         .join(' | ')
@@ -854,12 +868,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         item_lista_servico: itemListaServicoEnvio,
 
         // Tributos e transparência fiscal Lei 12.741 / Simples Nacional
-        // Exigência schema SEFAZ NFS-e Nacional: elemento trib exige tribFed ou totTrib
-        // Para optantes do Simples Nacional com apuração normal (regApTribSN=1), indTotTrib=0
+        // Exigência schema SEFAZ NFS-e Nacional (layout DPS):
+        // Elemento <trib> exige obrigatoriamente um filho: <tribFed> ou <totTrib>.
+        // Enviar <tribFed> com classificação tributária federal cClassTribNF configurável (padrão 62000010 - Tributação Regular Simples Nacional ME/EPP)
+        // e também <totTrib> com indTotTrib=0 (Não informado / Simples Nacional).
         indicador_total_tributos: 0,
         indicador_total_tributacao: 0,
         ind_tot_trib: 0,
         indTotTrib: 0,
+        codigo_classificacao_tributaria_federal: cClassTribFedConfig,
+        c_class_trib_nf: cClassTribFedConfig,
         tot_trib: {
           ind_tot_trib: 0,
           indTotTrib: 0,
@@ -867,7 +885,33 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         totTrib: {
           indTotTrib: 0,
         },
+        trib_fed: {
+          c_class_trib_nf: cClassTribFedConfig,
+          cClassTribNF: cClassTribFedConfig,
+          piscofins: {
+            cst: '07',
+          },
+        },
+        tribFed: {
+          cClassTribNF: cClassTribFedConfig,
+          piscofins: {
+            cst: '07',
+          },
+        },
         trib: {
+          trib_fed: {
+            c_class_trib_nf: cClassTribFedConfig,
+            cClassTribNF: cClassTribFedConfig,
+            piscofins: {
+              cst: '07',
+            },
+          },
+          tribFed: {
+            cClassTribNF: cClassTribFedConfig,
+            piscofins: {
+              cst: '07',
+            },
+          },
           tot_trib: {
             ind_tot_trib: 0,
             indTotTrib: 0,
@@ -887,12 +931,49 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           indicador_total_tributos: 0,
           ind_tot_trib: 0,
           indTotTrib: 0,
+          codigo_classificacao_tributaria_federal: cClassTribFedConfig,
+          c_class_trib_nf: cClassTribFedConfig,
+          trib_fed: {
+            c_class_trib_nf: cClassTribFedConfig,
+            cClassTribNF: cClassTribFedConfig,
+            piscofins: {
+              cst: '07',
+            },
+          },
+          tribFed: {
+            cClassTribNF: cClassTribFedConfig,
+            piscofins: {
+              cst: '07',
+            },
+          },
           tot_trib: {
             ind_tot_trib: 0,
             indTotTrib: 0,
           },
           totTrib: {
             indTotTrib: 0,
+          },
+          trib: {
+            trib_fed: {
+              c_class_trib_nf: cClassTribFedConfig,
+              cClassTribNF: cClassTribFedConfig,
+              piscofins: {
+                cst: '07',
+              },
+            },
+            tribFed: {
+              cClassTribNF: cClassTribFedConfig,
+              piscofins: {
+                cst: '07',
+              },
+            },
+            tot_trib: {
+              ind_tot_trib: 0,
+              indTotTrib: 0,
+            },
+            totTrib: {
+              indTotTrib: 0,
+            },
           },
         },
       }

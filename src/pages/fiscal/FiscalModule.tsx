@@ -71,6 +71,7 @@ export default function FiscalModule() {
     cnae_principal: '43.21-5-00',
     cnaes_secundarios: ['43.22-3-01', '43.29-1-04', '71.12-0-00', '80.20-0-01', '95.21-5-00'],
     codigo_tributacao_municipal: '001',
+    c_class_trib_nf: '62000010',
     serie_nfse: '1',
     proximo_numero_nfse: 1,
     ultimo_numero_nfse_autorizado: 0,
@@ -134,6 +135,10 @@ export default function FiscalModule() {
               ? s.cnaes_secundarios
               : ['43.22-3-01', '43.29-1-04', '71.12-0-00', '80.20-0-01', '95.21-5-00'],
           codigo_tributacao_municipal: (s as any).codigo_tributacao_municipal || '001',
+          c_class_trib_nf:
+            (s as any).c_class_trib_nf ||
+            (s as any).codigo_classificacao_tributaria_federal ||
+            '62000010',
           serie_nfse: s.serie_nfse || '1',
           proximo_numero_nfse: s.proximo_numero_nfse ?? 1,
           ultimo_numero_nfse_autorizado: s.ultimo_numero_nfse_autorizado ?? 0,
@@ -639,7 +644,7 @@ export default function FiscalModule() {
                       className="text-[11px] font-semibold text-slate-700 flex items-center justify-between"
                       title="Código de tributação municipal (3 dígitos — padrão NFS-e Nacional / cTribMun)"
                     >
-                      <span>Cód. Trib. Mun. (3 dígitos)</span>
+                      <span>Cód. Trib. Mun.</span>
                     </Label>
                     <Input
                       disabled={!canEditFiscal}
@@ -655,6 +660,28 @@ export default function FiscalModule() {
                       }
                       placeholder="Ex: 001"
                       title="Código de tributação municipal (3 dígitos — padrão NFS-e Nacional)"
+                      className="h-8 text-xs font-mono font-bold text-teal-800 disabled:opacity-60 disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label
+                      className="text-[11px] font-semibold text-slate-700 flex items-center justify-between"
+                      title="Classificação Tributária Federal (cClassTribNF / bloco tribFed — padrão 62000010 Simples Nacional)"
+                    >
+                      <span>Trib. Fed. (cClassTrib)</span>
+                    </Label>
+                    <Input
+                      disabled={!canEditFiscal}
+                      maxLength={10}
+                      value={formData.c_class_trib_nf}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          c_class_trib_nf: e.target.value.replace(/\D/g, '').slice(0, 8),
+                        })
+                      }
+                      placeholder="Ex: 62000010"
+                      title="Classificação Tributária Federal cClassTribNF para o bloco tribFed da NFS-e Nacional"
                       className="h-8 text-xs font-mono font-bold text-teal-800 disabled:opacity-60 disabled:bg-slate-100"
                     />
                   </div>

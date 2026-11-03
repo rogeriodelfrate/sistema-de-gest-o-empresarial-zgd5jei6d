@@ -1659,6 +1659,13 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const itemListaServicoEnvio = codMunItem
         const codMunTomador = (tomadorPayload.endereco.codigo_municipio || '3550308').trim()
 
+        const cClassTribFedConfig = (
+          (fs
+            ? fs.getString('c_class_trib_nf') ||
+              fs.getString('codigo_classificacao_tributaria_federal')
+            : '') || '62000010'
+        ).trim()
+
         const servicoPayload = {
           valor_servicos: invoice.getFloat('valor'),
           iss_retido: false,
@@ -1669,12 +1676,49 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           indicador_total_tributos: 0,
           ind_tot_trib: 0,
           indTotTrib: 0,
+          codigo_classificacao_tributaria_federal: cClassTribFedConfig,
+          c_class_trib_nf: cClassTribFedConfig,
+          trib_fed: {
+            c_class_trib_nf: cClassTribFedConfig,
+            cClassTribNF: cClassTribFedConfig,
+            piscofins: {
+              cst: '07',
+            },
+          },
+          tribFed: {
+            cClassTribNF: cClassTribFedConfig,
+            piscofins: {
+              cst: '07',
+            },
+          },
           tot_trib: {
             ind_tot_trib: 0,
             indTotTrib: 0,
           },
           totTrib: {
             indTotTrib: 0,
+          },
+          trib: {
+            trib_fed: {
+              c_class_trib_nf: cClassTribFedConfig,
+              cClassTribNF: cClassTribFedConfig,
+              piscofins: {
+                cst: '07',
+              },
+            },
+            tribFed: {
+              cClassTribNF: cClassTribFedConfig,
+              piscofins: {
+                cst: '07',
+              },
+            },
+            tot_trib: {
+              ind_tot_trib: 0,
+              indTotTrib: 0,
+            },
+            totTrib: {
+              indTotTrib: 0,
+            },
           },
         }
         if (cTribMun3Digitos) {
@@ -1732,6 +1776,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           indicador_total_tributacao: 0,
           ind_tot_trib: 0,
           indTotTrib: 0,
+          codigo_classificacao_tributaria_federal: cClassTribFedConfig,
+          c_class_trib_nf: cClassTribFedConfig,
           tot_trib: {
             ind_tot_trib: 0,
             indTotTrib: 0,
@@ -1739,7 +1785,33 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           totTrib: {
             indTotTrib: 0,
           },
+          trib_fed: {
+            c_class_trib_nf: cClassTribFedConfig,
+            cClassTribNF: cClassTribFedConfig,
+            piscofins: {
+              cst: '07',
+            },
+          },
+          tribFed: {
+            cClassTribNF: cClassTribFedConfig,
+            piscofins: {
+              cst: '07',
+            },
+          },
           trib: {
+            trib_fed: {
+              c_class_trib_nf: cClassTribFedConfig,
+              cClassTribNF: cClassTribFedConfig,
+              piscofins: {
+                cst: '07',
+              },
+            },
+            tribFed: {
+              cClassTribNF: cClassTribFedConfig,
+              piscofins: {
+                cst: '07',
+              },
+            },
             tot_trib: {
               ind_tot_trib: 0,
               indTotTrib: 0,
@@ -3080,6 +3152,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     const codMunItem = item0 ? (item0.getString('codigo_municipal') || '02798').trim() : '02798'
     const codLc116Item = item0 ? (item0.getString('lc116') || '1.05').trim() : '1.05'
 
+    const cClassTribFedConfig = (
+      (fs
+        ? fs.getString('c_class_trib_nf') || fs.getString('codigo_classificacao_tributaria_federal')
+        : '') || '62000010'
+    ).trim()
+
     const samplePayload = {
       codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
       optante_simples_nacional: opSimpNacEnum,
@@ -3089,6 +3167,8 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       indicador_total_tributacao: 0,
       ind_tot_trib: 0,
       indTotTrib: 0,
+      codigo_classificacao_tributaria_federal: cClassTribFedConfig,
+      c_class_trib_nf: cClassTribFedConfig,
       tot_trib: {
         ind_tot_trib: 0,
         indTotTrib: 0,
@@ -3096,7 +3176,33 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       totTrib: {
         indTotTrib: 0,
       },
+      trib_fed: {
+        c_class_trib_nf: cClassTribFedConfig,
+        cClassTribNF: cClassTribFedConfig,
+        piscofins: {
+          cst: '07',
+        },
+      },
+      tribFed: {
+        cClassTribNF: cClassTribFedConfig,
+        piscofins: {
+          cst: '07',
+        },
+      },
       trib: {
+        trib_fed: {
+          c_class_trib_nf: cClassTribFedConfig,
+          cClassTribNF: cClassTribFedConfig,
+          piscofins: {
+            cst: '07',
+          },
+        },
+        tribFed: {
+          cClassTribNF: cClassTribFedConfig,
+          piscofins: {
+            cst: '07',
+          },
+        },
         tot_trib: {
           ind_tot_trib: 0,
           indTotTrib: 0,
@@ -3116,12 +3222,49 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         indicador_total_tributos: 0,
         ind_tot_trib: 0,
         indTotTrib: 0,
+        codigo_classificacao_tributaria_federal: cClassTribFedConfig,
+        c_class_trib_nf: cClassTribFedConfig,
+        trib_fed: {
+          c_class_trib_nf: cClassTribFedConfig,
+          cClassTribNF: cClassTribFedConfig,
+          piscofins: {
+            cst: '07',
+          },
+        },
+        tribFed: {
+          cClassTribNF: cClassTribFedConfig,
+          piscofins: {
+            cst: '07',
+          },
+        },
         tot_trib: {
           ind_tot_trib: 0,
           indTotTrib: 0,
         },
         totTrib: {
           indTotTrib: 0,
+        },
+        trib: {
+          trib_fed: {
+            c_class_trib_nf: cClassTribFedConfig,
+            cClassTribNF: cClassTribFedConfig,
+            piscofins: {
+              cst: '07',
+            },
+          },
+          tribFed: {
+            cClassTribNF: cClassTribFedConfig,
+            piscofins: {
+              cst: '07',
+            },
+          },
+          tot_trib: {
+            ind_tot_trib: 0,
+            indTotTrib: 0,
+          },
+          totTrib: {
+            indTotTrib: 0,
+          },
         },
       },
     }
