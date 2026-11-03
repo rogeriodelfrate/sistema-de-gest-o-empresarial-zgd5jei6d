@@ -4,6 +4,10 @@
 // Todas as funções auxiliares DEVEM estar encapsuladas dentro dos callbacks (routerAdd, cronAdd)
 // para evitar erros de scoping entre pools de JSVM.
 
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Carga tardia ao final deste arquivo: funções globais declaradas via load() são visíveis
+// dentro dos callbacks quando o módulo é carregado antes da primeira execução.
 cronAdd('contract_recurring_invoices', '@hourly', () => {
   try {
     const sanitizeCleanDigits = function (str) {
@@ -1659,12 +1663,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const itemListaServicoEnvio = codMunItem
         const codMunTomador = (tomadorPayload.endereco.codigo_municipio || '3550308').trim()
 
-        const cClassTribFedConfig = (
-          (fs
-            ? fs.getString('c_class_trib_nf') ||
-              fs.getString('codigo_classificacao_tributaria_federal')
-            : '') || '62000010'
-        ).trim()
+        // Classificação tributária federal (cClassTrib) e CSTs da Reforma Tributária são
+        // resolvidos em buildNfseNacionalTributoCampos() (fiscal_nfse_nacional_payload.js).
 
         const servicoPayload = {
           valor_servicos: invoice.getFloat('valor'),
@@ -1673,50 +1673,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           discriminacao: discriminacao.substring(0, 2000),
           codigo_municipio: codMunTomador,
-          codigo_classificacao_tributaria_federal: cClassTribFedConfig,
-          c_class_trib_nf: cClassTribFedConfig,
-          trib_fed: {
-            c_class_trib_nf: cClassTribFedConfig,
-            cClassTribNF: cClassTribFedConfig,
-            piscofins: {
-              cst: '07',
-            },
-          },
-          tribFed: {
-            cClassTribNF: cClassTribFedConfig,
-            piscofins: {
-              cst: '07',
-            },
-          },
-          trib: {
-            trib_fed: {
-              c_class_trib_nf: cClassTribFedConfig,
-              cClassTribNF: cClassTribFedConfig,
-              piscofins: {
-                cst: '07',
-              },
-            },
-            tribFed: {
-              cClassTribNF: cClassTribFedConfig,
-              piscofins: {
-                cst: '07',
-              },
-            },
-          },
-        }
-        // REGRA E0712 (SEFIN): ME/EPP optante do Simples (opSimpNac='3') NÃO informa
-        // totTrib/indTotTrib (omitidos acima). Não-optante (opSimpNac='1') pode informar:
-        if (opSimpNacEnum === '1') {
-          servicoPayload.indicador_total_tributos = 0
-          servicoPayload.ind_tot_trib = 0
-          servicoPayload.indTotTrib = 0
-          servicoPayload.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-          servicoPayload.totTrib = { indTotTrib: 0 }
-          servicoPayload.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-          servicoPayload.trib.totTrib = { indTotTrib: 0 }
         }
         if (cTribMun3Digitos) {
-          servicoPayload.codigo_tributario_municipio = cTribMun3Digitos
           servicoPayload.codigo_tributacao_municipal_iss = cTribMun3Digitos
         }
 
@@ -1763,41 +1721,16 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           iss_retido: false,
           item_lista_servico: itemListaServicoEnvio,
 
-          // Tributos e transparência fiscal Lei 12.741 / Simples Nacional
-          // Exigência schema SEFAZ NFS-e Nacional: elemento trib exige tribFed ou totTrib
-          // REGRA E0712 (SEFIN): para ME/EPP optante do Simples Nacional (opSimpNac='3') o bloco
-          // totTrib/indTotTrib NÃO pode ser informado — omitido aqui, mantendo somente tribFed
-          // com cClassTribNF e CST PIS/COFINS. Não-optante (opSimpNac='1') recebe totTrib abaixo.
-          codigo_classificacao_tributaria_federal: cClassTribFedConfig,
-          c_class_trib_nf: cClassTribFedConfig,
-          trib_fed: {
-            c_class_trib_nf: cClassTribFedConfig,
-            cClassTribNF: cClassTribFedConfig,
-            piscofins: {
-              cst: '07',
-            },
-          },
-          tribFed: {
-            cClassTribNF: cClassTribFedConfig,
-            piscofins: {
-              cst: '07',
-            },
-          },
-          trib: {
-            trib_fed: {
-              c_class_trib_nf: cClassTribFedConfig,
-              cClassTribNF: cClassTribFedConfig,
-              piscofins: {
-                cst: '07',
-              },
-            },
-            tribFed: {
-              cClassTribNF: cClassTribFedConfig,
-              piscofins: {
-                cst: '07',
-              },
-            },
-          },
+          // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS com
+          // os NOMES EXATOS da doc oficial da Focus (EmissaoDPSXml):
+          //   ibs_cbs_classificacao_tributaria (cClassTrib) | ibs_cbs_situacao_tributaria (CST IBS/CBS)
+          //   situacao_tributaria_pis_cofins (CST PIS/COFINS) | informar_valor_total_tributos (totTrib)
+          // NÃO há objeto trib/tribFed/totTrib no payload: a Focus monta o <trib> do XML a partir
+          // destes campos planos — blocos aninhados inventados são descartados e o <trib> nasce
+          // VAZIO, rejeição E0712/[erro_validacao_schema] "Missing child element (tribFed, totTrib)".
+          // REGRA E0712 (SEFIN): ME/EPP optante do Simples (opSimpNac='3') NÃO informa
+          // informar_valor_total_tributos; não-optante (opSimpNac='1') informa (= 1).
+          ...buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum),
 
           servico: servicoPayload,
           numero_rps: String(usedRpsNum),
@@ -1805,21 +1738,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           numero_dps: String(usedRpsNum),
           serie_dps: String(usedRpsSerie),
         }
-        // REGRA E0712 (SEFIN): emitente não-optante (opSimpNac='1') pode informar totTrib/indTotTrib;
-        // para ME/EPP optante do Simples (opSimpNac='3') esses campos permanecem omitidos.
-        if (opSimpNacEnum === '1') {
-          payload.indicador_total_tributos = 0
-          payload.indicador_total_tributacao = 0
-          payload.ind_tot_trib = 0
-          payload.indTotTrib = 0
-          payload.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-          payload.totTrib = { indTotTrib: 0 }
-          payload.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-          payload.trib.totTrib = { indTotTrib: 0 }
-        }
+        debugNfseNacionalPayload(payload)
+
         if (cTribMun3Digitos) {
           payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
-          payload.codigo_tributario_municipio = cTribMun3Digitos
         }
 
         if (isCnpjTomador) {
@@ -3142,47 +3064,16 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     const codMunItem = item0 ? (item0.getString('codigo_municipal') || '02798').trim() : '02798'
     const codLc116Item = item0 ? (item0.getString('lc116') || '1.05').trim() : '1.05'
 
-    const cClassTribFedConfig = (
-      (fs
-        ? fs.getString('c_class_trib_nf') || fs.getString('codigo_classificacao_tributaria_federal')
-        : '') || '62000010'
-    ).trim()
+    // Campos PLANOS da Reforma Tributária com os NOMES da doc oficial da Focus
+    // (cClassTrib + CST IBS/CBS + CST PIS/COFINS) — mesma fonte da emissão real.
+    const tributoCampos = buildNfseNacionalTributoCampos(freshFs, cs, opSimpNacEnum)
 
     const samplePayload = {
       codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
       optante_simples_nacional: opSimpNacEnum,
       regime_tributario_simples_nacional: regApTribSNNum,
       reg_ap_trib_sn: regApTribSNNum,
-      codigo_classificacao_tributaria_federal: cClassTribFedConfig,
-      c_class_trib_nf: cClassTribFedConfig,
-      trib_fed: {
-        c_class_trib_nf: cClassTribFedConfig,
-        cClassTribNF: cClassTribFedConfig,
-        piscofins: {
-          cst: '07',
-        },
-      },
-      tribFed: {
-        cClassTribNF: cClassTribFedConfig,
-        piscofins: {
-          cst: '07',
-        },
-      },
-      trib: {
-        trib_fed: {
-          c_class_trib_nf: cClassTribFedConfig,
-          cClassTribNF: cClassTribFedConfig,
-          piscofins: {
-            cst: '07',
-          },
-        },
-        tribFed: {
-          cClassTribNF: cClassTribFedConfig,
-          piscofins: {
-            cst: '07',
-          },
-        },
-      },
+      ...tributoCampos,
       prestador: {
         op_simp_nac: opSimpNacEnum,
         codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
@@ -3191,63 +3082,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       },
       servico: {
         item_lista_servico: codMunItem,
-        codigo_classificacao_tributaria_federal: cClassTribFedConfig,
-        c_class_trib_nf: cClassTribFedConfig,
-        trib_fed: {
-          c_class_trib_nf: cClassTribFedConfig,
-          cClassTribNF: cClassTribFedConfig,
-          piscofins: {
-            cst: '07',
-          },
-        },
-        tribFed: {
-          cClassTribNF: cClassTribFedConfig,
-          piscofins: {
-            cst: '07',
-          },
-        },
-        trib: {
-          trib_fed: {
-            c_class_trib_nf: cClassTribFedConfig,
-            cClassTribNF: cClassTribFedConfig,
-            piscofins: {
-              cst: '07',
-            },
-          },
-          tribFed: {
-            cClassTribNF: cClassTribFedConfig,
-            piscofins: {
-              cst: '07',
-            },
-          },
-        },
       },
-    }
-    // REGRA E0712 (SEFIN): ME/EPP optante do Simples (opSimpNac='3') NÃO informa
-    // totTrib/indTotTrib (omitidos acima). Não-optante (opSimpNac='1') pode informar:
-    if (opSimpNacEnum === '1') {
-      samplePayload.indicador_total_tributos = 0
-      samplePayload.indicador_total_tributacao = 0
-      samplePayload.ind_tot_trib = 0
-      samplePayload.indTotTrib = 0
-      samplePayload.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-      samplePayload.totTrib = { indTotTrib: 0 }
-      samplePayload.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-      samplePayload.trib.totTrib = { indTotTrib: 0 }
-      samplePayload.servico.indicador_total_tributos = 0
-      samplePayload.servico.ind_tot_trib = 0
-      samplePayload.servico.indTotTrib = 0
-      samplePayload.servico.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-      samplePayload.servico.totTrib = { indTotTrib: 0 }
-      samplePayload.servico.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-      samplePayload.servico.trib.totTrib = { indTotTrib: 0 }
     }
     if (cTribMun3Digitos) {
       samplePayload.codigo_tributacao_municipal_iss = cTribMun3Digitos
-      samplePayload.codigo_tributario_municipio = cTribMun3Digitos
-      samplePayload.servico.codigo_tributario_municipio = cTribMun3Digitos
-      samplePayload.servico.codigo_tributacao_municipal_iss = cTribMun3Digitos
     }
+    debugNfseNacionalPayload(samplePayload)
 
     return e.json(200, {
       ok: true,
@@ -3264,3 +3104,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     return e.json(500, { ok: false, error: String(err) })
   }
 })
+
+// Carga tardia dos campos PLANOS da Reforma Tributária (NOMES oficiais da doc Focus
+// EmissaoDPSXml). Necessário porque os callbacks acima referenciam
+// buildNfseNacionalTributoCampos() e debugNfseNacionalPayload().
+try {
+  load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+} catch (errLoad) {
+  console.warn('[cron_invoices] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoad)
+}

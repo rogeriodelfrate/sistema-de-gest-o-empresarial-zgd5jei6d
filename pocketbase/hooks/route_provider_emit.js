@@ -9,6 +9,9 @@
 // - NFS-e (serviços municipais, apenas itens de serviço com seus totais)
 // Cada nota com seu total próprio, cálculo tributário isolado e status independente na Focus NFe.
 
+// Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS) da NFS-e Nacional — doc oficial
+// Focus: https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html (v0.0.452).
+// Depende de load(): carregado após a declaração da rota, na carga do módulo (ver fim do arquivo).
 routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
   // Funções de validação estrita de itens para NF-e e NFS-e (declaradas internamente no escopo da rota)
   function validarItensNfe(listaProd) {
@@ -703,19 +706,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         regApTribSNNum = 1
       }
 
-      // Classificação tributária federal (cClassTribNF / Reforma Tributária IBS/CBS)
-      // Padrão para Simples Nacional ME/EPP: 62000010 (Tributação Regular)
-      const cClassTribFedConfig = (
-        (fs
-          ? fs.getString('c_class_trib_nf') ||
-            fs.getString('codigo_classificacao_tributaria_federal')
-          : '') ||
-        (cs
-          ? cs.getString('c_class_trib_nf') ||
-            cs.getString('codigo_classificacao_tributaria_federal')
-          : '') ||
-        '62000010'
-      ).trim()
+      // Classificação tributária federal (cClassTrib) e CSTs da Reforma Tributária são
+      // resolvidos em buildNfseNacionalTributoCampos() (fiscal_nfse_nacional_payload.js).
 
       let discriminacao = listaSrv
         .map((it) => `${it.quantidade}x ${it.item} (R$ ${it.subtotal.toFixed(2)})`)
@@ -867,44 +859,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         iss_retido: deveReterIss,
         item_lista_servico: itemListaServicoEnvio,
 
-        // Tributos e transparência fiscal Lei 12.741 / Simples Nacional
-        // Exigência schema SEFAZ NFS-e Nacional (layout DPS):
-        // Elemento <trib> exige obrigatoriamente um filho: <tribFed> ou <totTrib>.
-        // Enviar <tribFed> com classificação tributária federal cClassTribNF configurável (padrão 62000010 - Tributação Regular Simples Nacional ME/EPP).
-        // REGRA E0712 (Ambiente Nacional/SEFIN): para ME/EPP optante do Simples Nacional (opSimpNac = '3')
-        // o indicador de valor total de tributos NÃO pode ser informado — nesse caso o bloco <totTrib>
-        // (e os campos indTotTrib) são OMITIDOS logo abaixo, mantendo somente <tribFed>.
-        // Para emitente não-optante (opSimpNac = '1') o <totTrib> pode ser enviado normalmente.
-        codigo_classificacao_tributaria_federal: cClassTribFedConfig,
-        c_class_trib_nf: cClassTribFedConfig,
-        trib_fed: {
-          c_class_trib_nf: cClassTribFedConfig,
-          cClassTribNF: cClassTribFedConfig,
-          piscofins: {
-            cst: '07',
-          },
-        },
-        tribFed: {
-          cClassTribNF: cClassTribFedConfig,
-          piscofins: {
-            cst: '07',
-          },
-        },
-        trib: {
-          trib_fed: {
-            c_class_trib_nf: cClassTribFedConfig,
-            cClassTribNF: cClassTribFedConfig,
-            piscofins: {
-              cst: '07',
-            },
-          },
-          tribFed: {
-            cClassTribNF: cClassTribFedConfig,
-            piscofins: {
-              cst: '07',
-            },
-          },
-        },
+        // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS com
+        // os NOMES EXATOS da doc oficial da Focus (EmissaoDPSXml):
+        //   ibs_cbs_classificacao_tributaria (cClassTrib) | ibs_cbs_situacao_tributaria (CST IBS/CBS)
+        //   situacao_tributaria_pis_cofins (CST PIS/COFINS) | informar_valor_total_tributos (totTrib)
+        // NÃO há objeto trib/tribFed/totTrib no payload: a Focus monta o <trib> do XML a partir
+        // destes campos planos — blocos aninhados inventados são descartados e o <trib> nasce
+        // VAZIO, rejeição E0712/[erro_validacao_schema] "Missing child element (tribFed, totTrib)".
+        // REGRA E0712 (SEFIN): ME/EPP optante do Simples (opSimpNac='3') NÃO informa
+        // informar_valor_total_tributos; não-optante (opSimpNac='1') informa (= 1).
+        ...buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum),
         servico: {
           valor_servicos: valorTotalSrv,
           iss_retido: deveReterIss,
@@ -912,63 +876,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           discriminacao: (discriminacao + avisoRetencao).substring(0, 2000),
           codigo_municipio: codMunTomador,
-          codigo_classificacao_tributaria_federal: cClassTribFedConfig,
-          c_class_trib_nf: cClassTribFedConfig,
-          trib_fed: {
-            c_class_trib_nf: cClassTribFedConfig,
-            cClassTribNF: cClassTribFedConfig,
-            piscofins: {
-              cst: '07',
-            },
-          },
-          tribFed: {
-            cClassTribNF: cClassTribFedConfig,
-            piscofins: {
-              cst: '07',
-            },
-          },
-          trib: {
-            trib_fed: {
-              c_class_trib_nf: cClassTribFedConfig,
-              cClassTribNF: cClassTribFedConfig,
-              piscofins: {
-                cst: '07',
-              },
-            },
-            tribFed: {
-              cClassTribNF: cClassTribFedConfig,
-              piscofins: {
-                cst: '07',
-              },
-            },
-          },
         },
-      }
-
-      // REGRA E0712 (SEFIN): emitente não-optante (opSimpNac='1') pode informar totTrib/indTotTrib;
-      // para ME/EPP optante do Simples (opSimpNac='3') esses campos permanecem omitidos.
-      if (opSimpNacEnum === '1') {
-        payload.indicador_total_tributos = 0
-        payload.indicador_total_tributacao = 0
-        payload.ind_tot_trib = 0
-        payload.indTotTrib = 0
-        payload.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-        payload.totTrib = { indTotTrib: 0 }
-        payload.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-        payload.trib.totTrib = { indTotTrib: 0 }
-        payload.servico.indicador_total_tributos = 0
-        payload.servico.ind_tot_trib = 0
-        payload.servico.indTotTrib = 0
-        payload.servico.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-        payload.servico.totTrib = { indTotTrib: 0 }
-        payload.servico.trib.tot_trib = { ind_tot_trib: 0, indTotTrib: 0 }
-        payload.servico.trib.totTrib = { indTotTrib: 0 }
       }
 
       if (cTribMun3Digitos) {
         payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
-        payload.codigo_tributario_municipio = cTribMun3Digitos
-        payload.servico.codigo_tributario_municipio = cTribMun3Digitos
         payload.servico.codigo_tributacao_municipal_iss = cTribMun3Digitos
       }
 
@@ -2091,3 +2003,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     })
   }
 })
+
+// Carga tardia dos campos PLANOS da Reforma Tributária (deps declaradas no topo do arquivo).
+// Necessário porque o corpo da rota acima referencia buildNfseNacionalTributoCampos().
+try {
+  load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+} catch (errLoad) {
+  console.warn('[route_provider_emit] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoad)
+}
