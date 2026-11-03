@@ -20,22 +20,91 @@
 // ainda não existir (carga em outro pool), o módulo é carregado no momento pelo load().
 // A carga simples no fim do arquivo (load tardio) NÃO resolve — não é a fonte da função.
 routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
-  try {
-    const depsGlobais = globalThis.__fiscalNfseNacionalPayload || null
-    if (!depsGlobais || typeof depsGlobais.buildNfseNacionalTributoCampos !== 'function') {
-      console.warn(
-        '[route_provider_emit] Export global ausente no primeiro uso — carregando fiscal_nfse_nacional_payload.js agora.',
-      )
-      load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
+  // Função INLINE autossuficiente para campos PLANOS da NFS-e Nacional
+  // (Padrão Skip Cloud JSVM: funções auxiliares declaradas inline dentro do callback
+  // para evitar erros de scoping entre pools de VM e garantir resolução segura).
+  function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
+    let cClassTrib = ''
+    let cstIbsCbs = ''
+    let cstPisCofins = ''
+    try {
+      if (fs) {
+        cClassTrib =
+          fs.getString('c_class_trib_nf') ||
+          fs.getString('codigo_classificacao_tributaria_federal') ||
+          ''
+        cstIbsCbs = fs.getString('ibs_cbs_situacao_tributaria') || ''
+        cstPisCofins = fs.getString('situacao_tributaria_pis_cofins') || ''
+      }
+    } catch (_) {}
+    try {
+      if (cs) {
+        if (!cClassTrib) {
+          cClassTrib =
+            cs.getString('c_class_trib_nf') ||
+            cs.getString('codigo_classificacao_tributaria_federal') ||
+            ''
+        }
+        if (!cstIbsCbs) cstIbsCbs = cs.getString('ibs_cbs_situacao_tributaria') || ''
+        if (!cstPisCofins) cstPisCofins = cs.getString('situacao_tributaria_pis_cofins') || ''
+      }
+    } catch (_) {}
+
+    const cleanDigits = (v) =>
+      String(v || '')
+        .trim()
+        .replace(/\D/g, '')
+    const cClassClean = cleanDigits(cClassTrib)
+    const cstIbsClean = cleanDigits(cstIbsCbs)
+    const cstPisClean = cleanDigits(cstPisCofins)
+
+    const campos = {
+      ibs_cbs_classificacao_tributaria:
+        cClassClean.length >= 6 && cClassClean.length <= 8 ? cClassClean : '62000010',
+      ibs_cbs_situacao_tributaria:
+        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 ? cstIbsClean : '000',
+      situacao_tributaria_pis_cofins:
+        cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
     }
-  } catch (errLoadDeps) {
-    console.error('[route_provider_emit] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoadDeps)
+
+    // Regra E0712: para optante Simples ME/EPP (3) omite totTrib; para não optante (1) informa
+    if (String(opSimpNacEnum) === '1') {
+      campos.informar_valor_total_tributos = 1
+    }
+    return campos
   }
-  const depsNfseNacional = globalThis.__fiscalNfseNacionalPayload || {}
-  const buildNfseNacionalTributoCampos = depsNfseNacional.buildNfseNacionalTributoCampos
-  const debugNfseNacionalPayload = depsNfseNacional.debugNfseNacionalPayload
-  if (typeof buildNfseNacionalTributoCampos !== 'function') {
-    console.error('[route_provider_emit] buildNfseNacionalTributoCampos indisponível após a carga do módulo.')
+
+  function debugNfseNacionalPayload(payload) {
+    try {
+      const bloco = {
+        ibs_cbs_classificacao_tributaria: payload.ibs_cbs_classificacao_tributaria,
+        ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
+        situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
+        informar_valor_total_tributos: payload.informar_valor_total_tributos,
+        codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
+      }
+      const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
+      const inventados = chavesProibidas.filter((k) =>
+        Object.prototype.hasOwnProperty.call(payload, k),
+      )
+      if (payload.servico && typeof payload.servico === 'object') {
+        chavesProibidas.forEach((k) => {
+          if (Object.prototype.hasOwnProperty.call(payload.servico, k))
+            inventados.push('servico.' + k)
+        })
+      }
+      console.log(
+        '[NFSE_NACIONAL][DEBUG] Bloco tributação federal (campos PLANOS): ' + JSON.stringify(bloco),
+      )
+      console.log(
+        '[NFSE_NACIONAL][DEBUG] Chaves aninhadas inventadas: ' +
+          (inventados.length ? JSON.stringify(inventados) : 'NENHUMA — payload limpo'),
+      )
+      return { bloco_tributacao_federal: bloco, chaves_inventadas: inventados }
+    } catch (errDebug) {
+      console.warn('[NFSE_NACIONAL][DEBUG] Falha no debug do payload:', errDebug)
+      return null
+    }
   }
 
   // Funções de validação estrita de itens para NF-e e NFS-e (declaradas internamente no escopo da rota)
@@ -930,7 +999,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         if (typeof debugNfseNacionalPayload === 'function') {
           debugNfseNacionalPayload(payload)
         } else {
-          console.warn('[route_provider_emit] debugNfseNacionalPayload indisponível — sem prova de payload.')
+          console.warn(
+            '[route_provider_emit] debugNfseNacionalPayload indisponível — sem prova de payload.',
+          )
         }
       } catch (errDebugNfse) {
         console.warn('[route_provider_emit] debugNfseNacionalPayload falhou:', errDebugNfse)
@@ -2046,10 +2117,4 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 // Carga tardia do módulo (defensiva no load deste arquivo): garante que o export
 // globalThis.__fiscalNfseNacionalPayload exista mesmo quando este arquivo for o primeiro a
 // rodar. A VINCULAÇÃO efetiva acontece no topo do callback da rota (ver linhas do topo).
-try {
-  if (!globalThis.__fiscalNfseNacionalPayload) {
-    load('pocketbase/hooks/fiscal_nfse_nacional_payload.js')
-  }
-} catch (errLoadTardio) {
-  console.warn('[route_provider_emit] Falha ao carregar fiscal_nfse_nacional_payload.js:', errLoadTardio)
-}
+// Remoção de load() inexistente em runtime
