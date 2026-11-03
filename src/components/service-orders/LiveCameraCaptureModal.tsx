@@ -281,8 +281,8 @@ export default function LiveCameraCaptureModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-3 animate-in fade-in"
-      style={{ zIndex: 9999 }}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-3 animate-in fade-in pointer-events-auto"
+      style={{ zIndex: 9999, pointerEvents: 'auto' }}
     >
       <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[95vh] relative z-10">
         {/* Header */}

@@ -554,11 +554,19 @@ export default function VehicleUsageLogDialog({
             )
           }
         } else if (destinoTextoLivre.trim().length >= 8) {
-          const geo = await geocodeAddress({
-            logradouro: destinoTextoLivre.trim(),
-            cidade: 'São Paulo',
-            uf: 'SP',
+          const logradouroLivre = destinoTextoLivre.trim()
+          // Tentativa 1: sem cidade/UF fixas para permitir cidades fora de SP (ex.: Paulínia, Campinas, etc.)
+          let geo = await geocodeAddress({
+            logradouro: logradouroLivre,
           })
+          // Tentativa 2: fallback para 'São Paulo' / 'SP' caso a busca aberta não encontre
+          if (!geo) {
+            geo = await geocodeAddress({
+              logradouro: logradouroLivre,
+              cidade: 'São Paulo',
+              uf: 'SP',
+            })
+          }
           if (seq !== destinoRodizioSeqRef.current) return
           if (geo) {
             setDestinoRodizioFonte('geocodificado')
