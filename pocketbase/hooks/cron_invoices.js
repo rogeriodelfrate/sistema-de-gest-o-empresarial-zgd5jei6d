@@ -1892,28 +1892,27 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           iss_retido: false,
           item_lista_servico: itemListaServicoEnvio,
 
-          // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS com
-          // os NOMES EXATOS da doc oficial da Focus (EmissaoDPSXml):
-          //   ibs_cbs_classificacao_tributaria (cClassTrib) | ibs_cbs_situacao_tributaria (CST IBS/CBS)
-          //   situacao_tributaria_pis_cofins (CST PIS/COFINS) | informar_valor_total_tributos (totTrib)
-          // NÃO há objeto trib/tribFed/totTrib no payload: a Focus monta o <trib> do XML a partir
-          // destes campos planos — blocos aninhados inventados são descartados e o <trib> nasce
-          // VAZIO, rejeição E0712/[erro_validacao_schema] "Missing child element (tribFed, totTrib)".
-          // REGRA E0712 (SEFIN): ME/EPP optante do Simples (opSimpNac='3') NÃO informa
-          // informar_valor_total_tributos; não-optante (opSimpNac='1') informa (= 1).
-          ...buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum),
-
           servico: servicoPayload,
           numero_rps: String(usedRpsNum),
           serie_rps: String(usedRpsSerie),
           numero_dps: String(usedRpsNum),
           serie_dps: String(usedRpsSerie),
         }
-        debugNfseNacionalPayload(payload)
+
+        // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS com
+        // os NOMES EXATOS da doc oficial da Focus (EmissaoDPSXml):
+        // Copiado com loop Object.keys para compatibilidade com JSVM PocketBase (sem helpers __spreadValues)
+        const tributoCamposCron = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum)
+        const tribKeysCron = Object.keys(tributoCamposCron)
+        for (let tk = 0; tk < tribKeysCron.length; tk++) {
+          payload[tribKeysCron[tk]] = tributoCamposCron[tribKeysCron[tk]]
+        }
 
         if (cTribMun3Digitos) {
           payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
         }
+
+        debugNfseNacionalPayload(payload)
 
         if (isCnpjTomador) {
           payload.cnpj_tomador = docCliente
@@ -3490,7 +3489,6 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       optante_simples_nacional: opSimpNacEnum,
       regime_tributario_simples_nacional: regApTribSNNum,
       reg_ap_trib_sn: regApTribSNNum,
-      ...tributoCampos,
       prestador: {
         op_simp_nac: opSimpNacEnum,
         codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
@@ -3501,6 +3499,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         item_lista_servico: codMunItem,
       },
     }
+
+    const tribKeysSample = Object.keys(tributoCampos)
+    for (let tk = 0; tk < tribKeysSample.length; tk++) {
+      samplePayload[tribKeysSample[tk]] = tributoCampos[tribKeysSample[tk]]
+    }
+
     if (cTribMun3Digitos) {
       samplePayload.codigo_tributacao_municipal_iss = cTribMun3Digitos
     }

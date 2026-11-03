@@ -955,16 +955,6 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         iss_retido: deveReterIss,
         item_lista_servico: itemListaServicoEnvio,
 
-        // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS com
-        // os NOMES EXATOS da doc oficial da Focus (EmissaoDPSXml):
-        //   ibs_cbs_classificacao_tributaria (cClassTrib) | ibs_cbs_situacao_tributaria (CST IBS/CBS)
-        //   situacao_tributaria_pis_cofins (CST PIS/COFINS) | informar_valor_total_tributos (totTrib)
-        // NÃO há objeto trib/tribFed/totTrib no payload: a Focus monta o <trib> do XML a partir
-        // destes campos planos — blocos aninhados inventados são descartados e o <trib> nasce
-        // VAZIO, rejeição E0712/[erro_validacao_schema] "Missing child element (tribFed, totTrib)".
-        // REGRA E0712 (SEFIN): ME/EPP optante do Simples (opSimpNac='3') NÃO informa
-        // informar_valor_total_tributos; não-optante (opSimpNac='1') informa (= 1).
-        ...buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum),
         servico: {
           valor_servicos: valorTotalSrv,
           iss_retido: deveReterIss,
@@ -973,6 +963,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           discriminacao: (discriminacao + avisoRetencao).substring(0, 2000),
           codigo_municipio: codMunTomador,
         },
+      }
+
+      // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS com
+      // os NOMES EXATOS da doc oficial da Focus (EmissaoDPSXml):
+      // Copiado com loop Object.keys para compatibilidade com JSVM PocketBase (sem helpers __spreadValues)
+      const tributoCamposRpe = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum)
+      const tribKeysRpe = Object.keys(tributoCamposRpe)
+      for (let tk = 0; tk < tribKeysRpe.length; tk++) {
+        payload[tribKeysRpe[tk]] = tributoCamposRpe[tribKeysRpe[tk]]
       }
 
       if (cTribMun3Digitos) {
