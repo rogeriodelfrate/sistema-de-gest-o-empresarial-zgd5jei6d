@@ -852,6 +852,31 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         tipo_retencao_iss: deveReterIss ? 2 : 1,
         iss_retido: deveReterIss,
         item_lista_servico: itemListaServicoEnvio,
+
+        // Tributos e transparência fiscal Lei 12.741 / Simples Nacional
+        // Exigência schema SEFAZ NFS-e Nacional: elemento trib exige tribFed ou totTrib
+        // Para optantes do Simples Nacional com apuração normal (regApTribSN=1), indTotTrib=0
+        indicador_total_tributos: 0,
+        indicador_total_tributacao: 0,
+        ind_tot_trib: 0,
+        indTotTrib: 0,
+        tot_trib: {
+          ind_tot_trib: 0,
+          indTotTrib: 0,
+        },
+        totTrib: {
+          indTotTrib: 0,
+        },
+        trib: {
+          tot_trib: {
+            ind_tot_trib: 0,
+            indTotTrib: 0,
+          },
+          totTrib: {
+            indTotTrib: 0,
+          },
+        },
+
         servico: {
           valor_servicos: valorTotalSrv,
           iss_retido: deveReterIss,
@@ -859,6 +884,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           discriminacao: (discriminacao + avisoRetencao).substring(0, 2000),
           codigo_municipio: codMunTomador,
+          indicador_total_tributos: 0,
+          ind_tot_trib: 0,
+          indTotTrib: 0,
+          tot_trib: {
+            ind_tot_trib: 0,
+            indTotTrib: 0,
+          },
+          totTrib: {
+            indTotTrib: 0,
+          },
         },
       }
 

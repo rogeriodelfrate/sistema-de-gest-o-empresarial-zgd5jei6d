@@ -1666,6 +1666,16 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           discriminacao: discriminacao.substring(0, 2000),
           codigo_municipio: codMunTomador,
+          indicador_total_tributos: 0,
+          ind_tot_trib: 0,
+          indTotTrib: 0,
+          tot_trib: {
+            ind_tot_trib: 0,
+            indTotTrib: 0,
+          },
+          totTrib: {
+            indTotTrib: 0,
+          },
         }
         if (cTribMun3Digitos) {
           servicoPayload.codigo_tributario_municipio = cTribMun3Digitos
@@ -1714,6 +1724,31 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           tipo_retencao_iss: 1,
           iss_retido: false,
           item_lista_servico: itemListaServicoEnvio,
+
+          // Tributos e transparência fiscal Lei 12.741 / Simples Nacional
+          // Exigência schema SEFAZ NFS-e Nacional: elemento trib exige tribFed ou totTrib
+          // Para optantes do Simples Nacional com apuração normal (regApTribSN=1), indTotTrib=0
+          indicador_total_tributos: 0,
+          indicador_total_tributacao: 0,
+          ind_tot_trib: 0,
+          indTotTrib: 0,
+          tot_trib: {
+            ind_tot_trib: 0,
+            indTotTrib: 0,
+          },
+          totTrib: {
+            indTotTrib: 0,
+          },
+          trib: {
+            tot_trib: {
+              ind_tot_trib: 0,
+              indTotTrib: 0,
+            },
+            totTrib: {
+              indTotTrib: 0,
+            },
+          },
+
           servico: servicoPayload,
           numero_rps: String(usedRpsNum),
           serie_rps: String(usedRpsSerie),
@@ -3050,6 +3085,26 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       optante_simples_nacional: opSimpNacEnum,
       regime_tributario_simples_nacional: regApTribSNNum,
       reg_ap_trib_sn: regApTribSNNum,
+      indicador_total_tributos: 0,
+      indicador_total_tributacao: 0,
+      ind_tot_trib: 0,
+      indTotTrib: 0,
+      tot_trib: {
+        ind_tot_trib: 0,
+        indTotTrib: 0,
+      },
+      totTrib: {
+        indTotTrib: 0,
+      },
+      trib: {
+        tot_trib: {
+          ind_tot_trib: 0,
+          indTotTrib: 0,
+        },
+        totTrib: {
+          indTotTrib: 0,
+        },
+      },
       prestador: {
         op_simp_nac: opSimpNacEnum,
         codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
@@ -3058,6 +3113,16 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       },
       servico: {
         item_lista_servico: codMunItem,
+        indicador_total_tributos: 0,
+        ind_tot_trib: 0,
+        indTotTrib: 0,
+        tot_trib: {
+          ind_tot_trib: 0,
+          indTotTrib: 0,
+        },
+        totTrib: {
+          indTotTrib: 0,
+        },
       },
     }
     if (cTribMun3Digitos) {
