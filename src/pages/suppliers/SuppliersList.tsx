@@ -362,76 +362,110 @@ export default function SuppliersList() {
         </CardContent>
       </Card>
 
-      {/* Visão Mobile (<1024px): Grade em 2 colunas com cards amplos e alvos >=48px */}
+      {/* Visão Mobile (<1024px): Cards em linha inteira (flex-col, ~12px gap) com tipografia ampliada e alvo grande */}
       <div className="lg:hidden">
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="flex flex-col gap-3">
           {filtered.map((s) => {
             const enderecoFormatado = [s.logradouro, s.numero, s.bairro, s.cidade, s.uf]
               .filter(Boolean)
               .join(', ')
             const tipoFornecimentoTexto = s.categoria?.trim() || 'Tipo não informado'
             const temTipo = Boolean(s.categoria?.trim())
+            const nomePrincipal = s.nome_fantasia || s.nome_razao
+            const razaoSecundaria =
+              s.nome_fantasia && s.nome_razao && s.nome_fantasia !== s.nome_razao
+                ? s.nome_razao
+                : null
 
             return (
-              <div
+              <button
+                type="button"
                 key={`mobile-supplier-${s.id}`}
                 onClick={() => handleOpenDialog(s)}
-                role="button"
-                tabIndex={0}
-                className="min-h-[148px] p-3 rounded-xl border border-slate-700/80 bg-slate-800/85 hover:bg-slate-800 active:scale-[0.98] text-white flex flex-col justify-between gap-2.5 shadow-sm transition-all cursor-pointer overflow-hidden focus:outline-hidden"
+                className="w-full text-left p-4 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 active:scale-[0.99] text-white flex flex-col gap-3 shadow-md transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-teal-500/50"
               >
-                {/* Topo do card: Ícone + Chip Tipo/Produtos + Seta discreta */}
-                <div className="flex items-start justify-between gap-1.5 w-full">
-                  <div className="h-9 w-9 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
-                    <Truck className="h-4 w-4" />
+                {/* Cabeçalho do card: Ícone + Nome Principal + Badge Categoria + Seta */}
+                <div className="flex items-start justify-between gap-3 w-full">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <div className="h-11 w-11 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0 mt-0.5">
+                      <Truck className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3
+                        className="text-base font-bold text-white tracking-tight leading-snug line-clamp-2"
+                        title={nomePrincipal}
+                      >
+                        {nomePrincipal}
+                      </h3>
+                      {razaoSecundaria && (
+                        <p
+                          className="text-xs text-slate-400 truncate mt-0.5"
+                          title={razaoSecundaria}
+                        >
+                          {razaoSecundaria}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0 min-w-0 max-w-[calc(100%-42px)] justify-end">
+
+                  <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
                     <Badge
                       variant="outline"
-                      className="text-[9px] px-1.5 py-0 border-teal-500/40 text-teal-300 bg-teal-950/40 truncate max-w-[85px]"
+                      className="text-xs px-2.5 py-0.5 border-teal-500/40 text-teal-300 bg-teal-950/40 max-w-[140px] truncate"
                       title={tipoFornecimentoTexto}
                     >
                       {tipoFornecimentoTexto}
                     </Badge>
-                    <ChevronRight className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                    <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
                   </div>
                 </div>
 
-                {/* Corpo do card: Nome do Fornecedor + Endereço */}
-                <div className="flex-1 flex flex-col justify-start min-w-0 mt-0.5">
-                  <h3
-                    className="text-xs font-bold text-white tracking-tight leading-snug line-clamp-2"
-                    title={s.nome_fantasia || s.nome_razao}
-                  >
-                    {s.nome_fantasia || s.nome_razao}
-                  </h3>
+                {/* Dados secundários: Endereço + Documento/Contato */}
+                <div className="space-y-1.5 text-sm text-slate-300">
                   <p
-                    className="text-[11px] text-slate-400 font-normal line-clamp-2 mt-1 leading-tight"
+                    className="text-sm text-slate-300 font-normal line-clamp-2 leading-snug"
                     title={
                       enderecoFormatado ||
                       (s.cidade ? `${s.cidade}/${s.uf}` : 'Endereço não informado')
                     }
                   >
+                    <span className="text-slate-400 font-medium">Endereço: </span>
                     {enderecoFormatado ||
                       (s.cidade ? `${s.cidade}/${s.uf}` : 'Endereço não informado')}
                   </p>
+
+                  {(s.documento || s.telefone || s.contato_nome) && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400 pt-0.5">
+                      {s.documento && (
+                        <span className="font-mono text-slate-300">
+                          {formatCPFCNPJ(s.documento)}
+                        </span>
+                      )}
+                      {s.contato_nome && (
+                        <span>
+                          Contato: <strong className="text-slate-200">{s.contato_nome}</strong>
+                        </span>
+                      )}
+                      {s.telefone && <span>Tel: {formatPhone(s.telefone)}</span>}
+                    </div>
+                  )}
                 </div>
 
-                {/* Rodapé do card: TIPO DE FORNECIMENTO (conforme solicitação expressa do usuário) */}
-                <div className="pt-2 border-t border-slate-700/70 w-full min-w-0">
-                  <div className="flex items-center gap-1 text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                    <span>Tipo de Fornecimento:</span>
-                  </div>
-                  <div
-                    className={`text-[11px] leading-tight truncate mt-0.5 font-medium ${
-                      temTipo ? 'text-teal-300' : 'text-slate-400 italic'
+                {/* Rodapé do card: Tipo de Fornecimento */}
+                <div className="pt-2.5 border-t border-slate-700/70 w-full min-w-0 flex items-center justify-between gap-2">
+                  <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">
+                    Tipo de Fornecimento:
+                  </span>
+                  <span
+                    className={`text-sm leading-tight truncate text-right font-medium flex-1 ${
+                      temTipo ? 'text-teal-300 font-semibold' : 'text-slate-400 italic'
                     }`}
                     title={tipoFornecimentoTexto}
                   >
                     {tipoFornecimentoTexto}
-                  </div>
+                  </span>
                 </div>
-              </div>
+              </button>
             )
           })}
         </div>
@@ -439,7 +473,7 @@ export default function SuppliersList() {
         {!loading && filtered.length === 0 && (
           <Card className="border-dashed border-slate-300 p-8 text-center bg-slate-50/50 mt-2">
             <Truck className="h-8 w-8 text-slate-300 mx-auto mb-2" />
-            <h4 className="text-xs font-semibold text-slate-700">Nenhum fornecedor encontrado</h4>
+            <h4 className="text-sm font-semibold text-slate-700">Nenhum fornecedor encontrado</h4>
           </Card>
         )}
       </div>

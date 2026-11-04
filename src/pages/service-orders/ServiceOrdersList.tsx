@@ -474,6 +474,68 @@ export default function ServiceOrdersList() {
     }
   }
 
+  // Definição da bolinha de status operacional para a listagem
+  // - VERMELHA: OS concluída COM PENDÊNCIAS (status 'Concluida' && status_conclusao 'Concluído com pendências')
+  // - ROXA: OS atrasada (isOrderDelayed(o))
+  // - DEMAIS: paleta operacional padrão do app (Aberta: teal/ciano, Em Andamento: azul, Aguardando Peças: âmbar, Concluída: verde, Cancelada: cinza)
+  const getOrderStatusDotInfo = (o: ServiceOrderModel) => {
+    if (o.status === 'Concluida' && o.status_conclusao === 'Concluído com pendências') {
+      return {
+        colorClass: 'bg-rose-500 shadow-rose-500/50',
+        ringClass: 'ring-rose-500/20',
+        borderClass: 'border-rose-300',
+        label: 'Concluída com pendências',
+        priorityTag: 'Pendente',
+      }
+    }
+    if (isOrderDelayed(o)) {
+      return {
+        colorClass: 'bg-purple-600 shadow-purple-600/50',
+        ringClass: 'ring-purple-500/20',
+        borderClass: 'border-purple-300',
+        label: 'Atrasada',
+        priorityTag: 'Atrasada',
+      }
+    }
+    switch (o.status) {
+      case 'Concluida':
+        return {
+          colorClass: 'bg-emerald-500 shadow-emerald-500/50',
+          ringClass: 'ring-emerald-500/20',
+          borderClass: 'border-emerald-300',
+          label: 'Concluída',
+        }
+      case 'Em Andamento':
+        return {
+          colorClass: 'bg-blue-500 shadow-blue-500/50',
+          ringClass: 'ring-blue-500/20',
+          borderClass: 'border-blue-300',
+          label: 'Em Andamento',
+        }
+      case 'Aguardando Pecas':
+        return {
+          colorClass: 'bg-amber-500 shadow-amber-500/50',
+          ringClass: 'ring-amber-500/20',
+          borderClass: 'border-amber-300',
+          label: 'Aguardando Peças',
+        }
+      case 'Cancelada':
+        return {
+          colorClass: 'bg-slate-400 shadow-slate-400/50',
+          ringClass: 'ring-slate-400/20',
+          borderClass: 'border-slate-300',
+          label: 'Cancelada',
+        }
+      default:
+        return {
+          colorClass: 'bg-teal-500 shadow-teal-500/50',
+          ringClass: 'ring-teal-500/20',
+          borderClass: 'border-teal-300',
+          label: 'Aberta',
+        }
+    }
+  }
+
   return (
     <div className={MOBILE_PAGE_CONTAINER_CLASS}>
       {/* Header com Botão "Solicitar Orçamento" */}
@@ -1036,47 +1098,121 @@ export default function ServiceOrdersList() {
           </Card>
 
           {/* ========================================================================= */}
-          {/* VISÃO MOBILE (<1024px): CARDS VERTICAIS EM COLUNA ÚNICA                   */}
+          {/* VISÃO MOBILE (<1024px): CARDS DE LINHA INTEIRA COM BOLINHA DE STATUS      */}
           {/* ========================================================================= */}
-          {/* Legenda de Status solicitada no desenho de Ordens de Serviço */}
-          <div className="lg:hidden flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300">
-            <span className="font-semibold text-slate-400">Status:</span>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-400 inline-block" />
-              <span>Aberta</span>
+          {/* Legenda operacional de Status das bolinhas coloridas */}
+          <div className="lg:hidden p-3 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 shadow-sm space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-xs uppercase tracking-wider text-slate-400">
+                Status Operacional
+              </span>
+              <span className="text-[11px] text-slate-400">Toque no card para abrir a OS</span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 inline-block" />
-              <span>Em Andamento</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-400 inline-block" />
-              <span>Pendente</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-blue-400 inline-block" />
-              <span>Concluída</span>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 text-[11px]">
+              <div className="flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full bg-rose-500 shadow-sm shrink-0" />
+                <span className="truncate">Vermelha: Pendências</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full bg-purple-600 shadow-sm shrink-0" />
+                <span className="truncate">Roxa: Atrasada</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full bg-teal-500 shadow-sm shrink-0" />
+                <span className="truncate">Teal: Aberta</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full bg-blue-500 shadow-sm shrink-0" />
+                <span className="truncate">Azul: Em Andamento</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full bg-amber-500 shadow-sm shrink-0" />
+                <span className="truncate">Âmbar: Aguardando Peças</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="h-3 w-3 rounded-full bg-emerald-500 shadow-sm shrink-0" />
+                <span className="truncate">Verde: Concluída OK</span>
+              </div>
             </div>
           </div>
 
-          <div className="lg:hidden space-y-3">
+          <div className="lg:hidden flex flex-col gap-3">
             {filtered.map((o) => {
               const prazo = o.data_conclusao_prevista || o.data_fim_prevista
               const delayed = isOrderDelayed(o)
               const hasLinkedInvoice = Boolean(invoicesLinkedMap[o.id])
+              const dotInfo = getOrderStatusDotInfo(o)
+              const nomeCliente = o.expand?.cliente?.nome_razao || 'Cliente não identificado'
+              const nomeUnidade = o.expand?.endereco_execucao?.nome_unidade
+              const resumoChamado =
+                o.descricao?.trim() ||
+                o.motivo_abertura?.trim() ||
+                o.observacoes?.trim() ||
+                'Sem descrição informada'
 
               return (
-                <Card key={`mobile-os-${o.id}`} className={MOBILE_CARD_CLASS}>
-                  <CardContent className="p-0 space-y-3">
-                    {/* Linha 1: Número da OS + Badges de Status e Prioridade */}
-                    <div className="flex items-start justify-between gap-2">
+                <div
+                  key={`mobile-os-${o.id}`}
+                  className="w-full rounded-xl border border-slate-200 bg-white hover:border-slate-300 shadow-sm hover:shadow-md transition-all overflow-hidden"
+                >
+                  {/* Botão/Área de toque principal de linha inteira que abre a OS */}
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/ordens-servico/${o.id}/editar`)}
+                    className="w-full text-left p-4 flex flex-col gap-2.5 active:bg-slate-50 transition-colors cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-teal-500/50"
+                  >
+                    {/* Linha superior: Nome do Cliente + Unidade (se houver) + Bolinha de Status */}
+                    <div className="flex items-start justify-between gap-3 w-full">
+                      <div className="min-w-0 flex-1">
+                        <h3
+                          className="text-base font-bold text-slate-900 tracking-tight leading-snug line-clamp-2"
+                          title={nomeCliente}
+                        >
+                          {nomeCliente}
+                        </h3>
+                        {nomeUnidade && (
+                          <div
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md mt-1 border border-teal-200/70 max-w-full truncate"
+                            title={`Unidade: ${nomeUnidade}`}
+                          >
+                            <span className="text-teal-600 font-medium">Unidade:</span>
+                            <span className="truncate">{nomeUnidade}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Bolinha do status colorida (com halo e identificação) */}
+                      <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                        <span
+                          className={`h-4 w-4 rounded-full ${dotInfo.colorClass} ring-4 ${dotInfo.ringClass} inline-block`}
+                          title={dotInfo.label}
+                          aria-label={dotInfo.label}
+                        />
+                        <ChevronRight className="h-4 w-4 text-slate-400" />
+                      </div>
+                    </div>
+
+                    {/* Linha do Número da OS + Badges contextuais */}
+                    <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-base font-extrabold text-teal-900">
+                        <span className="font-mono text-sm font-extrabold text-teal-900 bg-teal-50/80 px-2 py-0.5 rounded border border-teal-200">
                           {o.numero}
                         </span>
                         {getStatusBadge(o.status)}
+                        {delayed && (
+                          <Badge className="bg-purple-100 text-purple-900 border-purple-300 text-[10px] px-1.5 py-0 font-bold">
+                            Atrasada
+                          </Badge>
+                        )}
+                        {o.status === 'Concluida' &&
+                          o.status_conclusao === 'Concluído com pendências' && (
+                            <Badge className="bg-rose-100 text-rose-900 border-rose-300 text-[10px] px-1.5 py-0 font-bold">
+                              Com Pendências
+                            </Badge>
+                          )}
                         {getPriorityBadge(o.prioridade)}
                       </div>
+
                       {hasLinkedInvoice && (
                         <span
                           title={`Fatura ${invoicesLinkedMap[o.id]} já vinculada`}
@@ -1088,250 +1224,176 @@ export default function ServiceOrdersList() {
                       )}
                     </div>
 
-                    {/* Linha 2: Cliente */}
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                        Cliente
+                    {/* Resumo do chamado (uma linha: descrição do serviço/demanda, truncada) */}
+                    <div className="w-full bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                        Resumo do Chamado
                       </span>
-                      <div className="text-sm font-bold text-slate-900 leading-snug break-words pt-0.5">
-                        {o.expand?.cliente?.nome_razao || 'Cliente não identificado'}
-                      </div>
+                      <p
+                        className="text-xs text-slate-700 font-medium truncate leading-relaxed"
+                        title={resumoChamado}
+                      >
+                        {resumoChamado}
+                      </p>
                     </div>
 
-                    {/* Linha 3: Descrição do Serviço */}
-                    {o.descricao && (
-                      <div className="text-xs text-slate-600 line-clamp-2 leading-relaxed bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                        {o.descricao}
-                      </div>
-                    )}
-
-                    {/* Observação Geral da OS (se preenchida) */}
-                    {o.observacoes && (
-                      <div className="text-xs text-blue-900 bg-blue-50/70 p-2.5 rounded-lg border border-blue-100/80 leading-relaxed">
-                        <span className="font-semibold text-blue-950 block text-[11px] mb-0.5">
-                          Observação:
-                        </span>
-                        <p className="line-clamp-2 whitespace-pre-line">{o.observacoes}</p>
-                      </div>
-                    )}
-
-                    {/* Linha 4: Responsável Técnico + Botão de Atribuição Rápida */}
-                    <div className="flex items-center justify-between gap-2 bg-slate-50/60 p-2 rounded-md">
-                      <div className="flex items-center gap-1.5 text-xs">
+                    {/* Dados complementares em texto legível: Técnico + Datas */}
+                    <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 pt-1 border-t border-slate-100">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                        <span className="text-slate-500 text-[11px]">Técnico:</span>
-                        <span
-                          className={
-                            o.responsavel
-                              ? 'text-slate-800 font-semibold'
-                              : 'text-amber-700 font-bold italic'
-                          }
-                        >
+                        <span className="truncate">
                           {o.expand?.responsavel?.name ||
                             o.expand?.responsavel?.email ||
-                            'Pendente de Atribuição'}
+                            'Sem técnico'}
                         </span>
                       </div>
-                      {(isAdmin || isGestor || isSupervisor) && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleOpenQuickAssign(o)}
-                          className="h-8 px-2 text-xs font-semibold text-teal-700 hover:bg-teal-50"
-                        >
-                          <UserCheck className="h-3.5 w-3.5 mr-1" />
-                          Atribuir
-                        </Button>
+                      <div className="text-right truncate">
+                        {prazo ? (
+                          <span
+                            className={delayed ? 'text-purple-700 font-bold' : 'text-slate-600'}
+                          >
+                            Prazo: {formatDate(prazo)}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">
+                            Abertura: {formatDate(o.data_abertura)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+
+                  {/* Ações operacionais rápidas no rodapé do card (altura >=48px) */}
+                  <div className="p-3 bg-slate-50/70 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                    {/* (a) Ver PDF com estado explícito de carregamento */}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={previewLoading && selectedOrderForPreview?.id === o.id}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleOpenPreview(o)
+                      }}
+                      className="flex-1 min-h-[48px] px-3 text-blue-900 border-blue-200 bg-white hover:bg-blue-50 text-xs font-bold gap-1.5 disabled:opacity-70"
+                      title="Ver Documento / PDF da OS"
+                    >
+                      {previewLoading && selectedOrderForPreview?.id === o.id ? (
+                        <>
+                          <Loader2 className="h-4 w-4 text-blue-800 animate-spin" />
+                          <span className="truncate">Carregando itens...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="h-4 w-4 text-blue-800" />
+                          <span>Ver PDF</span>
+                        </>
                       )}
-                    </div>
+                    </Button>
 
-                    {/* Linha 5: Datas e Prazos */}
-                    <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">
-                      <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                          Abertura
-                        </span>
-                        <div className="flex items-center gap-1 text-slate-700 font-medium pt-0.5">
-                          <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                          <span>{formatDate(o.data_abertura)}</span>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                          Previsão Conclusão
-                        </span>
-                        <div className="flex items-center justify-end gap-1 pt-0.5">
-                          {prazo ? (
-                            <>
-                              <span
-                                className={
-                                  delayed ? 'text-rose-700 font-bold' : 'text-slate-700 font-medium'
-                                }
-                              >
-                                {formatDate(prazo)}
-                              </span>
-                              {delayed && (
-                                <Badge className="bg-rose-100 text-rose-800 border-rose-300 text-[9px] px-1 py-0">
-                                  Atrasada
-                                </Badge>
-                              )}
-                            </>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Linha 6: Valor Total da OS (se visível para gestores/admin) */}
-                    {(isAdmin || isGestor || isSupervisor) && typeof o.valor_total === 'number' && (
-                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Valor Total da OS
-                        </span>
-                        <span className="text-base font-extrabold font-mono text-slate-900">
-                          {formatCurrency(o.valor_total)}
-                        </span>
-                      </div>
+                    {/* (b) Atribuir Técnico (gestores/admin) */}
+                    {(isAdmin || isGestor || isSupervisor) && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleOpenQuickAssign(o)
+                        }}
+                        className="min-h-[48px] px-3 text-teal-800 border-teal-200 bg-white hover:bg-teal-50 text-xs font-bold gap-1.5"
+                        title="Atribuir Técnico"
+                      >
+                        <UserCheck className="h-4 w-4 text-teal-700" />
+                        <span className="hidden xs:inline">Atribuir</span>
+                      </Button>
                     )}
 
-                    {/* Linha 7: Ação primária de Editar/Apontar ou Ver (se concluída, travada para edição) */}
-                    <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
-                      <Link to={`/ordens-servico/${o.id}/editar`} className="flex-1">
-                        {o.status === 'Concluida' ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="w-full min-h-[48px] bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold gap-1.5 shadow-2xs"
-                          >
-                            <Eye className="h-4 w-4 text-slate-600" />
-                            Ver OS Concluída (Bloqueada)
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            className="w-full min-h-[48px] bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold gap-1.5 shadow-2xs"
-                          >
-                            <Edit2 className="h-4 w-4" />
-                            Editar / Apontar
-                          </Button>
-                        )}
-                      </Link>
-                      {hasPermission('ordens_servico', 'delete') && o.status !== 'Concluida' && (
+                    {/* (c) Gerar Fatura / Fatura Vinculada */}
+                    {canGenerateInvoiceFromOS &&
+                      (hasLinkedInvoice ? (
+                        <div
+                          title={`Fatura ${invoicesLinkedMap[o.id]} já vinculada`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="min-h-[48px] px-3 rounded-md border border-emerald-300 bg-emerald-50 text-emerald-800 flex items-center justify-center gap-1.5 text-xs font-bold font-mono"
+                        >
+                          <Receipt className="h-4 w-4 text-emerald-700" />
+                          <span>Fat. {invoicesLinkedMap[o.id]}</span>
+                        </div>
+                      ) : o.status === 'Concluida' ? (
                         <Button
                           type="button"
                           variant="outline"
                           onClick={(e) => {
                             e.stopPropagation()
-                            setDeleteId(o.id)
+                            handleOpenInvoiceModalForOrder(o)
                           }}
-                          className="min-h-[48px] min-w-[48px] p-0 border-rose-200 text-rose-600 hover:bg-rose-50"
-                          title="Excluir Ordem de Serviço"
-                          aria-label="Excluir Ordem de Serviço"
+                          className="min-h-[48px] px-3 text-emerald-800 border-emerald-300 bg-white hover:bg-emerald-50 text-xs font-bold gap-1.5"
+                          title="Gerar Fatura Financeira"
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Receipt className="h-4 w-4 text-emerald-700" />
+                          <span>Faturar</span>
                         </Button>
-                      )}
-                    </div>
+                      ) : null)}
 
-                    {/* Linha 8: Botões diretos no rodapé do card mobile (altura ≥48px, sem menu de 3 pontos) */}
-                    <div className="pt-1 flex flex-wrap items-center gap-2">
-                      {/* (a) Ver PDF com estado explícito de carregamento */}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={previewLoading && selectedOrderForPreview?.id === o.id}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleOpenPreview(o)
-                        }}
-                        className="flex-1 min-h-[48px] px-3 text-blue-900 border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-xs font-bold gap-1.5 disabled:opacity-70"
-                        title="Ver Documento / PDF da OS"
-                      >
-                        {previewLoading && selectedOrderForPreview?.id === o.id ? (
-                          <>
-                            <Loader2 className="h-4 w-4 text-blue-800 animate-spin" />
-                            <span className="truncate">Carregando itens da OS...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Eye className="h-4 w-4 text-blue-800" />
-                            <span>Ver PDF</span>
-                          </>
-                        )}
-                      </Button>
-
-                      {/* (b) Gerar Fatura / Fatura Vinculada */}
-                      {canGenerateInvoiceFromOS &&
-                        (hasLinkedInvoice ? (
-                          <div
-                            title={`Fatura ${invoicesLinkedMap[o.id]} já vinculada`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="flex-1 min-h-[48px] px-3 rounded-md border border-emerald-300 bg-emerald-50 text-emerald-800 flex items-center justify-center gap-1.5 text-xs font-bold font-mono"
-                          >
-                            <Receipt className="h-4 w-4 text-emerald-700" />
-                            <span>Fat. {invoicesLinkedMap[o.id]}</span>
-                          </div>
-                        ) : o.status === 'Concluida' ? (
+                    {/* (d) Compartilhar (visível para Admin/Gestor/Coordenador/Supervisor) */}
+                    {canShareOS && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
                           <Button
                             type="button"
                             variant="outline"
                             onClick={(e) => {
                               e.stopPropagation()
-                              handleOpenInvoiceModalForOrder(o)
                             }}
-                            className="flex-1 min-h-[48px] px-3 text-emerald-800 border-emerald-300 bg-emerald-50/60 hover:bg-emerald-100 text-xs font-bold gap-1.5"
-                            title="Gerar Fatura Financeira"
+                            className="min-h-[48px] px-3 text-teal-900 border-teal-300 bg-white hover:bg-teal-50 text-xs font-bold gap-1.5"
+                            title="Compartilhar Ordem de Serviço"
                           >
-                            <Receipt className="h-4 w-4 text-emerald-700" />
-                            <span>Gerar Fatura</span>
+                            <Share2 className="h-4 w-4 text-teal-700" />
+                            <span className="hidden sm:inline">Compartilhar</span>
                           </Button>
-                        ) : null)}
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-56 text-xs">
+                          <DropdownMenuItem
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleOpenWhatsAppShare(o)
+                            }}
+                            className="py-3 cursor-pointer text-emerald-800 font-medium"
+                          >
+                            <MessageSquare className="h-4 w-4 mr-2 text-emerald-600" />
+                            Compartilhar via WhatsApp
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleOpenEmailShare(o)
+                            }}
+                            className="py-3 cursor-pointer text-teal-800 font-medium"
+                          >
+                            <Mail className="h-4 w-4 mr-2 text-teal-700" />
+                            Enviar por E-mail
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
 
-                      {/* (c) Compartilhar (visível para Admin/Gestor/Coordenador/Supervisor) */}
-                      {canShareOS && (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                              }}
-                              className="flex-1 min-h-[48px] px-3 text-teal-900 border-teal-300 bg-teal-50/60 hover:bg-teal-100 text-xs font-bold gap-1.5"
-                              title="Compartilhar Ordem de Serviço"
-                            >
-                              <Share2 className="h-4 w-4 text-teal-700" />
-                              <span>Compartilhar</span>
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-56 text-xs">
-                            <DropdownMenuItem
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleOpenWhatsAppShare(o)
-                              }}
-                              className="py-3 cursor-pointer text-emerald-800 font-medium"
-                            >
-                              <MessageSquare className="h-4 w-4 mr-2 text-emerald-600" />
-                              Compartilhar via WhatsApp
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleOpenEmailShare(o)
-                              }}
-                              className="py-3 cursor-pointer text-teal-800 font-medium"
-                            >
-                              <Mail className="h-4 w-4 mr-2 text-teal-700" />
-                              Enviar por E-mail
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
+                    {/* (e) Excluir (se tiver permissão) */}
+                    {hasPermission('ordens_servico', 'delete') && o.status !== 'Concluida' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setDeleteId(o.id)
+                        }}
+                        className="min-h-[48px] min-w-[48px] p-0 border-rose-200 text-rose-600 hover:bg-rose-50"
+                        title="Excluir Ordem de Serviço"
+                        aria-label="Excluir Ordem de Serviço"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
               )
             })}
 
