@@ -2051,6 +2051,7 @@ export interface ServiceOrderModel extends RecordModel {
     arquivo?: string
     timestamp?: string
     gps_texto?: string
+    legenda?: string
     latitude?: number
     longitude?: number
   }>

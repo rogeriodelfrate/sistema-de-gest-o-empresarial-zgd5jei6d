@@ -79,6 +79,7 @@ import {
   Info,
   MapPin,
   ChevronDown,
+  Pencil,
 } from 'lucide-react'
 import ServiceOrderPreviewDialog from '@/components/documents/ServiceOrderPreviewDialog'
 import LiveCameraCaptureModal from '@/components/service-orders/LiveCameraCaptureModal'
@@ -250,18 +251,22 @@ export default function ServiceOrderForm() {
   const [fotoGpsTexto, setFotoGpsTexto] = useState('')
   const [fotoTimestamp, setFotoTimestamp] = useState('')
 
-  // Requisito 2: Galeria de até 5 fotos
+  // Requisito 2: Galeria de até 5 fotos (com legenda opcional por foto)
   interface OSFotoGaleriaItem {
     id: string
     url: string
     arquivo?: string
     timestamp?: string
     gps_texto?: string
+    legenda?: string
     latitude?: number
     longitude?: number
     fileObj?: File
   }
   const [fotosGaleria, setFotosGaleria] = useState<OSFotoGaleriaItem[]>([])
+  const [editLegendaIdx, setEditLegendaIdx] = useState<number | null>(null)
+  const [editLegendaTexto, setEditLegendaTexto] = useState('')
+  const LEGENDA_MAX_LEN = 200
 
   // Assinaturas na tela
   const [assinaturaTecnico, setAssinaturaTecnico] = useState('')
@@ -412,6 +417,7 @@ export default function ServiceOrderForm() {
                 arquivo: f.arquivo,
                 timestamp: f.timestamp || '',
                 gps_texto: f.gps_texto || '',
+                legenda: f.legenda || '',
                 latitude: f.latitude,
                 longitude: f.longitude,
               })),
@@ -966,6 +972,37 @@ export default function ServiceOrderForm() {
     toast({ title: 'Foto removida da galeria.' })
   }
 
+  // Legenda da foto: abrir editor, salvar, remover (opcional; respeita bloqueio de OS concluída)
+  const handleAbrirEditarLegenda = (index: number) => {
+    if (isConcluidaBloqueada) return
+    setEditLegendaIdx(index)
+    setEditLegendaTexto(fotosGaleria[index]?.legenda || '')
+  }
+
+  const handleSalvarLegenda = () => {
+    if (isConcluidaBloqueada || editLegendaIdx === null) return
+    const texto = editLegendaTexto.trim().slice(0, LEGENDA_MAX_LEN)
+    setFotosGaleria((prev) =>
+      prev.map((f, i) => (i === editLegendaIdx ? { ...f, legenda: texto } : f)),
+    )
+    setEditLegendaIdx(null)
+    setEditLegendaTexto('')
+    toast({
+      title: texto ? 'Legenda salva na foto.' : 'Legenda removida da foto.',
+    })
+  }
+
+  const handleRemoverLegenda = () => {
+    if (isConcluidaBloqueada || editLegendaIdx === null) return
+    setEditLegendaTexto('')
+    setFotosGaleria((prev) =>
+      prev.map((f, i) => (i === editLegendaIdx ? { ...f, legenda: '' } : f)),
+    )
+    setEditLegendaIdx(null)
+    setEditLegendaTexto('')
+    toast({ title: 'Legenda removida da foto.' })
+  }
+
   // Manipulação de Assinaturas (Técnico e Cliente)
   const handleOpenSignatureModal = (role: 'tecnico' | 'cliente') => {
     if (isConcluidaBloqueada) return
@@ -1388,6 +1425,7 @@ export default function ServiceOrderForm() {
           arquivo: fg.arquivo,
           timestamp: fg.timestamp,
           gps_texto: fg.gps_texto,
+          legenda: (fg.legenda || '').trim(),
           latitude: fg.latitude,
           longitude: fg.longitude,
         })),
@@ -2572,6 +2610,65 @@ export default function ServiceOrderForm() {
                           </div>
                         ) : (
                           <span className="text-slate-400 italic text-[10px]">Sem GPS</span>
+                        )}
+                        {/* Legenda da foto: exibição + edição inline (opcional) */}
+                        {editLegendaIdx === idx ? (
+                          <div className="pt-1 space-y-1.5">
+                            <Input
+                              autoFocus
+                              value={editLegendaTexto}
+                              maxLength={LEGENDA_MAX_LEN}
+                              placeholder="Ex.: Quadro de energia antes da troca"
+                              onChange={(e) => setEditLegendaTexto(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault()
+                                  handleSalvarLegenda()
+                                }
+                              }}
+                              className="h-11 sm:h-9 text-xs bg-white border-teal-400 focus-visible:ring-teal-500"
+                            />
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] text-slate-400">
+                                {editLegendaTexto.length}/{LEGENDA_MAX_LEN} caracteres
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                {foto.legenda ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={handleRemoverLegenda}
+                                    className="h-9 px-2 text-[11px] border-rose-200 text-rose-700 hover:bg-rose-50"
+                                  >
+                                    Remover
+                                  </Button>
+                                ) : null}
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={handleSalvarLegenda}
+                                  className="h-9 px-3 text-[11px] bg-teal-700 hover:bg-teal-800 text-white"
+                                >
+                                  Salvar
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : foto.legenda ? (
+                          <div className="pt-1 flex items-start gap-1.5 text-slate-800">
+                            <span className="font-medium break-words min-w-0">{foto.legenda}</span>
+                          </div>
+                        ) : null}
+                        {!isConcluidaBloqueada && editLegendaIdx !== idx && (
+                          <button
+                            type="button"
+                            onClick={() => handleAbrirEditarLegenda(idx)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-800 hover:text-teal-900 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded px-2 py-1.5 min-h-[32px] transition-colors"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            {foto.legenda ? 'Editar legenda' : 'Adicionar legenda'}
+                          </button>
                         )}
                       </div>
                     </div>

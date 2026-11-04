@@ -764,6 +764,7 @@ export default function ServiceOrderDocumentLayout({
                     url: resolveServiceOrderFileUrl(order, g.arquivo || g.url || ''),
                     timestamp: g.timestamp,
                     gps_texto: g.gps_texto,
+                    legenda: typeof g.legenda === 'string' ? g.legenda : '',
                   }))
                   .filter((g) => Boolean(g.url))
               : resolvedFotoLegada
@@ -841,6 +842,18 @@ export default function ServiceOrderDocumentLayout({
                         >
                           <MapPin className="h-3 w-3 text-teal-600 shrink-0 mt-0.5" />
                           <span className="font-mono break-all">{f.gps_texto}</span>
+                        </div>
+                      )}
+                      {f.legenda && (
+                        <div
+                          className="text-[11px] text-slate-800 bg-blue-50/70 border border-blue-200 rounded p-1.5 leading-snug print:bg-blue-50 print:border-blue-300"
+                          style={{
+                            WebkitPrintColorAdjust: 'exact',
+                            printColorAdjust: 'exact',
+                          }}
+                        >
+                          <span className="font-semibold">Legenda: </span>
+                          <span className="break-words">{f.legenda}</span>
                         </div>
                       )}
                     </div>

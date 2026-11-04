@@ -693,6 +693,7 @@ export class ServiceOrderPdfBuilder {
       url: string
       timestamp?: string
       gps_texto?: string
+      legenda?: string
     }> = []
 
     if (Array.isArray(order.fotos_galeria_json) && order.fotos_galeria_json.length > 0) {
@@ -704,6 +705,7 @@ export class ServiceOrderPdfBuilder {
             url: resolved,
             timestamp: f.timestamp || '',
             gps_texto: f.gps_texto || '',
+            legenda: typeof f.legenda === 'string' ? f.legenda : '',
           })
         }
       })
@@ -852,9 +854,22 @@ export class ServiceOrderPdfBuilder {
               color: COLORS.navyMid,
             })
           }
+          if (item.legenda) {
+            const legendaClean = sanitizeWinAnsiText(item.legenda)
+            const legendaTrunc =
+              legendaClean.length > 60 ? `${legendaClean.slice(0, 58)}...` : legendaClean
+            currentPage.drawText(legendaTrunc, {
+              x: boxX + 6,
+              y: boxY - 8,
+              size: 7,
+              font: this.fontBold,
+              color: COLORS.navyDark,
+            })
+          }
         }
 
-        curY -= photoBoxHeight + 8
+        const rowHasLegenda = pair.some((it) => Boolean(it.legenda))
+        curY -= photoBoxHeight + (rowHasLegenda ? 20 : 8)
       }
 
       curY -= 6
