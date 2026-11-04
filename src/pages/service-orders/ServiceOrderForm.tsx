@@ -183,7 +183,7 @@ export default function ServiceOrderForm() {
   const [employeesList, setEmployeesList] = useState<EmployeeModel[]>([])
   const [prioridade, setPrioridade] = useState<'Baixa' | 'Media' | 'Alta' | 'Urgente'>('Media')
   const [status, setStatus] = useState<
-    'Aberta' | 'Em Andamento' | 'Aguardando Pecas' | 'Concluida' | 'Cancelada'
+    'Aberta' | 'Em Andamento' | 'Aguardando Pecas' | 'Pendente' | 'Concluida' | 'Cancelada'
   >('Aberta')
 
   // Formatação segura de data local YYYY-MM-DD (sem atraso/avanço de fuso UTC)
@@ -240,6 +240,9 @@ export default function ServiceOrderForm() {
     'Concluído sem pendências',
   )
   const [pendenciasDescricao, setPendenciasDescricao] = useState('')
+  const [resolvendoPendencia, setResolvendoPendencia] = useState(false)
+  const [pendenciaFinalizadaModalOpen, setPendenciaFinalizadaModalOpen] = useState(false)
+  const [notaFinalizacaoPendencia, setNotaFinalizacaoPendencia] = useState('')
 
   // Outros campos existentes (veículo mantido no estado para preservar dados históricos se houver)
   const [veiculoUtilizado, setVeiculoUtilizado] = useState('')
@@ -1016,7 +1019,7 @@ export default function ServiceOrderForm() {
     }
   }
 
-  // Modal de Concluir Atividade: abre caixa com opções "Concluído sem pendências" / "Concluído com pendências"
+  // Modal de Concluir Atividade (apenas Conclusão Normal sem pendências)
   const handleAbrirConcluirAtividade = () => {
     if (isConcluidaBloqueada) return
     if (!isGestorPerfil) {
@@ -1027,22 +1030,14 @@ export default function ServiceOrderForm() {
       })
       return
     }
-    if (statusConclusao === 'Concluído com pendências' && !pendenciasDescricao) {
-      setPendenciasDescricao('')
-    }
+    setStatusConclusao('Concluído sem pendências')
     setConcluirModalOpen(true)
   }
 
   const handleConfirmarConclusaoAtividade = () => {
-    if (statusConclusao === 'Concluído com pendências' && !pendenciasDescricao.trim()) {
-      toast({
-        title: 'Descreva as pendências',
-        description: 'Por favor, indique quais são as pendências para concluir com ressalvas.',
-        variant: 'destructive',
-      })
-      return
-    }
-
+    // Regra operacional estrita: não é mais permitido concluir OS com pendências.
+    // Conclusão sempre finaliza sem pendências.
+    setStatusConclusao('Concluído sem pendências')
     setStatus('Concluida')
     const agora = new Date()
     const dataAtual = getLocalDateYMD(agora)
@@ -1067,8 +1062,96 @@ export default function ServiceOrderForm() {
     setConcluirModalOpen(false)
     toast({
       title: 'Atividade concluída!',
-      description: `Status: ${statusConclusao}. Salve a OS para persistir todas as informações.`,
+      description:
+        'Ordem de serviço marcada como Concluída. Salve a OS para persistir todas as informações.',
     })
+  }
+
+  // Ação: Marcar pendência como finalizada (mantém a OS aberta, status não vira Concluída)
+  const handleAbrirFinalizarPendencia = () => {
+    if (isConcluidaBloqueada) return
+    setNotaFinalizacaoPendencia('')
+    setPendenciaFinalizadaModalOpen(true)
+  }
+
+  const handleConfirmarFinalizarPendencia = async () => {
+    const pendenciaAnterior = (pendenciasDescricao || '').trim()
+    const detalheResolucao = notaFinalizacaoPendencia.trim()
+    const autorNome = user?.name || user?.email || 'Usuário'
+    const carimboDataHora = new Date().toLocaleString('pt-BR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    })
+
+    const textoRegistro = [
+      `[PENDÊNCIA FINALIZADA em ${carimboDataHora} por ${autorNome}]`,
+      pendenciaAnterior ? `Pendência original: ${pendenciaAnterior}` : null,
+      detalheResolucao ? `Resolução: ${detalheResolucao}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n')
+
+    // 1. Atualizar estado local da tela imediatamente
+    setPendenciasDescricao('')
+    const novasObservacoes = observacoes ? `${observacoes}\n\n${textoRegistro}` : textoRegistro
+    setObservacoes(novasObservacoes)
+
+    // Se o status era "Pendente", passa para "Em Andamento" para a OS seguir seu fluxo normal aberta
+    if (status === 'Pendente') {
+      setStatus('Em Andamento')
+    }
+
+    // 2. Se a OS já existe no banco (modo edição), persistir no banco imediatamente
+    // criando também um registro estruturado em service_order_notes para histórico auditável.
+    if (isEditing && id) {
+      setResolvendoPendencia(true)
+      try {
+        const updatePayload: Record<string, any> = {
+          pendencias_descricao: null,
+          observacoes: novasObservacoes,
+        }
+        if (status === 'Pendente') {
+          updatePayload.status = 'Em Andamento'
+        }
+        await pb.collection('service_orders').update(id, updatePayload)
+
+        try {
+          const noteRec = await pb.collection('service_order_notes').create({
+            os: id,
+            texto: textoRegistro,
+            criado_por: user?.id || null,
+          })
+          const fullNote = await pb
+            .collection('service_order_notes')
+            .getOne<ServiceOrderNoteModel>(noteRec.id, { expand: 'criado_por' })
+          setNotes((prev) => [fullNote, ...prev])
+        } catch (noteErr) {
+          console.warn('[ServiceOrderForm] Não foi possível criar nota avulsa:', noteErr)
+        }
+
+        toast({
+          title: 'Pendência finalizada com sucesso!',
+          description:
+            'A pendência foi resolvida e a OS permanece em aberto para continuidade do atendimento.',
+        })
+      } catch (err: any) {
+        toast({
+          title: 'Erro ao registrar finalização da pendência',
+          description: err?.message || 'Falha ao salvar no servidor.',
+          variant: 'destructive',
+        })
+      } finally {
+        setResolvendoPendencia(false)
+        setPendenciaFinalizadaModalOpen(false)
+      }
+    } else {
+      // Nova OS ainda não salva
+      setPendenciaFinalizadaModalOpen(false)
+      toast({
+        title: 'Pendência finalizada!',
+        description: 'A pendência foi limpa no formulário. Salve a OS para gravar as informações.',
+      })
+    }
   }
 
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -1295,9 +1378,9 @@ export default function ServiceOrderForm() {
         })),
 
         // 6. Conclusão e pendências
-        status_conclusao: statusConclusao || null,
-        pendencias_descricao:
-          statusConclusao === 'Concluído com pendências' ? sanitizeText(pendenciasDescricao) : null,
+        status_conclusao:
+          status === 'Concluida' ? 'Concluído sem pendências' : statusConclusao || null,
+        pendencias_descricao: sanitizeText(pendenciasDescricao),
 
         // Requisito 2: Galeria de até 5 fotos em fotos_galeria_json
         fotos_galeria_json: fotosGaleria.map((fg) => ({
@@ -2144,6 +2227,7 @@ export default function ServiceOrderForm() {
                   <SelectItem value="Aberta">Aberta</SelectItem>
                   <SelectItem value="Em Andamento">Em Andamento</SelectItem>
                   <SelectItem value="Aguardando Pecas">Aguardando Peças</SelectItem>
+                  <SelectItem value="Pendente">Pendente</SelectItem>
                   {/* Opção Concluída visível no seletor apenas para gestores ou se já for Concluída */}
                   {(isGestorPerfil || status === 'Concluida') && (
                     <SelectItem value="Concluida">Concluída</SelectItem>
@@ -3129,52 +3213,85 @@ export default function ServiceOrderForm() {
         </Card>
 
         {/* ======================================================== */}
-        {/* REQUISITO: BOTÃO CONCLUIR ATIVIDADE COM PENDÊNCIAS       */}
-        {/* Pedido do usuário (item 1):                              */}
-        {/* "O botão de concluir a ordem de serviço deve aparecer    */}
-        {/* somente para o gestor."                                  */}
+        {/* REQUISITO: AÇÕES DE PENDÊNCIA E CONCLUSÃO DA ATIVIDADE   */}
+        {/* Regra operacional: não é mais permitido concluir com     */}
+        {/* pendência. Em vez disso: "Marcar pendência como          */}
+        {/* finalizada", mantendo a OS aberta.                       */}
         {/* ======================================================== */}
-        {isGestorPerfil && !isConcluidaBloqueada && (
+        {!isConcluidaBloqueada && (
           <Card className="border-teal-200 bg-teal-50/30 shadow-sm">
-            <CardContent className="p-4 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="space-y-1">
+            <CardContent className="p-4 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="h-5 w-5 text-teal-700" />
                   <h3 className="text-sm font-bold text-slate-900">
-                    Finalização & Conclusão da Atividade
+                    Finalização da Atividade & Resolução de Pendências
                   </h3>
                 </div>
                 <p className="text-xs text-slate-600">
-                  Ação exclusiva da gestão: ao finalizar a ordem, selecione se foi concluída sem
-                  pendências ou registre as ressalvas/pendências existentes.
+                  {pendenciasDescricao ? (
+                    <>
+                      Esta OS possui pendência registrada. Você pode{' '}
+                      <strong>Marcar pendência como finalizada</strong> (a OS segue aberta para
+                      continuidade) ou sanar a pendência antes de concluir.
+                    </>
+                  ) : (
+                    <>
+                      A conclusão da OS exige ausência de pendências e encerra o ciclo de
+                      atendimento técnico.
+                    </>
+                  )}
                 </p>
-                {statusConclusao && (
-                  <div className="pt-1 flex items-center gap-2 text-xs">
-                    <span className="font-semibold text-slate-700">Status de Conclusão:</span>
-                    <Badge
-                      variant="outline"
-                      className={
-                        statusConclusao === 'Concluído sem pendências'
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                          : 'bg-amber-100 text-amber-800 border-amber-300'
-                      }
-                    >
-                      {statusConclusao}
-                    </Badge>
-                    {statusConclusao === 'Concluído com pendências' && pendenciasDescricao && (
-                      <span className="text-slate-600 italic">({pendenciasDescricao})</span>
-                    )}
+
+                {pendenciasDescricao ? (
+                  <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-semibold text-amber-900 flex items-center gap-1">
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600" /> Pendência registrada:
+                    </span>
+                    <span className="p-1.5 px-2.5 rounded bg-amber-100 text-amber-900 font-medium border border-amber-300">
+                      {pendenciasDescricao}
+                    </span>
                   </div>
+                ) : (
+                  statusConclusao && (
+                    <div className="pt-1 flex items-center gap-2 text-xs">
+                      <span className="font-semibold text-slate-700">Status de Conclusão:</span>
+                      <Badge
+                        variant="outline"
+                        className="bg-emerald-100 text-emerald-800 border-emerald-300"
+                      >
+                        {statusConclusao}
+                      </Badge>
+                    </div>
+                  )
                 )}
               </div>
 
-              <Button
-                type="button"
-                onClick={handleAbrirConcluirAtividade}
-                className="bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs px-5 h-10 shadow-sm shrink-0"
-              >
-                <CheckCircle2 className="mr-2 h-4 w-4" /> Concluir Atividade
-              </Button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+                {/* Botão de Marcar Pendência como Finalizada (mantém a OS aberta) */}
+                {Boolean(pendenciasDescricao) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleAbrirFinalizarPendencia}
+                    className="border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-xs px-4 h-10 shadow-sm"
+                  >
+                    <Check className="mr-1.5 h-4 w-4 text-amber-700" /> Marcar pendência como
+                    finalizada
+                  </Button>
+                )}
+
+                {/* Botão Concluir Atividade (exclusivo de gestores) */}
+                {isGestorPerfil && (
+                  <Button
+                    type="button"
+                    onClick={handleAbrirConcluirAtividade}
+                    className="bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs px-5 h-10 shadow-sm"
+                  >
+                    <CheckCircle2 className="mr-2 h-4 w-4" /> Concluir Atividade
+                  </Button>
+                )}
+              </div>
             </CardContent>
           </Card>
         )}
@@ -3559,7 +3676,9 @@ export default function ServiceOrderForm() {
       </Dialog>
 
       {/* ======================================================== */}
-      {/* MODAL: CONCLUIR ATIVIDADE (SEM PENDÊNCIAS / COM PENDÊNCIAS)*/}
+      {/* MODAL: CONCLUIR ATIVIDADE (NORMAL / SEM PENDÊNCIAS)       */}
+      {/* Regra operacional: não é mais permitido concluir com     */}
+      {/* pendência. Conclusão é sempre definitiva e sem pendência. */}
       {/* ======================================================== */}
       <Dialog open={concluirModalOpen} onOpenChange={setConcluirModalOpen}>
         <DialogContent className="max-w-md">
@@ -3571,6 +3690,23 @@ export default function ServiceOrderForm() {
           </DialogHeader>
 
           <div className="space-y-4 py-2 text-xs">
+            {/* Alerta se houver pendência registrada na OS */}
+            {Boolean(pendenciasDescricao) && (
+              <div className="p-3 bg-amber-50 rounded-md border border-amber-300 text-amber-900 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-semibold text-[11px] text-amber-950">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                  Pendência ativa detectada nesta OS
+                </div>
+                <p className="text-[11px] text-amber-900">{pendenciasDescricao}</p>
+                <p className="text-[10px] text-amber-800 pt-1 border-t border-amber-200">
+                  Ao confirmar a conclusão da atividade, a pendência será considerada{' '}
+                  <strong>sanada</strong> e a ordem de serviço será marcada como{' '}
+                  <strong>Concluída</strong>. Se deseja apenas resolver a pendência mantendo a OS
+                  aberta, utilize a ação &quot;Marcar pendência como finalizada&quot;.
+                </p>
+              </div>
+            )}
+
             {/* Conferência e ajuste do término real indicado pelo técnico */}
             <div className="p-3 bg-blue-50/60 rounded-md border border-blue-200 space-y-2">
               <span className="text-[11px] font-bold text-blue-950 flex items-center gap-1.5">
@@ -3607,38 +3743,13 @@ export default function ServiceOrderForm() {
               </div>
             </div>
 
-            {/* Caixa de seleção com as opções: "Concluído sem pendências" e "Concluído com pendências" */}
-            <div className="space-y-1.5">
-              <Label className="font-semibold text-slate-700">Status de Conclusão *</Label>
-              <Select
-                value={statusConclusao}
-                onValueChange={(val: OSStatusConclusao) => setStatusConclusao(val)}
-              >
-                <SelectTrigger className={MOBILE_INPUT_CLASS}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Concluído sem pendências">Concluído sem pendências</SelectItem>
-                  <SelectItem value="Concluído com pendências">Concluído com pendências</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="p-2.5 bg-emerald-50/70 rounded-md border border-emerald-200 text-emerald-950 text-[11px] flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
+              <span>
+                <strong>Conclusão Definitiva:</strong> A OS será finalizada com status{' '}
+                <em>Concluída</em> (sem pendências) e não poderá mais ser revertida.
+              </span>
             </div>
-
-            {/* Ao escolher "Concluído com pendências", abrir campo de digitação para indicar QUAIS são as pendências */}
-            {statusConclusao === 'Concluído com pendências' && (
-              <div className="space-y-1.5 p-3 bg-amber-50/70 rounded-md border border-amber-200">
-                <Label className="font-semibold text-amber-950 flex items-center gap-1.5">
-                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-                  Indique Quais são as Pendências *
-                </Label>
-                <Textarea
-                  value={pendenciasDescricao}
-                  onChange={(e) => setPendenciasDescricao(e.target.value)}
-                  placeholder="Ex: Falta conector BNC no estoque para finalizar canal 16; cliente agendou retorno para segunda-feira..."
-                  className="text-xs min-h-[80px] bg-white"
-                />
-              </div>
-            )}
           </div>
 
           <DialogFooter className="gap-2">
@@ -3650,6 +3761,79 @@ export default function ServiceOrderForm() {
               onClick={handleConfirmarConclusaoAtividade}
             >
               Confirmar Conclusão
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ======================================================== */}
+      {/* MODAL: MARCAR PENDÊNCIA COMO FINALIZADA                  */}
+      {/* Mantém a OS aberta (status Aberta/Em Andamento)          */}
+      {/* ======================================================== */}
+      <Dialog open={pendenciaFinalizadaModalOpen} onOpenChange={setPendenciaFinalizadaModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900 text-base">
+              <Check className="h-5 w-5 text-amber-600" />
+              Marcar Pendência como Finalizada
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            <div className="p-3 bg-amber-50/80 rounded-md border border-amber-200 space-y-1.5">
+              <span className="text-[11px] font-bold text-amber-950 flex items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-700" />
+                Pendência Atual:
+              </span>
+              <p className="text-slate-800 bg-white p-2 rounded border border-amber-100 text-[11px] font-medium">
+                {pendenciasDescricao || '(Nenhuma descrição textual de pendência informada)'}
+              </p>
+            </div>
+
+            <div className="p-2.5 bg-blue-50/70 rounded-md border border-blue-200 text-blue-900 text-[11px] flex items-start gap-2">
+              <Info className="h-4 w-4 text-blue-700 shrink-0 mt-0.5" />
+              <span>
+                Esta ação <strong>finaliza a pendência</strong> mas{' '}
+                <strong>mantém a Ordem de Serviço em aberto</strong> para continuidade dos serviços.
+                O histórico registrará a data, hora e usuário responsável pela resolução.
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="font-semibold text-slate-700">
+                Observações da Resolução da Pendência (opcional)
+              </Label>
+              <Textarea
+                value={notaFinalizacaoPendencia}
+                onChange={(e) => setNotaFinalizacaoPendencia(e.target.value)}
+                placeholder="Ex: Conector substituído hoje e testes validados pelo técnico..."
+                className="text-xs min-h-[75px] bg-white"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              disabled={resolvendoPendencia}
+              onClick={() => setPendenciaFinalizadaModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              className="bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+              disabled={resolvendoPendencia}
+              onClick={handleConfirmarFinalizarPendencia}
+            >
+              {resolvendoPendencia ? (
+                <>
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Salvando...
+                </>
+              ) : (
+                <>
+                  <Check className="mr-1.5 h-3.5 w-3.5" /> Confirmar Resolução
+                </>
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
