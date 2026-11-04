@@ -488,6 +488,7 @@ export default function ServiceOrdersList() {
         borderClass: 'border-rose-300',
         label: 'Concluída com pendências',
         priorityTag: 'Pendente',
+        textColorClass: 'text-rose-400',
       }
     }
     if (isOrderDelayed(o)) {
@@ -497,6 +498,7 @@ export default function ServiceOrdersList() {
         borderClass: 'border-purple-300',
         label: 'Atrasada',
         priorityTag: 'Atrasada',
+        textColorClass: 'text-purple-400',
       }
     }
     switch (o.status) {
@@ -506,6 +508,7 @@ export default function ServiceOrdersList() {
           ringClass: 'ring-emerald-500/20',
           borderClass: 'border-emerald-300',
           label: 'Concluída',
+          textColorClass: 'text-emerald-400',
         }
       case 'Em Andamento':
         return {
@@ -513,6 +516,7 @@ export default function ServiceOrdersList() {
           ringClass: 'ring-blue-500/20',
           borderClass: 'border-blue-300',
           label: 'Em Andamento',
+          textColorClass: 'text-blue-400',
         }
       case 'Aguardando Pecas':
         return {
@@ -520,6 +524,7 @@ export default function ServiceOrdersList() {
           ringClass: 'ring-amber-500/20',
           borderClass: 'border-amber-300',
           label: 'Aguardando Peças',
+          textColorClass: 'text-amber-400',
         }
       case 'Cancelada':
         return {
@@ -527,6 +532,7 @@ export default function ServiceOrdersList() {
           ringClass: 'ring-slate-400/20',
           borderClass: 'border-slate-300',
           label: 'Cancelada',
+          textColorClass: 'text-slate-400',
         }
       default:
         return {
@@ -534,6 +540,7 @@ export default function ServiceOrdersList() {
           ringClass: 'ring-teal-500/20',
           borderClass: 'border-teal-300',
           label: 'Aberta',
+          textColorClass: 'text-teal-400',
         }
     }
   }
@@ -581,7 +588,7 @@ export default function ServiceOrdersList() {
       </div>
 
       {/* Tabs de Alternância: Ordens de Serviço vs Orçamentos de Serviços (Negociação) */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto no-scrollbar max-w-full">
         <button
           type="button"
           onClick={() => setActiveTab('os')}
@@ -1103,7 +1110,7 @@ export default function ServiceOrdersList() {
           {/* VISÃO MOBILE (<1024px): CARDS EM LINHA INTEIRA IDÊNTICOS A FORNECEDORES    */}
           {/* Com adição no card da cor do status (bolinha colorida)                     */}
           {/* ========================================================================= */}
-          <div className="lg:hidden">
+          <div className="lg:hidden w-full max-w-full overflow-hidden">
             <div className="flex flex-col gap-2.5 max-w-2xl mx-auto w-full">
               {filtered.map((o) => {
                 const dotInfo = getOrderStatusDotInfo(o)
@@ -1149,24 +1156,24 @@ export default function ServiceOrdersList() {
                     type="button"
                     key={`mobile-so-${o.id}`}
                     onClick={() => navigate(`/ordens-servico/${o.id}/editar`)}
-                    className="w-full text-left px-3.5 py-3 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 active:scale-[0.99] text-white flex flex-col gap-2 shadow-md transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-teal-500/50"
+                    className="w-full max-w-full text-left px-3.5 py-3 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 active:scale-[0.99] text-white flex flex-col gap-2.5 shadow-md transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-teal-500/50 box-border"
                   >
                     {/* Cabeçalho do card: Ícone + Nome do Cliente / Unidade + Número OS / Bolinha + Seta */}
-                    <div className="flex items-start justify-between gap-3 w-full">
+                    <div className="flex items-start justify-between gap-2.5 w-full min-w-0">
                       <div className="flex items-start gap-2.5 min-w-0 flex-1">
                         <div className="h-10 w-10 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0 mt-0.5">
                           <Wrench className="h-4.5 w-4.5" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <h3
-                            className="text-base font-bold text-white tracking-tight leading-snug line-clamp-2"
+                            className="text-base font-bold text-white tracking-tight leading-snug break-words"
                             title={nomeCliente}
                           >
                             {nomeCliente}
                           </h3>
                           {nomeUnidade && (
                             <p
-                              className="text-xs text-teal-300/90 truncate mt-0.5 font-medium"
+                              className="text-xs text-teal-300/90 break-words mt-0.5 font-medium"
                               title={`Unidade: ${nomeUnidade}`}
                             >
                               Unidade:{' '}
@@ -1176,11 +1183,11 @@ export default function ServiceOrdersList() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                      <div className="flex items-center gap-1.5 shrink-0 pt-0.5 ml-1">
                         {/* Número da OS em Badge */}
                         <Badge
                           variant="outline"
-                          className="font-mono text-xs px-2 py-0.5 border-teal-500/40 text-teal-300 bg-teal-950/40 font-bold"
+                          className="font-mono text-xs px-2 py-0.5 border-teal-500/40 text-teal-300 bg-teal-950/40 font-bold shrink-0 whitespace-nowrap"
                           title={`OS Nº ${o.numero}`}
                         >
                           {o.numero}
@@ -1197,9 +1204,9 @@ export default function ServiceOrdersList() {
 
                     {/* Proposta Vinculada (linha própria logo após o bloco do título) */}
                     {propostaNumero && (
-                      <div className="flex items-center gap-1.5 text-xs text-amber-200/95 bg-amber-950/30 border border-amber-500/30 rounded-md px-2.5 py-1 min-w-0">
-                        <FileText className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-                        <span className="truncate">
+                      <div className="flex items-start sm:items-center gap-1.5 text-xs text-amber-200/95 bg-amber-950/30 border border-amber-500/30 rounded-md px-2.5 py-1 w-full min-w-0">
+                        <FileText className="h-3.5 w-3.5 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+                        <span className="break-words leading-snug min-w-0">
                           Proposta vinculada:{' '}
                           <strong className="text-amber-100 font-semibold">{propostaNumero}</strong>
                           {propostaDesc ? ` - ${propostaDesc}` : ''}
@@ -1208,9 +1215,9 @@ export default function ServiceOrdersList() {
                     )}
 
                     {/* Dados secundários: Resumo do chamado (descrição do serviço limpa) + Técnico */}
-                    <div className="space-y-1 text-sm text-slate-300">
+                    <div className="space-y-1 text-sm text-slate-300 w-full min-w-0">
                       <p
-                        className="text-sm text-slate-300 font-normal line-clamp-2 leading-snug"
+                        className="text-sm text-slate-300 font-normal leading-relaxed break-words"
                         title={servicoLimpo}
                       >
                         <span className="text-slate-400 font-medium">Serviço: </span>
@@ -1218,7 +1225,7 @@ export default function ServiceOrdersList() {
                       </p>
 
                       {nomeTecnico && (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400 pt-0.5">
                           <span>
                             Técnico: <strong className="text-slate-200">{nomeTecnico}</strong>
                           </span>
@@ -1228,15 +1235,15 @@ export default function ServiceOrdersList() {
 
                     {/* Rodapé do card: Status Operacional por extenso com cor de destaque */}
                     <div className="pt-2 border-t border-slate-700/70 w-full min-w-0 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
-                        Status:
+                      <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold shrink-0">
+                        STATUS:
                       </span>
                       <div className="flex items-center gap-2 min-w-0">
                         <span
                           className={`h-2.5 w-2.5 rounded-full ${dotInfo.colorClass} inline-block shrink-0`}
                         />
                         <span
-                          className="text-sm leading-tight truncate text-right font-semibold text-teal-300"
+                          className={`text-sm leading-tight font-semibold ${dotInfo.textColorClass || 'text-teal-300'} whitespace-nowrap`}
                           title={dotInfo.label}
                         >
                           {dotInfo.label}
