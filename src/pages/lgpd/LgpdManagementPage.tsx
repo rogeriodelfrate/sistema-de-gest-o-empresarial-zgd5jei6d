@@ -54,6 +54,8 @@ import {
   getLgpdDeadlineStatus,
 } from '@/services/lgpdService'
 import { PrivacyPolicyViewerDialog } from '@/components/privacy/PrivacyPolicyViewerDialog'
+import { TermoResponsabilidadeSection } from '@/components/lgpd/TermoResponsabilidadeSection'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export const LgpdManagementPage: React.FC = () => {
   const { user, isAdmin, isGestor } = useAuth()
@@ -308,200 +310,230 @@ export const LgpdManagementPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Cards de Métricas / Prazos */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <Card className="p-3.5 bg-white border-slate-200">
-          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
-            Total de Pedidos
-          </span>
-          <span className="text-2xl font-black text-slate-900 mt-1 block">{stats.total}</span>
-        </Card>
+      {/* Navegação por Abas: Termos de Terceiros x Canal do Titular */}
+      <Tabs defaultValue="termos" className="w-full space-y-4">
+        <TabsList className="grid w-full grid-cols-2 max-w-md bg-slate-100 p-1">
+          <TabsTrigger
+            value="termos"
+            className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-blue-700 data-[state=active]:shadow-xs"
+          >
+            Termos de Responsabilidade
+          </TabsTrigger>
+          <TabsTrigger
+            value="titulares"
+            className="text-xs font-semibold data-[state=active]:bg-white data-[state=active]:text-blue-700 data-[state=active]:shadow-xs"
+          >
+            Canal do Titular &amp; Pedidos ({stats.abertas + stats.emAnalise})
+          </TabsTrigger>
+        </TabsList>
 
-        <Card className="p-3.5 bg-blue-50/50 border-blue-200">
-          <span className="text-[11px] font-semibold text-blue-700 uppercase tracking-wider block">
-            Abertas
-          </span>
-          <span className="text-2xl font-black text-blue-900 mt-1 block">{stats.abertas}</span>
-        </Card>
+        <TabsContent value="termos" className="space-y-4 m-0 focus-visible:outline-hidden">
+          <TermoResponsabilidadeSection />
+        </TabsContent>
 
-        <Card className="p-3.5 bg-amber-50/50 border-amber-200">
-          <span className="text-[11px] font-semibold text-amber-800 uppercase tracking-wider block">
-            Em Análise
-          </span>
-          <span className="text-2xl font-black text-amber-950 mt-1 block">{stats.emAnalise}</span>
-        </Card>
+        <TabsContent value="titulares" className="space-y-6 m-0 focus-visible:outline-hidden">
+          {/* Cards de Métricas / Prazos */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <Card className="p-3.5 bg-white border-slate-200">
+              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
+                Total de Pedidos
+              </span>
+              <span className="text-2xl font-black text-slate-900 mt-1 block">{stats.total}</span>
+            </Card>
 
-        <Card className="p-3.5 bg-emerald-50/50 border-emerald-200">
-          <span className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider block">
-            Atendidas
-          </span>
-          <span className="text-2xl font-black text-emerald-950 mt-1 block">{stats.atendidas}</span>
-        </Card>
+            <Card className="p-3.5 bg-blue-50/50 border-blue-200">
+              <span className="text-[11px] font-semibold text-blue-700 uppercase tracking-wider block">
+                Abertas
+              </span>
+              <span className="text-2xl font-black text-blue-900 mt-1 block">{stats.abertas}</span>
+            </Card>
 
-        <Card
-          className={`p-3.5 border ${stats.vencendo > 0 ? 'bg-amber-100/60 border-amber-400' : 'bg-slate-50 border-slate-200'}`}
-        >
-          <span className="text-[11px] font-semibold text-amber-900 uppercase tracking-wider block flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-amber-600" />
-            Vencendo (&le; 3d)
-          </span>
-          <span className="text-2xl font-black text-amber-950 mt-1 block">{stats.vencendo}</span>
-        </Card>
+            <Card className="p-3.5 bg-amber-50/50 border-amber-200">
+              <span className="text-[11px] font-semibold text-amber-800 uppercase tracking-wider block">
+                Em Análise
+              </span>
+              <span className="text-2xl font-black text-amber-950 mt-1 block">
+                {stats.emAnalise}
+              </span>
+            </Card>
 
-        <Card
-          className={`p-3.5 border ${stats.vencidas > 0 ? 'bg-red-50 border-red-300' : 'bg-slate-50 border-slate-200'}`}
-        >
-          <span className="text-[11px] font-semibold text-red-700 uppercase tracking-wider block flex items-center gap-1">
-            <AlertCircle className="w-3.5 h-3.5 text-red-600" />
-            Prazo Vencido
-          </span>
-          <span className="text-2xl font-black text-red-900 mt-1 block">{stats.vencidas}</span>
-        </Card>
-      </div>
+            <Card className="p-3.5 bg-emerald-50/50 border-emerald-200">
+              <span className="text-[11px] font-semibold text-emerald-800 uppercase tracking-wider block">
+                Atendidas
+              </span>
+              <span className="text-2xl font-black text-emerald-950 mt-1 block">
+                {stats.atendidas}
+              </span>
+            </Card>
 
-      {/* Tabela de Solicitações e Filtros */}
-      <Card className="border-slate-200 bg-white shadow-xs">
-        <CardHeader className="p-4 border-b">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-blue-600" />
-              <div>
-                <CardTitle className="text-base font-bold text-slate-900">
-                  Solicitações de Titulares
-                </CardTitle>
-                <CardDescription className="text-xs text-slate-500">
-                  Prazo de atendimento estipulado no Art. 19 da LGPD (15 dias corridos).
-                </CardDescription>
-              </div>
-            </div>
+            <Card
+              className={`p-3.5 border ${stats.vencendo > 0 ? 'bg-amber-100/60 border-amber-400' : 'bg-slate-50 border-slate-200'}`}
+            >
+              <span className="text-[11px] font-semibold text-amber-900 uppercase tracking-wider block flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-amber-600" />
+                Vencendo (&le; 3d)
+              </span>
+              <span className="text-2xl font-black text-amber-950 mt-1 block">
+                {stats.vencendo}
+              </span>
+            </Card>
 
-            {/* Filtros rápidos */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-48 sm:w-64">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-3 text-slate-400" />
-                <Input
-                  type="text"
-                  placeholder="Buscar protocolo, titular..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-8 h-9 text-xs"
-                />
-              </div>
-
-              <Select value={filterStatus} onValueChange={setFilterStatus}>
-                <SelectTrigger className="w-32 h-9 text-xs">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="todos">Todos Status</SelectItem>
-                  <SelectItem value="aberta">Aberta</SelectItem>
-                  <SelectItem value="em_analise">Em Análise</SelectItem>
-                  <SelectItem value="atendida">Atendida</SelectItem>
-                  <SelectItem value="recusada">Recusada</SelectItem>
-                </SelectContent>
-              </Select>
-
-              <Select value={filterTipo} onValueChange={setFilterTipo}>
-                <SelectTrigger className="w-36 h-9 text-xs">
-                  <SelectValue placeholder="Tipo Titular" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="todos">Todos Vínculos</SelectItem>
-                  <SelectItem value="cliente">Cliente</SelectItem>
-                  <SelectItem value="funcionario">Colaborador</SelectItem>
-                  <SelectItem value="fornecedor">Fornecedor</SelectItem>
-                  <SelectItem value="outro">Outro</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <Card
+              className={`p-3.5 border ${stats.vencidas > 0 ? 'bg-red-50 border-red-300' : 'bg-slate-50 border-slate-200'}`}
+            >
+              <span className="text-[11px] font-semibold text-red-700 uppercase tracking-wider block flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5 text-red-600" />
+                Prazo Vencido
+              </span>
+              <span className="text-2xl font-black text-red-900 mt-1 block">{stats.vencidas}</span>
+            </Card>
           </div>
-        </CardHeader>
 
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader className="bg-slate-50/70">
-              <TableRow>
-                <TableHead className="text-xs font-bold w-36">Protocolo</TableHead>
-                <TableHead className="text-xs font-bold">Titular / Contato</TableHead>
-                <TableHead className="text-xs font-bold">Vínculo</TableHead>
-                <TableHead className="text-xs font-bold">Direito / Pedido</TableHead>
-                <TableHead className="text-xs font-bold">Abertura</TableHead>
-                <TableHead className="text-xs font-bold">Prazo Legal (15d)</TableHead>
-                <TableHead className="text-xs font-bold">Status</TableHead>
-                <TableHead className="text-xs font-bold text-right pr-4">Ação</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center py-8 text-xs text-slate-500">
-                    <RefreshCw className="w-5 h-5 mx-auto animate-spin mb-2 text-blue-600" />
-                    Carregando solicitações LGPD...
-                  </TableCell>
-                </TableRow>
-              ) : filteredRequests.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center py-10 text-xs text-slate-500">
-                    Nenhuma solicitação encontrada para os filtros selecionados.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredRequests.map((req) => {
-                  const isFinished = req.status === 'atendida' || req.status === 'recusada'
-                  const deadlineInfo = getLgpdDeadlineStatus(req.prazo_legal, isFinished)
+          {/* Tabela de Solicitações e Filtros */}
+          <Card className="border-slate-200 bg-white shadow-xs">
+            <CardHeader className="p-4 border-b">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-blue-600" />
+                  <div>
+                    <CardTitle className="text-base font-bold text-slate-900">
+                      Solicitações de Titulares
+                    </CardTitle>
+                    <CardDescription className="text-xs text-slate-500">
+                      Prazo de atendimento estipulado no Art. 19 da LGPD (15 dias corridos).
+                    </CardDescription>
+                  </div>
+                </div>
 
-                  return (
-                    <TableRow key={req.id} className="hover:bg-slate-50/80">
-                      <TableCell className="font-mono text-xs font-bold text-slate-900">
-                        {req.protocolo}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        <div className="font-semibold text-slate-800">{req.nome_titular}</div>
-                        <div className="text-[11px] text-slate-500">{req.contato}</div>
-                      </TableCell>
-                      <TableCell className="text-xs capitalize text-slate-600">
-                        {req.tipo_titular}
-                      </TableCell>
-                      <TableCell className="text-xs text-slate-700">
-                        {getCategoriaLabel(req.categoria_pedido)}
-                      </TableCell>
-                      <TableCell className="text-xs text-slate-600 whitespace-nowrap">
-                        {new Date(req.data_abertura).toLocaleDateString('pt-BR')}
-                      </TableCell>
-                      <TableCell className="text-xs whitespace-nowrap">
-                        <div className="font-mono font-medium text-slate-700">
-                          {req.prazo_legal
-                            ? new Date(req.prazo_legal).toLocaleDateString('pt-BR')
-                            : '-'}
-                        </div>
-                        <Badge
-                          variant={deadlineInfo.variant}
-                          className={`text-[10px] px-1.5 py-0 mt-0.5 border ${deadlineInfo.color}`}
-                        >
-                          {deadlineInfo.label}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>{getStatusBadge(req.status)}</TableCell>
-                      <TableCell className="text-right pr-4">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleOpenDetail(req)}
-                          className="h-8 text-xs gap-1 border-slate-300"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-blue-600" />
-                          Atender
-                        </Button>
+                {/* Filtros rápidos */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-48 sm:w-64">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-3 text-slate-400" />
+                    <Input
+                      type="text"
+                      placeholder="Buscar protocolo, titular..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="pl-8 h-9 text-xs"
+                    />
+                  </div>
+
+                  <Select value={filterStatus} onValueChange={setFilterStatus}>
+                    <SelectTrigger className="w-32 h-9 text-xs">
+                      <SelectValue placeholder="Status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="todos">Todos Status</SelectItem>
+                      <SelectItem value="aberta">Aberta</SelectItem>
+                      <SelectItem value="em_analise">Em Análise</SelectItem>
+                      <SelectItem value="atendida">Atendida</SelectItem>
+                      <SelectItem value="recusada">Recusada</SelectItem>
+                    </SelectContent>
+                  </Select>
+
+                  <Select value={filterTipo} onValueChange={setFilterTipo}>
+                    <SelectTrigger className="w-36 h-9 text-xs">
+                      <SelectValue placeholder="Tipo Titular" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="todos">Todos Vínculos</SelectItem>
+                      <SelectItem value="cliente">Cliente</SelectItem>
+                      <SelectItem value="funcionario">Colaborador</SelectItem>
+                      <SelectItem value="fornecedor">Fornecedor</SelectItem>
+                      <SelectItem value="outro">Outro</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </CardHeader>
+
+            <CardContent className="p-0">
+              <Table>
+                <TableHeader className="bg-slate-50/70">
+                  <TableRow>
+                    <TableHead className="text-xs font-bold w-36">Protocolo</TableHead>
+                    <TableHead className="text-xs font-bold">Titular / Contato</TableHead>
+                    <TableHead className="text-xs font-bold">Vínculo</TableHead>
+                    <TableHead className="text-xs font-bold">Direito / Pedido</TableHead>
+                    <TableHead className="text-xs font-bold">Abertura</TableHead>
+                    <TableHead className="text-xs font-bold">Prazo Legal (15d)</TableHead>
+                    <TableHead className="text-xs font-bold">Status</TableHead>
+                    <TableHead className="text-xs font-bold text-right pr-4">Ação</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {loading ? (
+                    <TableRow>
+                      <TableCell colSpan={8} className="text-center py-8 text-xs text-slate-500">
+                        <RefreshCw className="w-5 h-5 mx-auto animate-spin mb-2 text-blue-600" />
+                        Carregando solicitações LGPD...
                       </TableCell>
                     </TableRow>
-                  )
-                })
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+                  ) : filteredRequests.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={8} className="text-center py-10 text-xs text-slate-500">
+                        Nenhuma solicitação encontrada para os filtros selecionados.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredRequests.map((req) => {
+                      const isFinished = req.status === 'atendida' || req.status === 'recusada'
+                      const deadlineInfo = getLgpdDeadlineStatus(req.prazo_legal, isFinished)
+
+                      return (
+                        <TableRow key={req.id} className="hover:bg-slate-50/80">
+                          <TableCell className="font-mono text-xs font-bold text-slate-900">
+                            {req.protocolo}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <div className="font-semibold text-slate-800">{req.nome_titular}</div>
+                            <div className="text-[11px] text-slate-500">{req.contato}</div>
+                          </TableCell>
+                          <TableCell className="text-xs capitalize text-slate-600">
+                            {req.tipo_titular}
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-700">
+                            {getCategoriaLabel(req.categoria_pedido)}
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-600 whitespace-nowrap">
+                            {new Date(req.data_abertura).toLocaleDateString('pt-BR')}
+                          </TableCell>
+                          <TableCell className="text-xs whitespace-nowrap">
+                            <div className="font-mono font-medium text-slate-700">
+                              {req.prazo_legal
+                                ? new Date(req.prazo_legal).toLocaleDateString('pt-BR')
+                                : '-'}
+                            </div>
+                            <Badge
+                              variant={deadlineInfo.variant}
+                              className={`text-[10px] px-1.5 py-0 mt-0.5 border ${deadlineInfo.color}`}
+                            >
+                              {deadlineInfo.label}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>{getStatusBadge(req.status)}</TableCell>
+                          <TableCell className="text-right pr-4">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleOpenDetail(req)}
+                              className="h-8 text-xs gap-1 border-slate-300"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-blue-600" />
+                              Atender
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
 
       {/* Modal de Atendimento / Análise de Solicitação */}
       {selectedRequest && (

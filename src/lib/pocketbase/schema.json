@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-04T12:01:53.697Z",
+  "generatedAt": "2026-11-04T13:09:26.315Z",
   "collections": [
     {
       "name": "users",
@@ -11343,6 +11343,264 @@
       },
       "fields": [],
       "indexes": []
+    },
+    {
+      "name": "lgpd_termo_templates",
+      "type": "base",
+      "apiRules": {
+        "list": "",
+        "view": "",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "versao",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "conteudo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "vigente",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_vigencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_lgpd_termo_templates_versao ON lgpd_termo_templates (versao)"
+      ]
+    },
+    {
+      "name": "lgpd_termo_envios",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "token",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome_pessoa",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "email_pessoa",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "telefone_pessoa",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cliente",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "customers"
+        },
+        {
+          "name": "cliente_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cargo_funcao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["enviado", "visualizado", "aceito", "recusado"]
+        },
+        {
+          "name": "versao_termo",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "titulo_termo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conteudo_termo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_envio",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_visualizacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_aceite",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "motivo_recusa",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "codigo_otp",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "otp_expira_em",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "otp_sessao_token",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "otp_tentativas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ip_visualizacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "user_agent_visualizacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ip_aceite",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "user_agent_aceite",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "enviado_por_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "enviado_por",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "canal_envio",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_lgpd_termo_envios_token ON lgpd_termo_envios (token)",
+        "CREATE INDEX idx_lgpd_termo_envios_status ON lgpd_termo_envios (status)",
+        "CREATE INDEX idx_lgpd_termo_envios_cliente ON lgpd_termo_envios (cliente)",
+        "CREATE INDEX idx_lgpd_termo_envios_email ON lgpd_termo_envios (email_pessoa)"
+      ]
     }
   ]
 }

@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { Toaster } from '@/components/ui/toaster'
 import { PublicLgpdChannelPage } from '@/pages/lgpd/PublicLgpdChannelPage'
 import { LgpdManagementPage } from '@/pages/lgpd/LgpdManagementPage'
+import PublicTermoResponsabilidadePage from '@/pages/lgpd/PublicTermoResponsabilidadePage'
 
 // Auth Pages
 import Login from '@/pages/auth/Login'
@@ -100,6 +101,9 @@ export default function App() {
           {/* LGPD - Canal do Titular Público (acessível sem login) */}
           <Route path="/lgpd" element={<PublicLgpdChannelPage />} />
           <Route path="/canal-do-titular" element={<PublicLgpdChannelPage />} />
+
+          {/* LGPD - Termo de Responsabilidade e Confidencialidade para Terceiros (sem login) */}
+          <Route path="/termo-lgpd/:token" element={<PublicTermoResponsabilidadePage />} />
 
           {/* Public Auth Routes */}
           <Route element={<PublicRoute />}>
