@@ -1989,7 +1989,7 @@ export interface OSItemNumeroSerie {
   observacao?: string
 }
 
-export type OSStatusConclusao = 'Concluído sem pendências' | 'Concluído com pendências'
+export type OSStatusConclusao = 'Concluído sem pendências'
 
 export interface ServiceOrderModel extends RecordModel {
   numero: string
@@ -1997,7 +1997,7 @@ export interface ServiceOrderModel extends RecordModel {
   descricao?: string
   responsavel?: string
   prioridade?: 'Baixa' | 'Media' | 'Alta' | 'Urgente'
-  status?: 'Aberta' | 'Em Andamento' | 'Aguardando Pecas' | 'Concluida' | 'Cancelada'
+  status?: 'Aberta' | 'Em Andamento' | 'Aguardando Pecas' | 'Pendente' | 'Concluida' | 'Cancelada'
   data_abertura?: string
   data_conclusao?: string
   total?: number

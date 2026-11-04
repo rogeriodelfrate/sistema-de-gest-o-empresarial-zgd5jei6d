@@ -416,7 +416,7 @@ export default function ServiceOrdersList() {
 
       // Filtrar estritamente apenas status abertos, em andamento ou pendentes:
       // Status 'Concluida' e 'Cancelada' não aparecem para o técnico.
-      const statusPermitidosParaTecnico = ['Aberta', 'Em Andamento', 'Aguardando Pecas']
+      const statusPermitidosParaTecnico = ['Aberta', 'Em Andamento', 'Aguardando Pecas', 'Pendente']
       if (!statusPermitidosParaTecnico.includes(o.status || '')) {
         return false
       }
@@ -469,6 +469,8 @@ export default function ServiceOrdersList() {
         return <Badge className="bg-blue-100 text-blue-800">Em Andamento</Badge>
       case 'Aguardando Pecas':
         return <Badge className="bg-amber-100 text-amber-800">Aguardando Peças</Badge>
+      case 'Pendente':
+        return <Badge className="bg-rose-100 text-rose-800">Pendente</Badge>
       case 'Cancelada':
         return <Badge className="bg-slate-100 text-slate-600">Cancelada</Badge>
       default:
@@ -477,20 +479,9 @@ export default function ServiceOrdersList() {
   }
 
   // Definição da bolinha de status operacional para a listagem
-  // - VERMELHA: OS concluída COM PENDÊNCIAS (status 'Concluida' && status_conclusao 'Concluído com pendências')
   // - ROXA: OS atrasada (isOrderDelayed(o))
-  // - DEMAIS: paleta operacional padrão do app (Aberta: teal/ciano, Em Andamento: azul, Aguardando Peças: âmbar, Concluída: verde, Cancelada: cinza)
+  // - DEMAIS: paleta operacional padrão do app (Aberta: teal/ciano, Em Andamento: azul, Aguardando Peças: âmbar, Pendente: rose/vermelho, Concluída: verde, Cancelada: cinza)
   const getOrderStatusDotInfo = (o: ServiceOrderModel) => {
-    if (o.status === 'Concluida' && o.status_conclusao === 'Concluído com pendências') {
-      return {
-        colorClass: 'bg-rose-500 shadow-rose-500/50',
-        ringClass: 'ring-rose-500/20',
-        borderClass: 'border-rose-300',
-        label: 'Concluída com pendências',
-        priorityTag: 'Pendente',
-        textColorClass: 'text-rose-400',
-      }
-    }
     if (isOrderDelayed(o)) {
       return {
         colorClass: 'bg-purple-600 shadow-purple-600/50',
@@ -525,6 +516,14 @@ export default function ServiceOrdersList() {
           borderClass: 'border-amber-300',
           label: 'Aguardando Peças',
           textColorClass: 'text-amber-400',
+        }
+      case 'Pendente':
+        return {
+          colorClass: 'bg-rose-500 shadow-rose-500/50',
+          ringClass: 'ring-rose-500/20',
+          borderClass: 'border-rose-300',
+          label: 'Pendente',
+          textColorClass: 'text-rose-400',
         }
       case 'Cancelada':
         return {
@@ -966,6 +965,7 @@ export default function ServiceOrdersList() {
                     <option value="Aberta">Aberta</option>
                     <option value="Em Andamento">Em Andamento</option>
                     <option value="Aguardando Pecas">Aguardando Peças</option>
+                    <option value="Pendente">Pendente</option>
                     <option value="Concluida">Concluída</option>
                     <option value="Cancelada">Cancelada</option>
                   </select>

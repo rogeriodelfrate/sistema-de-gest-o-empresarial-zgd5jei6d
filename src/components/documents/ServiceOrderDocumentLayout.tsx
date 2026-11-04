@@ -421,7 +421,7 @@ export default function ServiceOrderDocumentLayout({
             </div>
           </div>
 
-          {order.status_conclusao === 'Concluído com pendências' && order.pendencias_descricao && (
+          {order.pendencias_descricao && (
             <div className="mt-3 p-2.5 rounded bg-amber-50 border border-amber-200 text-xs text-amber-900">
               <strong>Pendências registradas:</strong> {order.pendencias_descricao}
             </div>
