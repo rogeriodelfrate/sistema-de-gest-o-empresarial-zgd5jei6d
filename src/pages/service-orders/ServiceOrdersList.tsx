@@ -43,6 +43,7 @@ import {
   Mail,
   MessageSquare,
   ChevronRight,
+  FileText,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -179,7 +180,7 @@ export default function ServiceOrdersList() {
       const [soRes, custRes, usersRes, rolesRes, invRes] = await Promise.all([
         pb.collection('service_orders').getFullList<ServiceOrderModel>({
           sort: '-created',
-          expand: 'cliente,responsavel,endereco_execucao',
+          expand: 'cliente,responsavel,endereco_execucao,proposta_origem',
         }),
         pb.collection('customers').getFullList<CustomerModel>({ sort: 'nome_razao' }),
         pb.collection('users').getFullList(),
@@ -1103,16 +1104,43 @@ export default function ServiceOrdersList() {
           {/* Com adição no card da cor do status (bolinha colorida)                     */}
           {/* ========================================================================= */}
           <div className="lg:hidden">
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2.5 max-w-2xl mx-auto w-full">
               {filtered.map((o) => {
                 const dotInfo = getOrderStatusDotInfo(o)
                 const nomeCliente = o.expand?.cliente?.nome_razao || 'Cliente não identificado'
                 const nomeUnidade = o.expand?.endereco_execucao?.nome_unidade
-                const resumoChamado =
+                const rawDesc =
                   o.descricao?.trim() ||
                   o.motivo_abertura?.trim() ||
                   o.observacoes?.trim() ||
                   'Sem descrição informada'
+
+                // Detecção e separação de proposta vinculada:
+                // Pode vir do relacionamento o.proposta_origem (expand) e/ou embutida no texto de o.descricao
+                // Exemplo: "Instalação referente à Proposta PRP-260/26 - MARS - INSTALAÇÃO DE CÂMERAS"
+                const propRegex =
+                  /\s*(?:referente\s+[aàá]\s+(?:proposta\s+)?|proposta\s+)(PRP-[\w/-]+|\d+\/\d+)(?:\s*-\s*([^,\n\r]+))?/i
+                const matchProp = rawDesc.match(propRegex)
+
+                const propostaNumero =
+                  o.expand?.proposta_origem?.numero || (matchProp ? matchProp[1] : null)
+                const propostaDesc =
+                  o.expand?.proposta_origem?.descricao ||
+                  (matchProp && matchProp[2] ? matchProp[2].trim() : null)
+
+                // Texto limpo do serviço (sem a referência à proposta embutida)
+                let servicoLimpo = rawDesc
+                if (matchProp) {
+                  servicoLimpo = rawDesc
+                    .replace(propRegex, '')
+                    .replace(/\s{2,}/g, ' ')
+                    .trim()
+                  // Se sobrou vazio ou pontuação residual, usa motivo de abertura ou fallback
+                  if (!servicoLimpo || servicoLimpo === '-' || servicoLimpo === ':') {
+                    servicoLimpo = o.motivo_abertura?.trim() || 'Instalação'
+                  }
+                }
+
                 const nomeTecnico =
                   o.expand?.responsavel?.name || o.expand?.responsavel?.email || null
 
@@ -1121,13 +1149,13 @@ export default function ServiceOrdersList() {
                     type="button"
                     key={`mobile-so-${o.id}`}
                     onClick={() => navigate(`/ordens-servico/${o.id}/editar`)}
-                    className="w-full text-left p-4 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 active:scale-[0.99] text-white flex flex-col gap-3 shadow-md transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-teal-500/50"
+                    className="w-full text-left px-3.5 py-3 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 active:scale-[0.99] text-white flex flex-col gap-2 shadow-md transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-teal-500/50"
                   >
                     {/* Cabeçalho do card: Ícone + Nome do Cliente / Unidade + Número OS / Bolinha + Seta */}
                     <div className="flex items-start justify-between gap-3 w-full">
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        <div className="h-11 w-11 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0 mt-0.5">
-                          <Wrench className="h-5 w-5" />
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <div className="h-10 w-10 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0 mt-0.5">
+                          <Wrench className="h-4.5 w-4.5" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <h3
@@ -1148,18 +1176,18 @@ export default function ServiceOrdersList() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 pt-0.5">
+                      <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
                         {/* Número da OS em Badge */}
                         <Badge
                           variant="outline"
-                          className="font-mono text-xs px-2.5 py-0.5 border-teal-500/40 text-teal-300 bg-teal-950/40 font-bold"
+                          className="font-mono text-xs px-2 py-0.5 border-teal-500/40 text-teal-300 bg-teal-950/40 font-bold"
                           title={`OS Nº ${o.numero}`}
                         >
                           {o.numero}
                         </Badge>
                         {/* Bolinha colorida do status */}
                         <span
-                          className={`h-4 w-4 rounded-full ${dotInfo.colorClass} ring-4 ${dotInfo.ringClass} inline-block shrink-0`}
+                          className={`h-3.5 w-3.5 rounded-full ${dotInfo.colorClass} ring-4 ${dotInfo.ringClass} inline-block shrink-0`}
                           title={`Status: ${dotInfo.label}`}
                           aria-label={`Status: ${dotInfo.label}`}
                         />
@@ -1167,18 +1195,30 @@ export default function ServiceOrdersList() {
                       </div>
                     </div>
 
-                    {/* Dados secundários: Resumo do chamado (uma linha: descrição do serviço/demanda) */}
-                    <div className="space-y-1.5 text-sm text-slate-300">
+                    {/* Proposta Vinculada (linha própria logo após o bloco do título) */}
+                    {propostaNumero && (
+                      <div className="flex items-center gap-1.5 text-xs text-amber-200/95 bg-amber-950/30 border border-amber-500/30 rounded-md px-2.5 py-1 min-w-0">
+                        <FileText className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                        <span className="truncate">
+                          Proposta vinculada:{' '}
+                          <strong className="text-amber-100 font-semibold">{propostaNumero}</strong>
+                          {propostaDesc ? ` - ${propostaDesc}` : ''}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Dados secundários: Resumo do chamado (descrição do serviço limpa) + Técnico */}
+                    <div className="space-y-1 text-sm text-slate-300">
                       <p
                         className="text-sm text-slate-300 font-normal line-clamp-2 leading-snug"
-                        title={resumoChamado}
+                        title={servicoLimpo}
                       >
                         <span className="text-slate-400 font-medium">Serviço: </span>
-                        {resumoChamado}
+                        {servicoLimpo}
                       </p>
 
                       {nomeTecnico && (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
                           <span>
                             Técnico: <strong className="text-slate-200">{nomeTecnico}</strong>
                           </span>
@@ -1187,8 +1227,8 @@ export default function ServiceOrdersList() {
                     </div>
 
                     {/* Rodapé do card: Status Operacional por extenso com cor de destaque */}
-                    <div className="pt-2.5 border-t border-slate-700/70 w-full min-w-0 flex items-center justify-between gap-2">
-                      <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">
+                    <div className="pt-2 border-t border-slate-700/70 w-full min-w-0 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">
                         Status:
                       </span>
                       <div className="flex items-center gap-2 min-w-0">
