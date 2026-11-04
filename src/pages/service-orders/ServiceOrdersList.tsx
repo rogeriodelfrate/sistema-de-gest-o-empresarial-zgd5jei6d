@@ -42,6 +42,7 @@ import {
   Share2,
   Mail,
   MessageSquare,
+  ChevronRight,
 } from 'lucide-react'
 import {
   DropdownMenu,
