@@ -52,10 +52,19 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       const campos = {
         ibs_cbs_classificacao_tributaria:
           cClassClean.length >= 6 && cClassClean.length <= 8 ? cClassClean : '62000010',
+        // '000' NÃO existe na tabela oficial do padrão nacional para tributação integral;
+        // valor válido default é '400'. Rejeição SEFAZ de 06/50 veio do '000'.
         ibs_cbs_situacao_tributaria:
-          cstIbsClean.length >= 2 && cstIbsClean.length <= 3 ? cstIbsClean : '000',
+          cstIbsClean.length >= 2 && cstIbsClean.length <= 3 && cstIbsClean !== '000'
+            ? cstIbsClean
+            : '400',
         situacao_tributaria_pis_cofins:
           cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
+        // finNFSe (0 = NFS-e regular) e indFinal (0 = não é consumo pessoal) — campos
+        // OBRIGATÓRIOS do grupo IBS/CBS do layout nacional (NT 004). Sem eles o <trib>
+        // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
+        finalidade_emissao: '0',
+        consumidor_final: 0,
       }
 
       // Regra E0712: para optante Simples ME/EPP (3) omite totTrib; para não optante (1) informa
@@ -72,6 +81,8 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
           situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
           informar_valor_total_tributos: payload.informar_valor_total_tributos,
+          finalidade_emissao: payload.finalidade_emissao,
+          consumidor_final: payload.consumidor_final,
           codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
         }
         const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -91,6 +102,10 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         console.log(
           '[NFSE_NACIONAL][DEBUG] Chaves aninhadas inventadas: ' +
             (inventados.length ? JSON.stringify(inventados) : 'NENHUMA — payload limpo'),
+        )
+        // PROVA: payload JSON completo final que iria para o Focus /v2/nfsen
+        console.log(
+          '[NFSE_NACIONAL][DEBUG] Payload final completo (JSON): ' + JSON.stringify(payload),
         )
         return { bloco_tributacao_federal: bloco, chaves_inventadas: inventados }
       } catch (errDebug) {
@@ -1006,10 +1021,19 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     const campos = {
       ibs_cbs_classificacao_tributaria:
         cClassClean.length >= 6 && cClassClean.length <= 8 ? cClassClean : '62000010',
+      // '000' NÃO existe na tabela oficial do padrão nacional para tributação integral;
+      // valor válido default é '400'. Rejeição SEFAZ de 06/50 veio do '000'.
       ibs_cbs_situacao_tributaria:
-        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 ? cstIbsClean : '000',
+        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 && cstIbsClean !== '000'
+          ? cstIbsClean
+          : '400',
       situacao_tributaria_pis_cofins:
         cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
+      // finNFSe (0 = NFS-e regular) e indFinal (0 = não é consumo pessoal) — campos
+      // OBRIGATÓRIOS do grupo IBS/CBS do layout nacional (NT 004). Sem eles o <trib>
+      // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
+      finalidade_emissao: '0',
+      consumidor_final: 0,
     }
 
     if (String(opSimpNacEnum) === '1') {
@@ -1025,6 +1049,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
         situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
+        finalidade_emissao: payload.finalidade_emissao,
+        consumidor_final: payload.consumidor_final,
         codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
       }
       const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -1043,6 +1069,9 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       console.log(
         '[NFSE_NACIONAL][DEBUG] Chaves aninhadas inventadas: ' +
           (inventados.length ? JSON.stringify(inventados) : 'NENHUMA — payload limpo'),
+      )
+      console.log(
+        '[NFSE_NACIONAL][DEBUG] Payload final completo (JSON): ' + JSON.stringify(payload),
       )
       return { bloco_tributacao_federal: bloco, chaves_inventadas: inventados }
     } catch (errDebug) {
@@ -1729,11 +1758,13 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         tomadorPayload.cpf = docCliente
       }
 
+      // BUGFIX: campo 'ordem' NÃO existe em invoice_items (derrubava a rota de simulação
+      // com "sort field not found") — ordenar por 'created' como nas outras rotas.
       const items = $app.findRecordsByFilter(
         'invoice_items',
         `fatura = "${invoice.id}"`,
         'created',
-        100,
+        50,
         0,
       )
       if (items.length === 0) {
@@ -1912,13 +1943,15 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
         }
 
-        debugNfseNacionalPayload(payload)
-
         if (isCnpjTomador) {
           payload.cnpj_tomador = docCliente
         } else if (docCliente.length === 11) {
           payload.cpf_tomador = docCliente
         }
+
+        // Debug DEPOIS de montar o payload completo (cnpj/cpf do tomador incluídos),
+        // para o log de prova mostrar exatamente o JSON que vai para o Focus.
+        debugNfseNacionalPayload(payload)
 
         // Endpoint NFS-e Nacional /v2/nfsen
         let res = $http.send({
@@ -2515,10 +2548,19 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
     const campos = {
       ibs_cbs_classificacao_tributaria:
         cClassClean.length >= 6 && cClassClean.length <= 8 ? cClassClean : '62000010',
+      // '000' NÃO existe na tabela oficial do padrão nacional para tributação integral;
+      // valor válido default é '400'. Rejeição SEFAZ de 06/50 veio do '000'.
       ibs_cbs_situacao_tributaria:
-        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 ? cstIbsClean : '000',
+        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 && cstIbsClean !== '000'
+          ? cstIbsClean
+          : '400',
       situacao_tributaria_pis_cofins:
         cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
+      // finNFSe (0 = NFS-e regular) e indFinal (0 = não é consumo pessoal) — campos
+      // OBRIGATÓRIOS do grupo IBS/CBS do layout nacional (NT 004). Sem eles o <trib>
+      // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
+      finalidade_emissao: '0',
+      consumidor_final: 0,
     }
 
     if (String(opSimpNacEnum) === '1') {
@@ -2534,6 +2576,8 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
         situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
+        finalidade_emissao: payload.finalidade_emissao,
+        consumidor_final: payload.consumidor_final,
         codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
       }
       const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -2552,6 +2596,9 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       console.log(
         '[NFSE_NACIONAL][DEBUG] Chaves aninhadas inventadas: ' +
           (inventados.length ? JSON.stringify(inventados) : 'NENHUMA — payload limpo'),
+      )
+      console.log(
+        '[NFSE_NACIONAL][DEBUG] Payload final completo (JSON): ' + JSON.stringify(payload),
       )
       return { bloco_tributacao_federal: bloco, chaves_inventadas: inventados }
     } catch (errDebug) {
@@ -3175,10 +3222,19 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
     const campos = {
       ibs_cbs_classificacao_tributaria:
         cClassClean.length >= 6 && cClassClean.length <= 8 ? cClassClean : '62000010',
+      // '000' NÃO existe na tabela oficial do padrão nacional para tributação integral;
+      // valor válido default é '400'. Rejeição SEFAZ de 06/50 veio do '000'.
       ibs_cbs_situacao_tributaria:
-        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 ? cstIbsClean : '000',
+        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 && cstIbsClean !== '000'
+          ? cstIbsClean
+          : '400',
       situacao_tributaria_pis_cofins:
         cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
+      // finNFSe (0 = NFS-e regular) e indFinal (0 = não é consumo pessoal) — campos
+      // OBRIGATÓRIOS do grupo IBS/CBS do layout nacional (NT 004). Sem eles o <trib>
+      // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
+      finalidade_emissao: '0',
+      consumidor_final: 0,
     }
 
     if (String(opSimpNacEnum) === '1') {
@@ -3194,6 +3250,8 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
         ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
         situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
+        finalidade_emissao: payload.finalidade_emissao,
+        consumidor_final: payload.consumidor_final,
         codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
       }
       const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -3212,6 +3270,9 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
       console.log(
         '[NFSE_NACIONAL][DEBUG] Chaves aninhadas inventadas: ' +
           (inventados.length ? JSON.stringify(inventados) : 'NENHUMA — payload limpo'),
+      )
+      console.log(
+        '[NFSE_NACIONAL][DEBUG] Payload final completo (JSON): ' + JSON.stringify(payload),
       )
       return { bloco_tributacao_federal: bloco, chaves_inventadas: inventados }
     } catch (errDebug) {
@@ -3366,10 +3427,18 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     const campos = {
       ibs_cbs_classificacao_tributaria:
         cClassClean.length >= 6 && cClassClean.length <= 8 ? cClassClean : '62000010',
+      // '000' NÃO existe na tabela oficial do padrão nacional para tributação integral;
+      // valor válido default é '400' (mesma regra da emissão real).
       ibs_cbs_situacao_tributaria:
-        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 ? cstIbsClean : '000',
+        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 && cstIbsClean !== '000'
+          ? cstIbsClean
+          : '400',
       situacao_tributaria_pis_cofins:
         cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
+      // finNFSe (0 = NFS-e regular) e indFinal — campos OBRIGATÓRIOS do grupo IBS/CBS
+      // (NT 004). Sem eles o <trib> nasce sem filho ("Missing child element(s)").
+      finalidade_emissao: '0',
+      consumidor_final: 0,
     }
 
     if (String(opSimpNacEnum) === '1') {
@@ -3385,6 +3454,8 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
         situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
+        finalidade_emissao: payload.finalidade_emissao,
+        consumidor_final: payload.consumidor_final,
         codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
       }
       const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -3403,6 +3474,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       console.log(
         '[NFSE_NACIONAL][DEBUG] Chaves aninhadas inventadas: ' +
           (inventados.length ? JSON.stringify(inventados) : 'NENHUMA — payload limpo'),
+      )
+      console.log(
+        '[NFSE_NACIONAL][DEBUG] Payload final completo (JSON): ' + JSON.stringify(payload),
       )
       return { bloco_tributacao_federal: bloco, chaves_inventadas: inventados }
     } catch (errDebug) {
@@ -3427,10 +3501,11 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       cs = $app.findFirstRecordByData('company_settings', 'singleton_key', 'only')
     } catch (_) {}
 
+    // BUGFIX: campo 'ordem' NÃO existe em invoice_items (gerava erro na simulação) — usar 'created'
     const items = $app.findRecordsByFilter(
       'invoice_items',
       `fatura = "${invoice.id}"`,
-      'ordem',
+      'created',
       50,
       0,
     )
@@ -3508,7 +3583,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     if (cTribMun3Digitos) {
       samplePayload.codigo_tributacao_municipal_iss = cTribMun3Digitos
     }
-    debugNfseNacionalPayload(samplePayload)
+    const debugSimulacao = debugNfseNacionalPayload(samplePayload)
 
     return e.json(200, {
       ok: true,
@@ -3520,6 +3595,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       item_lista_servico: codMunItem,
       lc116: codLc116Item,
       sample_payload: samplePayload,
+      debug_payload: debugSimulacao,
     })
   } catch (err) {
     return e.json(500, { ok: false, error: String(err) })

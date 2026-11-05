@@ -61,10 +61,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     const campos = {
       ibs_cbs_classificacao_tributaria:
         cClassClean.length >= 6 && cClassClean.length <= 8 ? cClassClean : '62000010',
+      // '000' NÃO existe na tabela oficial do padrão nacional para tributação integral;
+      // valor válido default é '400'. Rejeição SEFAZ das 06:50 (REC-0021) veio do '000'.
       ibs_cbs_situacao_tributaria:
-        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 ? cstIbsClean : '000',
+        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 && cstIbsClean !== '000'
+          ? cstIbsClean
+          : '400',
       situacao_tributaria_pis_cofins:
         cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
+      // finNFSe (0 = NFS-e regular) e indFinal (0 = não é consumo pessoal) — campos
+      // OBRIGATÓRIOS do grupo IBS/CBS do layout nacional (NT 004). Sem eles o <trib>
+      // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
+      finalidade_emissao: '0',
+      consumidor_final: 0,
     }
 
     // Regra E0712: para optante Simples ME/EPP (3) omite totTrib; para não optante (1) informa
@@ -81,6 +90,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
         situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
+        finalidade_emissao: payload.finalidade_emissao,
+        consumidor_final: payload.consumidor_final,
         codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
       }
       const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -99,6 +110,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       console.log(
         '[NFSE_NACIONAL][DEBUG] Chaves aninhadas inventadas: ' +
           (inventados.length ? JSON.stringify(inventados) : 'NENHUMA — payload limpo'),
+      )
+      // PROVA: payload JSON completo final que iria para o Focus /v2/nfsen
+      console.log(
+        '[NFSE_NACIONAL][DEBUG] Payload final completo (JSON): ' + JSON.stringify(payload),
       )
       return { bloco_tributacao_federal: bloco, chaves_inventadas: inventados }
     } catch (errDebug) {
