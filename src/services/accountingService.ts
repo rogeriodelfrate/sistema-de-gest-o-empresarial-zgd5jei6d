@@ -21,6 +21,7 @@ export interface MonthSummary {
 
 export interface ProcessedInvoiceItem {
   id: string
+  origem: 'sistema' | 'manual'
   numero: string
   numeroOficial?: string
   numeroProvedor?: string
@@ -116,9 +117,11 @@ export const accountingService = {
   },
 
   /**
-   * Consulta notas fiscais processadas/emitidas pelo sistema em um determinado mês de competência (YYYY-MM).
-   * Busca registros na coleção 'invoices' emitidas pelo sistema (status != 'Rascunho' e tipo_documento_financeiro != 'recebivel').
-   * Apenas leitura. Não altera nenhuma fatura.
+   * Consulta notas fiscais e lançamentos de um determinado mês de competência (YYYY-MM).
+   * Junta TANTO as notas processadas/emitidas pelo sistema (coleção 'invoices', status != 'Rascunho'
+   * e tipo_documento_financeiro != 'recebivel') QUANTO os lançamentos manuais daquele mês (coleção 'accounting_invoices').
+   * Ordena por data_emissao desc e marca a origem: 'sistema' ou 'manual'.
+   * Apenas leitura. Não altera nenhuma fatura nem lançamento.
    */
   async listProcessedInvoicesForMonth(competencia: string): Promise<ProcessedInvoiceItem[]> {
     if (!competencia || !/^\d{4}-\d{2}$/.test(competencia)) {
@@ -134,16 +137,28 @@ export const accountingService = {
     const dataFimIso = `${competencia}-${String(ultimoDia).padStart(2, '0')} 23:59:59.999Z`
 
     try {
-      // Filtra faturas no período de emissão, excluindo rascunhos e recebíveis secundários
-      const filter = `data_emissao >= "${dataInicioIso}" && data_emissao <= "${dataFimIso}" && status != "Rascunho" && tipo_documento_financeiro != "recebivel"`
+      // 1. Busca notas do sistema na coleção 'invoices'
+      const invoiceFilter = `data_emissao >= "${dataInicioIso}" && data_emissao <= "${dataFimIso}" && status != "Rascunho" && tipo_documento_financeiro != "recebivel"`
 
-      const records = await pb.collection('invoices').getFullList<any>({
-        filter,
-        sort: '-data_emissao,-created',
-        expand: 'cliente,link_proposta,link_os',
-      })
+      const [systemRecords, manualRecords] = await Promise.all([
+        pb
+          .collection('invoices')
+          .getFullList<any>({
+            filter: invoiceFilter,
+            sort: '-data_emissao,-created',
+            expand: 'cliente,link_proposta,link_os',
+          })
+          .catch((err) => {
+            console.error(`Erro ao buscar faturas do sistema para ${competencia}:`, err)
+            return [] as any[]
+          }),
+        this.listAll({ competencia }).catch((err) => {
+          console.error(`Erro ao buscar lançamentos manuais para ${competencia}:`, err)
+          return [] as AccountingInvoiceModel[]
+        }),
+      ])
 
-      return records.map((rec) => {
+      const systemItems: ProcessedInvoiceItem[] = systemRecords.map((rec) => {
         const clienteObj = rec.expand?.cliente
         const clienteNome =
           clienteObj?.nome_razao_social ||
@@ -156,13 +171,13 @@ export const accountingService = {
         const tipoNorm: 'produto' | 'servico' = rec.tipo === 'produto' ? 'produto' : 'servico'
         const tipoLabel = tipoNorm === 'produto' ? 'NF-e Materiais' : 'NFS-e Serviços'
 
-        // Número legível de exibição
         const numOficial = rec.numero_nfe_oficial || ''
         const numRps = rec.numero_rps || ''
         const numProv = rec.numero_provedor || ''
 
         return {
           id: rec.id,
+          origem: 'sistema',
           numero: rec.numero || 'REC-S/N',
           numeroOficial: numOficial,
           numeroProvedor: numProv,
@@ -184,6 +199,44 @@ export const accountingService = {
           notaDivisao: rec.nota_divisao || '',
         }
       })
+
+      const manualItems: ProcessedInvoiceItem[] = manualRecords.map((rec) => {
+        const tipoNorm: 'produto' | 'servico' = rec.tipo === 'produto' ? 'produto' : 'servico'
+        const tipoLabel = tipoNorm === 'produto' ? 'NF-e Materiais' : 'NFS-e Serviços'
+        const dataEmissao = rec.data_emissao ? rec.data_emissao.split(' ')[0].split('T')[0] : ''
+
+        return {
+          id: rec.id,
+          origem: 'manual',
+          numero: rec.numero_nota ? `NF ${rec.numero_nota}` : 'S/N',
+          tipo: tipoNorm,
+          tipoLabel,
+          clienteNome: rec.cliente || 'Cliente não informado',
+          valor: Number(rec.valor_total) || 0,
+          valorProdutos: tipoNorm === 'produto' ? Number(rec.valor_total) || 0 : undefined,
+          valorServicos: tipoNorm === 'servico' ? Number(rec.valor_total) || 0 : undefined,
+          dataEmissao,
+          status: 'Lançamento Manual',
+          observacoes: rec.observacao || '',
+        }
+      })
+
+      // Junta as duas listas e ordena por data_emissao desc
+      const combined = [...systemItems, ...manualItems]
+      combined.sort((a, b) => {
+        const dateA = a.dataEmissao || ''
+        const dateB = b.dataEmissao || ''
+        if (dateA !== dateB) {
+          return dateB.localeCompare(dateA)
+        }
+        // Se a data for igual, notas do sistema primeiro, depois manuais
+        if (a.origem !== b.origem) {
+          return a.origem === 'sistema' ? -1 : 1
+        }
+        return a.numero.localeCompare(b.numero)
+      })
+
+      return combined
     } catch (err) {
       console.error(`Erro ao buscar notas processadas do mês ${competencia}:`, err)
       return []

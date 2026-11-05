@@ -86,6 +86,9 @@ export function ProcessedInvoicesModal({
   // Identifica se uma nota processada já tem lançamento manual equivalente
   // (mesmo número ou mesma fatura mencionada nas observações/número)
   const hasManualMatch = (inv: ProcessedInvoiceItem): boolean => {
+    // Se a nota já é de origem manual, ela já é o próprio lançamento manual
+    if (inv.origem === 'manual') return true
+
     const numLimpo = inv.numero.trim().toLowerCase()
     const numProvLimpo = (inv.numeroProvedor || '').trim().toLowerCase()
     const numOficialLimpo = (inv.numeroOficial || '').trim().toLowerCase()
@@ -114,7 +117,8 @@ export function ProcessedInvoicesModal({
     const matchOficial = (inv.numeroOficial || '').toLowerCase().includes(term)
     const matchProvedor = (inv.numeroProvedor || '').toLowerCase().includes(term)
     const matchRps = (inv.numeroRps || '').toLowerCase().includes(term)
-    return matchCliente || matchNumero || matchOficial || matchProvedor || matchRps
+    const matchObs = (inv.observacoes || '').toLowerCase().includes(term)
+    return matchCliente || matchNumero || matchOficial || matchProvedor || matchRps || matchObs
   })
 
   const totalGeral = filteredInvoices.reduce((acc, i) => acc + i.valor, 0)
@@ -144,7 +148,36 @@ export function ProcessedInvoicesModal({
     })
   }
 
-  const renderStatusBadge = (status: string) => {
+  const renderOrigemBadge = (origem: 'sistema' | 'manual') => {
+    if (origem === 'sistema') {
+      return (
+        <Badge className="bg-purple-100 text-purple-800 border-purple-200 text-[10px] sm:text-[11px] gap-1 font-semibold">
+          <FileCheck2 className="h-3 w-3 text-purple-600" />
+          Emitida pelo sistema
+        </Badge>
+      )
+    }
+    return (
+      <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[10px] sm:text-[11px] gap-1 font-semibold">
+        <FileText className="h-3 w-3 text-amber-700" />
+        Lançamento manual
+      </Badge>
+    )
+  }
+
+  const renderStatusBadge = (status: string, origem: 'sistema' | 'manual') => {
+    if (origem === 'manual') {
+      return (
+        <Badge
+          variant="outline"
+          className="bg-slate-50 text-slate-700 border-slate-300 text-[11px] gap-1 font-medium"
+        >
+          <CheckCircle2 className="h-3 w-3 text-slate-500" />
+          Lançamento manual
+        </Badge>
+      )
+    }
+
     const s = (status || '').toLowerCase()
     if (s === 'emitida' || s === 'autorizada' || s === 'autorizado') {
       return (
@@ -193,12 +226,12 @@ export function ProcessedInvoicesModal({
                 </div>
                 <div>
                   <DialogTitle className="text-lg sm:text-xl font-bold text-slate-900">
-                    Notas Processadas pelo Sistema
+                    Notas Processadas e Lançamentos
                   </DialogTitle>
                   <DialogDescription className="text-xs text-slate-500 mt-0.5">
                     Competência:{' '}
                     <strong className="text-slate-800 font-semibold">{labelMes}</strong> (
-                    {competencia}) — Consulta em tempo real do módulo de Faturamento
+                    {competencia}) — Notas emitidas pelo sistema e lançamentos manuais do mês
                   </DialogDescription>
                 </div>
               </div>
@@ -312,11 +345,11 @@ export function ProcessedInvoicesModal({
                 <FileText className="h-6 w-6" />
               </div>
               <h4 className="font-semibold text-slate-800 text-sm">
-                Nenhuma nota processada pelo sistema neste mês
+                Nenhuma nota fiscal ou lançamento manual neste mês
               </h4>
               <p className="text-xs text-slate-500 mt-1 max-w-md">
-                Não constam notas fiscais emitidas (NF-e ou NFS-e) no módulo de Faturamento com data
-                de emissão em <strong className="text-slate-700">{labelMes}</strong>.
+                Não constam notas fiscais emitidas no sistema nem lançamentos manuais registrados
+                para a competência <strong className="text-slate-700">{labelMes}</strong>.
               </p>
             </div>
           ) : filteredInvoices.length === 0 ? (
@@ -326,12 +359,13 @@ export function ProcessedInvoicesModal({
           ) : (
             <div className="space-y-2.5">
               {filteredInvoices.map((inv) => {
+                const isManual = inv.origem === 'manual'
                 const lancadaNoResumo = hasManualMatch(inv)
                 const isServico = inv.tipo === 'servico'
 
                 return (
                   <div
-                    key={inv.id}
+                    key={`${inv.origem}-${inv.id}`}
                     className="p-3.5 bg-white border border-slate-200/90 hover:border-slate-300 rounded-xl transition-all shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3"
                   >
                     {/* ESQUERDA: IDENTIFICAÇÃO E CLIENTE */}
@@ -340,6 +374,8 @@ export function ProcessedInvoicesModal({
                         <span className="font-bold text-sm text-slate-900 tracking-tight">
                           {inv.numero}
                         </span>
+
+                        {renderOrigemBadge(inv.origem)}
 
                         <Badge
                           variant="outline"
@@ -357,9 +393,9 @@ export function ProcessedInvoicesModal({
                           {inv.tipoLabel}
                         </Badge>
 
-                        {renderStatusBadge(inv.status)}
+                        {renderStatusBadge(inv.status, inv.origem)}
 
-                        {lancadaNoResumo && (
+                        {!isManual && lancadaNoResumo && (
                           <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] gap-1 font-medium">
                             <CheckCircle2 className="h-3 w-3 text-amber-700" />
                             Já consta no resumo manual
@@ -377,7 +413,7 @@ export function ProcessedInvoicesModal({
                         )}
                       </div>
 
-                      {/* DETALHES DE NÚMERO / PROVEDOR / DATA */}
+                      {/* DETALHES DE NÚMERO / PROVEDOR / DATA / OBS */}
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
                         {inv.dataEmissao && (
                           <span className="flex items-center gap-1">
@@ -411,6 +447,14 @@ export function ProcessedInvoicesModal({
                             [{inv.provedor.replace('_', ' ')}]
                           </span>
                         )}
+                        {inv.observacoes && (
+                          <span
+                            className="text-slate-500 truncate max-w-md italic"
+                            title={inv.observacoes}
+                          >
+                            Obs: {inv.observacoes}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -439,7 +483,8 @@ export function ProcessedInvoicesModal({
                           </a>
                         )}
 
-                        {onRequestCreateManualFromProcessed && (
+                        {/* Atalho 'Lançar no Resumo' é exibido apenas para notas originadas do sistema */}
+                        {!isManual && onRequestCreateManualFromProcessed && (
                           <Button
                             type="button"
                             size="sm"
@@ -460,6 +505,12 @@ export function ProcessedInvoicesModal({
                             {lancadaNoResumo ? 'Lançar Novamente' : 'Lançar no Resumo'}
                           </Button>
                         )}
+
+                        {isManual && (
+                          <span className="text-[11px] font-medium text-slate-400 italic px-2 py-1">
+                            Já no resumo
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -472,10 +523,10 @@ export function ProcessedInvoicesModal({
         {/* RODAPÉ INFORMATIVO */}
         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
           <div className="flex items-center gap-1.5">
-            <AlertCircle className="h-3.5 w-3.5 text-slate-400" />
+            <AlertCircle className="h-3.5 w-3.5 text-slate-400 shrink-0" />
             <span>
-              A consulta é somente leitura. Ao clicar em <em>Lançar no Resumo</em>, a nota original
-              permanece 100% intocada.
+              A consulta é somente leitura — nada é gravado ou alterado nas notas. Itens{' '}
+              <em>Lançamento manual</em> já constam no resumo e não precisam de novo lançamento.
             </span>
           </div>
           <Button
