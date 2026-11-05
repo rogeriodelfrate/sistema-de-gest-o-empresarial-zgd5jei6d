@@ -43,7 +43,9 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/AuthContext'
+import { SearchCheck } from 'lucide-react'
 import { accountingService, type MonthSummary } from '@/services/accountingService'
+import { ProcessedInvoicesModal } from '@/components/financial/ProcessedInvoicesModal'
 import type {
   AccountingInvoiceModel,
   AccountingInvoiceInput,
@@ -110,6 +112,11 @@ export default function AccountingPage() {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
+  // Estado do modal de consulta de notas processadas pelo sistema
+  const [processedModalOpen, setProcessedModalOpen] = useState(false)
+  const [processedCompetencia, setProcessedCompetencia] = useState<string>('')
+  const [processedLabelMes, setProcessedLabelMes] = useState<string>('')
+
   // Carregar dados
   const loadData = useCallback(async () => {
     try {
@@ -137,6 +144,19 @@ export default function AccountingPage() {
     await loadData()
   }
 
+  // Abre o modal de consulta de notas processadas pelo sistema em um mês
+  const handleOpenProcessedModal = (competencia: string, labelMes?: string) => {
+    setProcessedCompetencia(competencia)
+    if (labelMes) {
+      setProcessedLabelMes(labelMes)
+    } else {
+      const [anoStr, mesStr] = competencia.split('-')
+      const mesNum = parseInt(mesStr, 10)
+      setProcessedLabelMes(`${accountingService.monthNames[mesNum - 1]}/${anoStr}`)
+    }
+    setProcessedModalOpen(true)
+  }
+
   // Prepara modal para novo lançamento (opcionalmente com competência pré-selecionada)
   const handleOpenNewModal = (prefillCompetencia?: string) => {
     const comp = prefillCompetencia || `${currentYear}-${String(currentMonth).padStart(2, '0')}`
@@ -158,6 +178,37 @@ export default function AccountingPage() {
       valor_total: '',
       cliente: '',
       observacao: '',
+    })
+    setIsModalOpen(true)
+  }
+
+  // Recebe item do modal de notas processadas para lançar no resumo (pré-preenchido, somente leitura na origem)
+  const handleRequestCreateManualFromProcessed = (item: {
+    tipo: 'produto' | 'servico'
+    numeroNota: string
+    cliente: string
+    valor: number
+    dataEmissao: string
+    observacao: string
+  }) => {
+    // Fecha o modal de consulta e abre o formulário de lançamento com os dados preenchidos
+    setProcessedModalOpen(false)
+    setEditingInvoice(null)
+
+    // Extrai competência da data de emissão informada
+    const comp =
+      item.dataEmissao.slice(0, 7) ||
+      processedCompetencia ||
+      `${currentYear}-${String(currentMonth).padStart(2, '0')}`
+
+    setFormData({
+      competencia: comp,
+      data_emissao: item.dataEmissao || `${comp}-01`,
+      tipo: item.tipo,
+      numero_nota: item.numeroNota,
+      valor_total: String(item.valor.toFixed(2)),
+      cliente: item.cliente,
+      observacao: item.observacao,
     })
     setIsModalOpen(true)
   }
@@ -579,21 +630,39 @@ export default function AccountingPage() {
               )}
 
               {resumoPeriodo === 'mes' && (
-                <Select
-                  value={String(resumoMes)}
-                  onValueChange={(val) => setResumoMes(Number(val))}
-                >
-                  <SelectTrigger className="w-[130px] bg-white border-slate-300 text-xs">
-                    <SelectValue placeholder="Mês" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {accountingService.monthNames.map((nome, idx) => (
-                      <SelectItem key={idx + 1} value={String(idx + 1)}>
-                        {nome}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <>
+                  <Select
+                    value={String(resumoMes)}
+                    onValueChange={(val) => setResumoMes(Number(val))}
+                  >
+                    <SelectTrigger className="w-[130px] bg-white border-slate-300 text-xs">
+                      <SelectValue placeholder="Mês" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {accountingService.monthNames.map((nome, idx) => (
+                        <SelectItem key={idx + 1} value={String(idx + 1)}>
+                          {nome}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const comp = `${resumoAno}-${String(resumoMes).padStart(2, '0')}`
+                      const label = `${accountingService.monthNames[resumoMes - 1]}/${resumoAno}`
+                      handleOpenProcessedModal(comp, label)
+                    }}
+                    className="h-9 px-2.5 text-xs font-semibold bg-white border-emerald-300 text-emerald-800 hover:bg-emerald-50 hover:text-emerald-900 shadow-2xs"
+                    title={`Consultar notas fiscais emitidas pelo sistema em ${accountingService.monthNames[resumoMes - 1]}/${resumoAno}`}
+                  >
+                    <SearchCheck className="h-3.5 w-3.5 mr-1 text-emerald-600" />
+                    Notas do Mês
+                  </Button>
+                </>
               )}
 
               {resumoPeriodo === 'trimestre' && (
@@ -751,7 +820,7 @@ export default function AccountingPage() {
                     </th>
                     <th className="py-3 px-4 text-center">Notas</th>
                     <th className="py-3 px-4 text-center">Status</th>
-                    <th className="py-3 px-4 text-right">Ação</th>
+                    <th className="py-3 px-4 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -806,17 +875,30 @@ export default function AccountingPage() {
                         )}
                       </td>
                       <td className="py-3 px-4 text-right">
-                        {(isAdmin || isGestor) && (
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           <Button
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
-                            onClick={() => handleOpenNewModal(m.competencia)}
-                            className="h-8 text-xs text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
+                            onClick={() => handleOpenProcessedModal(m.competencia, m.label)}
+                            className="h-8 px-2.5 text-xs font-semibold text-slate-700 hover:text-emerald-800 hover:bg-emerald-50/60 border-slate-300"
+                            title={`Consultar notas fiscais processadas pelo sistema em ${m.label}`}
                           >
-                            <Plus className="h-3.5 w-3.5 mr-1" />
-                            Lançar
+                            <SearchCheck className="h-3.5 w-3.5 mr-1 text-emerald-600" />
+                            Notas processadas
                           </Button>
-                        )}
+                          {(isAdmin || isGestor) && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleOpenNewModal(m.competencia)}
+                              className="h-8 px-2.5 text-xs text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
+                              title={`Registrar lançamento manual para ${m.label}`}
+                            >
+                              <Plus className="h-3.5 w-3.5 mr-1" />
+                              Lançar
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -886,19 +968,28 @@ export default function AccountingPage() {
                     </div>
                   </div>
 
-                  {(isAdmin || isGestor) && (
-                    <div className="mt-3 pt-2 border-t border-slate-100">
+                  <div className="mt-3 pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleOpenProcessedModal(m.competencia, m.label)}
+                      className="w-full h-10 text-xs font-semibold text-slate-700 border-slate-300 hover:bg-emerald-50/60 hover:text-emerald-800"
+                    >
+                      <SearchCheck className="h-4 w-4 mr-1.5 text-emerald-600" />
+                      Notas processadas ({m.label})
+                    </Button>
+                    {(isAdmin || isGestor) && (
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => handleOpenNewModal(m.competencia)}
-                        className="w-full h-9 text-xs font-semibold text-emerald-700 border-emerald-300 hover:bg-emerald-50"
+                        className="w-full h-10 text-xs font-semibold text-emerald-700 border-emerald-300 hover:bg-emerald-50"
                       >
-                        <Plus className="h-3.5 w-3.5 mr-1.5" />
+                        <Plus className="h-4 w-4 mr-1.5" />
                         Lançar Nota em {m.label}
                       </Button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               ))}
 
@@ -1389,6 +1480,16 @@ export default function AccountingPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* MODAL: CONSULTA DE NOTAS FISCAIS PROCESSADAS PELO SISTEMA NO MÊS */}
+      <ProcessedInvoicesModal
+        open={processedModalOpen}
+        onOpenChange={setProcessedModalOpen}
+        competencia={processedCompetencia}
+        labelMes={processedLabelMes}
+        existingManualEntries={invoices}
+        onRequestCreateManualFromProcessed={handleRequestCreateManualFromProcessed}
+      />
     </div>
   )
 }
