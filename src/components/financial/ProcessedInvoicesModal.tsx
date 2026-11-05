@@ -1,10 +1,13 @@
 import { useState, useEffect } from 'react'
+import { Trash2 } from 'lucide-react'
+import { useToast } from '@/hooks/use-toast'
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogFooter,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -42,6 +45,8 @@ interface ProcessedInvoicesModalProps {
     dataEmissao: string
     observacao: string
   }) => void
+  canDelete?: boolean
+  onManualDeleted?: () => void
 }
 
 export function ProcessedInvoicesModal({
@@ -51,8 +56,14 @@ export function ProcessedInvoicesModal({
   labelMes,
   existingManualEntries = [],
   onRequestCreateManualFromProcessed,
+  canDelete = true,
+  onManualDeleted,
 }: ProcessedInvoicesModalProps) {
   const [loading, setLoading] = useState(false)
+  const { toast } = useToast()
+  const [deletingInvoice, setDeletingInvoice] = useState<ProcessedInvoiceItem | null>(null)
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [invoices, setInvoices] = useState<ProcessedInvoiceItem[]>([])
   const [filtroTipo, setFiltroTipo] = useState<'todos' | 'produto' | 'servico'>('todos')
   const [buscaTexto, setBuscaTexto] = useState('')
@@ -146,6 +157,35 @@ export function ProcessedInvoicesModal({
       dataEmissao: inv.dataEmissao || `${competencia}-01`,
       observacao: obsRef,
     })
+  }
+
+  // Exclui um lançamento manual da Contabilidade (nunca notas do sistema)
+  const handleDeleteManual = async () => {
+    if (!deletingInvoice || deletingInvoice.origem !== 'manual') return
+    setDeleting(true)
+    try {
+      await accountingService.delete(deletingInvoice.id)
+      toast({
+        title: 'Lançamento excluído',
+        description: `Nota nº ${deletingInvoice.numero.replace('NF ', '')} foi removida da base contábil.`,
+      })
+      setIsDeleteConfirmOpen(false)
+      setDeletingInvoice(null)
+      // Reconsulta a competência para atualizar a lista do modal
+      const data = await accountingService.listProcessedInvoicesForMonth(competencia)
+      setInvoices(data)
+      // Notifica a página para recalcular resumo mês a mês e RBT12 sem recarregar
+      onManualDeleted?.()
+    } catch (err: any) {
+      console.error('Erro ao excluir lançamento manual:', err)
+      toast({
+        title: 'Erro ao excluir',
+        description: err?.message || 'Não foi possível excluir o lançamento contábil.',
+        variant: 'destructive',
+      })
+    } finally {
+      setDeleting(false)
+    }
   }
 
   const renderOrigemBadge = (origem: 'sistema' | 'manual') => {
@@ -506,7 +546,25 @@ export function ProcessedInvoicesModal({
                           </Button>
                         )}
 
-                        {isManual && (
+                        {isManual && canDelete && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setDeletingInvoice(inv)
+                              setIsDeleteConfirmOpen(true)
+                            }}
+                            disabled={deleting}
+                            className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2"
+                            title="Excluir este lançamento manual da Contabilidade"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 mr-1" />
+                            Excluir
+                          </Button>
+                        )}
+
+                        {isManual && !canDelete && (
                           <span className="text-[11px] font-medium text-slate-400 italic px-2 py-1">
                             Já no resumo
                           </span>
@@ -525,8 +583,8 @@ export function ProcessedInvoicesModal({
           <div className="flex items-center gap-1.5">
             <AlertCircle className="h-3.5 w-3.5 text-slate-400 shrink-0" />
             <span>
-              A consulta é somente leitura — nada é gravado ou alterado nas notas. Itens{' '}
-              <em>Lançamento manual</em> já constam no resumo e não precisam de novo lançamento.
+              Notas emitidas pelo sistema são somente leitura — nada é alterado nelas. Itens{' '}
+              <em>Lançamento manual</em> podem ser excluídos individualmente pelo botão "Excluir".
             </span>
           </div>
           <Button
@@ -540,6 +598,56 @@ export function ProcessedInvoicesModal({
           </Button>
         </div>
       </DialogContent>
+
+      {/* MODAL: CONFIRMAÇÃO DE EXCLUSÃO DE LANÇAMENTO MANUAL (mesmo padrão da listagem da Contabilidade) */}
+      <Dialog
+        open={isDeleteConfirmOpen}
+        onOpenChange={(next) => {
+          if (!deleting) setIsDeleteConfirmOpen(next)
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-rose-600 flex items-center gap-2">
+              <Trash2 className="h-5 w-5" />
+              Excluir Lançamento Contábil
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600 pt-2">
+              Tem certeza que deseja remover o lançamento manual da nota fiscal nº{' '}
+              <strong>{deletingInvoice?.numero.replace('NF ', '')}</strong> (
+              {deletingInvoice?.tipoLabel}) no valor de{' '}
+              <strong>
+                {deletingInvoice ? accountingService.formatBRL(deletingInvoice.valor) : ''}
+              </strong>
+              ?
+              <br />
+              <span className="text-rose-600 font-semibold mt-1 block">
+                Esta ação atualizará imediatamente a somatória do período e a RBT12.
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="pt-3 gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsDeleteConfirmOpen(false)}
+              disabled={deleting}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={handleDeleteManual}
+              disabled={deleting}
+            >
+              {deleting ? 'Excluindo...' : 'Confirmar Exclusão'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   )
 }

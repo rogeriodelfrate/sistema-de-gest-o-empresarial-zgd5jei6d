@@ -1489,6 +1489,8 @@ export default function AccountingPage() {
         labelMes={processedLabelMes}
         existingManualEntries={invoices}
         onRequestCreateManualFromProcessed={handleRequestCreateManualFromProcessed}
+        canDelete={isAdmin || isGestor}
+        onManualDeleted={loadData}
       />
     </div>
   )
