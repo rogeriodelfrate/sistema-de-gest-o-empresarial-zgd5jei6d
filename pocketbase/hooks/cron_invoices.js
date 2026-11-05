@@ -71,10 +71,12 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         codigo_indicador_operacao: '1',
       }
 
-      // Regra E0712: para optante Simples ME/EPP (3) omite totTrib; para não optante (1) informa
-      if (String(opSimpNacEnum) === '1') {
-        campos.informar_valor_total_tributos = 1
-      }
+      // Paridade com a emissão real (route_provider_emit.js): <totTrib> é OBRIGATÓRIO
+      // dentro de <trib> (55:0 "Expected is ( totTrib )") — o elemento SEMPRE vai no
+      // payload, com vTotTrib 0.00 (regra E0712 vale para o VALOR: optante Simples
+      // não decompõe o total).
+      campos.informar_valor_total_tributos = 1
+      campos.valor_total_tributos = '0.00'
       return campos
     }
 
@@ -85,6 +87,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
           situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
           informar_valor_total_tributos: payload.informar_valor_total_tributos,
+          valor_total_tributos: payload.valor_total_tributos,
           finalidade_emissao: payload.finalidade_emissao,
           consumidor_final: payload.consumidor_final,
           codigo_indicador_operacao: payload.codigo_indicador_operacao,
@@ -1045,9 +1048,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       codigo_indicador_operacao: '1',
     }
 
-    if (String(opSimpNacEnum) === '1') {
-      campos.informar_valor_total_tributos = 1
-    }
+    // Paridade com a emissão real (route_provider_emit.js v0.0.469): <totTrib> é
+    // OBRIGATÓRIO dentro de <trib> (55:0 "Expected is ( totTrib )") — o elemento sempre
+    // vai no payload, com vTotTrib 0.00 (regra E0712: optante Simples não decompõe o valor).
+    campos.informar_valor_total_tributos = 1
+    campos.valor_total_tributos = '0.00'
     return campos
   }
 
@@ -1058,6 +1063,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
         situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
+        valor_total_tributos: payload.valor_total_tributos,
         finalidade_emissao: payload.finalidade_emissao,
         consumidor_final: payload.consumidor_final,
         codigo_indicador_operacao: payload.codigo_indicador_operacao,
@@ -1985,12 +1991,15 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           if (pl.consumidor_final === undefined || pl.consumidor_final === null) {
             erros.push('consumidor_final (indFinal) ausente')
           }
-          // Regra E0712: totTrib só para NÃO optante do Simples (opSimpNac '1')
-          if (String(pl.optante_simples_nacional) === '1' && !pl.informar_valor_total_tributos) {
-            erros.push('opSimpNac=1 exige informar_valor_total_tributos (totTrib)')
+          // totTrib OBRIGATÓRIO no bloco <trib> (55:0) — paridade com a emissão real
+          // (route_provider_emit.js): o elemento sempre vai, com vTotTrib 0.00 no Simples.
+          if (!pl.informar_valor_total_tributos) {
+            erros.push(
+              'informar_valor_total_tributos (totTrib) ausente — o bloco <trib> exige <totTrib>',
+            )
           }
-          if (String(pl.optante_simples_nacional) === '3' && pl.informar_valor_total_tributos) {
-            erros.push('opSimpNac=3 (ME/EPP) NÃO deve informar totTrib (regra E0712)')
+          if (pl.valor_total_tributos === undefined || pl.valor_total_tributos === null) {
+            erros.push('valor_total_tributos (vTotTrib) ausente')
           }
           const proibidasCron = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
           const inventadasCron = proibidasCron.filter(function (k) {
@@ -2628,9 +2637,12 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       codigo_indicador_operacao: '1',
     }
 
-    if (String(opSimpNacEnum) === '1') {
-      campos.informar_valor_total_tributos = 1
-    }
+    // Paridade com a emissão real (route_provider_emit.js): <totTrib> é OBRIGATÓRIO
+    // dentro de <trib> (55:0 "Expected is ( totTrib )") — o elemento SEMPRE vai no
+    // payload, com vTotTrib 0.00 (regra E0712 vale para o VALOR: optante Simples
+    // não decompõe o total).
+    campos.informar_valor_total_tributos = 1
+    campos.valor_total_tributos = '0.00'
     return campos
   }
 
@@ -2641,6 +2653,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
         situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
+        valor_total_tributos: payload.valor_total_tributos,
         finalidade_emissao: payload.finalidade_emissao,
         consumidor_final: payload.consumidor_final,
         codigo_indicador_operacao: payload.codigo_indicador_operacao,
@@ -3307,9 +3320,12 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
       codigo_indicador_operacao: '1',
     }
 
-    if (String(opSimpNacEnum) === '1') {
-      campos.informar_valor_total_tributos = 1
-    }
+    // Paridade com a emissão real (route_provider_emit.js): <totTrib> é OBRIGATÓRIO
+    // dentro de <trib> (55:0 "Expected is ( totTrib )") — o elemento SEMPRE vai no
+    // payload, com vTotTrib 0.00 (regra E0712 vale para o VALOR: optante Simples
+    // não decompõe o total).
+    campos.informar_valor_total_tributos = 1
+    campos.valor_total_tributos = '0.00'
     return campos
   }
 
@@ -3320,6 +3336,7 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
         ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
         situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
+        valor_total_tributos: payload.valor_total_tributos,
         finalidade_emissao: payload.finalidade_emissao,
         consumidor_final: payload.consumidor_final,
         codigo_indicador_operacao: payload.codigo_indicador_operacao,
@@ -3516,9 +3533,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       codigo_indicador_operacao: '1',
     }
 
-    if (String(opSimpNacEnum) === '1') {
-      campos.informar_valor_total_tributos = 1
-    }
+    // Paridade com a emissão real (route_provider_emit.js): <totTrib> é OBRIGATÓRIO
+    // dentro de <trib> (55:0 "Expected is ( totTrib )") — o elemento SEMPRE vai no
+    // payload, com vTotTrib 0.00 (regra E0712 vale para o VALOR: optante Simples
+    // não decompõe o total).
+    campos.informar_valor_total_tributos = 1
+    campos.valor_total_tributos = '0.00'
     return campos
   }
 
@@ -3529,6 +3549,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
         situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
+        valor_total_tributos: payload.valor_total_tributos,
         finalidade_emissao: payload.finalidade_emissao,
         consumidor_final: payload.consumidor_final,
         codigo_indicador_operacao: payload.codigo_indicador_operacao,
@@ -3675,6 +3696,15 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       }
       if (!pl.situacao_tributaria_pis_cofins) {
         erros.push('situacao_tributaria_pis_cofins ausente')
+      }
+      // totTrib obrigatório no bloco <trib> — mesma regra da emissão real
+      if (!pl.informar_valor_total_tributos) {
+        erros.push(
+          'informar_valor_total_tributos (totTrib) ausente — o bloco <trib> exige <totTrib>',
+        )
+      }
+      if (pl.valor_total_tributos === undefined || pl.valor_total_tributos === null) {
+        erros.push('valor_total_tributos (vTotTrib) ausente')
       }
       const proibidasSim = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
       const inventadasSim = proibidasSim.filter(function (k) {
