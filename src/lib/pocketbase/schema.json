@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-05T10:56:22.540Z",
+  "generatedAt": "2026-11-05T12:32:35.398Z",
   "collections": [
     {
       "name": "users",
@@ -11600,6 +11600,82 @@
         "CREATE INDEX idx_lgpd_termo_envios_status ON lgpd_termo_envios (status)",
         "CREATE INDEX idx_lgpd_termo_envios_cliente ON lgpd_termo_envios (cliente)",
         "CREATE INDEX idx_lgpd_termo_envios_email ON lgpd_termo_envios (email_pessoa)"
+      ]
+    },
+    {
+      "name": "accounting_invoices",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
+        "create": "@request.auth.id != \"\"",
+        "update": "@request.auth.id != \"\"",
+        "delete": "@request.auth.id != \"\""
+      },
+      "fields": [
+        {
+          "name": "data_emissao",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "competencia",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "tipo",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": ["produto", "servico"]
+        },
+        {
+          "name": "numero_nota",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "valor_total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cliente",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_acc_inv_comp ON accounting_invoices (competencia)",
+        "CREATE INDEX idx_acc_inv_data ON accounting_invoices (data_emissao)",
+        "CREATE INDEX idx_acc_inv_tipo ON accounting_invoices (tipo)",
+        "CREATE INDEX idx_acc_inv_num ON accounting_invoices (numero_nota)"
       ]
     }
   ]

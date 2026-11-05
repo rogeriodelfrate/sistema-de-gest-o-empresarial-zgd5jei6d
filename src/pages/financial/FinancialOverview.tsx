@@ -15,6 +15,7 @@ import {
   ArrowDownLeft,
   Building2,
   Wallet,
+  FileSpreadsheet,
 } from 'lucide-react'
 
 export default function FinancialOverview() {
@@ -249,6 +250,15 @@ export default function FinancialOverview() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Link to="/contabilidade">
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-xs border-blue-300 text-blue-900 bg-blue-50/60 hover:bg-blue-100 font-medium"
+            >
+              <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5 text-blue-700" /> Contabilidade (RBT12)
+            </Button>
+          </Link>
           <Link to="/financeiro/carteiras">
             <Button
               size="sm"

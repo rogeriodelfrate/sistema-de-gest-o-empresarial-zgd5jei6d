@@ -1221,8 +1221,14 @@ export function DashboardAdministrativoView() {
                 <Receipt className="h-4 w-4" />
               </div>
               <div>
-                <CardTitle className="text-base font-bold text-slate-900">
+                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
                   Faturamento × Provisão de Impostos
+                  <Link
+                    to="/contabilidade"
+                    className="text-xs font-medium text-teal-700 hover:text-teal-900 underline flex items-center gap-1"
+                  >
+                    <span>Contabilidade & RBT12 &rarr;</span>
+                  </Link>
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500">
                   Estimativa tributária sobre faturas emitidas no mês atual

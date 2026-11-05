@@ -2781,3 +2781,25 @@ export interface CombinedRuleModel extends RecordModel {
   categoria?: string
   ordem?: number
 }
+
+export type AccountingInvoiceTipo = 'produto' | 'servico'
+
+export interface AccountingInvoiceModel extends RecordModel {
+  data_emissao: string
+  competencia: string // YYYY-MM
+  tipo: AccountingInvoiceTipo
+  numero_nota: string
+  valor_total: number
+  cliente?: string
+  observacao?: string
+}
+
+export interface AccountingInvoiceInput {
+  data_emissao: string
+  competencia: string
+  tipo: AccountingInvoiceTipo
+  numero_nota: string
+  valor_total: number
+  cliente?: string
+  observacao?: string
+}

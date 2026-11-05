@@ -98,6 +98,12 @@ const navItems: NavItem[] = [
   },
   { label: 'Financeiro', path: '/financeiro', icon: DollarSign, module: 'financeiro' },
   {
+    label: 'Contabilidade',
+    path: '/contabilidade',
+    icon: FileSpreadsheet,
+    module: 'financeiro',
+  },
+  {
     label: 'Carteiras & Contas',
     path: '/financeiro/carteiras',
     icon: Wallet,

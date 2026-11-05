@@ -282,8 +282,17 @@ export default function MobileMenuPage() {
   // Total consolidado de documentos em DP/RH: atestados médicos + documentos de colaboradores
   const totalDprhAcervo = medicalCertsCount + employeeDocsCount
 
-  // ADMINISTRATIVO: Fiscal, Financeiro, DP / RH, Documentos
+  // ADMINISTRATIVO: Contabilidade, Fiscal, Financeiro, DP / RH, Documentos
   const adminMainCards: SubModuleCard[] = [
+    {
+      label: 'Contabilidade',
+      sublabel: 'RBT12 & faturamento',
+      path: '/contabilidade',
+      icon: FileSpreadsheet,
+      module: 'financeiro',
+      badge: 'RBT12',
+      badgeVariant: 'amber',
+    },
     {
       label: 'Fiscal',
       sublabel: 'fiscal',
@@ -349,6 +358,13 @@ export default function MobileMenuPage() {
 
   // FINANCEIRO: Contas a Pagar, Contas a Receber, Centros de Custo, Carteiras & Contas
   const financeiroCards: SubModuleCard[] = [
+    {
+      label: 'Contabilidade (RBT12)',
+      sublabel: 'resumo faturamento anual',
+      path: '/contabilidade',
+      icon: FileSpreadsheet,
+      module: 'financeiro',
+    },
     {
       label: 'Contas a Pagar',
       sublabel: 'despesas & gastos',
