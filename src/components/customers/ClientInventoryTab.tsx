@@ -44,6 +44,7 @@ import {
   printEquipmentLabel,
   generateQrCodeDataUrl,
 } from '@/services/labelPrintService'
+import { SerialNumberInput } from '@/components/common/SerialNumberInput'
 
 export interface ClientInventoryTabProps {
   clienteId: string
@@ -556,13 +557,11 @@ export const ClientInventoryTab: React.FC<ClientInventoryTabProps> = ({
                 </Button>
               </div>
 
-              <Input
+              <SerialNumberInput
                 value={formData.numero_serie}
-                onChange={(e) =>
-                  setFormData({ ...formData, numero_serie: e.target.value.toUpperCase() })
-                }
+                onChange={(val) => setFormData({ ...formData, numero_serie: val })}
                 placeholder="Ex: SN-CAM-992211 ou RDE-2025-000001"
-                className="h-9 text-xs font-mono font-bold bg-white"
+                title="Número de Série"
               />
 
               {/* Sugestão de números já cadastrados da empresa */}

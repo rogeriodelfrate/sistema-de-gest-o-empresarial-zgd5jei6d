@@ -36,6 +36,7 @@ import {
 } from 'lucide-react'
 import { CustomerPickerInline } from '@/components/customers/CustomerPickerInline'
 import { ProductPickerInline } from '@/components/products/ProductPickerInline'
+import { SerialNumberInput } from '@/components/common/SerialNumberInput'
 import {
   generateInternalSerialNumber,
   printEquipmentLabel,
@@ -501,14 +502,12 @@ export default function SerialNumbersModule() {
                   {generatingSerial ? 'Gerando...' : 'Gerar Novo Serial RDE'}
                 </Button>
               </div>
-              <Input
+              <SerialNumberInput
                 value={formData.numero_serie}
-                onChange={(e) =>
-                  setFormData({ ...formData, numero_serie: e.target.value.toUpperCase() })
-                }
+                onChange={(val) => setFormData({ ...formData, numero_serie: val })}
                 placeholder="Ex: SN-CAM-2024-998822 ou RDE-2025-000001"
                 required
-                className="h-9 text-xs font-mono font-bold"
+                title="Número de Série"
               />
               <p className="text-[10px] text-slate-500">
                 Para equipamentos sem número de série original de fábrica, clique em &ldquo;Gerar

@@ -87,6 +87,7 @@ import SignatureCanvasModal from '@/components/service-orders/SignatureCanvasMod
 import { captureCurrentCoordinates } from '@/services/timeClockService'
 import { ProductCombobox } from '@/components/products/ProductCombobox'
 import { CustomerCombobox } from '@/components/customers/CustomerCombobox'
+import { SerialNumberInput } from '@/components/common/SerialNumberInput'
 import { getTechnicianLocation, getCentralStockLocation } from '@/services/stockLocationService'
 import { registerLaborCostFromCompletedServiceOrder } from '@/services/projectCostService'
 import {
@@ -2918,11 +2919,11 @@ export default function ServiceOrderForm() {
                   <Label className="text-[11px] font-semibold text-slate-700">
                     Número de Série
                   </Label>
-                  <Input
+                  <SerialNumberInput
                     value={novoItemSerieNumero}
-                    onChange={(e) => setNovoItemSerieNumero(e.target.value)}
+                    onChange={(val) => setNovoItemSerieNumero(val)}
                     placeholder="Ex: SN-CAM-9842"
-                    className={`${MOBILE_INPUT_CLASS} sm:h-8 bg-white font-mono`}
+                    title="Número de Série"
                   />
                 </div>
 

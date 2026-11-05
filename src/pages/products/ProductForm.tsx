@@ -57,6 +57,7 @@ import { COMMON_CFOPS } from '@/lib/fiscalData'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import { NcmCombobox } from '@/components/products/NcmCombobox'
 import { Lc116Combobox } from '@/components/products/Lc116Combobox'
+import { SerialNumberInput } from '@/components/common/SerialNumberInput'
 import { NfseNacionalCombobox } from '@/components/products/NfseNacionalCombobox'
 
 const UNIDADES_PRODUTO = ['UN', 'Pç', 'CX', 'M', 'BR', 'KG', 'M²', 'L', 'PAR']
@@ -1695,11 +1696,11 @@ export default function ProductForm() {
                   <Label className="text-xs font-semibold text-slate-700">
                     Código de Barras / EAN
                   </Label>
-                  <Input
+                  <SerialNumberInput
                     value={formData.codigo_emissao}
-                    onChange={(e) => setFormData({ ...formData, codigo_emissao: e.target.value })}
+                    onChange={(val) => setFormData({ ...formData, codigo_emissao: val })}
                     placeholder="Ex: 7890000000000"
-                    className="h-9 text-xs font-mono"
+                    title="Código de Barras / EAN"
                   />
                 </div>
 
