@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import {
   ProductModel,
@@ -42,6 +42,7 @@ import {
   Building2,
   Layers,
   Combine,
+  Copy,
 } from 'lucide-react'
 import { SafeProductImage } from '@/components/products/SafeProductImage'
 import {
@@ -65,6 +66,8 @@ export default function ProductsList() {
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [importDialogOpen, setImportDialogOpen] = useState(false)
   const [brandsModalOpen, setBrandsModalOpen] = useState(false)
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
+  const navigate = useNavigate()
 
   // Aba ativa: 'produtos' | 'servicos'
   const tabFromUrl = searchParams.get('tab')
@@ -199,6 +202,60 @@ export default function ProductsList() {
         description: err?.message || 'Falha ao excluir.',
         variant: 'destructive',
       })
+    }
+  }
+
+  // Duplicação de item cadastrado (produtos e serviços): copia APENAS os dados de
+  // cadastro — nunca vínculos de histórico/transações (OS, notas, movimentações).
+  const handleDuplicate = async (p: ProductModel) => {
+    if (duplicatingId) return
+    setDuplicatingId(p.id)
+    try {
+      // Código e nome únicos: remove sufixo de cópia anterior, se houver
+      const stripCopy = (s: string) => s.replace(/\s*\(C[óo]pia( \d+)?\)\s*$/i, '').trim()
+      const baseCode = stripCopy(p.codigo || '')
+      const baseNome = stripCopy(p.nome || '')
+      const taken = new Set(products.map((x) => x.codigo))
+      let codigo = `${baseCode} (Cópia)`
+      let n = 2
+      while (taken.has(codigo)) {
+        codigo = `${baseCode} (Cópia ${n})`
+        n++
+      }
+
+      // Remove metadados do registro original (id, datas, expand) — só dados de cadastro
+      const {
+        id: _id,
+        created: _created,
+        updated: _updated,
+        expand: _expand,
+        collectionId: _cid,
+        collectionName: _cname,
+        ...dadosCadastro
+      } = p as unknown as Record<string, unknown>
+
+      const novo = await pb.collection('products').create<ProductModel>({
+        ...dadosCadastro,
+        codigo,
+        nome: `${baseNome} (Cópia)`,
+      })
+
+      toast({
+        title: 'Item duplicado',
+        description: `Criado "${codigo}" a partir de "${p.nome}". Ajuste os dados e salve.`,
+      })
+      await loadData()
+      // Abre direto para edição do novo item, para ajustar nome/preço antes de usar
+      navigate(`/produtos-servicos/${novo.id}/editar`)
+    } catch (err: any) {
+      console.error(err)
+      toast({
+        title: 'Erro ao duplicar',
+        description: err?.message || 'Não foi possível criar a cópia do item.',
+        variant: 'destructive',
+      })
+    } finally {
+      setDuplicatingId(null)
     }
   }
 
@@ -810,6 +867,18 @@ export default function ProductsList() {
                                   </Button>
                                 </Link>
                               )}
+                              {hasPermission('produtos', 'create') && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => handleDuplicate(p)}
+                                  disabled={duplicatingId !== null}
+                                  title="Duplicar Produto"
+                                  className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                                >
+                                  <Copy className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
                               {hasPermission('produtos', 'delete') && (
                                 <Button
                                   variant="ghost"
@@ -1228,6 +1297,18 @@ export default function ProductsList() {
                                     <Edit2 className="h-3.5 w-3.5" />
                                   </Button>
                                 </Link>
+                              )}
+                              {hasPermission('produtos', 'create') && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => handleDuplicate(p)}
+                                  disabled={duplicatingId !== null}
+                                  title="Duplicar Serviço"
+                                  className="h-8 w-8 text-slate-600 hover:text-purple-700"
+                                >
+                                  <Copy className="h-3.5 w-3.5" />
+                                </Button>
                               )}
                               {hasPermission('produtos', 'delete') && (
                                 <Button
