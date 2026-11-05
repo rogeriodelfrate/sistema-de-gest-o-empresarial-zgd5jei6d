@@ -35,6 +35,7 @@ import {
   History,
   RefreshCw,
   ShieldCheck,
+  XSquare,
   Ban,
   FileEdit,
   Download,
@@ -63,6 +64,11 @@ export default function InvoicesList() {
   const [maxValueFilter, setMaxValueFilter] = useState('')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+  // --- SELEÇÃO MÚLTipla / EXCLUSÃO EM MASSA ---
+  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<Set<string>>(new Set())
+  const [bulkDeleteModalOpen, setBulkDeleteModalOpen] = useState(false)
+  const [bulkDeleting, setBulkDeleting] = useState(false)
+  const [bulkDeleteProgress, setBulkDeleteProgress] = useState({ done: 0, total: 0 })
   const [emittingId, setEmittingId] = useState<string | null>(null)
   const [generatingCartaId, setGeneratingCartaId] = useState<string | null>(null)
   const [consultingId, setConsultingId] = useState<string | null>(null)
@@ -1136,6 +1142,98 @@ export default function InvoicesList() {
     }
   }
 
+  // --- SELEÇÃO MÚLTipla / EXCLUSÃO EM MASSA ---
+  // Regra de segurança: faturas com nota autorizada no provedor (status Emitida ou com
+  // numero_provedor / url_provedor preenchido) NÃO podem ser excluídas em massa.
+  const isBulkDeleteBlocked = (inv: InvoiceModel): string | null => {
+    if (inv.status === 'Emitida' || inv.status === 'Paga' || inv.status === 'Parcialmente Paga') {
+      return inv.status === 'Emitida'
+        ? 'Emitida — nota autorizada no provedor fiscal'
+        : 'Pagamento já registrado (baixa financeira)'
+    }
+    if (inv.numero_provedor || (inv.url_provedor && inv.url_provedor.startsWith('http'))) {
+      return 'Possui nota autorizada no provedor fiscal'
+    }
+    return null
+  }
+
+  const toggleInvoiceSelection = (inv: InvoiceModel) => {
+    if (isBulkDeleteBlocked(inv)) return
+    setSelectedInvoiceIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(inv.id)) next.delete(inv.id)
+      else next.add(inv.id)
+      return next
+    })
+  }
+
+  const toggleSelectAllInvoices = () => {
+    setSelectedInvoiceIds((prev) => {
+      const selectable = filtered.filter((i) => !isBulkDeleteBlocked(i))
+      const allSelected = selectable.length > 0 && selectable.every((i) => prev.has(i.id))
+      if (allSelected) return new Set()
+      return new Set(selectable.map((i) => i.id))
+    })
+  }
+
+  const clearInvoiceSelection = () => setSelectedInvoiceIds(new Set())
+
+  const bulkDeleteTargets = useMemo(
+    () => invoices.filter((i) => selectedInvoiceIds.has(i.id)),
+    [invoices, selectedInvoiceIds],
+  )
+
+  const handleConfirmBulkDelete = async () => {
+    if (bulkDeleteTargets.length === 0 || bulkDeleting) return
+    setBulkDeleting(true)
+    setBulkDeleteProgress({ done: 0, total: bulkDeleteTargets.length })
+
+    let success = 0
+    let failed = 0
+    const failedLabels: string[] = []
+
+    for (let idx = 0; idx < bulkDeleteTargets.length; idx++) {
+      const target = bulkDeleteTargets[idx]
+      try {
+        const items = await pb
+          .collection('invoice_items')
+          .getFullList({ filter: `fatura = "${target.id}"` })
+        for (const item of items) {
+          await pb.collection('invoice_items').delete(item.id)
+        }
+        await pb.collection('invoices').delete(target.id)
+        success++
+      } catch {
+        failed++
+        failedLabels.push(target.numero)
+      }
+      setBulkDeleteProgress({ done: idx + 1, total: bulkDeleteTargets.length })
+    }
+
+    setBulkDeleting(false)
+    setBulkDeleteModalOpen(false)
+    setSelectedInvoiceIds(new Set())
+    loadData()
+
+    if (success > 0 && failed === 0) {
+      toast({
+        title: `${success} fatura${success > 1 ? 's' : ''} excluída${success > 1 ? 's' : ''}.`,
+      })
+    } else if (success > 0 && failed > 0) {
+      toast({
+        title: `${success} fatura${success > 1 ? 's' : ''} excluída${success > 1 ? 's' : ''}, ${failed} não pôde${failed > 1 ? 'am' : ''} ser excluída${failed > 1 ? 's' : ''}.`,
+        description: `Falha em: ${failedLabels.join(', ')}`,
+        variant: 'destructive',
+      })
+    } else {
+      toast({
+        title: 'Erro ao excluir faturas',
+        description: `Nenhuma fatura foi excluída. Falha em: ${failedLabels.join(', ')}`,
+        variant: 'destructive',
+      })
+    }
+  }
+
   // Resolução de referência de origem (proposta e/ou OS) para qualquer REC (inclusive parcelas desdobradas)
   const getInvoiceOriginRef = (inv: InvoiceModel) => {
     // 1. Proposta direta pelo expand
@@ -1512,6 +1610,49 @@ export default function InvoicesList() {
         </CardContent>
       </Card>
 
+      {/* Barra de ação de exclusão em massa (aparece quando há seleção) */}
+      {selectedInvoiceIds.size > 0 && (
+        <div
+          className="sticky top-2 z-30 mb-3 flex items-center justify-between gap-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2.5 sm:px-4 shadow-sm"
+          role="toolbar"
+          aria-label="Ações de exclusão em massa"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white text-xs font-bold">
+              {selectedInvoiceIds.size}
+            </span>
+            <span className="text-sm font-semibold text-rose-900 truncate">
+              {selectedInvoiceIds.size === 1
+                ? '1 fatura selecionada'
+                : `${selectedInvoiceIds.size} faturas selecionadas`}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={clearInvoiceSelection}
+              className="h-9 min-h-9 bg-white text-xs sm:text-sm"
+            >
+              <XSquare className="h-4 w-4" />
+              <span className="hidden sm:inline">Limpar</span>
+            </Button>
+            {hasPermission('financeiro', 'excluir') && (
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => setBulkDeleteModalOpen(true)}
+                className="h-9 min-h-9 text-xs sm:text-sm"
+              >
+                <Trash2 className="h-4 w-4" />
+                Excluir {selectedInvoiceIds.size} selecionada
+                {selectedInvoiceIds.size > 1 ? 's' : ''}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Table */}
       <Card className="border-slate-200 shadow-sm">
         <CardContent className="p-0">
@@ -1519,6 +1660,30 @@ export default function InvoicesList() {
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                 <tr>
+                  <th className="px-2 sm:px-4 py-3 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Selecionar todas as faturas visíveis para exclusão em massa"
+                      className="h-4 w-4 cursor-pointer accent-rose-600 rounded border-slate-300"
+                      checked={
+                        selectedInvoiceIds.size > 0 &&
+                        filtered.filter((i) => !isBulkDeleteBlocked(i)).length ===
+                          selectedInvoiceIds.size &&
+                        filtered
+                          .filter((i) => !isBulkDeleteBlocked(i))
+                          .every((i) => selectedInvoiceIds.has(i.id))
+                      }
+                      ref={(el) => {
+                        const selectable = filtered.filter((i) => !isBulkDeleteBlocked(i))
+                        if (el)
+                          el.indeterminate =
+                            selectedInvoiceIds.size > 0 &&
+                            selectedInvoiceIds.size < selectable.length
+                      }}
+                      onChange={toggleSelectAllInvoices}
+                      disabled={filtered.filter((i) => !isBulkDeleteBlocked(i)).length === 0}
+                    />
+                  </th>
                   <th className="px-4 py-3">Número</th>
                   <th className="px-4 py-3">Cliente</th>
                   <th className="px-4 py-3">Emissão / Vencimento</th>
@@ -1533,6 +1698,31 @@ export default function InvoicesList() {
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((inv) => (
                   <tr key={inv.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-2 sm:px-4 py-3.5">
+                      {(() => {
+                        const blockReason = isBulkDeleteBlocked(inv)
+                        const isSelected = selectedInvoiceIds.has(inv.id)
+                        if (blockReason) {
+                          return (
+                            <span
+                              className="inline-flex items-center justify-center h-6 w-6 rounded-full border border-slate-200 bg-slate-100 text-slate-300"
+                              title={`Seleção indisponível: ${blockReason}`}
+                            >
+                              <XSquare className="h-3 w-3" />
+                            </span>
+                          )
+                        }
+                        return (
+                          <input
+                            type="checkbox"
+                            aria-label={`Selecionar fatura ${inv.numero} para exclusão em massa`}
+                            className="h-4 w-4 cursor-pointer accent-rose-600 rounded border-slate-300"
+                            checked={isSelected}
+                            onChange={() => toggleInvoiceSelection(inv)}
+                          />
+                        )
+                      })()}
+                    </td>
                     <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
                       <div className="flex flex-col gap-1 items-start">
                         <div className="flex items-center gap-1.5">
@@ -2440,7 +2630,7 @@ export default function InvoicesList() {
                 ))}
                 {!loading && filtered.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-8 text-center text-slate-400">
+                    <td colSpan={10} className="py-8 text-center text-slate-400">
                       Nenhuma fatura encontrada.
                     </td>
                   </tr>
@@ -3381,6 +3571,91 @@ export default function InvoicesList() {
             </Button>
             <Button variant="destructive" onClick={handleDelete}>
               Excluir
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Delete Dialog */}
+      <Dialog
+        open={bulkDeleteModalOpen}
+        onOpenChange={(open) => {
+          if (!open && !bulkDeleting) {
+            setBulkDeleteModalOpen(false)
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirmar Exclusão em Massa</DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              {bulkDeleteTargets.length} fatura{bulkDeleteTargets.length > 1 ? 's' : ''} será
+              {bulkDeleteTargets.length > 1 ? 'ão' : ''} excluída
+              {bulkDeleteTargets.length > 1 ? 's' : ''} definitivamente do banco de dados, junto com
+              os itens fiscais vinculados.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2 py-1 text-xs">
+            <div className="max-h-48 overflow-y-auto rounded border border-slate-200 divide-y divide-slate-100">
+              {bulkDeleteTargets.map((inv) => (
+                <div key={inv.id} className="flex items-center justify-between gap-2 px-2.5 py-2">
+                  <span className="font-mono font-semibold text-teal-900 shrink-0">
+                    {inv.numero}
+                  </span>
+                  <span className="text-slate-500 truncate">
+                    {inv.expand?.cliente?.nome_razao || '-'}
+                  </span>
+                  <span className="font-semibold text-slate-800 shrink-0 tabular-nums">
+                    {formatCurrency(inv.valor)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-start gap-2 rounded border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>
+                A exclusão é irreversível. Faturas Emitidas ou com nota autorizada no provedor
+                fiscal não podem ser excluídas em massa.
+              </span>
+            </div>
+
+            {bulkDeleting && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-slate-600">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>
+                    Excluindo {bulkDeleteProgress.done} de {bulkDeleteProgress.total}...
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className="h-full bg-rose-600 transition-all"
+                    style={{
+                      width: `${bulkDeleteProgress.total > 0 ? (bulkDeleteProgress.done / bulkDeleteProgress.total) * 100 : 0}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setBulkDeleteModalOpen(false)}
+              disabled={bulkDeleting}
+            >
+              Cancelar
+            </Button>
+            <Button variant="destructive" onClick={handleConfirmBulkDelete} disabled={bulkDeleting}>
+              {bulkDeleting ? (
+                <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+              ) : (
+                <Trash2 className="h-4 w-4 mr-1.5" />
+              )}
+              Excluir {bulkDeleteTargets.length} fatura{bulkDeleteTargets.length > 1 ? 's' : ''}
             </Button>
           </DialogFooter>
         </DialogContent>
