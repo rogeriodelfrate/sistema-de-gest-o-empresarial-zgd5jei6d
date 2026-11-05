@@ -1,18 +1,10 @@
 import React, { useState, useEffect } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
-import {
-  ProposalModel,
-  ProposalStatus,
-  ContractModel,
-  CustomerModel,
-  QuoteModel,
-  getNextSequence,
-} from '@/types/erp'
+import { ProposalModel, ProposalStatus, ContractModel, CustomerModel } from '@/types/erp'
 import { formatProposalNumberDisplay } from '@/services/proposalNumberService'
 import { generateReceivablesForProposal } from '@/services/financialReceivablesService'
 import { generateProjectForAcceptedProposal } from '@/services/projectCostService'
-import { handleProposalMovedToEmAndamento } from '@/services/stockLocationService'
 import { SelectTechnicianEmAndamentoDialog } from '@/components/proposals/SelectTechnicianEmAndamentoDialog'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
@@ -23,6 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -34,14 +27,12 @@ import {
   Edit2,
   Trash2,
   FileText,
-  CheckCircle2,
   RefreshCw,
-  Eye,
   Copy,
-  GitBranch,
   Filter,
   X,
   ChevronDown,
+  ChevronRight,
   Check,
   User,
   ArchiveX,
@@ -49,11 +40,14 @@ import {
   Mail,
   Receipt,
   MoreVertical,
-  LayoutGrid,
-  Table as TableIcon,
+  Printer,
+  Calendar,
+  Building2,
+  FileCheck2,
 } from 'lucide-react'
 import { WhatsAppShareDialog } from '@/components/proposals/WhatsAppShareDialog'
 import { ProposalEmailDialog } from '@/components/proposals/ProposalEmailDialog'
+import DocumentPreviewDialog from '@/components/documents/DocumentPreviewDialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -69,20 +63,17 @@ import { ProposalAuditTrailModal } from '@/components/proposals/ProposalAuditTra
 import {
   MobileStickyBottomBar,
   MOBILE_PAGE_CONTAINER_CLASS,
-  MOBILE_CARD_CLASS,
 } from '@/components/mobile/MobileErgonomics'
 
 export default function ProposalsList() {
   const [proposals, setProposals] = useState<ProposalModel[]>([])
-  const [contracts, setContracts] = useState<ContractModel[]>([])
+  const [, setContracts] = useState<ContractModel[]>([])
   const [customers, setCustomers] = useState<CustomerModel[]>([])
   const [search, setSearch] = useState('')
   const [customerSearch, setCustomerSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [minValueFilter, setMinValueFilter] = useState('')
   const [maxValueFilter, setMaxValueFilter] = useState('')
-  // Modo de visualização: padrão Cards (pedido 6: "Alterar a visualização das propostas para Cards, igual no celular, para facilitar a leitura")
-  const [desktopViewMode, setDesktopViewMode] = useState<'cards' | 'table'>('cards')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
@@ -93,6 +84,20 @@ export default function ProposalsList() {
   const [discarding, setDiscarding] = useState(false)
   const [showDiscarded, setShowDiscarded] = useState(false)
   const [auditTrailTarget, setAuditTrailTarget] = useState<ProposalModel | null>(null)
+
+  // Modal de Detalhes da Proposta (aberto ao clicar no card grande)
+  const [selectedProposalForDetail, setSelectedProposalForDetail] = useState<ProposalModel | null>(
+    null,
+  )
+  const [detailModalOpen, setDetailModalOpen] = useState(false)
+
+  // Prévia e impressão de PDF
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewProposal, setPreviewProposal] = useState<ProposalModel | null>(null)
+  const [previewItems, setPreviewItems] = useState<any[]>([])
+
+  const [whatsappShareTarget, setWhatsappShareTarget] = useState<ProposalModel | null>(null)
+  const [emailShareTarget, setEmailShareTarget] = useState<ProposalModel | null>(null)
 
   const navigate = useNavigate()
   const { user, isAdmin, isGestor, isSupervisor, isConsultor, hasPermission } = useAuth()
@@ -161,6 +166,11 @@ export default function ProposalsList() {
         status: newStatus,
       })
 
+      // Se o modal de detalhes estiver aberto nesta proposta, atualizar o estado local
+      if (selectedProposalForDetail?.id === prop.id) {
+        setSelectedProposalForDetail((prev) => (prev ? { ...prev, status: newStatus } : null))
+      }
+
       // Se mudou para Aceita, gerar financeiro automático e projeto de controle de custos
       if (newStatus === 'Aceita') {
         let finMsg = ''
@@ -171,7 +181,6 @@ export default function ProposalsList() {
           console.warn('Erro ao gerar financeiro para proposta:', e)
         }
 
-        // Geração automática do Projeto de Controle de Custos (Item 1 & 2)
         try {
           const projResult = await generateProjectForAcceptedProposal(updated, user?.id)
           if (projResult.generated) {
@@ -193,7 +202,6 @@ export default function ProposalsList() {
           })
         }
       } else if (newStatus === 'Em Andamento') {
-        // Regra do Usuário (v0.0.93): ao mudar para "Em Andamento", abrir diálogo solicitando a indicação do técnico responsável
         setTechEmAndamentoProposal(updated)
         setTechEmAndamentoOpen(true)
         loadData()
@@ -221,6 +229,10 @@ export default function ProposalsList() {
     try {
       await pb.collection('proposals').delete(deleteId)
       toast({ title: 'Proposta excluída.' })
+      if (selectedProposalForDetail?.id === deleteId) {
+        setDetailModalOpen(false)
+        setSelectedProposalForDetail(null)
+      }
       setDeleteId(null)
       loadData()
     } catch (err: any) {
@@ -237,6 +249,10 @@ export default function ProposalsList() {
         title: 'Versão descartada com sucesso.',
         description: `A versão ${discardTarget.versao || '1.0'} da proposta ${formatProposalNumberDisplay(discardTarget.numero)} foi descartada e removida da listagem ativa.`,
       })
+      if (selectedProposalForDetail?.id === discardTarget.id) {
+        setDetailModalOpen(false)
+        setSelectedProposalForDetail(null)
+      }
       setDiscardTarget(null)
       loadData()
     } catch (err: any) {
@@ -250,47 +266,129 @@ export default function ProposalsList() {
     }
   }
 
-  // Configuração visual dos status idêntica aos badges e ao formulário de proposta
-  const STATUS_CONFIG: Record<string, { label: string; badgeClasses: string; dotColor: string }> = {
+  // Abertura do modal de detalhes ao clicar no card grande
+  const handleOpenDetail = (prop: ProposalModel) => {
+    setSelectedProposalForDetail(prop)
+    setDetailModalOpen(true)
+  }
+
+  // Carregar itens da proposta para prévia/PDF
+  const handleOpenPdfPreview = async (prop: ProposalModel) => {
+    try {
+      let items: any[] = []
+      const quoteId = prop.orcamento_origem || prop.id
+      if (quoteId) {
+        const res = await pb.collection('quote_items').getFullList({
+          filter: `orcamento = "${quoteId}"`,
+          sort: 'created',
+          expand: 'produto',
+        })
+        items = res
+      }
+      setPreviewItems(items)
+      setPreviewProposal(prop)
+      setPreviewOpen(true)
+    } catch (err) {
+      console.warn('Erro ao carregar itens da proposta para PDF:', err)
+      setPreviewItems([])
+      setPreviewProposal(prop)
+      setPreviewOpen(true)
+    }
+  }
+
+  // Garantir public_token antes de disparar compartilhamento
+  const ensurePublicToken = async (prop: ProposalModel): Promise<ProposalModel> => {
+    if (prop.public_token) return prop
+    const generatedToken =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID().replace(/-/g, '')
+        : Math.random().toString(36).substring(2) + Date.now().toString(36)
+    try {
+      const updated = await pb.collection('proposals').update<ProposalModel>(prop.id, {
+        public_token: generatedToken,
+      })
+      return updated
+    } catch (err) {
+      console.warn('Erro ao atualizar public_token:', err)
+      return prop
+    }
+  }
+
+  // Configuração visual dos status
+  const STATUS_CONFIG: Record<
+    string,
+    {
+      label: string
+      badgeClasses: string
+      dotColor: string
+      textColor: string
+      ringClass: string
+      darkBg: string
+    }
+  > = {
     Rascunho: {
       label: 'Rascunho',
       badgeClasses: 'bg-slate-100 border-slate-300 text-slate-700',
-      dotColor: 'bg-slate-500',
+      dotColor: 'bg-slate-400',
+      textColor: 'text-slate-300',
+      ringClass: 'ring-slate-400/20',
+      darkBg: 'bg-slate-800/80 border-slate-600/40 text-slate-300',
     },
     Enviada: {
       label: 'Enviada',
       badgeClasses: 'bg-amber-100 border-amber-300 text-amber-900',
-      dotColor: 'bg-amber-500',
+      dotColor: 'bg-amber-400',
+      textColor: 'text-amber-300',
+      ringClass: 'ring-amber-400/20',
+      darkBg: 'bg-amber-950/60 border-amber-500/40 text-amber-200',
     },
     Aceita: {
       label: 'Aceita',
       badgeClasses: 'bg-emerald-100 border-emerald-300 text-emerald-900',
-      dotColor: 'bg-emerald-500',
+      dotColor: 'bg-emerald-400',
+      textColor: 'text-emerald-300',
+      ringClass: 'ring-emerald-400/20',
+      darkBg: 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200',
     },
     'Em Andamento': {
       label: 'Em Andamento',
       badgeClasses: 'bg-sky-100 border-sky-300 text-sky-900',
-      dotColor: 'bg-sky-500',
+      dotColor: 'bg-sky-400',
+      textColor: 'text-sky-300',
+      ringClass: 'ring-sky-400/20',
+      darkBg: 'bg-sky-950/60 border-sky-500/40 text-sky-200',
     },
     Concluída: {
       label: 'Concluída',
       badgeClasses: 'bg-indigo-100 border-indigo-300 text-indigo-900',
-      dotColor: 'bg-indigo-500',
+      dotColor: 'bg-indigo-400',
+      textColor: 'text-indigo-300',
+      ringClass: 'ring-indigo-400/20',
+      darkBg: 'bg-indigo-950/60 border-indigo-500/40 text-indigo-200',
     },
     Rejeitada: {
       label: 'Rejeitada',
       badgeClasses: 'bg-rose-100 border-rose-300 text-rose-900',
-      dotColor: 'bg-rose-500',
+      dotColor: 'bg-rose-400',
+      textColor: 'text-rose-300',
+      ringClass: 'ring-rose-400/20',
+      darkBg: 'bg-rose-950/60 border-rose-500/40 text-rose-200',
     },
     'Contrato Gerado': {
       label: 'Contrato Gerado',
       badgeClasses: 'bg-blue-100 border-blue-300 text-blue-900',
-      dotColor: 'bg-blue-500',
+      dotColor: 'bg-blue-400',
+      textColor: 'text-blue-300',
+      ringClass: 'ring-blue-400/20',
+      darkBg: 'bg-blue-950/60 border-blue-500/40 text-blue-200',
     },
     Descartada: {
       label: 'Descartada',
       badgeClasses: 'bg-slate-100 border-slate-300 text-slate-400 line-through',
-      dotColor: 'bg-slate-400',
+      dotColor: 'bg-slate-500',
+      textColor: 'text-slate-400',
+      ringClass: 'ring-slate-500/20',
+      darkBg: 'bg-slate-900/60 border-slate-700/40 text-slate-400 line-through',
     },
   }
 
@@ -301,29 +399,21 @@ export default function ProposalsList() {
     'Em Andamento',
     'Concluída',
     'Rejeitada',
-    // Preservar 'Contrato Gerado' para filtrar registros históricos existentes
     'Contrato Gerado',
   ]
 
-  // Contagem de propostas por status (respeitando regra de acesso do usuário e descarte)
   const accessibleProposals = proposals.filter((p) => {
     if (!isAdmin && !isGestor && !isSupervisor && isConsultor) {
       if (p.vendedor && p.vendedor !== user?.id) {
         return false
       }
     }
-    // Descartadas só aparecem se showDiscarded for true ou se o filtro de status estiver explicitamente em Descartada
     if (p.status === 'Descartada' && !showDiscarded && statusFilter !== 'Descartada') {
       return false
     }
     return true
   })
 
-  const [whatsappShareTarget, setWhatsappShareTarget] = useState<ProposalModel | null>(null)
-  const [emailShareTarget, setEmailShareTarget] = useState<ProposalModel | null>(null)
-
-  // Agrupamento por número para identificar variações do mesmo projeto e a versão mais recente
-  // Mapeia numero -> lista de propostas com esse numero (ordenadas por versão asc/desc)
   const proposalsByNumber = accessibleProposals.reduce<Record<string, ProposalModel[]>>(
     (acc, p) => {
       const num = p.numero || ''
@@ -334,10 +424,8 @@ export default function ProposalsList() {
     {},
   )
 
-  // Para cada número, encontrar o ID da versão viva mais recente
   const newestVersionIdByNumber: Record<string, string> = {}
   Object.entries(proposalsByNumber).forEach(([num, list]) => {
-    // Ordena pela versão numérica decrescente
     const sorted = [...list].sort((a, b) => {
       const vA = parseFloat(a.versao || '1.0') || 0
       const vB = parseFloat(b.versao || '1.0') || 0
@@ -348,7 +436,6 @@ export default function ProposalsList() {
     }
   })
 
-  // Contagem de propostas ativas por número (excluindo descartadas) para saber se pode descartar
   const activeCountByNumber = proposals.reduce<Record<string, number>>((acc, p) => {
     if (p.status !== 'Descartada') {
       const num = p.numero || ''
@@ -363,12 +450,10 @@ export default function ProposalsList() {
     return acc
   }, {})
 
-  // Filtro
+  // Filtros
   const rawFiltered = accessibleProposals.filter((p) => {
-    // 1. Filtro por status
     const matchesStatus = statusFilter === 'all' || p.status === statusFilter
 
-    // 2. Filtro geral de busca (número, cliente ou descrição)
     const normalizedGlobalSearch = normalizeSearchText(search)
     let matchesSearch = true
     if (normalizedGlobalSearch) {
@@ -378,7 +463,6 @@ export default function ProposalsList() {
       matchesSearch = targetStr.includes(normalizedGlobalSearch)
     }
 
-    // 3. Filtro específico por nome do cliente (com normalização e insensibilidade a acentos)
     const normalizedCustomerSearch = normalizeSearchText(customerSearch)
     let matchesCustomerSearch = true
     if (normalizedCustomerSearch) {
@@ -386,7 +470,6 @@ export default function ProposalsList() {
       matchesCustomerSearch = clientName.includes(normalizedCustomerSearch)
     }
 
-    // 4. Filtro por valor (mínimo e máximo) — Item 4
     const propVal = p.valor || 0
     const minVal = minValueFilter ? parseFloat(minValueFilter.replace(',', '.')) : null
     const maxVal = maxValueFilter ? parseFloat(maxValueFilter.replace(',', '.')) : null
@@ -396,14 +479,11 @@ export default function ProposalsList() {
     return matchesStatus && matchesSearch && matchesCustomerSearch && matchesMin && matchesMax
   })
 
-  // ORDENAÇÃO AGRUPADA: As versões de um mesmo número devem aparecer agrupadas/adjacentes na listagem
-  // Ordenadas primariamente por número do projeto (sequência decrescente para os mais recentes primeiro)
-  // e secundariamente por versão desc (ex: 1.2 -> 1.1 -> 1.0)
+  // Ordenação agrupada por projeto e versão
   const filtered = [...rawFiltered].sort((a, b) => {
     const parsedA = parseProposalNumber(a.numero || '')
     const parsedB = parseProposalNumber(b.numero || '')
 
-    // Se tiverem mesmo número e ano: ordenar por versão (descendente: 1.6 -> 1.1 -> 1.0)
     if (parsedA && parsedB && parsedA.seq === parsedB.seq && parsedA.year === parsedB.year) {
       const cleanVerA = (a.versao || '1.0').replace(/^v(er)?\s*/i, '')
       const cleanVerB = (b.versao || '1.0').replace(/^v(er)?\s*/i, '')
@@ -418,24 +498,20 @@ export default function ProposalsList() {
       return new Date(b.created || '').getTime() - new Date(a.created || '').getTime()
     }
 
-    // Se anos diferentes: ano mais recente primeiro
     if (parsedA && parsedB && parsedA.year !== parsedB.year) {
       return parsedB.year - parsedA.year
     }
 
-    // Sequência mais recente primeiro
     if (parsedA && parsedB && parsedA.seq !== parsedB.seq) {
       return parsedB.seq - parsedA.seq
     }
 
-    // Fallback: se número for idêntico como string
     if (a.numero === b.numero) {
       const verA = parseFloat(a.versao || '1.0') || 0
       const verB = parseFloat(b.versao || '1.0') || 0
       if (verA !== verB) return verB - verA
     }
 
-    // Fallback por data de criação
     return new Date(b.created || '').getTime() - new Date(a.created || '').getTime()
   })
 
@@ -490,11 +566,11 @@ export default function ProposalsList() {
         </div>
       </div>
 
-      {/* Filter Bar: Alvos de toque grandes no mobile, alinhamento compacto no desktop */}
+      {/* Filter Bar */}
       <Card className="border-slate-200 shadow-sm bg-white">
         <CardContent className="p-3 sm:p-4 space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3 items-center">
-            {/* 1. Botão com Caixa de Seleção / Dropdown para Filtrar por Status */}
+            {/* 1. Dropdown para Filtrar por Status */}
             <div className="md:col-span-4 flex items-center gap-1.5">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -639,7 +715,7 @@ export default function ProposalsList() {
               )}
             </div>
 
-            {/* 4. Filtro por Faixa de Valor (Item 4) */}
+            {/* 4. Filtro por Faixa de Valor */}
             <div className="md:col-span-12 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
               <div className="flex items-center gap-1.5 text-xs text-slate-600">
                 <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wider">
@@ -676,36 +752,6 @@ export default function ProposalsList() {
                     ✕ Limpar valor
                   </Button>
                 )}
-              </div>
-
-              {/* Seletor de Modo de Visualização no Desktop (Cards vs Tabela) — Item 6 */}
-              <div className="hidden lg:flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setDesktopViewMode('cards')}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-all ${
-                    desktopViewMode === 'cards'
-                      ? 'bg-white text-teal-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                  title="Visualização em Cards (igual no celular)"
-                >
-                  <LayoutGrid className="h-3.5 w-3.5 text-teal-700" />
-                  <span>Cards (Padrão)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDesktopViewMode('table')}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-all ${
-                    desktopViewMode === 'table'
-                      ? 'bg-white text-teal-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                  title="Visualização em Tabela clássica"
-                >
-                  <TableIcon className="h-3.5 w-3.5 text-slate-500" />
-                  <span>Tabela</span>
-                </button>
               </div>
             </div>
           </div>
@@ -799,7 +845,7 @@ export default function ProposalsList() {
                 <strong className="font-semibold text-slate-900">
                   {accessibleProposals.length}
                 </strong>{' '}
-                {accessibleProposals.length === 1 ? 'variação' : 'variações'}
+                {accessibleProposals.length === 1 ? 'proposta' : 'propostas'}
               </span>
             </div>
           </div>
@@ -807,316 +853,141 @@ export default function ProposalsList() {
       </Card>
 
       {/* ========================================================================= */}
-      {/* 1. VISÃO MOBILE (<1024px): CARDS VERTICAIS EM COLUNA ÚNICA               */}
-      {/* Elimina 100% da rolagem lateral em telas móveis e oferece alvos 44-48px   */}
+      {/* LISTAGEM UNIFICADA EM CARDS GRANDES E CLICÁVEIS (PADRÃO SERVICEORDERSLIST) */}
+      {/* Alvos de linha inteira, tipografia ampliada, quebra de texto, sem corte   */}
+      {/* Desktop: largura limitada (max-w-2xl) centralizada. Mobile: 100% largura  */}
       {/* ========================================================================= */}
-      <div className="lg:hidden space-y-3">
-        {filtered.map((p) => {
-          const num = p.numero || ''
-          const isNewest = newestVersionIdByNumber[num] === p.id
-          const siblings = proposalsByNumber[num] || []
-          const hasMultipleVersions = siblings.length > 1
-          const activeCount = activeCountByNumber[num] || 0
-          const isDiscarded = p.status === 'Descartada'
-          const canDiscard = !isDiscarded && activeCount > 1
-          const isPendenteAprovacao =
-            p.status_aprovacao_condicoes === 'pendente' ||
-            p.status_aprovacao_condicoes === 'contraproposta' ||
-            p.status_aprovacao_condicoes === 'negociacao'
+      <div className="w-full max-w-full overflow-hidden">
+        <div className="flex flex-col gap-2.5 max-w-2xl mx-auto w-full">
+          {filtered.map((p) => {
+            const num = p.numero || ''
+            const isNewest = newestVersionIdByNumber[num] === p.id
+            const siblings = proposalsByNumber[num] || []
+            const hasMultipleVersions = siblings.length > 1
+            const isDiscarded = p.status === 'Descartada'
+            const nomeCliente = p.expand?.cliente?.nome_razao || 'Cliente não informado'
+            const nomeUnidade = p.expand?.endereco_execucao?.nome_unidade || null
+            const st = p.status || 'Rascunho'
+            const cfg = STATUS_CONFIG[st] || STATUS_CONFIG.Rascunho
 
-          return (
-            <Card
-              key={`mobile-${p.id}`}
-              className={`${MOBILE_CARD_CLASS} ${
-                isDiscarded ? 'bg-slate-50/70 opacity-60 border-dashed' : ''
-              }`}
-            >
-              <CardContent className="p-0 space-y-3">
-                {/* Linha 1: Número / Versão + Badges + Data */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-mono text-base font-extrabold text-teal-950">
-                      {formatProposalNumberDisplay(p.numero)}
-                    </span>
-                    <span
-                      className={`text-[11px] font-sans font-bold px-2 py-0.5 rounded border ${
-                        isNewest
-                          ? 'bg-teal-100 border-teal-300 text-teal-950'
-                          : 'bg-slate-100 border-slate-200 text-slate-700'
-                      }`}
+            return (
+              <button
+                type="button"
+                key={`proposal-card-${p.id}`}
+                onClick={() => handleOpenDetail(p)}
+                className={`w-full max-w-full text-left px-3.5 py-3 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 active:scale-[0.99] text-white flex flex-col gap-2.5 shadow-md transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-teal-500/50 box-border ${
+                  isDiscarded ? 'opacity-60 border-dashed' : ''
+                }`}
+              >
+                {/* Cabeçalho do card: Ícone + Cliente / Unidade + Número/Versão + Chevron */}
+                <div className="flex items-start justify-between gap-2.5 w-full min-w-0">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <div className="h-10 w-10 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0 mt-0.5">
+                      <FileText className="h-4.5 w-4.5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <h3
+                          className="text-base font-bold text-white tracking-tight leading-snug break-words"
+                          title={nomeCliente}
+                        >
+                          {nomeCliente}
+                        </h3>
+                      </div>
+                      {nomeUnidade && (
+                        <p
+                          className="text-xs text-teal-300/90 break-words mt-0.5 font-medium"
+                          title={`Unidade: ${nomeUnidade}`}
+                        >
+                          Unidade: <span className="text-white font-semibold">{nomeUnidade}</span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Topo direito: Número da Proposta / Versão + Chevron */}
+                  <div className="flex items-center gap-1.5 shrink-0 pt-0.5 ml-1 flex-wrap justify-end">
+                    <Badge
+                      variant="outline"
+                      className="font-mono text-xs px-2.5 py-0.5 border-teal-400/50 text-teal-200 bg-teal-950/70 font-bold shrink-0 shadow-xs"
+                      title={`Proposta Nº ${formatProposalNumberDisplay(p.numero)}`}
                     >
-                      ver {p.versao || '1.0'}
+                      {formatProposalNumberDisplay(p.numero)}
+                    </Badge>
+                    <span
+                      className="text-[11px] font-sans font-bold px-2 py-0.5 rounded border border-slate-600 bg-slate-900/80 text-teal-200 shrink-0"
+                      title={`Versão ${p.versao || '1.0'}`}
+                    >
+                      v{p.versao || '1.0'}
                     </span>
+                    <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                  </div>
+                </div>
+
+                {/* Sub-linha de contexto: Badges de Mais Recente / Descartada / Data */}
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-400 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     {isNewest && hasMultipleVersions && (
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] px-1.5 py-0 border-teal-400 bg-teal-50 text-teal-900 font-bold"
-                      >
-                        Mais recente
-                      </Badge>
+                      <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-teal-900/40 text-teal-300 border border-teal-500/30">
+                        Versão mais recente
+                      </span>
                     )}
                     {isDiscarded && (
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] px-1.5 py-0 border-rose-300 bg-rose-50 text-rose-700 font-bold"
-                      >
+                      <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-rose-900/40 text-rose-300 border border-rose-500/30">
                         Descartada
-                      </Badge>
+                      </span>
+                    )}
+                    {p.descricao && (
+                      <span className="text-slate-300 text-xs line-clamp-1 break-words">
+                        {p.descricao}
+                      </span>
                     )}
                   </div>
-                  <span className="text-xs text-slate-500 font-medium shrink-0 pt-0.5">
+                  <span className="text-[11px] text-slate-400 font-medium shrink-0 ml-auto">
                     {formatDate(p.data)}
                   </span>
                 </div>
 
-                {/* Linha 2: Cliente */}
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                    Cliente
-                  </span>
-                  <div className="text-sm font-bold text-slate-900 leading-snug break-words">
-                    {p.expand?.cliente?.nome_razao || '-'}
-                  </div>
-                </div>
-
-                {/* Linha 3: Descrição */}
-                {p.descricao && (
-                  <div className="text-xs text-slate-600 line-clamp-2 leading-relaxed bg-slate-50 p-2 rounded-md border border-slate-100">
-                    {p.descricao}
-                  </div>
-                )}
-
-                {/* Linha 4: Valor em Destaque Grande + Seletor/Badge de Status */}
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                      Valor
+                {/* Rodapé do card: VALOR em destaque + STATUS com bolinha colorida */}
+                <div className="pt-2 border-t border-slate-700/70 w-full min-w-0 flex items-center justify-between gap-2 flex-wrap">
+                  {/* Bloco de Valor */}
+                  <div className="flex items-baseline gap-1.5 min-w-0">
+                    <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold shrink-0">
+                      VALOR:
                     </span>
-                    <div className="text-xl font-black font-mono text-slate-900 tracking-tight">
+                    <span className="text-base sm:text-lg font-black font-mono text-emerald-300 tracking-tight shrink-0">
                       {formatCurrency(p.valor)}
+                    </span>
+                  </div>
+
+                  {/* Bloco de Status */}
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold shrink-0">
+                      STATUS:
+                    </span>
+                    <div className="inline-flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full ${cfg.dotColor} ring-2 ${cfg.ringClass} shrink-0`}
+                        aria-hidden="true"
+                      />
+                      <span
+                        className={`text-sm font-semibold leading-tight ${cfg.textColor} break-words`}
+                        title={cfg.label}
+                      >
+                        {cfg.label}
+                      </span>
                     </div>
                   </div>
-
-                  <div className="flex flex-col items-end gap-1">
-                    {isDiscarded ? (
-                      <span className="text-xs font-semibold px-2.5 py-1.5 rounded-md bg-slate-100 border border-slate-300 text-slate-400 line-through">
-                        Descartada
-                      </span>
-                    ) : (
-                      <select
-                        value={p.status || 'Rascunho'}
-                        disabled={updatingStatusId === p.id}
-                        onChange={(e) => handleUpdateStatus(p, e.target.value as ProposalStatus)}
-                        className={`text-xs font-bold px-3 py-2 rounded-lg border cursor-pointer min-h-[44px] transition-colors shadow-2xs ${
-                          p.status === 'Aceita'
-                            ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
-                            : p.status === 'Em Andamento'
-                              ? 'bg-sky-100 border-sky-300 text-sky-900'
-                              : p.status === 'Concluída'
-                                ? 'bg-indigo-100 border-indigo-300 text-indigo-900'
-                                : p.status === 'Enviada'
-                                  ? 'bg-amber-100 border-amber-300 text-amber-900'
-                                  : p.status === 'Contrato Gerado'
-                                    ? 'bg-blue-100 border-blue-300 text-blue-900'
-                                    : p.status === 'Rejeitada'
-                                      ? 'bg-rose-100 border-rose-300 text-rose-900'
-                                      : 'bg-slate-100 border-slate-300 text-slate-700'
-                        }`}
-                        title="Alterar status desta versão"
-                      >
-                        <option value="Rascunho">Rascunho</option>
-                        <option value="Enviada">Enviada</option>
-                        <option value="Aceita">Aceita</option>
-                        <option value="Em Andamento">Em Andamento</option>
-                        <option value="Concluída">Concluída</option>
-                        <option value="Rejeitada">Rejeitada</option>
-                        <option value="Contrato Gerado">Contrato Gerado</option>
-                      </select>
-                    )}
-
-                    {/* Aprovação validada (v0.0.327): Nome do aprovador abaixo do status */}
-                    {p.aprovador_nome && (
-                      <button
-                        type="button"
-                        onClick={() => setAuditTrailTarget(p)}
-                        className="group inline-flex flex-col items-end text-[11px] text-teal-700 font-semibold pt-0.5"
-                        title={`Ver trilha de auditoria (${p.aprovador_email || 'identidade validada'})`}
-                      >
-                        <span className="underline decoration-dotted truncate max-w-[180px]">
-                          {p.aprovador_nome}
-                        </span>
-                        {p.origem_aprovacao === 'link_publico_validado' && (
-                          <span className="text-[10px] text-emerald-700 font-normal">
-                            ✓ e-mail validado
-                          </span>
-                        )}
-                      </button>
-                    )}
-                  </div>
                 </div>
-
-                {/* Linha 5: Barra de Ações com Alvos Grandes (mín. 44px) */}
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1.5 flex-wrap">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {!isDiscarded && (
-                      <>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={isPendenteAprovacao}
-                          onClick={async () => {
-                            if (isPendenteAprovacao) return
-                            let targetProposal = p
-                            if (!p.public_token) {
-                              const generatedToken =
-                                typeof crypto !== 'undefined' && crypto.randomUUID
-                                  ? crypto.randomUUID().replace(/-/g, '')
-                                  : Math.random().toString(36).substring(2) +
-                                    Date.now().toString(36)
-                              try {
-                                targetProposal = await pb
-                                  .collection('proposals')
-                                  .update<ProposalModel>(p.id, {
-                                    public_token: generatedToken,
-                                  })
-                              } catch (err) {
-                                console.warn('Erro ao atualizar public_token:', err)
-                              }
-                            }
-                            setEmailShareTarget(targetProposal)
-                          }}
-                          className={`h-11 px-3 text-xs font-semibold gap-1.5 text-teal-700 border-teal-200 bg-teal-50/50 hover:bg-teal-100 ${
-                            isPendenteAprovacao ? 'opacity-40 cursor-not-allowed' : ''
-                          }`}
-                          title="Enviar por E-mail"
-                        >
-                          <Mail className="h-4 w-4 text-teal-600" />
-                          <span>E-mail</span>
-                        </Button>
-
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={isPendenteAprovacao}
-                          onClick={async () => {
-                            if (isPendenteAprovacao) return
-                            let targetProposal = p
-                            if (!p.public_token) {
-                              const generatedToken =
-                                typeof crypto !== 'undefined' && crypto.randomUUID
-                                  ? crypto.randomUUID().replace(/-/g, '')
-                                  : Math.random().toString(36).substring(2) +
-                                    Date.now().toString(36)
-                              try {
-                                targetProposal = await pb
-                                  .collection('proposals')
-                                  .update<ProposalModel>(p.id, {
-                                    public_token: generatedToken,
-                                  })
-                              } catch (err) {
-                                console.warn('Erro ao atualizar public_token:', err)
-                              }
-                            }
-                            setWhatsappShareTarget(targetProposal)
-                          }}
-                          className={`h-11 px-3 text-xs font-semibold gap-1.5 text-emerald-700 border-emerald-200 bg-emerald-50/50 hover:bg-emerald-100 ${
-                            isPendenteAprovacao ? 'opacity-40 cursor-not-allowed' : ''
-                          }`}
-                          title="Compartilhar WhatsApp"
-                        >
-                          <Share2 className="h-4 w-4 text-emerald-600" />
-                          <span>WhatsApp</span>
-                        </Button>
-                      </>
-                    )}
-
-                    {hasPermission('propostas_contratos', 'editar') && (
-                      <Link to={`/propostas-contratos/${p.id}/editar`}>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-11 px-3 text-xs font-semibold gap-1.5 text-slate-700 border-slate-300 bg-white hover:bg-slate-50"
-                          title="Editar proposta"
-                        >
-                          <Edit2 className="h-4 w-4 text-slate-600" />
-                          <span>Editar</span>
-                        </Button>
-                      </Link>
-                    )}
-                  </div>
-
-                  {/* Ações secundárias / overflow no menu ⋮ */}
-                  <div className="flex items-center gap-1">
-                    {!isDiscarded && hasPermission('propostas_contratos', 'incluir') && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setDuplicateTarget(p)}
-                        className="h-11 w-11 text-slate-500 hover:text-teal-700 hover:bg-slate-100"
-                        title="Duplicar proposta"
-                      >
-                        <Copy className="h-4 w-4" />
-                      </Button>
-                    )}
-
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-11 w-11 text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-                          title="Mais opções"
-                        >
-                          <MoreVertical className="h-4 w-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-52 p-1.5 space-y-1">
-                        {!isDiscarded && canCreateInvoice && (
-                          <DropdownMenuItem
-                            onClick={() => handleGerarFatura(p)}
-                            disabled={checkingInvoiceId === p.id}
-                            className="text-xs py-2.5 cursor-pointer flex items-center gap-2.5 text-teal-800 font-semibold"
-                          >
-                            <Receipt className="h-4 w-4 text-teal-700" />
-                            <span>
-                              {checkingInvoiceId === p.id ? 'Verificando...' : 'Gerar Fatura'}
-                            </span>
-                          </DropdownMenuItem>
-                        )}
-                        {canDiscard && hasPermission('propostas_contratos', 'editar') && (
-                          <DropdownMenuItem
-                            onClick={() => setDiscardTarget(p)}
-                            className="text-xs py-2.5 cursor-pointer flex items-center gap-2.5 text-amber-800 font-semibold"
-                          >
-                            <ArchiveX className="h-4 w-4 text-amber-600" />
-                            <span>Descartar Variação</span>
-                          </DropdownMenuItem>
-                        )}
-                        {hasPermission('propostas_contratos', 'excluir') && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              onClick={() => setDeleteId(p.id)}
-                              className="text-xs py-2.5 cursor-pointer flex items-center gap-2.5 text-rose-600 font-semibold"
-                            >
-                              <Trash2 className="h-4 w-4 text-rose-600" />
-                              <span>Excluir Permanentemente</span>
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )
-        })}
+              </button>
+            )
+          })}
+        </div>
 
         {!loading && filtered.length === 0 && (
-          <Card className="border-dashed border-slate-300 p-8 text-center bg-slate-50/50">
-            <FileText className="h-10 w-10 text-slate-300 mx-auto mb-2" />
-            <h4 className="text-sm font-semibold text-slate-800">Nenhuma proposta encontrada</h4>
+          <Card className="border-dashed border-slate-300 p-8 text-center bg-slate-50/50 mt-2 max-w-2xl mx-auto">
+            <FileText className="h-8 w-8 text-slate-300 mx-auto mb-2" />
+            <h4 className="text-sm font-semibold text-slate-700">Nenhuma proposta encontrada</h4>
             <p className="text-xs text-slate-500 mt-1">
               {hasActiveFilters
                 ? 'Nenhuma proposta corresponde aos filtros aplicados.'
@@ -1137,668 +1008,309 @@ export default function ProposalsList() {
       </div>
 
       {/* ========================================================================= */}
-      {/* 2. VISÃO DESKTOP (≥1024px): CARDS (PADRÃO IGUAL AO CELULAR) OU TABELA     */}
-      {/* Pedido 6 do Usuário: "Alterar a visualização das propostas para Cards,    */}
-      {/* igual no celular, para facilitar a leitura."                              */}
+      {/* MODAL DE DETALHES DA PROPOSTA (ABERTO APÓS CLICAR NO CARD GRANDE)         */}
+      {/* Onde ficam disponíveis as opções de ENVIO, PDF, EDIÇÃO, STATUS E FATURA  */}
       {/* ========================================================================= */}
-      {desktopViewMode === 'cards' ? (
-        <div className="hidden lg:grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-          {filtered.map((p) => {
-            const num = p.numero || ''
-            const isNewest = newestVersionIdByNumber[num] === p.id
-            const siblings = proposalsByNumber[num] || []
-            const hasMultipleVersions = siblings.length > 1
-            const activeCount = activeCountByNumber[num] || 0
-            const isDiscarded = p.status === 'Descartada'
-            const canDiscard = !isDiscarded && activeCount > 1
-            const isPendenteAprovacao =
-              p.status_aprovacao_condicoes === 'pendente' ||
-              p.status_aprovacao_condicoes === 'contraproposta' ||
-              p.status_aprovacao_condicoes === 'negociacao'
+      <Dialog
+        open={detailModalOpen}
+        onOpenChange={(op) => {
+          setDetailModalOpen(op)
+          if (!op) setSelectedProposalForDetail(null)
+        }}
+      >
+        <DialogContent className="max-w-lg w-full max-h-[92vh] overflow-y-auto p-4 sm:p-6">
+          {selectedProposalForDetail &&
+            (() => {
+              const p = selectedProposalForDetail
+              const num = p.numero || ''
+              const activeCount = activeCountByNumber[num] || 0
+              const isDiscarded = p.status === 'Descartada'
+              const canDiscard = !isDiscarded && activeCount > 1
+              const isPendenteAprovacao =
+                p.status_aprovacao_condicoes === 'pendente' ||
+                p.status_aprovacao_condicoes === 'contraproposta' ||
+                p.status_aprovacao_condicoes === 'negociacao'
+              const st = p.status || 'Rascunho'
+              const cfg = STATUS_CONFIG[st] || STATUS_CONFIG.Rascunho
+              const nomeCliente = p.expand?.cliente?.nome_razao || 'Cliente não informado'
+              const nomeUnidade = p.expand?.endereco_execucao?.nome_unidade || null
 
-            return (
-              <Card
-                key={`desktop-card-${p.id}`}
-                className={`border-slate-200 shadow-sm hover:shadow-md transition-shadow bg-white ${
-                  isDiscarded ? 'bg-slate-50/70 opacity-60 border-dashed' : ''
-                }`}
-              >
-                <CardContent className="p-4 space-y-3 flex flex-col justify-between h-full">
-                  <div className="space-y-2.5">
-                    {/* Linha 1: Número / Versão + Data */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-mono text-base font-extrabold text-teal-950">
-                          {formatProposalNumberDisplay(p.numero)}
+              return (
+                <div className="space-y-4">
+                  <DialogHeader className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <DialogTitle className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+                        <FileText className="h-5 w-5 text-teal-700 shrink-0" />
+                        <span>Proposta {formatProposalNumberDisplay(p.numero)}</span>
+                        <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-900">
+                          v{p.versao || '1.0'}
                         </span>
-                        <span
-                          className={`text-[11px] font-sans font-bold px-2 py-0.5 rounded border ${
-                            isNewest
-                              ? 'bg-teal-100 border-teal-300 text-teal-950'
-                              : 'bg-slate-100 border-slate-200 text-slate-700'
-                          }`}
-                        >
-                          ver {p.versao || '1.0'}
-                        </span>
-                        {isNewest && hasMultipleVersions && (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] px-1.5 py-0 border-teal-400 bg-teal-50 text-teal-900 font-bold"
-                          >
-                            Mais recente
-                          </Badge>
-                        )}
-                        {isDiscarded && (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] px-1.5 py-0 border-rose-300 bg-rose-50 text-rose-700 font-bold"
-                          >
-                            Descartada
-                          </Badge>
-                        )}
-                      </div>
-                      <span className="text-xs text-slate-500 font-medium shrink-0 pt-0.5">
-                        {formatDate(p.data)}
-                      </span>
+                      </DialogTitle>
                     </div>
+                    <DialogDescription className="text-xs text-slate-500">
+                      Detalhes e ações comerciais da proposta.
+                    </DialogDescription>
+                  </DialogHeader>
 
-                    {/* Linha 2: Cliente */}
+                  {/* Bloco de Informações Principais */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2.5 text-xs text-slate-700">
+                    {/* Cliente e Unidade */}
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                         Cliente
                       </span>
                       <div className="text-sm font-bold text-slate-900 leading-snug break-words">
-                        {p.expand?.cliente?.nome_razao || '-'}
+                        {nomeCliente}
                       </div>
+                      {nomeUnidade && (
+                        <div className="text-xs text-teal-800 font-medium flex items-center gap-1 mt-0.5">
+                          <Building2 className="h-3.5 w-3.5 text-teal-600 shrink-0" />
+                          <span>Unidade: {nomeUnidade}</span>
+                        </div>
+                      )}
                     </div>
 
-                    {/* Linha 3: Descrição */}
+                    {/* Descrição */}
                     {p.descricao && (
-                      <div className="text-xs text-slate-600 line-clamp-2 leading-relaxed bg-slate-50 p-2 rounded-md border border-slate-100">
-                        {p.descricao}
+                      <div className="pt-2 border-t border-slate-200/80">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Descrição do Projeto / Serviço
+                        </span>
+                        <p className="text-xs text-slate-800 leading-relaxed mt-0.5 break-words">
+                          {p.descricao}
+                        </p>
                       </div>
                     )}
-                  </div>
 
-                  <div className="space-y-3 pt-2">
-                    {/* Linha 4: Valor em Destaque + Status */}
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3">
+                    {/* Valores e Data */}
+                    <div className="pt-2 border-t border-slate-200/80 grid grid-cols-2 gap-2">
                       <div>
                         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                           Valor Total
                         </span>
-                        <div className="text-lg font-black font-mono text-slate-900 tracking-tight">
+                        <div className="text-lg font-black font-mono text-emerald-700 tracking-tight">
                           {formatCurrency(p.valor)}
                         </div>
                       </div>
-
-                      <div className="flex flex-col items-end gap-1">
-                        {isDiscarded ? (
-                          <span className="text-xs font-semibold px-2 py-1 rounded-md bg-slate-100 border border-slate-300 text-slate-400 line-through">
-                            Descartada
-                          </span>
-                        ) : (
-                          <select
-                            value={p.status || 'Rascunho'}
-                            disabled={updatingStatusId === p.id}
-                            onChange={(e) =>
-                              handleUpdateStatus(p, e.target.value as ProposalStatus)
-                            }
-                            className={`text-xs font-bold px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors shadow-2xs ${
-                              p.status === 'Aceita'
-                                ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
-                                : p.status === 'Em Andamento'
-                                  ? 'bg-sky-100 border-sky-300 text-sky-900'
-                                  : p.status === 'Concluída'
-                                    ? 'bg-indigo-100 border-indigo-300 text-indigo-900'
-                                    : p.status === 'Enviada'
-                                      ? 'bg-amber-100 border-amber-300 text-amber-900'
-                                      : p.status === 'Contrato Gerado'
-                                        ? 'bg-blue-100 border-blue-300 text-blue-900'
-                                        : p.status === 'Rejeitada'
-                                          ? 'bg-rose-100 border-rose-300 text-rose-900'
-                                          : 'bg-slate-100 border-slate-300 text-slate-700'
-                            }`}
-                            title="Alterar status desta versão"
-                          >
-                            <option value="Rascunho">Rascunho</option>
-                            <option value="Enviada">Enviada</option>
-                            <option value="Aceita">Aceita</option>
-                            <option value="Em Andamento">Em Andamento</option>
-                            <option value="Concluída">Concluída</option>
-                            <option value="Rejeitada">Rejeitada</option>
-                            <option value="Contrato Gerado">Contrato Gerado</option>
-                          </select>
-                        )}
-
-                        {p.aprovador_nome && (
-                          <button
-                            type="button"
-                            onClick={() => setAuditTrailTarget(p)}
-                            className="group inline-flex flex-col items-end text-[10px] text-teal-700 font-semibold pt-0.5"
-                            title={`Ver trilha de auditoria (${p.aprovador_email || 'identidade validada'})`}
-                          >
-                            <span className="underline decoration-dotted truncate max-w-[150px]">
-                              {p.aprovador_nome}
-                            </span>
-                            {p.origem_aprovacao === 'link_publico_validado' && (
-                              <span className="text-[9px] text-emerald-700 font-normal">
-                                ✓ e-mail validado
-                              </span>
-                            )}
-                          </button>
-                        )}
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Data de Emissão
+                        </span>
+                        <div className="text-xs font-semibold text-slate-700 flex items-center gap-1 mt-1">
+                          <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                          <span>{formatDate(p.data)}</span>
+                        </div>
                       </div>
                     </div>
 
-                    {/* Linha 5: Ações do Card */}
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1 flex-wrap">
-                      <div className="flex items-center gap-1">
-                        {!isDiscarded && (
-                          <>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={isPendenteAprovacao}
-                              onClick={async () => {
-                                if (isPendenteAprovacao) return
-                                let targetProposal = p
-                                if (!p.public_token) {
-                                  const generatedToken =
-                                    typeof crypto !== 'undefined' && crypto.randomUUID
-                                      ? crypto.randomUUID().replace(/-/g, '')
-                                      : Math.random().toString(36).substring(2) +
-                                        Date.now().toString(36)
-                                  try {
-                                    targetProposal = await pb
-                                      .collection('proposals')
-                                      .update<ProposalModel>(p.id, {
-                                        public_token: generatedToken,
-                                      })
-                                  } catch (err) {
-                                    console.warn('Erro ao atualizar public_token:', err)
-                                  }
-                                }
-                                setEmailShareTarget(targetProposal)
-                              }}
-                              className="h-8 px-2 text-xs font-semibold gap-1 text-teal-700 border-teal-200 bg-teal-50/50 hover:bg-teal-100"
-                              title="Enviar por E-mail"
-                            >
-                              <Mail className="h-3.5 w-3.5 text-teal-600" />
-                              <span>E-mail</span>
-                            </Button>
-
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={isPendenteAprovacao}
-                              onClick={async () => {
-                                if (isPendenteAprovacao) return
-                                let targetProposal = p
-                                if (!p.public_token) {
-                                  const generatedToken =
-                                    typeof crypto !== 'undefined' && crypto.randomUUID
-                                      ? crypto.randomUUID().replace(/-/g, '')
-                                      : Math.random().toString(36).substring(2) +
-                                        Date.now().toString(36)
-                                  try {
-                                    targetProposal = await pb
-                                      .collection('proposals')
-                                      .update<ProposalModel>(p.id, {
-                                        public_token: generatedToken,
-                                      })
-                                  } catch (err) {
-                                    console.warn('Erro ao atualizar public_token:', err)
-                                  }
-                                }
-                                setWhatsappShareTarget(targetProposal)
-                              }}
-                              className="h-8 px-2 text-xs font-semibold gap-1 text-emerald-700 border-emerald-200 bg-emerald-50/50 hover:bg-emerald-100"
-                              title="Compartilhar WhatsApp"
-                            >
-                              <Share2 className="h-3.5 w-3.5 text-emerald-600" />
-                              <span>WhatsApp</span>
-                            </Button>
-                          </>
-                        )}
-
-                        {hasPermission('propostas_contratos', 'editar') && (
-                          <Link to={`/propostas-contratos/${p.id}/editar`}>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-8 px-2 text-xs font-semibold gap-1 text-slate-700 border-slate-300 bg-white hover:bg-slate-50"
-                              title="Editar proposta"
-                            >
-                              <Edit2 className="h-3.5 w-3.5 text-slate-600" />
-                              <span>Editar</span>
-                            </Button>
-                          </Link>
-                        )}
+                    {/* Seletor de Status dentro do Modal */}
+                    <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2 flex-wrap">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Status da Proposta
+                        </span>
+                        <span className="text-xs text-slate-500">
+                          Altere conforme a negociação avançar
+                        </span>
                       </div>
 
-                      <div className="flex items-center gap-0.5">
-                        {!isDiscarded && hasPermission('propostas_contratos', 'incluir') && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setDuplicateTarget(p)}
-                            className="h-8 w-8 text-slate-500 hover:text-teal-700"
-                            title="Duplicar proposta"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
+                      {isDiscarded ? (
+                        <span className="text-xs font-semibold px-2.5 py-1.5 rounded-md bg-slate-200 border border-slate-300 text-slate-500 line-through">
+                          Descartada
+                        </span>
+                      ) : (
+                        <select
+                          value={p.status || 'Rascunho'}
+                          disabled={updatingStatusId === p.id}
+                          onChange={(e) => handleUpdateStatus(p, e.target.value as ProposalStatus)}
+                          className={`text-xs font-bold px-3 py-1.5 rounded-lg border cursor-pointer min-h-[38px] transition-colors shadow-2xs ${cfg.badgeClasses}`}
+                          title="Alterar status desta proposta"
+                        >
+                          <option value="Rascunho">Rascunho</option>
+                          <option value="Enviada">Enviada</option>
+                          <option value="Aceita">Aceita</option>
+                          <option value="Em Andamento">Em Andamento</option>
+                          <option value="Concluída">Concluída</option>
+                          <option value="Rejeitada">Rejeitada</option>
+                          <option value="Contrato Gerado">Contrato Gerado</option>
+                        </select>
+                      )}
+                    </div>
 
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-slate-600 hover:text-slate-900"
-                              title="Mais opções"
-                            >
-                              <MoreVertical className="h-3.5 w-3.5" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-52 p-1.5 space-y-1">
-                            {!isDiscarded && canCreateInvoice && (
-                              <DropdownMenuItem
-                                onClick={() => handleGerarFatura(p)}
-                                disabled={checkingInvoiceId === p.id}
-                                className="text-xs py-2 cursor-pointer flex items-center gap-2 text-teal-800 font-semibold"
-                              >
-                                <Receipt className="h-4 w-4 text-teal-700" />
-                                <span>
-                                  {checkingInvoiceId === p.id ? 'Verificando...' : 'Gerar Fatura'}
-                                </span>
-                              </DropdownMenuItem>
-                            )}
-                            {canDiscard && hasPermission('propostas_contratos', 'editar') && (
-                              <DropdownMenuItem
-                                onClick={() => setDiscardTarget(p)}
-                                className="text-xs py-2 cursor-pointer flex items-center gap-2 text-amber-800 font-semibold"
-                              >
-                                <ArchiveX className="h-4 w-4 text-amber-600" />
-                                <span>Descartar Variação</span>
-                              </DropdownMenuItem>
-                            )}
-                            {hasPermission('propostas_contratos', 'excluir') && (
-                              <>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  onClick={() => setDeleteId(p.id)}
-                                  className="text-xs py-2 cursor-pointer flex items-center gap-2 text-rose-600 font-semibold"
-                                >
-                                  <Trash2 className="h-4 w-4 text-rose-600" />
-                                  <span>Excluir Permanentemente</span>
-                                </DropdownMenuItem>
-                              </>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                    {/* Auditoria de aprovação se houver */}
+                    {p.aprovador_nome && (
+                      <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-slate-500">Aprovador registrado:</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuditTrailTarget(p)
+                          }}
+                          className="inline-flex items-center gap-1 text-teal-700 font-semibold underline decoration-dotted"
+                        >
+                          <FileCheck2 className="h-3.5 w-3.5" />
+                          <span>{p.aprovador_nome}</span>
+                        </button>
                       </div>
+                    )}
+                  </div>
+
+                  {/* BLOCO DE OPÇÕES DE ENVIO E VISUALIZAÇÃO DE PDF (EXCLUSIVO DO MODAL / APÓS O CLIQUE) */}
+                  <div className="space-y-2 pt-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                      Envio e Documento (PDF)
+                    </span>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {/* Botão Ver / Imprimir PDF */}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => handleOpenPdfPreview(p)}
+                        className="h-11 text-xs font-semibold gap-2 border-slate-300 text-slate-800 hover:bg-slate-100"
+                      >
+                        <Printer className="h-4 w-4 text-slate-600" />
+                        <span>Visualizar PDF</span>
+                      </Button>
+
+                      {/* Botão Enviar por E-mail */}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isPendenteAprovacao || isDiscarded}
+                        onClick={async () => {
+                          if (isPendenteAprovacao || isDiscarded) return
+                          const updated = await ensurePublicToken(p)
+                          setEmailShareTarget(updated)
+                        }}
+                        className={`h-11 text-xs font-semibold gap-2 text-teal-800 border-teal-300 bg-teal-50/60 hover:bg-teal-100 ${
+                          isPendenteAprovacao ? 'opacity-40 cursor-not-allowed' : ''
+                        }`}
+                        title={
+                          isPendenteAprovacao
+                            ? 'Aprovação de condições pendente'
+                            : 'Enviar Proposta por E-mail'
+                        }
+                      >
+                        <Mail className="h-4 w-4 text-teal-700" />
+                        <span>Enviar E-mail</span>
+                      </Button>
+
+                      {/* Botão WhatsApp */}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isPendenteAprovacao || isDiscarded}
+                        onClick={async () => {
+                          if (isPendenteAprovacao || isDiscarded) return
+                          const updated = await ensurePublicToken(p)
+                          setWhatsappShareTarget(updated)
+                        }}
+                        className={`h-11 text-xs font-semibold gap-2 text-emerald-800 border-emerald-300 bg-emerald-50/60 hover:bg-emerald-100 ${
+                          isPendenteAprovacao ? 'opacity-40 cursor-not-allowed' : ''
+                        }`}
+                        title={
+                          isPendenteAprovacao
+                            ? 'Aprovação de condições pendente'
+                            : 'Compartilhar no WhatsApp'
+                        }
+                      >
+                        <Share2 className="h-4 w-4 text-emerald-700" />
+                        <span>WhatsApp</span>
+                      </Button>
                     </div>
                   </div>
-                </CardContent>
-              </Card>
-            )
-          })}
 
-          {!loading && filtered.length === 0 && (
-            <div className="col-span-full">
-              <Card className="border-dashed border-slate-300 p-8 text-center bg-slate-50/50">
-                <FileText className="h-10 w-10 text-slate-300 mx-auto mb-2" />
-                <h4 className="text-sm font-semibold text-slate-800">
-                  Nenhuma proposta encontrada
-                </h4>
-                <p className="text-xs text-slate-500 mt-1">
-                  {hasActiveFilters
-                    ? 'Nenhuma proposta corresponde aos filtros aplicados.'
-                    : 'Nenhuma proposta cadastrada ainda.'}
-                </p>
-                {hasActiveFilters && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleClearFilters}
-                    className="mt-3 text-xs border-slate-300"
-                  >
-                    Limpar filtros
-                  </Button>
-                )}
-              </Card>
-            </div>
-          )}
-        </div>
-      ) : (
-        <Card className="border-slate-200 shadow-sm hidden lg:block">
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                  <tr>
-                    <th className="px-4 py-3">Número / Versão</th>
-                    <th className="px-4 py-3">Cliente</th>
-                    <th className="px-4 py-3">Descrição da Proposta</th>
-                    <th className="px-4 py-3">Data</th>
-                    <th className="px-4 py-3 text-right">Valor</th>
-                    <th className="px-4 py-3 text-center">Status</th>
-                    <th className="px-4 py-3 text-right">Ações</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filtered.map((p) => {
-                    const num = p.numero || ''
-                    const isNewest = newestVersionIdByNumber[num] === p.id
-                    const siblings = proposalsByNumber[num] || []
-                    const hasMultipleVersions = siblings.length > 1
-                    const activeCount = activeCountByNumber[num] || 0
-                    const isDiscarded = p.status === 'Descartada'
-                    const canDiscard = !isDiscarded && activeCount > 1
+                  {/* AÇÕES DE GESTÃO DA PROPOSTA (Editar, Duplicar, Fatura, Descartar, Excluir) */}
+                  <div className="pt-2 border-t border-slate-200 space-y-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                      Gestão da Proposta
+                    </span>
 
-                    return (
-                      <tr
-                        key={p.id}
-                        className={`hover:bg-slate-50/80 transition-colors ${
-                          isDiscarded ? 'bg-slate-50/60 opacity-60' : ''
-                        }`}
-                      >
-                        <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span>{formatProposalNumberDisplay(p.numero)}</span>
-                            <span
-                              className={`text-[10px] font-sans font-bold px-1.5 py-0.5 rounded border ${
-                                isNewest
-                                  ? 'bg-teal-100 border-teal-300 text-teal-950'
-                                  : 'bg-slate-100 border-slate-200 text-slate-700'
-                              }`}
-                            >
-                              ver {p.versao || '1.0'}
-                            </span>
-                            {isNewest && hasMultipleVersions && (
-                              <Badge
-                                variant="outline"
-                                className="text-[9px] px-1 py-0 border-teal-400 bg-teal-50 text-teal-800 font-semibold"
-                              >
-                                Mais recente
-                              </Badge>
-                            )}
-                            {isDiscarded && (
-                              <Badge
-                                variant="outline"
-                                className="text-[9px] px-1 py-0 border-rose-300 bg-rose-50 text-rose-700 font-semibold"
-                              >
-                                Descartada
-                              </Badge>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 font-medium text-slate-800">
-                          {p.expand?.cliente?.nome_razao || '-'}
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-600 truncate max-w-[220px]">
-                          {p.descricao || 'Proposta padrão'}
-                        </td>
-                        <td className="px-4 py-3.5 text-slate-500">{formatDate(p.data)}</td>
-                        <td className="px-4 py-3.5 text-right font-bold text-slate-900">
-                          {formatCurrency(p.valor)}
-                        </td>
-                        <td className="px-4 py-3.5 text-center">
-                          {isDiscarded ? (
-                            <span className="text-[11px] font-semibold px-2 py-1 rounded-md bg-slate-100 border border-slate-300 text-slate-400 line-through">
-                              Descartada
-                            </span>
-                          ) : (
-                            <div className="flex flex-col items-center gap-1">
-                              <select
-                                value={p.status || 'Rascunho'}
-                                disabled={updatingStatusId === p.id}
-                                onChange={(e) =>
-                                  handleUpdateStatus(p, e.target.value as ProposalStatus)
-                                }
-                                className={`text-[11px] font-semibold px-2 py-1 rounded-md border cursor-pointer transition-colors ${
-                                  p.status === 'Aceita'
-                                    ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
-                                    : p.status === 'Em Andamento'
-                                      ? 'bg-sky-100 border-sky-300 text-sky-900'
-                                      : p.status === 'Concluída'
-                                        ? 'bg-indigo-100 border-indigo-300 text-indigo-900'
-                                        : p.status === 'Enviada'
-                                          ? 'bg-amber-100 border-amber-300 text-amber-900'
-                                          : p.status === 'Contrato Gerado'
-                                            ? 'bg-blue-100 border-blue-300 text-blue-900'
-                                            : p.status === 'Rejeitada'
-                                              ? 'bg-rose-100 border-rose-300 text-rose-900'
-                                              : 'bg-slate-100 border-slate-300 text-slate-700'
-                                }`}
-                                title="Alterar status desta versão de forma independente"
-                              >
-                                <option value="Rascunho">Rascunho</option>
-                                <option value="Enviada">Enviada</option>
-                                <option value="Aceita">Aceita</option>
-                                <option value="Em Andamento">Em Andamento</option>
-                                <option value="Concluída">Concluída</option>
-                                <option value="Rejeitada">Rejeitada</option>
-                                <option value="Contrato Gerado">Contrato Gerado</option>
-                              </select>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {hasPermission('propostas_contratos', 'editar') && (
+                        <Link
+                          to={`/propostas-contratos/${p.id}/editar`}
+                          className="flex-1 sm:flex-initial"
+                        >
+                          <Button
+                            variant="default"
+                            className="h-10 w-full sm:w-auto text-xs font-semibold gap-2 bg-slate-900 hover:bg-slate-800 text-white"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                            <span>Editar Proposta</span>
+                          </Button>
+                        </Link>
+                      )}
 
-                              {/* Se tiver aprovador registrado, exibir botão clicável da trilha */}
-                              {p.aprovador_nome && (
-                                <button
-                                  type="button"
-                                  onClick={() => setAuditTrailTarget(p)}
-                                  className="group inline-flex flex-col items-center text-[10px] text-teal-700 hover:text-teal-900 font-semibold"
-                                  title={`Ver trilha de auditoria (${p.aprovador_email || 'identidade validada'})`}
-                                >
-                                  <span className="underline decoration-dotted truncate max-w-[140px]">
-                                    {p.aprovador_nome}
-                                  </span>
-                                  {p.origem_aprovacao === 'link_publico_validado' && (
-                                    <span className="text-[9px] text-emerald-700 font-normal">
-                                      ✓ e-mail validado
-                                    </span>
-                                  )}
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-right space-x-1">
-                          {!isDiscarded &&
-                            (() => {
-                              const isPendenteAprovacao =
-                                p.status_aprovacao_condicoes === 'pendente' ||
-                                p.status_aprovacao_condicoes === 'contraproposta' ||
-                                p.status_aprovacao_condicoes === 'negociacao'
+                      {!isDiscarded && hasPermission('propostas_contratos', 'incluir') && (
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            setDuplicateTarget(p)
+                          }}
+                          className="h-10 text-xs font-semibold gap-1.5 border-slate-300 text-slate-700 hover:bg-slate-50"
+                        >
+                          <Copy className="h-3.5 w-3.5 text-slate-500" />
+                          <span>Duplicar</span>
+                        </Button>
+                      )}
 
-                              return (
-                                <>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    disabled={isPendenteAprovacao}
-                                    onClick={async () => {
-                                      if (isPendenteAprovacao) return
-                                      let targetProposal = p
-                                      if (!p.public_token) {
-                                        const generatedToken =
-                                          typeof crypto !== 'undefined' && crypto.randomUUID
-                                            ? crypto.randomUUID().replace(/-/g, '')
-                                            : Math.random().toString(36).substring(2) +
-                                              Date.now().toString(36)
-                                        try {
-                                          targetProposal = await pb
-                                            .collection('proposals')
-                                            .update<ProposalModel>(p.id, {
-                                              public_token: generatedToken,
-                                            })
-                                        } catch (err) {
-                                          console.warn('Erro ao atualizar public_token:', err)
-                                        }
-                                      }
-                                      setEmailShareTarget(targetProposal)
-                                    }}
-                                    title={
-                                      isPendenteAprovacao
-                                        ? 'Pendência de aprovação de condições pelo gestor'
-                                        : 'Enviar por E-mail (com histórico e link seguro de aprovação)'
-                                    }
-                                    className={`h-8 w-8 text-teal-600 hover:text-teal-700 hover:bg-teal-50 ${
-                                      isPendenteAprovacao ? 'opacity-40 cursor-not-allowed' : ''
-                                    }`}
-                                  >
-                                    <Mail className="h-3.5 w-3.5" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    disabled={isPendenteAprovacao}
-                                    onClick={async () => {
-                                      if (isPendenteAprovacao) return
-                                      let targetProposal = p
-                                      if (!p.public_token) {
-                                        const generatedToken =
-                                          typeof crypto !== 'undefined' && crypto.randomUUID
-                                            ? crypto.randomUUID().replace(/-/g, '')
-                                            : Math.random().toString(36).substring(2) +
-                                              Date.now().toString(36)
-                                        try {
-                                          targetProposal = await pb
-                                            .collection('proposals')
-                                            .update<ProposalModel>(p.id, {
-                                              public_token: generatedToken,
-                                            })
-                                        } catch (err) {
-                                          console.warn('Erro ao atualizar public_token:', err)
-                                        }
-                                      }
-                                      setWhatsappShareTarget(targetProposal)
-                                    }}
-                                    title={
-                                      isPendenteAprovacao
-                                        ? 'Pendência de aprovação de condições pelo gestor'
-                                        : 'Compartilhar por WhatsApp (PDF e link com aprovação online)'
-                                    }
-                                    className={`h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 ${
-                                      isPendenteAprovacao ? 'opacity-40 cursor-not-allowed' : ''
-                                    }`}
-                                  >
-                                    <Share2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                </>
-                              )
-                            })()}
-                          {hasPermission('propostas_contratos', 'editar') && (
-                            <Link
-                              to={`/propostas-contratos/${p.id}/editar`}
-                              title="Editar esta variação"
-                            >
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 text-slate-600 hover:text-teal-700"
-                              >
-                                <Edit2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </Link>
-                          )}
-                          {!isDiscarded && hasPermission('propostas_contratos', 'incluir') && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => setDuplicateTarget(p)}
-                              title="Duplicar como novo projeto (Novo número e cliente)"
-                              className="h-8 w-8 text-slate-500 hover:text-teal-700"
-                            >
-                              <Copy className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                          {/* AÇÃO NOVA: DESCARTAR VARIAÇÃO NÃO APROVADA */}
-                          {canDiscard && hasPermission('propostas_contratos', 'editar') && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => setDiscardTarget(p)}
-                              title="Descartar esta versão (outras variações permanecem intactas)"
-                              className="h-8 w-8 text-amber-600 hover:text-amber-800 hover:bg-amber-50"
-                            >
-                              <ArchiveX className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                          {hasPermission('propostas_contratos', 'excluir') && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => setDeleteId(p.id)}
-                              title="Excluir Registro Permanentemente"
-                              className="h-8 w-8 text-slate-400 hover:text-rose-600"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
+                      {!isDiscarded && canCreateInvoice && (
+                        <Button
+                          variant="outline"
+                          disabled={checkingInvoiceId === p.id}
+                          onClick={() => handleGerarFatura(p)}
+                          className="h-10 text-xs font-semibold gap-1.5 border-teal-300 text-teal-800 bg-teal-50/40 hover:bg-teal-100"
+                        >
+                          <Receipt className="h-3.5 w-3.5 text-teal-700" />
+                          <span>
+                            {checkingInvoiceId === p.id ? 'Verificando...' : 'Gerar Fatura'}
+                          </span>
+                        </Button>
+                      )}
 
-                          {/* Menu de Ações Extras (Dropdown da Linha: Gerar Fatura) */}
-                          {!isDiscarded && canCreateInvoice && (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-slate-500 hover:text-slate-800"
-                                  title="Mais ações"
-                                >
-                                  <MoreVertical className="h-3.5 w-3.5" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-48">
-                                <DropdownMenuItem
-                                  onClick={() => handleGerarFatura(p)}
-                                  disabled={checkingInvoiceId === p.id}
-                                  className="text-xs cursor-pointer flex items-center gap-2 text-teal-800 font-medium"
-                                >
-                                  <Receipt className="h-3.5 w-3.5 text-teal-700" />
-                                  <span>
-                                    {checkingInvoiceId === p.id ? 'Verificando...' : 'Gerar Fatura'}
-                                  </span>
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                  {!loading && filtered.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="py-10 text-center text-slate-400">
-                        <div className="flex flex-col items-center justify-center gap-2">
-                          <FileText className="h-8 w-8 text-slate-300" />
-                          <p className="text-sm font-medium text-slate-600">
-                            {hasActiveFilters
-                              ? 'Nenhuma proposta encontrada para os filtros aplicados.'
-                              : 'Nenhuma proposta cadastrada.'}
-                          </p>
-                          {hasActiveFilters && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={handleClearFilters}
-                              className="mt-1 text-xs border-slate-300"
-                            >
-                              Limpar filtros
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                      {canDiscard && hasPermission('propostas_contratos', 'editar') && (
+                        <Button
+                          variant="outline"
+                          onClick={() => setDiscardTarget(p)}
+                          className="h-10 text-xs font-semibold gap-1.5 border-amber-300 text-amber-800 hover:bg-amber-50"
+                        >
+                          <ArchiveX className="h-3.5 w-3.5 text-amber-600" />
+                          <span>Descartar Variação</span>
+                        </Button>
+                      )}
+
+                      {hasPermission('propostas_contratos', 'excluir') && (
+                        <Button
+                          variant="ghost"
+                          onClick={() => setDeleteId(p.id)}
+                          className="h-10 text-xs font-semibold gap-1.5 text-rose-600 hover:text-rose-700 hover:bg-rose-50 ml-auto"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Excluir</span>
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  <DialogFooter className="pt-2 border-t border-slate-100">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setDetailModalOpen(false)
+                        setSelectedProposalForDetail(null)
+                      }}
+                      className="w-full sm:w-auto text-xs"
+                    >
+                      Fechar
+                    </Button>
+                  </DialogFooter>
+                </div>
+              )
+            })()}
+        </DialogContent>
+      </Dialog>
 
       {/* BOTÃO FIXO NO RODAPÉ NO MOBILE ("Nova Proposta" como ação principal, sempre visível ao rolar) */}
       {hasPermission('propostas', 'create') && (
@@ -1814,6 +1326,34 @@ export default function ProposalsList() {
         </MobileStickyBottomBar>
       )}
 
+      {/* Modal de Prévia e Impressão de PDF da Proposta */}
+      {previewProposal && (
+        <DocumentPreviewDialog
+          open={previewOpen}
+          onOpenChange={(op) => {
+            setPreviewOpen(op)
+            if (!op) setPreviewProposal(null)
+          }}
+          type="proposta"
+          documentNumber={previewProposal.numero || ''}
+          title={previewProposal.descricao || 'Proposta Comercial'}
+          client={previewProposal.expand?.cliente || null}
+          items={previewItems}
+          proposal={previewProposal}
+          customNotes={previewProposal.observacoes_padrao_texto}
+          customWarranty={previewProposal.condicoes_garantia_texto}
+          selectedMeiosPagamento={previewProposal.meios_pagamento}
+          formaPagamentoTipo={previewProposal.forma_pagamento_tipo}
+          formaPagamentoDetalhe={previewProposal.forma_pagamento_detalhe}
+          contatoAosCuidados={previewProposal.contato_aos_cuidados}
+          prazoExecucao={previewProposal.prazo_execucao}
+          prazosAgrupamento={previewProposal.prazos_agrupamento}
+          prazosPorGrupo={previewProposal.prazos_por_grupo}
+          ocultarValoresServicos={previewProposal.ocultar_valores_servicos}
+          enderecoExecucao={previewProposal.expand?.endereco_execucao || null}
+        />
+      )}
+
       {/* WhatsApp Share Dialog */}
       {whatsappShareTarget && (
         <WhatsAppShareDialog
@@ -1822,8 +1362,7 @@ export default function ProposalsList() {
           proposal={whatsappShareTarget}
           client={whatsappShareTarget.expand?.cliente}
           onPrintPdf={() => {
-            // Abrir formulário ou janela de impressão
-            window.open(`/propostas-contratos/${whatsappShareTarget.id}/editar`, '_blank')
+            handleOpenPdfPreview(whatsappShareTarget)
           }}
         />
       )}
