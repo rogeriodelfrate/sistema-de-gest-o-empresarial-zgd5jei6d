@@ -65,6 +65,10 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
         finalidade_emissao: '0',
         consumidor_final: 0,
+        // cIndOp (Código Indicador da Operação) — campo OBRIGATÓRIO do infDPS no layout
+        // nacional: erro 70:0 "Expected is ( cIndOp )" (05/11/2026, REC-0022).
+        // '1' = fornecimento de serviços/mercadorias NÃO imóvel.
+        codigo_indicador_operacao: '1',
       }
 
       // Regra E0712: para optante Simples ME/EPP (3) omite totTrib; para não optante (1) informa
@@ -83,6 +87,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
           informar_valor_total_tributos: payload.informar_valor_total_tributos,
           finalidade_emissao: payload.finalidade_emissao,
           consumidor_final: payload.consumidor_final,
+          codigo_indicador_operacao: payload.codigo_indicador_operacao,
           codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
         }
         const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -1034,6 +1039,10 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
       finalidade_emissao: '0',
       consumidor_final: 0,
+      // cIndOp (Código Indicador da Operação) — campo OBRIGATÓRIO do infDPS no layout
+      // nacional: erro 70:0 "Expected is ( cIndOp )" (05/11/2026, REC-0022).
+      // '1' = fornecimento de serviços/mercadorias NÃO imóvel.
+      codigo_indicador_operacao: '1',
     }
 
     if (String(opSimpNacEnum) === '1') {
@@ -1051,6 +1060,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
         finalidade_emissao: payload.finalidade_emissao,
         consumidor_final: payload.consumidor_final,
+        codigo_indicador_operacao: payload.codigo_indicador_operacao,
         codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
       }
       const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -1953,6 +1963,57 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // para o log de prova mostrar exatamente o JSON que vai para o Focus.
         debugNfseNacionalPayload(payload)
 
+        // VALIDAÇÃO PRÉVIA de estrutura (erros de XSD de 05/11/2026, REC-0022):
+        // recusa o envio ANTES de gastar a tentativa de emissão no Focus.
+        const errosEstruturaCron = (function validarEstruturaNfseNacionalCron(pl) {
+          const erros = []
+          if (String(pl.codigo_indicador_operacao || '') !== '1') {
+            erros.push('codigo_indicador_operacao (cIndOp) ausente/inválido — obrigatório "1"')
+          }
+          if (!pl.ibs_cbs_situacao_tributaria || pl.ibs_cbs_situacao_tributaria === '000') {
+            erros.push('ibs_cbs_situacao_tributaria ausente ou "000" (usar "400")')
+          }
+          if (!pl.ibs_cbs_classificacao_tributaria) {
+            erros.push('ibs_cbs_classificacao_tributaria (cClassTrib) ausente')
+          }
+          if (!pl.situacao_tributaria_pis_cofins) {
+            erros.push('situacao_tributaria_pis_cofins ausente')
+          }
+          if (pl.finalidade_emissao === undefined || pl.finalidade_emissao === null) {
+            erros.push('finalidade_emissao (finNFSe) ausente')
+          }
+          if (pl.consumidor_final === undefined || pl.consumidor_final === null) {
+            erros.push('consumidor_final (indFinal) ausente')
+          }
+          // Regra E0712: totTrib só para NÃO optante do Simples (opSimpNac '1')
+          if (String(pl.optante_simples_nacional) === '1' && !pl.informar_valor_total_tributos) {
+            erros.push('opSimpNac=1 exige informar_valor_total_tributos (totTrib)')
+          }
+          if (String(pl.optante_simples_nacional) === '3' && pl.informar_valor_total_tributos) {
+            erros.push('opSimpNac=3 (ME/EPP) NÃO deve informar totTrib (regra E0712)')
+          }
+          const proibidasCron = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
+          const inventadasCron = proibidasCron.filter(function (k) {
+            return Object.prototype.hasOwnProperty.call(pl, k)
+          })
+          if (inventadasCron.length > 0) {
+            erros.push('Chaves aninhadas proibidas: ' + inventadasCron.join(', '))
+          }
+          return erros
+        })(payload)
+        console.log(
+          '[NFSE_NACIONAL][VALIDACAO] Payload completo pré-envio (JSON): ' +
+            JSON.stringify(payload),
+        )
+        if (errosEstruturaCron.length > 0) {
+          const msgValCron =
+            'Envio bloqueado pela validação prévia local (estrutura inválida): ' +
+            errosEstruturaCron.join('; ')
+          console.error('[NFSE_NACIONAL][VALIDACAO] ESTRUTURA INVÁLIDA: ' + msgValCron)
+          return { ok: false, error: msgValCron }
+        }
+        console.log('[NFSE_NACIONAL][VALIDACAO] Estrutura OK — payload aprovado para envio.')
+
         // Endpoint NFS-e Nacional /v2/nfsen
         let res = $http.send({
           url: baseUrl + '/v2/nfsen?ref=' + encodeURIComponent(refNota),
@@ -2561,6 +2622,10 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
       finalidade_emissao: '0',
       consumidor_final: 0,
+      // cIndOp (Código Indicador da Operação) — campo OBRIGATÓRIO do infDPS no layout
+      // nacional: erro 70:0 "Expected is ( cIndOp )" (05/11/2026, REC-0022).
+      // '1' = fornecimento de serviços/mercadorias NÃO imóvel.
+      codigo_indicador_operacao: '1',
     }
 
     if (String(opSimpNacEnum) === '1') {
@@ -2578,6 +2643,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
         finalidade_emissao: payload.finalidade_emissao,
         consumidor_final: payload.consumidor_final,
+        codigo_indicador_operacao: payload.codigo_indicador_operacao,
         codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
       }
       const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -3235,6 +3301,10 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
       // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
       finalidade_emissao: '0',
       consumidor_final: 0,
+      // cIndOp (Código Indicador da Operação) — campo OBRIGATÓRIO do infDPS no layout
+      // nacional: erro 70:0 "Expected is ( cIndOp )" (05/11/2026, REC-0022).
+      // '1' = fornecimento de serviços/mercadorias NÃO imóvel.
+      codigo_indicador_operacao: '1',
     }
 
     if (String(opSimpNacEnum) === '1') {
@@ -3252,6 +3322,7 @@ routerAdd('POST', '/backend/v1/contracts/cleanup-empty-items', (e) => {
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
         finalidade_emissao: payload.finalidade_emissao,
         consumidor_final: payload.consumidor_final,
+        codigo_indicador_operacao: payload.codigo_indicador_operacao,
         codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
       }
       const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -3439,6 +3510,10 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       // (NT 004). Sem eles o <trib> nasce sem filho ("Missing child element(s)").
       finalidade_emissao: '0',
       consumidor_final: 0,
+      // cIndOp (Código Indicador da Operação) — campo OBRIGATÓRIO do infDPS no layout
+      // nacional: erro 70:0 "Expected is ( cIndOp )" (05/11/2026, REC-0022).
+      // '1' = fornecimento de serviços/mercadorias NÃO imóvel.
+      codigo_indicador_operacao: '1',
     }
 
     if (String(opSimpNacEnum) === '1') {
@@ -3456,6 +3531,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
         finalidade_emissao: payload.finalidade_emissao,
         consumidor_final: payload.consumidor_final,
+        codigo_indicador_operacao: payload.codigo_indicador_operacao,
         codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
       }
       const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -3585,6 +3661,39 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     }
     const debugSimulacao = debugNfseNacionalPayload(samplePayload)
 
+    // Validação prévia na simulação: mesma regra da emissão real (prova antes de emitir).
+    const errosEstruturaSimulacao = (function validarEstruturaNfseNacionalSim(pl) {
+      const erros = []
+      if (String(pl.codigo_indicador_operacao || '') !== '1') {
+        erros.push('codigo_indicador_operacao (cIndOp) ausente/inválido — obrigatório "1"')
+      }
+      if (!pl.ibs_cbs_situacao_tributaria || pl.ibs_cbs_situacao_tributaria === '000') {
+        erros.push('ibs_cbs_situacao_tributaria ausente ou "000" (usar "400")')
+      }
+      if (!pl.ibs_cbs_classificacao_tributaria) {
+        erros.push('ibs_cbs_classificacao_tributaria (cClassTrib) ausente')
+      }
+      if (!pl.situacao_tributaria_pis_cofins) {
+        erros.push('situacao_tributaria_pis_cofins ausente')
+      }
+      const proibidasSim = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
+      const inventadasSim = proibidasSim.filter(function (k) {
+        return Object.prototype.hasOwnProperty.call(pl, k)
+      })
+      if (inventadasSim.length > 0) {
+        erros.push('Chaves aninhadas proibidas: ' + inventadasSim.join(', '))
+      }
+      return erros
+    })(samplePayload)
+    if (errosEstruturaSimulacao.length > 0) {
+      console.error(
+        '[NFSE_NACIONAL][VALIDACAO] Simulação: ESTRUTURA INVÁLIDA: ' +
+          errosEstruturaSimulacao.join('; '),
+      )
+    } else {
+      console.log('[NFSE_NACIONAL][VALIDACAO] Simulação: estrutura OK — payload aprovado.')
+    }
+
     return e.json(200, {
       ok: true,
       invoice_numero: invoice.getString('numero'),
@@ -3596,6 +3705,10 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       lc116: codLc116Item,
       sample_payload: samplePayload,
       debug_payload: debugSimulacao,
+      validacao_estrutura: {
+        valido: errosEstruturaSimulacao.length === 0,
+        erros: errosEstruturaSimulacao,
+      },
     })
   } catch (err) {
     return e.json(500, { ok: false, error: String(err) })

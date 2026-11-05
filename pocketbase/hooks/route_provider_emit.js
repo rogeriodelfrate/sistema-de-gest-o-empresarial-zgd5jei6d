@@ -74,11 +74,23 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
       finalidade_emissao: '0',
       consumidor_final: 0,
+      // cIndOp (Código Indicador da Operação) — campo OBRIGATÓRIO do infDPS no layout
+      // nacional: erro 70:0 "Element valores: This element is not expected. Expected is
+      // ( cIndOp )" (05/11/2026, REC-0022). '1' = fornecimento de serviços/mercadorias
+      // NÃO imóvel (domínio da NT DPS: 1|2|3|4).
+      codigo_indicador_operacao: '1',
     }
 
-    // Regra E0712: para optante Simples ME/EPP (3) omite totTrib; para não optante (1) informa
-    if (String(opSimpNacEnum) === '1') {
-      campos.informar_valor_total_tributos = 1
+    // totTrib: o XSD da DPS Nacional EXIGE o elemento <totTrib> dentro de <trib>
+    // (55:0 "Expected is ( totTrib )" — REC-0022, 05/11/2026). A regra E0712 vale para o
+    // VALOR, não para a presença do elemento: optante do Simples (3) não decompõe o total
+    // (envia vTotTrib 0.00); não optante (1) informa o total — 0.00 até existir cálculo próprio.
+    campos.informar_valor_total_tributos = 1
+    campos.valor_total_tributos = '0.00'
+    if (String(opSimpNacEnum) !== '1') {
+      console.log(
+        '[NFSE_NACIONAL][TOTTRIB] opSimpNac != 1 (Simples): <totTrib> enviado com vTotTrib 0.00 (E0712 — valor não informado).',
+      )
     }
     return campos
   }
@@ -92,6 +104,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         informar_valor_total_tributos: payload.informar_valor_total_tributos,
         finalidade_emissao: payload.finalidade_emissao,
         consumidor_final: payload.consumidor_final,
+        codigo_indicador_operacao: payload.codigo_indicador_operacao,
         codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
       }
       const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
@@ -120,6 +133,67 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       console.warn('[NFSE_NACIONAL][DEBUG] Falha no debug do payload:', errDebug)
       return null
     }
+  }
+
+  // VALIDAÇÃO PRÉVIA de estrutura do payload NFS-e Nacional — baseada nos erros de
+  // validação de XSD retornados pela SEFAZ em 05/11/2026 (REC-0022):
+  // 55:0 Element 'trib': Missing child element(s). Expected is ( totTrib ).
+  // 70:0 Element 'valores': This element is not expected. Expected is ( cIndOp ).
+  // Recusa o envio ANTES de gastar a tentativa de emissão quando a estrutura essencial
+  // estiver errada, registrando o payload completo no log como prova.
+  function validarEstruturaNfseNacional(payload) {
+    const erros = []
+    if (!payload) {
+      return { valido: false, erros: ['payload vazio'] }
+    }
+    // cIndOp: obrigatório no infDPS e DEVE ocupar a posição anterior a <valores>
+    if (String(payload.codigo_indicador_operacao || '') !== '1') {
+      erros.push(
+        'codigo_indicador_operacao (cIndOp) ausente ou inválido — obrigatório "1" (fornecimento não imóvel)',
+      )
+    }
+    // Filhos obrigatórios do bloco <trib> (IBS/CBS + PIS/COFINS)
+    if (!payload.ibs_cbs_situacao_tributaria || payload.ibs_cbs_situacao_tributaria === '000') {
+      erros.push('ibs_cbs_situacao_tributaria ausente ou "000" (usar "400")')
+    }
+    if (!payload.ibs_cbs_classificacao_tributaria) {
+      erros.push('ibs_cbs_classificacao_tributaria (cClassTrib) ausente')
+    }
+    if (!payload.situacao_tributaria_pis_cofins) {
+      erros.push('situacao_tributaria_pis_cofins ausente')
+    }
+    if (payload.finalidade_emissao === undefined || payload.finalidade_emissao === null) {
+      erros.push('finalidade_emissao (finNFSe) ausente')
+    }
+    if (payload.consumidor_final === undefined || payload.consumidor_final === null) {
+      erros.push('consumidor_final (indFinal) ausente')
+    }
+    // totTrib é OBRIGATÓRIO dentro de <trib> (55:0 "Expected is ( totTrib )", REC-0022).
+    // A regra E0712 vale para o VALOR (optante Simples não decompõe) — o elemento sempre
+    // vai no payload, com vTotTrib 0.00 para optante do Simples.
+    if (!payload.informar_valor_total_tributos) {
+      erros.push('informar_valor_total_tributos (totTrib) ausente — o bloco <trib> exige <totTrib>')
+    }
+    if (payload.valor_total_tributos === undefined || payload.valor_total_tributos === null) {
+      erros.push('valor_total_tributos (vTotTrib) ausente')
+    }
+    // Chaves aninhadas inventadas não podem sobreviver (Focus monta XML errado com elas)
+    const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
+    const inventadas = chavesProibidas.filter((k) =>
+      Object.prototype.hasOwnProperty.call(payload, k),
+    )
+    if (inventadas.length > 0) {
+      erros.push('Chaves aninhadas proibidas presentes no payload: ' + inventadas.join(', '))
+    }
+    console.log(
+      '[NFSE_NACIONAL][VALIDACAO] Payload completo pré-envio (JSON): ' + JSON.stringify(payload),
+    )
+    if (erros.length > 0) {
+      console.error('[NFSE_NACIONAL][VALIDACAO] ESTRUTURA INVÁLIDA: ' + erros.join('; '))
+      return { valido: false, erros: erros }
+    }
+    console.log('[NFSE_NACIONAL][VALIDACAO] Estrutura OK — payload aprovado para envio.')
+    return { valido: true, erros: [] }
   }
 
   // Funções de validação estrita de itens para NF-e e NFS-e (declaradas internamente no escopo da rota)
@@ -1019,6 +1093,30 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         }
       } catch (errDebugNfse) {
         console.warn('[route_provider_emit] debugNfseNacionalPayload falhou:', errDebugNfse)
+      }
+
+      // VALIDAÇÃO PRÉVIA: recusa o envio ANTES de gastar a tentativa de emissão no Focus
+      // se a estrutura essencial do payload estiver errada (erros XSD de 05/11/2026).
+      try {
+        const valNfseNacional = validarEstruturaNfseNacional(payload)
+        if (!valNfseNacional.valido) {
+          throw new Error(
+            'Estrutura do payload NFS-e Nacional inválida (validação prévia local): ' +
+              valNfseNacional.erros.join('; ') +
+              ' — envio ao Focus NFe RECUSADO localmente.',
+          )
+        }
+      } catch (errValidacaoEstrutura) {
+        registrarFalhaFatura(
+          invoice,
+          'Validação Prévia NFS-e Nacional',
+          String(
+            errValidacaoEstrutura && errValidacaoEstrutura.message
+              ? errValidacaoEstrutura.message
+              : errValidacaoEstrutura,
+          ),
+        )
+        throw errValidacaoEstrutura
       }
 
       console.log(
