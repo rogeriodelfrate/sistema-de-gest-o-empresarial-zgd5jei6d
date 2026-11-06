@@ -35,6 +35,7 @@ export interface DriveScanMonthOption {
 export interface DriveScanResponse {
   ok: boolean
   drive_connected: boolean
+  drive_error?: string
   total_encontrados: number
   meses: DriveScanMonthOption[]
   arquivos: DriveScanItem[]

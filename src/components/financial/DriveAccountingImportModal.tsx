@@ -72,7 +72,8 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
   const [loading, setLoading] = useState<boolean>(false)
   const [importing, setImporting] = useState<boolean>(false)
   const [driveConnected, setDriveConnected] = useState<boolean>(true)
-  const [, setStatusMessage] = useState<string>('')
+  const [statusMessage, setStatusMessage] = useState<string>('')
+  const [scanError, setScanError] = useState<string>('')
   const [items, setItems] = useState<DriveScanItem[]>([])
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({})
 
@@ -92,24 +93,30 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
       setSelectedIds({})
       setEditedItems({})
       setExpandedObs({})
+      setScanError('')
+      setStatusMessage('')
     }
   }, [open, selectedMonth])
 
   const loadDriveStatus = async () => {
     try {
-      const status = await checkDriveStatus()
-      setDriveConnected(status.connected)
-      setStatusMessage(status.message)
+      const res = await checkDriveStatus()
+      setDriveConnected(res.connected)
+      setStatusMessage(res.message || '')
     } catch {
       setDriveConnected(false)
+      setStatusMessage('Não foi possível verificar a conexão com o Google Drive.')
     }
   }
-
   const handleScan = async (comp: string) => {
     setLoading(true)
+    setScanError('')
     try {
       const res = await scanDriveAccountingFiles(comp)
       setDriveConnected(res.drive_connected)
+      if (!res.drive_connected && res.drive_error) {
+        setScanError(res.drive_error)
+      }
       const list = res.arquivos || []
       setItems(list)
 
@@ -123,9 +130,12 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
       })
       setSelectedIds(initialSelected)
     } catch (err) {
+      const msg = (err as Error)?.message || 'Falha ao buscar arquivos do Google Drive.'
+      setScanError(msg)
+      setDriveConnected(false)
       toast({
         title: 'Erro na varredura',
-        description: (err as Error)?.message || 'Falha ao buscar arquivos do Google Drive.',
+        description: msg,
         variant: 'destructive',
       })
     } finally {
@@ -358,13 +368,21 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
               <Badge
                 variant="outline"
                 className="bg-amber-500/10 text-amber-700 border-amber-500/30 gap-1 py-1"
+                title={scanError || statusMessage}
               >
                 <AlertTriangle className="w-3 h-3 text-amber-600" />
-                Drive em Espera / Modo de Leitura
+                {scanError ? 'Drive com erro de conexão' : 'Drive em Espera / Modo de Leitura'}
               </Badge>
             )}
           </div>
         </div>
+
+        {(scanError || (!driveConnected && statusMessage)) && (
+          <div className="mt-2 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{scanError || statusMessage}</span>
+          </div>
+        )}
 
         {/* Resumo de contadores */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
@@ -444,11 +462,24 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
           ) : mergedItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground gap-2">
               <FileText className="h-10 w-10 text-muted-foreground/50" />
-              <p className="text-sm font-semibold">Nenhum arquivo PDF encontrado para este mês.</p>
-              <p className="text-xs max-w-md">
-                Verifique se os arquivos de {selectedMonth} estão na pasta correta do Google Drive
-                (001 - Financeiro / 001 - Notas Emitidas / 2026).
-              </p>
+              {scanError || (!driveConnected && statusMessage) ? (
+                <>
+                  <p className="text-sm font-semibold">
+                    Varredura não concluída: o Google Drive não respondeu.
+                  </p>
+                  <p className="text-xs max-w-md">{scanError || statusMessage}</p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold">
+                    Nenhum arquivo PDF encontrado para este mês.
+                  </p>
+                  <p className="text-xs max-w-md">
+                    Verifique se os arquivos de {selectedMonth} estão na pasta correta do Google
+                    Drive (001 - Financeiro / 001 - Notas Emitidas / 2026).
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             mergedItems.map((item) => {

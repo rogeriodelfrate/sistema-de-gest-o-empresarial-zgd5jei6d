@@ -10,23 +10,41 @@ routerAdd(
   '/backend/v1/accounting/drive-status',
   (e) => {
     let driveConnected = false
+    let statusMsg = ''
     try {
       if (typeof $connectors !== 'undefined' && typeof $connectors.executeAsOwner === 'function') {
-        const testRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+        // Assinatura correta: executeAsOwner(tool, args) — toolkit implícito na conta owner.
+        const testRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
           pageSize: 1,
           fields: 'files(id, name)',
         })
         if (testRes && testRes.successful) {
           driveConnected = true
+        } else {
+          console.log('[drive-status] Conector retornou erro:', testRes && testRes.error)
+          statusMsg = 'Google Drive respondeu com erro na verificação de conexão (modo owner).'
         }
+      } else {
+        statusMsg = 'Conector do Google Drive não está habilitado neste app.'
       }
     } catch (err) {
+      statusMsg =
+        'Falha ao acessar o Google Drive via conector: ' +
+        (err && err.message ? err.message : String(err))
       console.log('[drive-status] Erro ao testar conector:', err && err.message ? err.message : err)
+    }
+
+    if (!statusMsg) {
+      statusMsg = driveConnected
+        ? 'Google Drive conectado (modo owner).'
+        : 'Google Drive não conectado.'
     }
 
     return e.json(200, {
       ok: true,
+      connected: driveConnected,
       drive_connected: driveConnected,
+      message: statusMsg,
       modo: 'owner',
       pasta_base: 'financeiro > notas emitidas > 2026',
       competencias_disponiveis: [
@@ -186,7 +204,7 @@ routerAdd(
 
       try {
         let finId = ''
-        const finRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+        const finRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
           q: "mimeType = 'application/vnd.google-apps.folder' and (name contains 'Financeiro' or name contains 'financeiro') and trashed = false",
           pageSize: 10,
           fields: 'files(id, name, parents)',
@@ -201,7 +219,7 @@ routerAdd(
 
         let neId = ''
         if (finId) {
-          const neRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+          const neRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
             q:
               "mimeType = 'application/vnd.google-apps.folder' and (name contains 'Notas Emitidas' or name contains 'notas emitidas') and '" +
               finId +
@@ -217,7 +235,7 @@ routerAdd(
         }
 
         if (!neId) {
-          const neFallback = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+          const neFallback = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
             q: "mimeType = 'application/vnd.google-apps.folder' and (name contains '001 - Notas Emitidas' or name contains 'Notas Emitidas') and trashed = false",
             pageSize: 5,
             fields: 'files(id, name)',
@@ -233,7 +251,7 @@ routerAdd(
 
         let yearId = ''
         if (neId) {
-          const yRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+          const yRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
             q:
               "mimeType = 'application/vnd.google-apps.folder' and name = '2026' and '" +
               neId +
@@ -248,7 +266,7 @@ routerAdd(
         }
 
         if (yearId) {
-          const mRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+          const mRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
             q:
               "mimeType = 'application/vnd.google-apps.folder' and (name contains '" +
               targetMonthObj.mesNum +
@@ -286,7 +304,7 @@ routerAdd(
           return null
         }
 
-        const dlRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_DOWNLOAD_FILE', {
+        const dlRes = $connectors.executeAsOwner('GOOGLEDRIVE_DOWNLOAD_FILE', {
           fileId: fileId,
         })
 
@@ -492,8 +510,13 @@ routerAdd(
 
     const resultados = []
     let driveConnected = false
+    let driveError = ''
+    let pastaResolvida = ''
 
-    if (typeof $connectors !== 'undefined' && typeof $connectors.executeAsOwner === 'function') {
+    if (typeof $connectors === 'undefined' || typeof $connectors.executeAsOwner !== 'function') {
+      driveError = 'Conector do Google Drive não está habilitado neste app (modo owner).'
+      console.log('[drive-scan] Conector indisponível: executeAsOwner não definido')
+    } else {
       try {
         for (let mIdx = 0; mIdx < mesesToScan.length; mIdx++) {
           const monthObj = mesesToScan[mIdx]
@@ -501,8 +524,13 @@ routerAdd(
 
           if (!targetFolderId) {
             console.log('[drive-scan] Pasta não encontrada para competência:', monthObj.competencia)
+            driveError =
+              'Não foi possível localizar a pasta do mês no Google Drive (' +
+              monthObj.pasta +
+              ') sob 001 - Financeiro / 001 - Notas Emitidas / 2026.'
             continue
           }
+          pastaResolvida = monthObj.pasta
 
           let pageToken = ''
           let pageCount = 0
@@ -522,11 +550,7 @@ routerAdd(
               listParams.pageToken = pageToken
             }
 
-            const listRes = $connectors.executeAsOwner(
-              'googledrive',
-              'GOOGLEDRIVE_LIST_FILES',
-              listParams,
-            )
+            const listRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', listParams)
 
             if (listRes && listRes.successful && listRes.data) {
               driveConnected = true
@@ -647,23 +671,35 @@ routerAdd(
               }
             } else {
               if (listRes && !listRes.successful) {
-                console.log('[drive-scan] Conector retornou erro:', listRes.error)
+                const errMsg =
+                  (listRes.error &&
+                    (listRes.error.message ||
+                      listRes.error.description ||
+                      String(listRes.error))) ||
+                  'erro desconhecido do conector'
+                console.log('[drive-scan] Conector retornou erro:', errMsg)
+                driveError = 'O Google Drive respondeu com erro: ' + errMsg
               }
               break
             }
           }
         }
       } catch (err) {
-        console.log(
-          '[drive-scan] Exceção ao consultar Drive via conector:',
-          err && err.message ? err.message : err,
-        )
+        driveError =
+          'Exceção ao consultar o Google Drive: ' + (err && err.message ? err.message : String(err))
+        console.log('[drive-scan] Exceção ao consultar Drive via conector:', err)
       }
+    }
+
+    if (driveConnected && !driveError) {
+      driveError = ''
     }
 
     return e.json(200, {
       ok: true,
       drive_connected: driveConnected,
+      drive_error: driveError,
+      pasta_resolvida: pastaResolvida,
       total_encontrados: resultados.length,
       meses: mesesToScan,
       arquivos: resultados,
@@ -828,7 +864,7 @@ routerAdd(
       typeof $connectors.executeAsOwner === 'function'
     ) {
       try {
-        const dlRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_DOWNLOAD_FILE', {
+        const dlRes = $connectors.executeAsOwner('GOOGLEDRIVE_DOWNLOAD_FILE', {
           fileId: fileId,
         })
 
