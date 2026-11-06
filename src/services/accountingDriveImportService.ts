@@ -21,6 +21,8 @@ export interface DriveScanItem {
   observacao?: string
   status: DriveScanItemStatus
   status_motivo?: string
+  transcrito?: boolean
+  origem_dados?: 'pdf_conteudo' | 'nome_arquivo'
 }
 
 export interface DriveScanMonthOption {

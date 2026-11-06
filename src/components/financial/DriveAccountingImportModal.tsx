@@ -26,11 +26,14 @@ import {
   Ban,
   FileText,
   RefreshCw,
-  ExternalLink,
   HelpCircle,
   FileCheck2,
   Calendar,
   Layers,
+  ChevronDown,
+  ChevronUp,
+  FileCode,
+  Info,
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import {
@@ -69,11 +72,14 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
   const [loading, setLoading] = useState<boolean>(false)
   const [importing, setImporting] = useState<boolean>(false)
   const [driveConnected, setDriveConnected] = useState<boolean>(true)
-  const [statusMessage, setStatusMessage] = useState<string>('')
+  const [, setStatusMessage] = useState<string>('')
   const [items, setItems] = useState<DriveScanItem[]>([])
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({})
 
-  // Estado editável em memória para os campos da nota (correção humana rápida na tela)
+  // Controle de linhas com observação expandida
+  const [expandedObs, setExpandedObs] = useState<Record<string, boolean>>({})
+
+  // Estado editável em memória para os campos da nota
   const [editedItems, setEditedItems] = useState<Record<string, Partial<DriveScanItem>>>({})
 
   // Carrega status da conexão e arquivos ao abrir ou mudar de mês
@@ -85,6 +91,7 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
       setItems([])
       setSelectedIds({})
       setEditedItems({})
+      setExpandedObs({})
     }
   }, [open, selectedMonth])
 
@@ -129,6 +136,13 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
   const handleToggleSelect = (key: string, disabled: boolean) => {
     if (disabled) return
     setSelectedIds((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }))
+  }
+
+  const handleToggleExpandObs = (key: string) => {
+    setExpandedObs((prev) => ({
       ...prev,
       [key]: !prev[key],
     }))
@@ -236,16 +250,16 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
           numero_nota: String(it.numero_nota).trim(),
           valor_total: Number(it.valor_total) || 0,
           cliente: it.cliente || '',
-          observacao: it.observacao || `Importado do Google Drive (${it.drive_file_name})`,
+          observacao: it.observacao !== undefined ? it.observacao : '',
         })),
       }
 
       const res = await confirmDriveImport(payload)
 
-      if (res.ok) {
+      if (res && res.ok) {
         toast({
-          title: 'Importação concluída com sucesso!',
-          description: `${res.total_criados} lançamento(s) criado(s) na Contabilidade. ${res.total_ignorados} duplicado(s)/ignorado(s).`,
+          title: 'Importação concluída!',
+          description: `${res.total_criados} nota(s) importada(s) com sucesso. ${res.total_ignorados} já existente(s) ignorada(s).`,
         })
 
         if (onImportSuccess) {
@@ -283,9 +297,9 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
               <DialogDescription className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                 Pasta:{' '}
                 <span className="font-semibold text-foreground">
-                  financeiro / notas emitidas / 2026
+                  001 - Financeiro / 001 - Notas Emitidas / 2026
                 </span>{' '}
-                • Transcrição automática mês a mês (Início em Maio/2026)
+                • Validação do conteúdo de cada PDF (Número, Tipo, Data, Destinatário, Valor)
               </DialogDescription>
             </div>
           </div>
@@ -421,7 +435,10 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
             <div className="flex flex-col items-center justify-center py-16 text-muted-foreground gap-3">
               <RefreshCw className="h-8 w-8 animate-spin text-primary" />
               <p className="text-sm font-medium">
-                Lendo arquivos e transcrevendo notas do Google Drive...
+                Abrindo PDFs e validando conteúdo (Número, Tipo, Data, Destinatário, Valor)...
+              </p>
+              <p className="text-xs text-muted-foreground/80">
+                Pode levar alguns instantes para processar o lote de arquivos do mês.
               </p>
             </div>
           ) : mergedItems.length === 0 ? (
@@ -430,7 +447,7 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
               <p className="text-sm font-semibold">Nenhum arquivo PDF encontrado para este mês.</p>
               <p className="text-xs max-w-md">
                 Verifique se os arquivos de {selectedMonth} estão na pasta correta do Google Drive
-                (financeiro / notas emitidas / 2026).
+                (001 - Financeiro / 001 - Notas Emitidas / 2026).
               </p>
             </div>
           ) : (
@@ -441,6 +458,8 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
               const isPending = item.status === 'pendente_revisao'
               const isSelected = !!selectedIds[item._key]
               const disableCheckbox = isDev || isDupe
+              const isExpanded = !!expandedObs[item._key]
+              const hasObs = !!(item.observacao && item.observacao.trim())
 
               return (
                 <div
@@ -472,9 +491,17 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
                         <div className="flex items-center gap-1.5 font-medium text-xs sm:text-sm text-foreground break-all">
                           <FileText className="w-4 h-4 shrink-0 text-primary" />
                           <span>{item.drive_file_name}</span>
+                          {item.origem_dados === 'pdf_conteudo' && (
+                            <Badge
+                              variant="secondary"
+                              className="text-[10px] py-0 px-1.5 h-4 bg-emerald-500/10 text-emerald-700 border-emerald-300"
+                            >
+                              PDF Validado
+                            </Badge>
+                          )}
                         </div>
 
-                        {/* Badges de Status Conforme Requisito */}
+                        {/* Badges de Status */}
                         <div>
                           {isDev && (
                             <Badge
@@ -515,8 +542,8 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
                         </div>
                       </div>
 
-                      {/* Campos transcritos editáveis diretamente */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                      {/* Campos transcritos do PDF: Número, Tipo, Data de Emissão, Destinatário, Valor */}
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
                         <div>
                           <Label className="text-[10px] uppercase font-bold text-muted-foreground">
                             Nº da Nota:
@@ -559,6 +586,37 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
 
                         <div>
                           <Label className="text-[10px] uppercase font-bold text-muted-foreground">
+                            Data Emissão:
+                          </Label>
+                          <Input
+                            type="date"
+                            value={item.data_emissao || ''}
+                            onChange={(e) =>
+                              handleFieldChange(item._key, 'data_emissao', e.target.value)
+                            }
+                            disabled={disableCheckbox}
+                            className="h-8 text-xs"
+                          />
+                        </div>
+
+                        <div>
+                          <Label className="text-[10px] uppercase font-bold text-muted-foreground">
+                            Destinatário:
+                          </Label>
+                          <Input
+                            value={item.cliente || ''}
+                            onChange={(e) =>
+                              handleFieldChange(item._key, 'cliente', e.target.value)
+                            }
+                            disabled={disableCheckbox}
+                            placeholder="Nome / Razão Social"
+                            className="h-8 text-xs truncate"
+                            title={item.cliente || ''}
+                          />
+                        </div>
+
+                        <div>
+                          <Label className="text-[10px] uppercase font-bold text-muted-foreground">
                             Valor Total (R$):
                           </Label>
                           <Input
@@ -578,21 +636,67 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
                             className="h-8 text-xs font-semibold text-emerald-600"
                           />
                         </div>
+                      </div>
 
-                        <div>
-                          <Label className="text-[10px] uppercase font-bold text-muted-foreground">
-                            Cliente / Tomador:
-                          </Label>
-                          <Input
-                            value={item.cliente || ''}
-                            onChange={(e) =>
-                              handleFieldChange(item._key, 'cliente', e.target.value)
-                            }
-                            disabled={disableCheckbox}
-                            placeholder="Razão Social"
-                            className="h-8 text-xs"
-                          />
+                      {/* Seção colapsável de observação (descrição dos serviços das NFS-e) */}
+                      <div className="pt-0.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleExpandObs(item._key)}
+                            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground font-medium transition-colors"
+                          >
+                            <FileCode className="w-3 h-3 text-primary" />
+                            <span>
+                              {item.tipo === 'servico'
+                                ? hasObs
+                                  ? 'Observação / Discriminação dos Serviços'
+                                  : 'Observação (sem descrição no PDF)'
+                                : 'Observação (em branco para NF-e)'}
+                            </span>
+                            {isExpanded ? (
+                              <ChevronUp className="w-3 h-3 ml-0.5" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3 ml-0.5" />
+                            )}
+                          </button>
+
+                          {hasObs && !isExpanded && (
+                            <span className="text-[10px] text-muted-foreground max-w-[240px] sm:max-w-[360px] truncate italic">
+                              "{item.observacao}"
+                            </span>
+                          )}
                         </div>
+
+                        {isExpanded && (
+                          <div className="mt-1.5 p-2 rounded bg-muted/40 border text-xs space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-semibold text-muted-foreground uppercase">
+                                Texto da Observação (será gravado no lançamento manual):
+                              </span>
+                              {item.tipo === 'produto' && (
+                                <span className="text-[10px] text-amber-600 flex items-center gap-1">
+                                  <Info className="w-3 h-3" />
+                                  Regra: NF-e fica em branco por padrão
+                                </span>
+                              )}
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={item.observacao || ''}
+                              onChange={(e) =>
+                                handleFieldChange(item._key, 'observacao', e.target.value)
+                              }
+                              disabled={disableCheckbox}
+                              placeholder={
+                                item.tipo === 'servico'
+                                  ? 'Descrição dos serviços prestados extraída do PDF...'
+                                  : 'Em branco para NF-e de produto'
+                              }
+                              className="w-full text-xs p-1.5 rounded border bg-background font-mono resize-y focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
+                          </div>
+                        )}
                       </div>
 
                       {/* Motivo do status, se houver */}
@@ -612,8 +716,8 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
 
         <DialogFooter className="border-t pt-3 flex flex-col sm:flex-row items-center justify-between gap-2 mt-2">
           <div className="text-xs text-muted-foreground text-center sm:text-left">
-            <span className="font-semibold text-foreground">Regra permanente:</span> Nenhum
-            lançamento é gravado sem sua confirmação explícita.
+            <span className="font-semibold text-foreground">Regra permanente:</span> Varredura
+            somente leitura. Nenhum lançamento é gravado sem sua confirmação explícita.
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
