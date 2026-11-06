@@ -2792,6 +2792,9 @@ export interface AccountingInvoiceModel extends RecordModel {
   valor_total: number
   cliente?: string
   observacao?: string
+  origem_lancamento?: 'manual' | 'drive_import' | 'sistema'
+  drive_file_id?: string
+  drive_file_name?: string
 }
 
 export interface AccountingInvoiceInput {
@@ -2802,4 +2805,7 @@ export interface AccountingInvoiceInput {
   valor_total: number
   cliente?: string
   observacao?: string
+  origem_lancamento?: 'manual' | 'drive_import' | 'sistema'
+  drive_file_id?: string
+  drive_file_name?: string
 }

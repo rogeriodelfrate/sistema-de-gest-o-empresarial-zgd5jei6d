@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-06T08:53:11.955Z",
+  "generatedAt": "2026-11-06T09:06:53.381Z",
   "collections": [
     {
       "name": "users",
@@ -11669,6 +11669,25 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "origem_lancamento",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": ["manual", "drive_import", "sistema"]
+        },
+        {
+          "name": "drive_file_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "drive_file_name",
+          "type": "text",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [

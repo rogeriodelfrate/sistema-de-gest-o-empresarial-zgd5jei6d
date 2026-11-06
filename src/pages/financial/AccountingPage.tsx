@@ -46,6 +46,8 @@ import { useAuth } from '@/contexts/AuthContext'
 import { SearchCheck } from 'lucide-react'
 import { accountingService, type MonthSummary } from '@/services/accountingService'
 import { ProcessedInvoicesModal } from '@/components/financial/ProcessedInvoicesModal'
+import { DriveAccountingImportModal } from '@/components/financial/DriveAccountingImportModal'
+import { FolderSearch } from 'lucide-react'
 import type {
   AccountingInvoiceModel,
   AccountingInvoiceInput,
@@ -116,6 +118,9 @@ export default function AccountingPage() {
   const [processedModalOpen, setProcessedModalOpen] = useState(false)
   const [processedCompetencia, setProcessedCompetencia] = useState<string>('')
   const [processedLabelMes, setProcessedLabelMes] = useState<string>('')
+
+  // Estado do modal de importação do Google Drive
+  const [driveImportModalOpen, setDriveImportModalOpen] = useState(false)
 
   // Carregar dados
   const loadData = useCallback(async () => {
@@ -517,7 +522,7 @@ export default function AccountingPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -530,13 +535,25 @@ export default function AccountingPage() {
           </Button>
 
           {(isAdmin || isGestor) && (
-            <Button
-              onClick={() => handleOpenNewModal()}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-sm"
-            >
-              <Plus className="h-4 w-4 mr-1.5" />
-              Lançar Nota Emitida
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setDriveImportModalOpen(true)}
+                className="border-blue-300 text-blue-700 hover:bg-blue-50 font-medium"
+              >
+                <FolderSearch className="h-4 w-4 mr-1.5 text-blue-600" />
+                Importar do Drive
+              </Button>
+
+              <Button
+                onClick={() => handleOpenNewModal()}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-sm"
+              >
+                <Plus className="h-4 w-4 mr-1.5" />
+                Lançar Nota Emitida
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -1026,14 +1043,25 @@ export default function AccountingPage() {
             </div>
 
             {(isAdmin || isGestor) && (
-              <Button
-                onClick={() => handleOpenNewModal()}
-                size="sm"
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium self-start sm:self-auto"
-              >
-                <Plus className="h-4 w-4 mr-1.5" />
-                Novo Lançamento
-              </Button>
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <Button
+                  onClick={() => setDriveImportModalOpen(true)}
+                  size="sm"
+                  variant="outline"
+                  className="border-blue-300 text-blue-700 hover:bg-blue-50 font-medium"
+                >
+                  <FolderSearch className="h-4 w-4 mr-1.5 text-blue-600" />
+                  Importar do Drive
+                </Button>
+                <Button
+                  onClick={() => handleOpenNewModal()}
+                  size="sm"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium"
+                >
+                  <Plus className="h-4 w-4 mr-1.5" />
+                  Novo Lançamento
+                </Button>
+              </div>
             )}
           </div>
 
@@ -1156,7 +1184,18 @@ export default function AccountingPage() {
                           )}
                         </td>
                         <td className="py-3 px-4 font-mono font-bold text-xs text-slate-900">
-                          #{inv.numero_nota}
+                          <div className="flex items-center gap-1.5">
+                            <span>#{inv.numero_nota}</span>
+                            {inv.origem_lancamento === 'drive_import' && (
+                              <Badge
+                                variant="outline"
+                                className="bg-blue-50 text-blue-700 border-blue-200 text-[9px] px-1 py-0 h-4"
+                                title={inv.drive_file_name || 'Importado do Google Drive'}
+                              >
+                                Drive
+                              </Badge>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-700 max-w-[200px] truncate">
                           {inv.cliente || (
@@ -1223,6 +1262,14 @@ export default function AccountingPage() {
                         <span className="font-mono font-bold text-xs text-slate-900">
                           NF #{inv.numero_nota}
                         </span>
+                        {inv.origem_lancamento === 'drive_import' && (
+                          <Badge
+                            variant="outline"
+                            className="bg-blue-50 text-blue-700 border-blue-200 text-[9px] px-1 py-0 h-4"
+                          >
+                            Drive
+                          </Badge>
+                        )}
                       </div>
 
                       <div className="text-sm font-extrabold text-slate-900">
@@ -1491,6 +1538,15 @@ export default function AccountingPage() {
         onRequestCreateManualFromProcessed={handleRequestCreateManualFromProcessed}
         canDelete={isAdmin || isGestor}
         onManualDeleted={loadData}
+      />
+
+      {/* MODAL: VARREDURA E TRANSCRIÇÃO AUTOMÁTICA DO GOOGLE DRIVE */}
+      <DriveAccountingImportModal
+        open={driveImportModalOpen}
+        onOpenChange={setDriveImportModalOpen}
+        onImportSuccess={() => {
+          loadData()
+        }}
       />
     </div>
   )
