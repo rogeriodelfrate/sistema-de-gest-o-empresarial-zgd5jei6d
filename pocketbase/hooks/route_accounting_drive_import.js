@@ -1,68 +1,51 @@
 // pocketbase/hooks/route_accounting_drive_import.js
-// Rota segura no backend Skip Cloud para:
-// 1. Verificar status de prontidão do Google Drive (conta do builder)
-// 2. Varredura mês a mês dos PDFs de notas fiscais em "financeiro/notas emitidas/2026"
-// 3. Ignorar arquivos contendo "devolução" / "devolucao"
-// 4. Transcrição dos dados: número da nota, data de emissão, tipo (NF-e materiais / NFS-e serviços), valor total, cliente
-// 5. Dedupe e importação atômica e segura com confirmação explícita
-// NOTA: Conforme o isolamento de escopo do PocketBase JSVM, todas as funções auxiliares residem dentro de cada callback.
+// Varredura e importação de notas fiscais do Google Drive para a Contabilidade
+// Regra: SOMENTE LEITURA na varredura; gravação exclusivamente sob confirmação explícita do usuário.
+// Conector: modo owner (conta do builder) via $connectors.executeAsOwner('googledrive', ...)
+// ATENÇÃO: Conforme arquitetura JSVM do PocketBase, todas as funções utilitárias devem ser declaradas
+// inline dentro de cada callback de routerAdd para evitar ReferenceError por scoping de VM pool.
 
-// -------------------------------------------------------------
-// ROTA 1: Status da Conexão do Google Drive
-// -------------------------------------------------------------
 routerAdd(
   'GET',
   '/backend/v1/accounting/drive-status',
   (e) => {
     let driveConnected = false
-    let message = ''
-
-    if (typeof $connectors !== 'undefined' && typeof $connectors.executeAsOwner === 'function') {
-      try {
+    try {
+      if (typeof $connectors !== 'undefined' && typeof $connectors.executeAsOwner === 'function') {
         const testRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
           pageSize: 1,
+          fields: 'files(id, name)',
         })
         if (testRes && testRes.successful) {
           driveConnected = true
-          message = 'Conexão ativa com o Google Drive do proprietário.'
-        } else {
-          message =
-            testRes && testRes.error
-              ? String(testRes.error)
-              : 'Conta do Google Drive pendente de autorização no conector.'
         }
-      } catch (err) {
-        const errMsg = String(err && err.message ? err.message : err)
-        console.log('[drive-status] Erro ao testar conector Drive:', errMsg)
-        message = errMsg
       }
-    } else {
-      message = 'Mecanismo de conectores do proprietário não habilitado no backend.'
+    } catch (err) {
+      console.log('[drive-status] Erro ao testar conector:', err && err.message ? err.message : err)
     }
 
     return e.json(200, {
       ok: true,
-      connected: driveConnected,
-      message,
+      drive_connected: driveConnected,
+      modo: 'owner',
+      pasta_base: 'financeiro > notas emitidas > 2026',
+      competencias_disponiveis: [
+        '2026-05',
+        '2026-06',
+        '2026-07',
+        '2026-08',
+        '2026-09',
+        '2026-10',
+        '2026-11',
+      ],
     })
   },
   $apis.requireAuth(),
 )
 
 // -------------------------------------------------------------
-// ROTA 2: Varredura de Arquivos por Mês
-// Recebe ?competencia=2026-05 (ou lista todos de 2026-05 a 2026-11)
+// ROTA 2: Varredura de Notas do Google Drive
 // -------------------------------------------------------------
-// Alias de compatibilidade com especificações que chamam scan-month ou drive-scan
-routerAdd(
-  'GET',
-  '/backend/v1/accounting/drive/scan-month',
-  (e) => {
-    return e.json(307, { redirect: '/backend/v1/accounting/drive-scan' })
-  },
-  $apis.requireAuth(),
-)
-
 routerAdd(
   'GET',
   '/backend/v1/accounting/drive-scan',
@@ -78,24 +61,24 @@ routerAdd(
       )
     }
 
-    function fnExtractFromFilename(filename) {
+    function fnParseFilename(filename) {
       const clean = String(filename || '')
         .replace(/\.pdf$/i, '')
         .trim()
+      const lower = clean.toLowerCase()
 
       let tipo = 'servico'
-      const lower = clean.toLowerCase()
       if (
         lower.includes('danfe') ||
-        lower.includes('nfe') ||
         lower.includes('nf-e') ||
+        lower.includes('nfe') ||
         lower.includes('produto') ||
         lower.includes('material')
       ) {
         tipo = 'produto'
       } else if (
-        lower.includes('nfse') ||
         lower.includes('nfs-e') ||
+        lower.includes('nfse') ||
         lower.includes('servico') ||
         lower.includes('serviço')
       ) {
@@ -103,21 +86,38 @@ routerAdd(
       }
 
       let numero = ''
-      const numMatch = clean.match(/(?:nf-?e?|danfe|nfs-?e?|nota|n[ºo])?\s*[:.-]?\s*(\b\d{3,6}\b)/i)
+      const numMatch = clean.match(
+        /(?:nfs-?e|danfe|nf-?e|nota|n[ºo]|nf)\s*[:._-]?\s*(\b\d{3,7}\b)/i,
+      )
       if (numMatch && numMatch[1]) {
         numero = numMatch[1]
       } else {
-        const anyNum = clean.match(/\b\d{3,6}\b/)
+        const anyNum = clean.match(/\b\d{3,7}\b/)
         if (anyNum) {
           numero = anyNum[0]
         }
       }
 
-      if (!tipo && numero) {
+      if (numero && !tipo) {
         if (Number(numero) >= 20000) {
           tipo = 'produto'
         } else {
           tipo = 'servico'
+        }
+      }
+
+      let cliente = ''
+      if (clean.includes(' - ')) {
+        const parts = clean.split(' - ')
+        if (parts.length >= 2) {
+          cliente = parts.slice(1).join(' - ').trim()
+        }
+      } else if (clean.includes('_')) {
+        const parts = clean.split('_')
+        if (parts.length >= 3) {
+          cliente = parts[2].trim()
+        } else if (parts.length === 2 && isNaN(parts[1])) {
+          cliente = parts[1].trim()
         }
       }
 
@@ -128,7 +128,7 @@ routerAdd(
         valor = Number(rawVal) || 0
       }
 
-      return { tipo, numero, valor }
+      return { tipo, numero, cliente, valor }
     }
 
     function fnCheckExistingInDatabase(numero, tipo, competencia) {
@@ -176,10 +176,105 @@ routerAdd(
           }
         }
       } catch (err) {
-        console.log('Erro ao checar dedupe no banco:', err)
+        console.log('[drive-dedupe] Erro ao checar dedupe no banco:', err)
       }
 
       return { exists: false, record: null }
+    }
+
+    function fnResolveMonthFolderId(targetMonthObj) {
+      if (!targetMonthObj) return ''
+
+      try {
+        let finId = ''
+        const finRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+          q: "mimeType = 'application/vnd.google-apps.folder' and (name contains 'Financeiro' or name contains 'financeiro') and trashed = false",
+          pageSize: 10,
+          fields: 'files(id, name, parents)',
+        })
+        const finFiles =
+          finRes && finRes.data && Array.isArray(finRes.data.files) ? finRes.data.files : []
+        if (finFiles.length > 0) {
+          const match =
+            finFiles.find((f) => f.name.toLowerCase().includes('001 - financeiro')) || finFiles[0]
+          finId = match.id
+        }
+
+        let neId = ''
+        if (finId) {
+          const neRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+            q:
+              "mimeType = 'application/vnd.google-apps.folder' and (name contains 'Notas Emitidas' or name contains 'notas emitidas') and '" +
+              finId +
+              "' in parents and trashed = false",
+            pageSize: 10,
+            fields: 'files(id, name)',
+          })
+          const neFiles =
+            neRes && neRes.data && Array.isArray(neRes.data.files) ? neRes.data.files : []
+          if (neFiles.length > 0) {
+            neId = neFiles[0].id
+          }
+        }
+
+        if (!neId) {
+          const neFallback = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+            q: "mimeType = 'application/vnd.google-apps.folder' and (name contains '001 - Notas Emitidas' or name contains 'Notas Emitidas') and trashed = false",
+            pageSize: 5,
+            fields: 'files(id, name)',
+          })
+          const fFiles =
+            neFallback && neFallback.data && Array.isArray(neFallback.data.files)
+              ? neFallback.data.files
+              : []
+          if (fFiles.length > 0) {
+            neId = fFiles[0].id
+          }
+        }
+
+        let yearId = ''
+        if (neId) {
+          const yRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+            q:
+              "mimeType = 'application/vnd.google-apps.folder' and name = '2026' and '" +
+              neId +
+              "' in parents and trashed = false",
+            pageSize: 5,
+            fields: 'files(id, name)',
+          })
+          const yFiles = yRes && yRes.data && Array.isArray(yRes.data.files) ? yRes.data.files : []
+          if (yFiles.length > 0) {
+            yearId = yFiles[0].id
+          }
+        }
+
+        if (yearId) {
+          const mRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+            q:
+              "mimeType = 'application/vnd.google-apps.folder' and (name contains '" +
+              targetMonthObj.mesNum +
+              "' or name contains '" +
+              targetMonthObj.pasta +
+              "') and '" +
+              yearId +
+              "' in parents and trashed = false",
+            pageSize: 10,
+            fields: 'files(id, name)',
+          })
+          const mFiles = mRes && mRes.data && Array.isArray(mRes.data.files) ? mRes.data.files : []
+          if (mFiles.length > 0) {
+            return mFiles[0].id
+          }
+          return yearId
+        }
+      } catch (err) {
+        console.log(
+          '[drive-scan] Erro ao resolver ID da pasta:',
+          err && err.message ? err.message : err,
+        )
+      }
+
+      return ''
     }
 
     const reqInfo = e.requestInfo()
@@ -204,154 +299,114 @@ routerAdd(
 
     if (typeof $connectors !== 'undefined' && typeof $connectors.executeAsOwner === 'function') {
       try {
-        // Busca a pasta exata da competência solicitada
-        // 1. Procurar pasta "financeiro"
-        // 2. Procurar pasta "notas emitidas" filha de "financeiro"
-        // 3. Procurar pasta "2026" filha de "notas emitidas"
-        // 4. Procurar subpasta do mês (ex.: "05 - Maio") filha de "2026"
-        let targetFolderId = ''
+        for (let mIdx = 0; mIdx < mesesToScan.length; mIdx++) {
+          const monthObj = mesesToScan[mIdx]
+          const targetFolderId = fnResolveMonthFolderId(monthObj)
 
-        try {
-          const finRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
-            q: "mimeType = 'application/vnd.google-apps.folder' and name = 'financeiro' and trashed = false",
-            pageSize: 5,
-            fields: 'files(id, name)',
-          })
-          const finFiles =
-            finRes && finRes.data && Array.isArray(finRes.data.files) ? finRes.data.files : []
-          if (finFiles.length > 0) {
-            const finId = finFiles[0].id
-            const neRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+          if (!targetFolderId) {
+            console.log('[drive-scan] Pasta não encontrada para competência:', monthObj.competencia)
+            continue
+          }
+
+          let pageToken = ''
+          let pageCount = 0
+          const maxPages = 10
+
+          while (pageCount < maxPages) {
+            pageCount++
+            const listParams = {
               q:
-                "mimeType = 'application/vnd.google-apps.folder' and name = 'notas emitidas' and '" +
-                finId +
+                "mimeType = 'application/pdf' and '" +
+                targetFolderId +
                 "' in parents and trashed = false",
-              pageSize: 5,
-              fields: 'files(id, name)',
-            })
-            const neFiles =
-              neRes && neRes.data && Array.isArray(neRes.data.files) ? neRes.data.files : []
-            if (neFiles.length > 0) {
-              const neId = neFiles[0].id
-              const yRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
-                q:
-                  "mimeType = 'application/vnd.google-apps.folder' and name = '2026' and '" +
-                  neId +
-                  "' in parents and trashed = false",
-                pageSize: 5,
-                fields: 'files(id, name)',
-              })
-              const yFiles =
-                yRes && yRes.data && Array.isArray(yRes.data.files) ? yRes.data.files : []
-              if (yFiles.length > 0) {
-                const yId = yFiles[0].id
-                // Identificar a pasta do mês
-                const monthObj = mesesDisponiveis.find((m) => m.competencia === targetComp)
-                const monthFolderQuery = monthObj
-                  ? "mimeType = 'application/vnd.google-apps.folder' and name contains '" +
-                    monthObj.mesNum +
-                    "' and '" +
-                    yId +
-                    "' in parents and trashed = false"
-                  : "mimeType = 'application/vnd.google-apps.folder' and '" +
-                    yId +
-                    "' in parents and trashed = false"
+              pageSize: 100,
+              fields: 'nextPageToken, files(id, name, mimeType, size, createdTime, modifiedTime)',
+            }
+            if (pageToken) {
+              listParams.pageToken = pageToken
+            }
 
-                const mRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
-                  q: monthFolderQuery,
-                  pageSize: 10,
-                  fields: 'files(id, name)',
-                })
-                const mFiles =
-                  mRes && mRes.data && Array.isArray(mRes.data.files) ? mRes.data.files : []
-                if (mFiles.length > 0) {
-                  targetFolderId = mFiles[0].id
-                } else {
-                  targetFolderId = yId
+            const listRes = $connectors.executeAsOwner(
+              'googledrive',
+              'GOOGLEDRIVE_LIST_FILES',
+              listParams,
+            )
+
+            if (listRes && listRes.successful && listRes.data) {
+              driveConnected = true
+              const files = Array.isArray(listRes.data.files) ? listRes.data.files : []
+
+              for (let i = 0; i < files.length; i++) {
+                const file = files[i]
+                const name = file.name || 'documento.pdf'
+
+                if (fnIsDevolucao(name)) {
+                  resultados.push({
+                    drive_file_id: file.id,
+                    drive_file_name: name,
+                    tamanho: file.size || 0,
+                    data_arquivo: file.createdTime || file.modifiedTime || '',
+                    competencia: monthObj.competencia,
+                    status: 'ignorado_devolucao',
+                    status_motivo: 'Arquivo de devolução desconsiderado conforme regra de negócio',
+                    numero_nota: '',
+                    tipo: 'servico',
+                    valor_total: 0,
+                    cliente: '',
+                  })
+                  continue
                 }
+
+                const parsed = fnParseFilename(name)
+                const comp = monthObj.competencia
+                const fileDate = file.createdTime || file.modifiedTime || ''
+
+                const dedupe = fnCheckExistingInDatabase(parsed.numero, parsed.tipo, comp)
+
+                let itemStatus = 'pronto'
+                let motivo = ''
+
+                if (dedupe.exists) {
+                  itemStatus = 'ja_registrado'
+                  motivo = 'Já consta registrado na base contábil (' + dedupe.origem + ')'
+                } else if (!parsed.numero) {
+                  itemStatus = 'pendente_revisao'
+                  motivo = 'Número da nota não detectado no nome — requer transcrição/conferência'
+                } else if (parsed.valor <= 0) {
+                  itemStatus = 'pronto'
+                  motivo = parsed.cliente
+                    ? 'Nota detectada (' + parsed.cliente + ') — aguardando transcrição de valor'
+                    : 'Nota detectada — aguardando transcrição de valor'
+                }
+
+                resultados.push({
+                  drive_file_id: file.id,
+                  drive_file_name: name,
+                  tamanho: file.size || 0,
+                  data_arquivo: fileDate,
+                  competencia: comp,
+                  status: itemStatus,
+                  status_motivo: motivo,
+                  numero_nota: parsed.numero,
+                  tipo: parsed.tipo,
+                  valor_total: parsed.valor,
+                  cliente: parsed.cliente,
+                  data_emissao: fileDate ? fileDate.split('T')[0] : comp + '-01',
+                  transcrito: parsed.valor > 0,
+                })
               }
+
+              pageToken = listRes.data.nextPageToken || ''
+              if (!pageToken) {
+                break
+              }
+            } else {
+              if (listRes && !listRes.successful) {
+                console.log('[drive-scan] Conector retornou erro:', listRes.error)
+              }
+              break
             }
           }
-        } catch (folderErr) {
-          console.log('[drive-scan] Erro ao resolver ID das pastas:', folderErr)
-        }
-
-        const driveQuery = targetFolderId
-          ? "mimeType = 'application/pdf' and '" +
-            targetFolderId +
-            "' in parents and trashed = false"
-          : "mimeType = 'application/pdf' and trashed = false"
-
-        const listRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
-          q: driveQuery,
-          pageSize: 100,
-          fields: 'files(id, name, mimeType, size, createdTime, modifiedTime, parents)',
-        })
-
-        if (listRes && listRes.successful && listRes.data && Array.isArray(listRes.data.files)) {
-          driveConnected = true
-          const files = listRes.data.files
-
-          for (let f = 0; f < files.length; f++) {
-            const file = files[f]
-            const name = file.name || 'documento.pdf'
-
-            if (fnIsDevolucao(name)) {
-              resultados.push({
-                drive_file_id: file.id,
-                drive_file_name: name,
-                tamanho: file.size || 0,
-                data_arquivo: file.createdTime || file.modifiedTime || '',
-                competencia: targetComp || '2026-05',
-                status: 'ignorado_devolucao',
-                status_motivo: 'Arquivo de devolução desconsiderado conforme regra de negócio',
-                numero_nota: '',
-                tipo: 'servico',
-                valor_total: 0,
-                cliente: '',
-              })
-              continue
-            }
-
-            let comp = targetComp || '2026-05'
-            const fileDate = file.createdTime || file.modifiedTime || ''
-            if (fileDate && fileDate.startsWith('2026-')) {
-              const fileMes = fileDate.substring(0, 7)
-              if (fileMes >= '2026-05' && fileMes <= '2026-11') {
-                comp = fileMes
-              }
-            }
-
-            const extracted = fnExtractFromFilename(name)
-            const dedupe = fnCheckExistingInDatabase(extracted.numero, extracted.tipo, comp)
-
-            let itemStatus = 'pronto'
-            let motivo = ''
-            if (dedupe.exists) {
-              itemStatus = 'ja_registrado'
-              motivo = 'Já consta registrado na base contábil (' + dedupe.origem + ')'
-            } else if (!extracted.numero || extracted.valor <= 0) {
-              itemStatus = 'pendente_revisao'
-              motivo = 'Requer conferência humana do número ou valor'
-            }
-
-            resultados.push({
-              drive_file_id: file.id,
-              drive_file_name: name,
-              tamanho: file.size || 0,
-              data_arquivo: fileDate,
-              competencia: comp,
-              status: itemStatus,
-              status_motivo: motivo,
-              numero_nota: extracted.numero,
-              tipo: extracted.tipo,
-              valor_total: extracted.valor,
-              cliente: '',
-              data_emissao: fileDate ? fileDate.split('T')[0] : comp + '-01',
-            })
-          }
-        } else if (listRes && !listRes.successful) {
-          console.log('[drive-scan] Conector retornou erro:', listRes.error)
         }
       } catch (err) {
         console.log(
@@ -390,24 +445,24 @@ routerAdd(
       )
     }
 
-    function fnExtractFromFilename(filename) {
+    function fnParseFilename(filename) {
       const clean = String(filename || '')
         .replace(/\.pdf$/i, '')
         .trim()
+      const lower = clean.toLowerCase()
 
       let tipo = 'servico'
-      const lower = clean.toLowerCase()
       if (
         lower.includes('danfe') ||
-        lower.includes('nfe') ||
         lower.includes('nf-e') ||
+        lower.includes('nfe') ||
         lower.includes('produto') ||
         lower.includes('material')
       ) {
         tipo = 'produto'
       } else if (
-        lower.includes('nfse') ||
         lower.includes('nfs-e') ||
+        lower.includes('nfse') ||
         lower.includes('servico') ||
         lower.includes('serviço')
       ) {
@@ -415,21 +470,38 @@ routerAdd(
       }
 
       let numero = ''
-      const numMatch = clean.match(/(?:nf-?e?|danfe|nfs-?e?|nota|n[ºo])?\s*[:.-]?\s*(\b\d{3,6}\b)/i)
+      const numMatch = clean.match(
+        /(?:nfs-?e|danfe|nf-?e|nota|n[ºo]|nf)\s*[:._-]?\s*(\b\d{3,7}\b)/i,
+      )
       if (numMatch && numMatch[1]) {
         numero = numMatch[1]
       } else {
-        const anyNum = clean.match(/\b\d{3,6}\b/)
+        const anyNum = clean.match(/\b\d{3,7}\b/)
         if (anyNum) {
           numero = anyNum[0]
         }
       }
 
-      if (!tipo && numero) {
+      if (numero && !tipo) {
         if (Number(numero) >= 20000) {
           tipo = 'produto'
         } else {
           tipo = 'servico'
+        }
+      }
+
+      let cliente = ''
+      if (clean.includes(' - ')) {
+        const parts = clean.split(' - ')
+        if (parts.length >= 2) {
+          cliente = parts.slice(1).join(' - ').trim()
+        }
+      } else if (clean.includes('_')) {
+        const parts = clean.split('_')
+        if (parts.length >= 3) {
+          cliente = parts[2].trim()
+        } else if (parts.length === 2 && isNaN(parts[1])) {
+          cliente = parts[1].trim()
         }
       }
 
@@ -440,7 +512,7 @@ routerAdd(
         valor = Number(rawVal) || 0
       }
 
-      return { tipo, numero, valor }
+      return { tipo, numero, cliente, valor }
     }
 
     function fnCheckExistingInDatabase(numero, tipo, competencia) {
@@ -488,7 +560,7 @@ routerAdd(
           }
         }
       } catch (err) {
-        console.log('Erro ao checar dedupe no banco:', err)
+        console.log('[drive-dedupe] Erro ao checar dedupe no banco:', err)
       }
 
       return { exists: false, record: null }
@@ -512,18 +584,121 @@ routerAdd(
       })
     }
 
-    const parsed = fnExtractFromFilename(fileName)
-    let cliente = ''
+    const parsed = fnParseFilename(fileName)
+    let numero = parsed.numero
+    let tipo = parsed.tipo
+    let cliente = parsed.cliente
+    let valorTotal = parsed.valor
+    let dataEmissao = competencia + '-01'
     let observacao = ''
+    let transcritoComSucesso = false
 
-    const dedupe = fnCheckExistingInDatabase(parsed.numero, parsed.tipo, competencia)
+    if (
+      fileId &&
+      typeof $connectors !== 'undefined' &&
+      typeof $connectors.executeAsOwner === 'function'
+    ) {
+      try {
+        const dlRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_DOWNLOAD_FILE', {
+          fileId: fileId,
+        })
+
+        let pdfMarkdown = ''
+        if (dlRes && dlRes.successful && dlRes.data) {
+          const dlData = dlRes.data
+          const s3Url =
+            dlData.downloaded_file_content && dlData.downloaded_file_content.s3url
+              ? dlData.downloaded_file_content.s3url
+              : ''
+
+          if (s3Url) {
+            const fetchRes = $http.send({
+              url: s3Url,
+              method: 'GET',
+              timeout: 20,
+            })
+
+            if (fetchRes && fetchRes.statusCode === 200) {
+              const fileObj = $filesystem.fileFromBytes(fetchRes.raw, fileName || 'documento.pdf')
+              if (
+                typeof $documents !== 'undefined' &&
+                typeof $documents.toMarkdown === 'function'
+              ) {
+                pdfMarkdown = $documents.toMarkdown(fileObj)
+              }
+            }
+          }
+        }
+
+        if (pdfMarkdown && pdfMarkdown.length > 10) {
+          transcritoComSucesso = true
+
+          const valPatterns = [
+            /(?:valor\s+total\s+da\s+nota|valor\s+dos\s+servi[çc]os|valor\s+l[íi]quido|total\s+da\s+nota|valor\s+total\s+da\s+nf-?e)[\s:=]*r?\$?\s*([0-9]{1,3}(?:\.[0-9]{3})*,\d{2})/i,
+            /(?:valor\s+total|total)[\s:=]*r?\$?\s*([0-9]{1,3}(?:\.[0-9]{3})*,\d{2})/i,
+          ]
+
+          for (let vp = 0; vp < valPatterns.length; vp++) {
+            const vMatch = pdfMarkdown.match(valPatterns[vp])
+            if (vMatch && vMatch[1]) {
+              const numStr = vMatch[1].replace(/\./g, '').replace(',', '.')
+              const parsedVal = Number(numStr)
+              if (parsedVal > 0) {
+                valorTotal = parsedVal
+                break
+              }
+            }
+          }
+
+          if (!cliente || cliente.length < 3) {
+            const tomadorMatch = pdfMarkdown.match(
+              /(?:tomador\s+de\s+servi[çc]os?|tomador|destinat[áa]rio)[\s\S]*?(?:raz[ãa]o\s+social|nome)[\s:=]*([^\n\r]+)/i,
+            )
+            if (tomadorMatch && tomadorMatch[1]) {
+              cliente = tomadorMatch[1].replace(/[*_#]/g, '').trim()
+            }
+          }
+
+          if (!numero) {
+            const numPdfMatch = pdfMarkdown.match(
+              /(?:n[úu]mero\s+da\s+nota|n[ºo]\s+da\s+nota|nf-?e\s+n[ºo]?|nfs-?e\s+n[ºo]?)[\s:=]*(\b\d{3,7}\b)/i,
+            )
+            if (numPdfMatch && numPdfMatch[1]) {
+              numero = numPdfMatch[1]
+            }
+          }
+
+          const dateMatch = pdfMarkdown.match(
+            /(?:data\s+e\s+hora\s+da\s+emiss[ãa]o|data\s+de\s+emiss[ãa]o|emiss[ãa]o)[\s:=]*(\d{2}\/\d{2}\/\d{4})/i,
+          )
+          if (dateMatch && dateMatch[1]) {
+            const [d, m, y] = dateMatch[1].split('/')
+            dataEmissao = `${y}-${m}-${d}`
+          }
+
+          const discMatch = pdfMarkdown.match(
+            /(?:discrimina[çc][ãa]o\s+dos\s+servi[çc]os)[\s:=]*([\s\S]*?)(?:c[óo]digo\s+de\s+tributa[çc][ãa]o|valor\s+total|$)/i,
+          )
+          if (discMatch && discMatch[1]) {
+            observacao = discMatch[1].replace(/[*_#]/g, '').trim().substring(0, 300)
+          }
+        }
+      } catch (transcribeErr) {
+        console.log(
+          '[drive-transcribe] Erro ao transcrever PDF via $documents:',
+          transcribeErr && transcribeErr.message ? transcribeErr.message : transcribeErr,
+        )
+      }
+    }
+
+    const dedupe = fnCheckExistingInDatabase(numero, tipo, competencia)
     let status = 'pronto'
     let statusMotivo = ''
 
     if (dedupe.exists) {
       status = 'ja_registrado'
       statusMotivo = 'Já consta registrado no sistema (' + dedupe.origem + ')'
-    } else if (!parsed.numero || parsed.valor <= 0) {
+    } else if (!numero || valorTotal <= 0) {
       status = 'pendente_revisao'
       statusMotivo = 'Conferir valores ou número da nota antes de salvar'
     }
@@ -535,14 +710,15 @@ routerAdd(
         drive_file_id: fileId,
         drive_file_name: fileName,
         competencia,
-        data_emissao: competencia + '-01',
-        numero_nota: parsed.numero,
-        tipo: parsed.tipo,
-        valor_total: parsed.valor,
-        cliente,
+        data_emissao: dataEmissao,
+        numero_nota: numero,
+        tipo: tipo,
+        valor_total: valorTotal,
+        cliente: cliente || 'Cliente a conferir',
         observacao,
         status,
         status_motivo: statusMotivo,
+        transcrito: transcritoComSucesso,
       },
     })
   },
@@ -551,9 +727,7 @@ routerAdd(
 
 // -------------------------------------------------------------
 // ROTA 4: Confirmação e Criação de Lançamentos em Lote (Dedupe estrito)
-// Nada é criado sem confirmação explícita
 // -------------------------------------------------------------
-// Alias de compatibilidade com chamadas /backend/v1/accounting/drive/import
 routerAdd(
   'POST',
   '/backend/v1/accounting/drive/import',
@@ -623,7 +797,7 @@ routerAdd(
           }
         }
       } catch (err) {
-        console.log('Erro ao checar dedupe no banco:', err)
+        console.log('[drive-dedupe] Erro ao checar dedupe no banco:', err)
       }
 
       return { exists: false, record: null }
@@ -661,7 +835,7 @@ routerAdd(
       if (!numNota) {
         erros.push({
           item,
-          erro: 'Número da nota fiscal não informado.',
+          motivo: 'Número da nota ausente. Requer conferência manual.',
         })
         continue
       }
@@ -670,48 +844,37 @@ routerAdd(
       if (dedupe.exists) {
         ignorados.push({
           item,
-          motivo:
-            'Nota ' +
-            numNota +
-            ' (' +
-            tipo +
-            ') já está registrada no sistema. Duplicação evitada.',
+          motivo: 'Duplicidade evitada: ' + dedupe.origem + ' (ID ' + dedupe.id + ')',
         })
         continue
       }
 
-      let dataEmissao = String(item.data_emissao || '').trim()
-      if (!dataEmissao || !/^\d{4}-\d{2}-\d{2}/.test(dataEmissao)) {
-        dataEmissao = (comp || '2026-05') + '-01'
+      const valTotal = Number(item.valor_total) || 0
+      if (valTotal <= 0) {
+        erros.push({
+          item,
+          motivo: 'Valor total zerado ou inválido.',
+        })
+        continue
       }
-      if (!dataEmissao.includes('T') && !dataEmissao.includes(' ')) {
-        dataEmissao = dataEmissao + ' 00:00:00.000Z'
-      }
-
-      const valorTotal = Number(item.valor_total) || 0
-      const cliente = String(item.cliente || '').trim()
-      const observacao = String(
-        item.observacao || 'Importado via varredura do Google Drive (' + (fileName || 'PDF') + ')',
-      ).trim()
 
       try {
-        const col = $app.findCollectionByNameOrId('accounting_invoices')
-        const record = new Record(col)
+        const collection = $app.findCollectionByNameOrId('accounting_invoices')
+        const record = new Record(collection)
 
-        record.set('data_emissao', dataEmissao)
-        record.set('competencia', comp)
-        record.set('tipo', tipo)
         record.set('numero_nota', numNota)
-        record.set('valor_total', valorTotal)
-        record.set('cliente', cliente)
-        record.set('observacao', observacao)
-        record.set('origem_lancamento', 'drive_import')
-        if (item.drive_file_id) {
-          record.set('drive_file_id', String(item.drive_file_id))
-        }
-        if (fileName) {
-          record.set('drive_file_name', fileName)
-        }
+        record.set('tipo', tipo)
+        record.set('competencia', comp || '2026-05')
+        record.set('data_emissao', item.data_emissao || comp + '-01')
+        record.set('cliente', item.cliente || '')
+        record.set('valor_total', valTotal)
+        record.set('origem', 'drive_import')
+        record.set(
+          'observacao',
+          'Importado do Google Drive via ' +
+            (fileName || 'arquivo PDF') +
+            (item.observacao ? ' | ' + item.observacao : ''),
+        )
 
         $app.save(record)
 
@@ -720,20 +883,21 @@ routerAdd(
           numero_nota: numNota,
           tipo,
           competencia: comp,
-          valor_total: valorTotal,
-          cliente,
+          cliente: item.cliente,
+          valor_total: valTotal,
         })
       } catch (saveErr) {
+        console.log('[drive-confirm] Erro ao gravar accounting_invoices:', saveErr)
         erros.push({
           item,
-          erro: 'Falha ao salvar lançamento no banco de dados: ' + String(saveErr),
+          motivo: saveErr && saveErr.message ? saveErr.message : String(saveErr),
         })
       }
     }
 
     return e.json(200, {
       ok: true,
-      total_processados: items.length,
+      total_recebidos: items.length,
       total_criados: criados.length,
       total_ignorados: ignorados.length,
       total_erros: erros.length,
