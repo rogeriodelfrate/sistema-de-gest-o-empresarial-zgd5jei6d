@@ -12,6 +12,15 @@
 // JEITO CERTO: o módulo se exporta num self-scope global (globalThis.__fiscalNfseNacionalPayload)
 // e CADA callback faz forward declaration dereferenceGlobal no topo, recriando os nomes como
 // const locais que lêem o export no momento da execução.
+// !!! DESATIVADO por decisão do usuário (v0.0.488): o job 'contract_recurring_invoices'
+// !!! fica PAUSADO via _cron_settings (disabled=true) — ver migração
+// !!! 1741500251_pause_contract_recurring_invoices.js. O cronAdd permanece registrado
+// !!! (removê-lo quebraria os demais crons do arquivo ao reimplantar), mas o scheduler
+// !!! NÃO dispara este callback enquanto a linha estiver disabled.
+// PARA REATIVAR NO FUTURO COM SEGURANÇA é preciso ANTES:
+//  1. schedule MENSAL (ex.: '0 6 1 * *') no lugar de '@hourly';
+//  2. guard de idempotência: antes de criar a fatura, verificar se JÁ EXISTE fatura do
+//     mesmo contrato_id na MESMA competência (mês/ano da data_emissao) — se houver, pular.
 cronAdd('contract_recurring_invoices', '@hourly', () => {
   try {
     function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
