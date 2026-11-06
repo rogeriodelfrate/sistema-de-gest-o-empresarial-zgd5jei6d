@@ -28,11 +28,13 @@ routerAdd(
         } else {
           message =
             testRes && testRes.error
-              ? testRes.error
-              : 'Conta do Google Drive pendente de autorização.'
+              ? String(testRes.error)
+              : 'Conta do Google Drive pendente de autorização no conector.'
         }
       } catch (err) {
-        message = String(err && err.message ? err.message : err)
+        const errMsg = String(err && err.message ? err.message : err)
+        console.log('[drive-status] Erro ao testar conector Drive:', errMsg)
+        message = errMsg
       }
     } else {
       message = 'Mecanismo de conectores do proprietário não habilitado no backend.'
@@ -270,9 +272,14 @@ routerAdd(
               data_emissao: fileDate ? fileDate.split('T')[0] : comp + '-01',
             })
           }
+        } else if (listRes && !listRes.successful) {
+          console.log('[drive-scan] Conector retornou erro:', listRes.error)
         }
       } catch (err) {
-        console.log('Erro ao consultar Drive via conector:', err)
+        console.log(
+          '[drive-scan] Exceção ao consultar Drive via conector:',
+          err && err.message ? err.message : err,
+        )
       }
     }
 
