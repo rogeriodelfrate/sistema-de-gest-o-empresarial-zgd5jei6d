@@ -19,7 +19,7 @@ routerAdd(
 
     if (typeof $connectors !== 'undefined' && typeof $connectors.executeAsOwner === 'function') {
       try {
-        const testRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
+        const testRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
           pageSize: 1,
         })
         if (testRes && testRes.successful) {
@@ -204,7 +204,7 @@ routerAdd(
 
     if (typeof $connectors !== 'undefined' && typeof $connectors.executeAsOwner === 'function') {
       try {
-        const listRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
+        const listRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
           q: "mimeType = 'application/pdf' and trashed = false",
           pageSize: 100,
           fields: 'files(id, name, mimeType, size, createdTime, modifiedTime, parents)',
