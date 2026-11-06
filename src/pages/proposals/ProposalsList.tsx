@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { ProposalModel, ProposalStatus, ContractModel, CustomerModel } from '@/types/erp'
@@ -69,11 +69,30 @@ export default function ProposalsList() {
   const [proposals, setProposals] = useState<ProposalModel[]>([])
   const [, setContracts] = useState<ContractModel[]>([])
   const [customers, setCustomers] = useState<CustomerModel[]>([])
-  const [search, setSearch] = useState('')
-  const [customerSearch, setCustomerSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [minValueFilter, setMinValueFilter] = useState('')
-  const [maxValueFilter, setMaxValueFilter] = useState('')
+  // Persistência de filtros na sessão (sessionStorage)
+  const FILTER_STORAGE_KEY = 'erp_proposals_list_filters_v1'
+  const loadStoredFilters = () => {
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        const raw = window.sessionStorage.getItem(FILTER_STORAGE_KEY)
+        if (raw) return JSON.parse(raw)
+      }
+    } catch (e) {
+      console.warn('Erro ao carregar filtros de propostas do sessionStorage:', e)
+    }
+    return null
+  }
+
+  const initialFilters = loadStoredFilters() || {}
+
+  const [search, setSearch] = useState<string>(initialFilters.search || '')
+  const [customerSearch, setCustomerSearch] = useState<string>(initialFilters.customerSearch || '')
+  const [unitFilter, setUnitFilter] = useState<string>(initialFilters.unitFilter || 'all')
+  const [statusFilter, setStatusFilter] = useState<string>(initialFilters.statusFilter || 'all')
+  const [dateFromFilter, setDateFromFilter] = useState<string>(initialFilters.dateFromFilter || '')
+  const [dateToFilter, setDateToFilter] = useState<string>(initialFilters.dateToFilter || '')
+  const [minValueFilter, setMinValueFilter] = useState<string>(initialFilters.minValueFilter || '')
+  const [maxValueFilter, setMaxValueFilter] = useState<string>(initialFilters.maxValueFilter || '')
   const [loading, setLoading] = useState(true)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null)
@@ -157,6 +176,36 @@ export default function ProposalsList() {
   useEffect(() => {
     loadData()
   }, [])
+
+  // Sincronizar estado dos filtros com sessionStorage
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        const payload = {
+          search,
+          customerSearch,
+          unitFilter,
+          statusFilter,
+          dateFromFilter,
+          dateToFilter,
+          minValueFilter,
+          maxValueFilter,
+        }
+        window.sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(payload))
+      }
+    } catch (e) {
+      console.warn('Erro ao salvar filtros no sessionStorage:', e)
+    }
+  }, [
+    search,
+    customerSearch,
+    unitFilter,
+    statusFilter,
+    dateFromFilter,
+    dateToFilter,
+    minValueFilter,
+    maxValueFilter,
+  ])
 
   const handleUpdateStatus = async (prop: ProposalModel, newStatus: ProposalStatus) => {
     if (prop.status === newStatus) return
@@ -450,24 +499,82 @@ export default function ProposalsList() {
     return acc
   }, {})
 
+  // Lista única de clientes presentes nas propostas para filtro rápido
+  const clientOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    accessibleProposals.forEach((p) => {
+      const id = p.cliente || p.expand?.cliente?.id
+      const name = p.expand?.cliente?.nome_razao
+      if (id && name) {
+        map.set(id, name)
+      }
+    })
+    return Array.from(map.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  }, [accessibleProposals])
+
+  // Lista única de unidades presentes nas propostas para filtro rápido
+  const unitOptions = useMemo(() => {
+    const set = new Set<string>()
+    accessibleProposals.forEach((p) => {
+      const u = p.expand?.endereco_execucao?.nome_unidade?.trim()
+      if (u) set.add(u)
+    })
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'))
+  }, [accessibleProposals])
+
   // Filtros
   const rawFiltered = accessibleProposals.filter((p) => {
     const matchesStatus = statusFilter === 'all' || p.status === statusFilter
 
+    // Busca textual ampla: cliente, número da proposta, unidade ou descrição
     const normalizedGlobalSearch = normalizeSearchText(search)
     let matchesSearch = true
     if (normalizedGlobalSearch) {
+      const clientName = p.expand?.cliente?.nome_razao || ''
+      const unitName = p.expand?.endereco_execucao?.nome_unidade || ''
       const targetStr = normalizeSearchText(
-        `${p.numero} ${p.expand?.cliente?.nome_razao || ''} ${p.descricao || ''}`,
+        `${p.numero} ${clientName} ${unitName} ${p.descricao || ''}`,
       )
       matchesSearch = targetStr.includes(normalizedGlobalSearch)
     }
 
-    const normalizedCustomerSearch = normalizeSearchText(customerSearch)
-    let matchesCustomerSearch = true
-    if (normalizedCustomerSearch) {
+    // Filtro por cliente
+    let matchesCustomer = true
+    if (customerSearch) {
+      // Pode ser ID do cliente ou texto digitado
       const clientName = normalizeSearchText(p.expand?.cliente?.nome_razao || '')
-      matchesCustomerSearch = clientName.includes(normalizedCustomerSearch)
+      const clientId = p.cliente || p.expand?.cliente?.id || ''
+      const isExactId = clientOptions.some((c) => c.id === customerSearch)
+      if (isExactId) {
+        matchesCustomer = clientId === customerSearch
+      } else {
+        const normalizedCustomerFilter = normalizeSearchText(customerSearch)
+        matchesCustomer = clientName.includes(normalizedCustomerFilter)
+      }
+    }
+
+    // Filtro por unidade
+    let matchesUnit = true
+    if (unitFilter !== 'all') {
+      const uName = (p.expand?.endereco_execucao?.nome_unidade || '').trim().toLowerCase()
+      matchesUnit = uName === unitFilter.trim().toLowerCase()
+    }
+
+    // Filtro por período de data (baseado na data da proposta ou created no formato YYYY-MM-DD)
+    let matchesDate = true
+    const propDateRaw = p.data || p.created || ''
+    const propDateYmd = propDateRaw ? propDateRaw.substring(0, 10) : ''
+    if (dateFromFilter) {
+      if (!propDateYmd || propDateYmd < dateFromFilter) {
+        matchesDate = false
+      }
+    }
+    if (dateToFilter && matchesDate) {
+      if (!propDateYmd || propDateYmd > dateToFilter) {
+        matchesDate = false
+      }
     }
 
     const propVal = p.valor || 0
@@ -476,7 +583,15 @@ export default function ProposalsList() {
     const matchesMin = minVal === null || isNaN(minVal) || propVal >= minVal
     const matchesMax = maxVal === null || isNaN(maxVal) || propVal <= maxVal
 
-    return matchesStatus && matchesSearch && matchesCustomerSearch && matchesMin && matchesMax
+    return (
+      matchesStatus &&
+      matchesSearch &&
+      matchesCustomer &&
+      matchesUnit &&
+      matchesDate &&
+      matchesMin &&
+      matchesMax
+    )
   })
 
   // Ordenação agrupada por projeto e versão
@@ -519,6 +634,9 @@ export default function ProposalsList() {
     statusFilter !== 'all' ||
     search.trim() !== '' ||
     customerSearch.trim() !== '' ||
+    unitFilter !== 'all' ||
+    dateFromFilter !== '' ||
+    dateToFilter !== '' ||
     minValueFilter !== '' ||
     maxValueFilter !== ''
 
@@ -526,6 +644,9 @@ export default function ProposalsList() {
     setStatusFilter('all')
     setCustomerSearch('')
     setSearch('')
+    setUnitFilter('all')
+    setDateFromFilter('')
+    setDateToFilter('')
     setMinValueFilter('')
     setMaxValueFilter('')
   }
@@ -569,8 +690,32 @@ export default function ProposalsList() {
       {/* Filter Bar */}
       <Card className="border-slate-200 shadow-sm bg-white">
         <CardContent className="p-3 sm:p-4 space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3 items-center">
-            {/* 1. Dropdown para Filtrar por Status */}
+          {/* Linha principal: Busca por texto (cliente/número/unidade) + Status + Cliente */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-2.5 sm:gap-3 items-center">
+            {/* 1. Busca Geral por Texto (número da proposta, cliente, unidade, descrição) */}
+            <div className="md:col-span-4 relative">
+              <Search className="absolute left-3 top-3.5 sm:top-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
+              <Input
+                placeholder="Buscar por cliente, nº ou unidade..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className={`pl-9 text-xs h-11 sm:h-9 pr-9 transition-colors ${
+                  search.trim() ? 'border-teal-500 bg-teal-50/30' : 'border-slate-200'
+                }`}
+              />
+              {search.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute right-3 top-3.5 sm:top-2.5 text-slate-400 hover:text-slate-600"
+                  title="Limpar busca"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            {/* 2. Filtro por Status da Proposta */}
             <div className="md:col-span-4 flex items-center gap-1.5">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -592,13 +737,13 @@ export default function ProposalsList() {
                       {statusFilter === 'all' ? (
                         <span className="font-semibold text-slate-800">Todos os Status</span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 font-semibold">
+                        <span className="inline-flex items-center gap-1.5 font-semibold truncate">
                           <span
-                            className={`h-2 w-2 rounded-full ${
+                            className={`h-2 w-2 rounded-full shrink-0 ${
                               STATUS_CONFIG[statusFilter]?.dotColor || 'bg-slate-400'
                             }`}
                           />
-                          <span>{statusFilter}</span>
+                          <span className="truncate">{statusFilter}</span>
                         </span>
                       )}
                     </div>
@@ -669,90 +814,170 @@ export default function ProposalsList() {
               )}
             </div>
 
-            {/* 2. Campo para Filtrar pelo Nome do Cliente */}
+            {/* 3. Filtro por Cliente (combobox / select reutilizando os clientes) */}
             <div className="md:col-span-4 relative">
               <User className="absolute left-3 top-3.5 sm:top-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
-              <Input
-                placeholder="Filtrar por nome do cliente..."
-                value={customerSearch}
-                onChange={(e) => setCustomerSearch(e.target.value)}
-                className={`pl-9 text-xs sm:text-xs h-11 sm:h-9 pr-9 transition-colors ${
-                  customerSearch.trim() ? 'border-teal-500 bg-teal-50/30' : 'border-slate-200'
-                }`}
-              />
-              {customerSearch.trim() && (
-                <button
-                  type="button"
-                  onClick={() => setCustomerSearch('')}
-                  className="absolute right-3 top-3.5 sm:top-2.5 text-slate-400 hover:text-slate-600"
-                  title="Limpar busca de cliente"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+              {clientOptions.length > 0 ? (
+                <div className="relative">
+                  <select
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    className={`h-11 sm:h-9 w-full rounded-md border pl-9 pr-8 text-xs font-medium transition-colors appearance-none bg-white ${
+                      customerSearch
+                        ? 'border-teal-500 bg-teal-50/40 text-teal-900 font-semibold'
+                        : 'border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <option value="">Todos os Clientes</option>
+                    {clientOptions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  {customerSearch ? (
+                    <button
+                      type="button"
+                      onClick={() => setCustomerSearch('')}
+                      className="absolute right-2.5 top-3.5 sm:top-2.5 text-slate-400 hover:text-slate-600"
+                      title="Limpar filtro de cliente"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <ChevronDown className="absolute right-2.5 top-3.5 sm:top-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
+                  )}
+                </div>
+              ) : (
+                <Input
+                  placeholder="Filtrar por cliente..."
+                  value={customerSearch}
+                  onChange={(e) => setCustomerSearch(e.target.value)}
+                  className={`pl-9 text-xs h-11 sm:h-9 pr-9 transition-colors ${
+                    customerSearch.trim() ? 'border-teal-500 bg-teal-50/30' : 'border-slate-200'
+                  }`}
+                />
               )}
             </div>
+          </div>
 
-            {/* 3. Busca Geral (número ou descrição) */}
-            <div className="md:col-span-4 relative">
-              <Search className="absolute left-3 top-3.5 sm:top-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
-              <Input
-                placeholder="Buscar por número ou descrição..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className={`pl-9 text-xs sm:text-xs h-11 sm:h-9 pr-9 transition-colors ${
-                  search.trim() ? 'border-teal-500 bg-teal-50/30' : 'border-slate-200'
-                }`}
-              />
-              {search.trim() && (
-                <button
-                  type="button"
-                  onClick={() => setSearch('')}
-                  className="absolute right-3 top-3.5 sm:top-2.5 text-slate-400 hover:text-slate-600"
-                  title="Limpar busca geral"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-
-            {/* 4. Filtro por Faixa de Valor */}
-            <div className="md:col-span-12 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-              <div className="flex items-center gap-1.5 text-xs text-slate-600">
-                <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wider">
-                  Valor R$:
-                </span>
+          {/* Segunda linha: Filtro por Período de Data + Unidade + Faixa de Valor */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-2.5 sm:gap-3 items-center pt-2 border-t border-slate-100">
+            {/* Filtro por Período de Data (criação / emissão) */}
+            <div className="md:col-span-5 flex flex-wrap sm:flex-nowrap items-center gap-1.5 text-xs text-slate-600">
+              <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wider shrink-0 flex items-center gap-1">
+                <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                Data:
+              </span>
+              <div className="flex items-center gap-1.5 flex-1 min-w-0">
                 <Input
-                  type="number"
-                  step="any"
-                  placeholder="Mínimo"
-                  value={minValueFilter}
-                  onChange={(e) => setMinValueFilter(e.target.value)}
-                  className="w-24 sm:w-28 text-xs h-8"
+                  type="date"
+                  value={dateFromFilter}
+                  onChange={(e) => setDateFromFilter(e.target.value)}
+                  className={`text-xs h-11 sm:h-9 flex-1 min-w-0 ${
+                    dateFromFilter
+                      ? 'border-teal-500 bg-teal-50/30 font-medium'
+                      : 'border-slate-200'
+                  }`}
+                  title="Data de início"
                 />
-                <span className="text-slate-400">até</span>
+                <span className="text-slate-400 text-xs shrink-0">até</span>
                 <Input
-                  type="number"
-                  step="any"
-                  placeholder="Máximo"
-                  value={maxValueFilter}
-                  onChange={(e) => setMaxValueFilter(e.target.value)}
-                  className="w-24 sm:w-28 text-xs h-8"
+                  type="date"
+                  value={dateToFilter}
+                  onChange={(e) => setDateToFilter(e.target.value)}
+                  className={`text-xs h-11 sm:h-9 flex-1 min-w-0 ${
+                    dateToFilter ? 'border-teal-500 bg-teal-50/30 font-medium' : 'border-slate-200'
+                  }`}
+                  title="Data de fim"
                 />
-                {(minValueFilter || maxValueFilter) && (
+                {(dateFromFilter || dateToFilter) && (
                   <Button
-                    size="sm"
+                    size="icon"
                     variant="ghost"
                     onClick={() => {
-                      setMinValueFilter('')
-                      setMaxValueFilter('')
+                      setDateFromFilter('')
+                      setDateToFilter('')
                     }}
-                    className="h-8 px-2 text-[10px] text-slate-400 hover:text-rose-600"
-                    title="Limpar filtro de valor"
+                    className="h-11 w-11 sm:h-9 sm:w-9 shrink-0 text-slate-400 hover:text-slate-700"
+                    title="Limpar período"
                   >
-                    ✕ Limpar valor
+                    <X className="h-3.5 w-3.5" />
                   </Button>
                 )}
               </div>
+            </div>
+
+            {/* Filtro por Unidade */}
+            <div className="md:col-span-4 relative">
+              <div className="relative">
+                <select
+                  value={unitFilter}
+                  onChange={(e) => setUnitFilter(e.target.value)}
+                  className={`h-11 sm:h-9 w-full rounded-md border px-3 pr-8 text-xs font-medium transition-colors appearance-none bg-white ${
+                    unitFilter !== 'all'
+                      ? 'border-teal-500 bg-teal-50/40 text-teal-900 font-semibold'
+                      : 'border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <option value="all">Todas as Unidades</option>
+                  {unitOptions.map((u) => (
+                    <option key={u} value={u}>
+                      Unidade: {u}
+                    </option>
+                  ))}
+                </select>
+                {unitFilter !== 'all' ? (
+                  <button
+                    type="button"
+                    onClick={() => setUnitFilter('all')}
+                    className="absolute right-2.5 top-3.5 sm:top-2.5 text-slate-400 hover:text-slate-600"
+                    title="Limpar filtro de unidade"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <ChevronDown className="absolute right-2.5 top-3.5 sm:top-2.5 h-4 w-4 text-slate-400 pointer-events-none" />
+                )}
+              </div>
+            </div>
+
+            {/* Filtro por Faixa de Valor */}
+            <div className="md:col-span-3 flex items-center gap-1.5 text-xs text-slate-600 justify-end">
+              <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wider shrink-0">
+                R$:
+              </span>
+              <Input
+                type="number"
+                step="any"
+                placeholder="Mín"
+                value={minValueFilter}
+                onChange={(e) => setMinValueFilter(e.target.value)}
+                className="w-20 text-xs h-11 sm:h-9"
+              />
+              <span className="text-slate-400 text-xs">a</span>
+              <Input
+                type="number"
+                step="any"
+                placeholder="Máx"
+                value={maxValueFilter}
+                onChange={(e) => setMaxValueFilter(e.target.value)}
+                className="w-20 text-xs h-11 sm:h-9"
+              />
+              {(minValueFilter || maxValueFilter) && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  onClick={() => {
+                    setMinValueFilter('')
+                    setMaxValueFilter('')
+                  }}
+                  className="h-11 w-11 sm:h-9 sm:w-9 shrink-0 text-slate-400 hover:text-rose-600"
+                  title="Limpar faixa de valor"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              )}
             </div>
           </div>
 
@@ -760,8 +985,22 @@ export default function ProposalsList() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-slate-400 font-medium">Filtros ativos:</span>
-              {statusFilter === 'all' && !customerSearch.trim() && !search.trim() && (
+              {!hasActiveFilters && (
                 <span className="text-[11px] text-slate-400 italic">Nenhum (exibindo todas)</span>
+              )}
+
+              {search.trim() && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 sm:py-0.5 rounded-full text-[11px] font-medium bg-slate-100 border border-slate-200 text-slate-700">
+                  <span>Busca: &ldquo;{search.trim()}&rdquo;</span>
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="hover:opacity-75 focus:outline-hidden ml-0.5"
+                    title="Remover busca geral"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
               )}
 
               {statusFilter !== 'all' && (
@@ -788,9 +1027,13 @@ export default function ProposalsList() {
                 </span>
               )}
 
-              {customerSearch.trim() && (
+              {customerSearch && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 sm:py-0.5 rounded-full text-[11px] font-medium bg-teal-50 border border-teal-200 text-teal-800">
-                  <span>Cliente: &ldquo;{customerSearch.trim()}&rdquo;</span>
+                  <span>
+                    Cliente:{' '}
+                    {clientOptions.find((c) => c.id === customerSearch)?.name ||
+                      `"${customerSearch}"`}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setCustomerSearch('')}
@@ -802,14 +1045,54 @@ export default function ProposalsList() {
                 </span>
               )}
 
-              {search.trim() && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 sm:py-0.5 rounded-full text-[11px] font-medium bg-slate-100 border border-slate-200 text-slate-700">
-                  <span>Busca: &ldquo;{search.trim()}&rdquo;</span>
+              {unitFilter !== 'all' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 sm:py-0.5 rounded-full text-[11px] font-medium bg-blue-50 border border-blue-200 text-blue-800">
+                  <span>Unidade: {unitFilter}</span>
                   <button
                     type="button"
-                    onClick={() => setSearch('')}
+                    onClick={() => setUnitFilter('all')}
                     className="hover:opacity-75 focus:outline-hidden ml-0.5"
-                    title="Remover busca geral"
+                    title="Remover filtro de unidade"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+
+              {(dateFromFilter || dateToFilter) && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 sm:py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 border border-indigo-200 text-indigo-800">
+                  <span>
+                    Período: {dateFromFilter ? formatDate(dateFromFilter) : 'Início'} até{' '}
+                    {dateToFilter ? formatDate(dateToFilter) : 'Fim'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDateFromFilter('')
+                      setDateToFilter('')
+                    }}
+                    className="hover:opacity-75 focus:outline-hidden ml-0.5"
+                    title="Remover filtro de período"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+
+              {(minValueFilter || maxValueFilter) && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 sm:py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 border border-emerald-200 text-emerald-800">
+                  <span>
+                    Valor: {minValueFilter ? formatCurrency(parseFloat(minValueFilter)) : 'R$ 0'} a{' '}
+                    {maxValueFilter ? formatCurrency(parseFloat(maxValueFilter)) : '∞'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMinValueFilter('')
+                      setMaxValueFilter('')
+                    }}
+                    className="hover:opacity-75 focus:outline-hidden ml-0.5"
+                    title="Remover filtro de valor"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -821,9 +1104,9 @@ export default function ProposalsList() {
                   variant="ghost"
                   size="sm"
                   onClick={handleClearFilters}
-                  className="h-6 px-2 text-[11px] sm:text-[10px] text-slate-500 hover:text-rose-600 hover:bg-rose-50"
+                  className="h-6 px-2 text-[11px] sm:text-[10px] text-slate-500 hover:text-rose-600 hover:bg-rose-50 font-semibold"
                 >
-                  Limpar todos
+                  ✕ Limpar todos os filtros
                 </Button>
               )}
             </div>
