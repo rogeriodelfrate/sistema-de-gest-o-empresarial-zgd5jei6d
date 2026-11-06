@@ -7,6 +7,7 @@ import {
   StockMovementModel,
   CompanySettingsModel,
   CompanyTipoOperacao,
+  getNextSequence,
 } from '@/types/erp'
 import { formatCurrency } from '@/lib/formatters'
 import { useAuth } from '@/contexts/AuthContext'
@@ -211,17 +212,15 @@ export default function ProductsList() {
     if (duplicatingId) return
     setDuplicatingId(p.id)
     try {
-      // Código e nome únicos: remove sufixo de cópia anterior, se houver
+      // Nome único: remove sufixo de cópia anterior, se houver
       const stripCopy = (s: string) => s.replace(/\s*\(C[óo]pia( \d+)?\)\s*$/i, '').trim()
-      const baseCode = stripCopy(p.codigo || '')
       const baseNome = stripCopy(p.nome || '')
-      const taken = new Set(products.map((x) => x.codigo))
-      let codigo = `${baseCode} (Cópia)`
-      let n = 2
-      while (taken.has(codigo)) {
-        codigo = `${baseCode} (Cópia ${n})`
-        n++
-      }
+
+      // Gera um novo código sequencial (PRO-xxx para produtos, SVC-xxx para serviços),
+      // exatamente no mesmo padrão de criação do zero, nunca copiando o código original.
+      const isServico = p.tipo === 'Serviço'
+      const prefix = isServico ? 'SVC' : 'PRO'
+      const codigo = await getNextSequence('products', prefix)
 
       // Remove metadados do registro original (id, datas, expand) — só dados de cadastro
       const {
@@ -234,15 +233,35 @@ export default function ProductsList() {
         ...dadosCadastro
       } = p as unknown as Record<string, unknown>
 
-      const novo = await pb.collection('products').create<ProductModel>({
-        ...dadosCadastro,
-        codigo,
-        nome: `${baseNome} (Cópia)`,
-      })
+      let novo: ProductModel
+      let finalCodigo = codigo
+      try {
+        novo = await pb.collection('products').create<ProductModel>({
+          ...dadosCadastro,
+          codigo: finalCodigo,
+          nome: `${baseNome} (Cópia)`,
+        })
+      } catch (createErr: any) {
+        // Se houver colisão de código por concorrência/UNIQUE, gera a próxima sequência e tenta novamente
+        if (
+          createErr?.message?.includes('codigo') ||
+          createErr?.message?.includes('UNIQUE') ||
+          createErr?.data?.data?.codigo
+        ) {
+          finalCodigo = await getNextSequence('products', prefix)
+          novo = await pb.collection('products').create<ProductModel>({
+            ...dadosCadastro,
+            codigo: finalCodigo,
+            nome: `${baseNome} (Cópia)`,
+          })
+        } else {
+          throw createErr
+        }
+      }
 
       toast({
         title: 'Item duplicado',
-        description: `Criado "${codigo}" a partir de "${p.nome}". Ajuste os dados e salve.`,
+        description: `Criado "${finalCodigo}" a partir de "${p.nome}". Ajuste os dados e salve.`,
       })
       await loadData()
       // Abre direto para edição do novo item, para ajustar nome/preço antes de usar
