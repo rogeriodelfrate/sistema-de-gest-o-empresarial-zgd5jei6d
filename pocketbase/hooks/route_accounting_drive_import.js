@@ -204,8 +204,86 @@ routerAdd(
 
     if (typeof $connectors !== 'undefined' && typeof $connectors.executeAsOwner === 'function') {
       try {
+        // Busca a pasta exata da competência solicitada
+        // 1. Procurar pasta "financeiro"
+        // 2. Procurar pasta "notas emitidas" filha de "financeiro"
+        // 3. Procurar pasta "2026" filha de "notas emitidas"
+        // 4. Procurar subpasta do mês (ex.: "05 - Maio") filha de "2026"
+        let targetFolderId = ''
+
+        try {
+          const finRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+            q: "mimeType = 'application/vnd.google-apps.folder' and name = 'financeiro' and trashed = false",
+            pageSize: 5,
+            fields: 'files(id, name)',
+          })
+          const finFiles =
+            finRes && finRes.data && Array.isArray(finRes.data.files) ? finRes.data.files : []
+          if (finFiles.length > 0) {
+            const finId = finFiles[0].id
+            const neRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+              q:
+                "mimeType = 'application/vnd.google-apps.folder' and name = 'notas emitidas' and '" +
+                finId +
+                "' in parents and trashed = false",
+              pageSize: 5,
+              fields: 'files(id, name)',
+            })
+            const neFiles =
+              neRes && neRes.data && Array.isArray(neRes.data.files) ? neRes.data.files : []
+            if (neFiles.length > 0) {
+              const neId = neFiles[0].id
+              const yRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+                q:
+                  "mimeType = 'application/vnd.google-apps.folder' and name = '2026' and '" +
+                  neId +
+                  "' in parents and trashed = false",
+                pageSize: 5,
+                fields: 'files(id, name)',
+              })
+              const yFiles =
+                yRes && yRes.data && Array.isArray(yRes.data.files) ? yRes.data.files : []
+              if (yFiles.length > 0) {
+                const yId = yFiles[0].id
+                // Identificar a pasta do mês
+                const monthObj = mesesDisponiveis.find((m) => m.competencia === targetComp)
+                const monthFolderQuery = monthObj
+                  ? "mimeType = 'application/vnd.google-apps.folder' and name contains '" +
+                    monthObj.mesNum +
+                    "' and '" +
+                    yId +
+                    "' in parents and trashed = false"
+                  : "mimeType = 'application/vnd.google-apps.folder' and '" +
+                    yId +
+                    "' in parents and trashed = false"
+
+                const mRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
+                  q: monthFolderQuery,
+                  pageSize: 10,
+                  fields: 'files(id, name)',
+                })
+                const mFiles =
+                  mRes && mRes.data && Array.isArray(mRes.data.files) ? mRes.data.files : []
+                if (mFiles.length > 0) {
+                  targetFolderId = mFiles[0].id
+                } else {
+                  targetFolderId = yId
+                }
+              }
+            }
+          }
+        } catch (folderErr) {
+          console.log('[drive-scan] Erro ao resolver ID das pastas:', folderErr)
+        }
+
+        const driveQuery = targetFolderId
+          ? "mimeType = 'application/pdf' and '" +
+            targetFolderId +
+            "' in parents and trashed = false"
+          : "mimeType = 'application/pdf' and trashed = false"
+
         const listRes = $connectors.executeAsOwner('googledrive', 'GOOGLEDRIVE_LIST_FILES', {
-          q: "mimeType = 'application/pdf' and trashed = false",
+          q: driveQuery,
           pageSize: 100,
           fields: 'files(id, name, mimeType, size, createdTime, modifiedTime, parents)',
         })
