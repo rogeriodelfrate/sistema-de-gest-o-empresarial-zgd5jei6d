@@ -1,7 +1,7 @@
 // pocketbase/hooks/route_accounting_drive_import.js
 // Rota segura no backend Skip Cloud para:
 // 1. Verificar status de prontidão do Google Drive (conta do builder)
-// 2. Varredura mês a mês dos PDFs de notas fiscais em "financeiro/notas e medidas/2026"
+// 2. Varredura mês a mês dos PDFs de notas fiscais em "financeiro/notas emitidas/2026"
 // 3. Ignorar arquivos contendo "devolução" / "devolucao"
 // 4. Transcrição dos dados: número da nota, data de emissão, tipo (NF-e materiais / NFS-e serviços), valor total, cliente
 // 5. Dedupe e importação atômica e segura com confirmação explícita

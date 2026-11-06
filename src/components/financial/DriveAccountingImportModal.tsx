@@ -283,7 +283,7 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
               <DialogDescription className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                 Pasta:{' '}
                 <span className="font-semibold text-foreground">
-                  financeiro / notas e medidas / 2026
+                  financeiro / notas emitidas / 2026
                 </span>{' '}
                 • Transcrição automática mês a mês (Início em Maio/2026)
               </DialogDescription>
@@ -430,7 +430,7 @@ export const DriveAccountingImportModal: React.FC<DriveAccountingImportModalProp
               <p className="text-sm font-semibold">Nenhum arquivo PDF encontrado para este mês.</p>
               <p className="text-xs max-w-md">
                 Verifique se os arquivos de {selectedMonth} estão na pasta correta do Google Drive
-                (financeiro / notas e medidas / 2026).
+                (financeiro / notas emitidas / 2026).
               </p>
             </div>
           ) : (
