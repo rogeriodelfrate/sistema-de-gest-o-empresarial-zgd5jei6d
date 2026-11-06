@@ -1,9 +1,17 @@
 // pocketbase/hooks/route_accounting_drive_import.js
 // Varredura e importação de notas fiscais do Google Drive para a Contabilidade
 // Regra: SOMENTE LEITURA na varredura; gravação exclusivamente sob confirmação explícita do usuário.
-// Conector: modo owner (conta do builder) via $connectors.executeAsOwner('googledrive', ...)
+// Conector: modo owner (conta do builder) via $connectors.executeAsOwner('TOOL', {...}) — 2 argumentos.
 // ATENÇÃO: Conforme arquitetura JSVM do PocketBase, todas as funções utilitárias devem ser declaradas
 // inline dentro de cada callback de routerAdd para evitar ReferenceError por scoping de VM pool.
+//
+// Correções aplicadas (rodada de calibração real):
+//  - Detecção de tipo: NFS-e/serviço tem PRIORIDADE sobre DANFE/NF-e (texto de NFS-e citava
+//    "nota fiscal eletrônica" e era classificado como produto).
+//  - Extração de valor/data/cliente tolerante a quebras de linha do PDF convertido (texto "achatado").
+//  - Valor sem extração => status pendente_revisao (nunca grava 0,00).
+//  - Dedupe por IGUALDADE DE DÍGITOS do número (tipo checado em seguida, só para informação).
+//  - Gravação usa origem_lancamento (campo real de accounting_invoices).
 
 routerAdd(
   'GET',
@@ -13,7 +21,6 @@ routerAdd(
     let statusMsg = ''
     try {
       if (typeof $connectors !== 'undefined' && typeof $connectors.executeAsOwner === 'function') {
-        // Assinatura correta: executeAsOwner(tool, args) — toolkit implícito na conta owner.
         const testRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
           pageSize: 1,
           fields: 'files(id, name)',
@@ -68,14 +75,19 @@ routerAdd(
   'GET',
   '/backend/v1/accounting/drive-scan',
   (e) => {
+    function fnAsciiLower(s) {
+      return String(s || '')
+        .toLowerCase()
+        .replace(/[ç]/g, 'c')
+        .replace(/[áàâãä]/g, 'a')
+        .replace(/[éèêë]/g, 'e')
+        .replace(/[íìîï]/g, 'i')
+        .replace(/[óòôõö]/g, 'o')
+        .replace(/[úùûü]/g, 'u')
+    }
+
     function fnIsDevolucao(name, text) {
-      const target = ((name || '') + ' ' + (text || '')).toLowerCase()
-      return (
-        target.includes('devolucao') ||
-        target.includes('devolução') ||
-        target.includes('devolucoes') ||
-        target.includes('devoluções')
-      )
+      return fnAsciiLower((name || '') + ' ' + (text || '')).includes('devoluc')
     }
 
     function fnParseFilename(filename) {
@@ -84,27 +96,32 @@ routerAdd(
         .trim()
       const lower = clean.toLowerCase()
 
-      let tipo = 'servico'
+      // PRIORIDADE: NFS-e / serviço antes de DANFE/NF-e
+      let tipo = ''
       if (
-        lower.includes('danfe') ||
-        lower.includes('nf-e') ||
-        lower.includes('nfe') ||
-        lower.includes('produto') ||
-        lower.includes('material')
-      ) {
-        tipo = 'produto'
-      } else if (
         lower.includes('nfs-e') ||
         lower.includes('nfse') ||
+        lower.includes('nota fiscal de serviço') ||
+        lower.includes('nota fiscal de servico') ||
         lower.includes('servico') ||
         lower.includes('serviço')
       ) {
         tipo = 'servico'
+      } else if (
+        lower.includes('danfe') ||
+        lower.includes('nf-e') ||
+        lower.includes('nfe') ||
+        lower.includes('nf e') ||
+        lower.includes('nota fiscal eletronica') ||
+        lower.includes('produto') ||
+        lower.includes('material')
+      ) {
+        tipo = 'produto'
       }
 
       let numero = ''
       const numMatch = clean.match(
-        /(?:nfs-?e|danfe|nf-?e|nota|n[ºo]|nf)\s*[:._-]?\s*(\b\d{3,7}\b)/i,
+        /(?:nfs-?e|nf-?e|danfe|nota|n[ºo°]|nf)\s*[:._\-º°]?\s*(\d{3,7})\b/i,
       )
       if (numMatch && numMatch[1]) {
         numero = numMatch[1]
@@ -116,11 +133,7 @@ routerAdd(
       }
 
       if (numero && !tipo) {
-        if (Number(numero) >= 20000) {
-          tipo = 'produto'
-        } else {
-          tipo = 'servico'
-        }
+        tipo = Number(numero) >= 20000 ? 'produto' : 'servico'
       }
 
       let cliente = ''
@@ -132,14 +145,14 @@ routerAdd(
       } else if (clean.includes('_')) {
         const parts = clean.split('_')
         if (parts.length >= 3) {
-          cliente = parts[2].trim()
-        } else if (parts.length === 2 && isNaN(parts[1])) {
+          cliente = parts.slice(2).join(' ').trim()
+        } else if (parts.length === 2 && isNaN(Number(parts[1]))) {
           cliente = parts[1].trim()
         }
       }
 
       let valor = 0
-      const valorMatch = clean.match(/(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/i)
+      const valorMatch = clean.match(/(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})\b/)
       if (valorMatch && valorMatch[1]) {
         const rawVal = valorMatch[1].replace(/\./g, '').replace(',', '.')
         valor = Number(rawVal) || 0
@@ -148,64 +161,77 @@ routerAdd(
       return { tipo, numero, cliente, valor }
     }
 
-    function fnCheckExistingInDatabase(numero, tipo, competencia) {
-      if (!numero) return { exists: false, record: null }
+    function fnCheckExistingInDatabase(numero) {
+      const cleanNum = String(numero || '').replace(/\D/g, '')
+      if (!cleanNum) return { exists: false }
       try {
-        const cleanNum = String(numero).replace(/\D/g, '')
-        if (!cleanNum) return { exists: false, record: null }
-
-        const filter = `numero_nota ~ "${cleanNum}" && tipo = "${tipo}"`
-        const records = $app.findRecordsByFilter('accounting_invoices', filter, '-data_emissao', 5)
+        const records = $app.findRecordsByFilter(
+          'accounting_invoices',
+          'numero_nota ~ "' + cleanNum + '"',
+          '-created',
+          10,
+          0,
+        )
         for (let i = 0; i < records.length; i++) {
           const rec = records[i]
-          const recNum = String(rec.getString('numero_nota')).replace(/\D/g, '')
+          const recNum = String(rec.getString('numero_nota') || '').replace(/\D/g, '')
           if (recNum === cleanNum) {
             return {
               exists: true,
               origem: 'accounting_invoices',
               id: rec.id,
+              tipo: rec.getString('tipo'),
               competencia: rec.getString('competencia'),
               cliente: rec.getString('cliente'),
-              valor: rec.getInt('valor_total') || 0,
+              valor: rec.getFloat ? rec.getFloat('valor_total') : rec.getInt('valor_total'),
+              data_emissao: rec.getString('data_emissao'),
             }
           }
         }
 
         const invRecords = $app.findRecordsByFilter(
           'invoices',
-          `status != "Rascunho" && (numero ~ "${cleanNum}" || numero_nfe_oficial ~ "${cleanNum}" || numero_rps ~ "${cleanNum}")`,
-          '-data_emissao',
-          5,
+          'status != "Rascunho" && (numero ~ "' +
+            cleanNum +
+            '" || numero_nfe_oficial ~ "' +
+            cleanNum +
+            '" || numero_rps ~ "' +
+            cleanNum +
+            '")',
+          '-created',
+          10,
+          0,
         )
         for (let j = 0; j < invRecords.length; j++) {
           const inv = invRecords[j]
           const ofNum = String(
-            inv.getString('numero_nfe_oficial') || inv.getString('numero'),
+            inv.getString('numero_nfe_oficial') || inv.getString('numero') || '',
           ).replace(/\D/g, '')
           if (ofNum === cleanNum) {
             return {
               exists: true,
               origem: 'invoices',
               id: inv.id,
+              tipo: inv.getString('tipo_fatura') || 'servico',
+              competencia: '',
               cliente: inv.getString('cliente'),
-              valor: inv.getInt('valor') || 0,
+              valor: inv.getFloat ? inv.getFloat('valor') : inv.getInt('valor'),
+              data_emissao: inv.getString('data_emissao'),
             }
           }
         }
       } catch (err) {
         console.log('[drive-dedupe] Erro ao checar dedupe no banco:', err)
       }
-
-      return { exists: false, record: null }
+      return { exists: false }
     }
 
     function fnResolveMonthFolderId(targetMonthObj) {
       if (!targetMonthObj) return ''
-
       try {
         let finId = ''
         const finRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
-          q: "mimeType = 'application/vnd.google-apps.folder' and (name contains 'Financeiro' or name contains 'financeiro') and trashed = false",
+          q: "mimeType = 'application/vnd.google-apps.folder' and name contains 'Financeiro' and trashed = false",
           pageSize: 10,
           fields: 'files(id, name, parents)',
         })
@@ -213,7 +239,7 @@ routerAdd(
           finRes && finRes.data && Array.isArray(finRes.data.files) ? finRes.data.files : []
         if (finFiles.length > 0) {
           const match =
-            finFiles.find((f) => f.name.toLowerCase().includes('001 - financeiro')) || finFiles[0]
+            finFiles.find((f) => fnAsciiLower(f.name).includes('001 - financeiro')) || finFiles[0]
           finId = match.id
         }
 
@@ -221,7 +247,7 @@ routerAdd(
         if (finId) {
           const neRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
             q:
-              "mimeType = 'application/vnd.google-apps.folder' and (name contains 'Notas Emitidas' or name contains 'notas emitidas') and '" +
+              "mimeType = 'application/vnd.google-apps.folder' and name contains 'Notas Emitidas' and '" +
               finId +
               "' in parents and trashed = false",
             pageSize: 10,
@@ -236,7 +262,7 @@ routerAdd(
 
         if (!neId) {
           const neFallback = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
-            q: "mimeType = 'application/vnd.google-apps.folder' and (name contains '001 - Notas Emitidas' or name contains 'Notas Emitidas') and trashed = false",
+            q: "mimeType = 'application/vnd.google-apps.folder' and name contains 'Notas Emitidas' and trashed = false",
             pageSize: 5,
             fields: 'files(id, name)',
           })
@@ -268,11 +294,9 @@ routerAdd(
         if (yearId) {
           const mRes = $connectors.executeAsOwner('GOOGLEDRIVE_LIST_FILES', {
             q:
-              "mimeType = 'application/vnd.google-apps.folder' and (name contains '" +
+              "mimeType = 'application/vnd.google-apps.folder' and name contains '" +
               targetMonthObj.mesNum +
-              "' or name contains '" +
-              targetMonthObj.pasta +
-              "') and '" +
+              "' and '" +
               yearId +
               "' in parents and trashed = false",
             pageSize: 10,
@@ -290,204 +314,267 @@ routerAdd(
           err && err.message ? err.message : err,
         )
       }
-
       return ''
     }
 
-    function fnExtractPdfData(fileId, fileName) {
-      if (!fileId) return null
+    function fnDownloadPdfMarkdown(fileId, fileName) {
+      if (!fileId) return ''
       try {
         if (
           typeof $connectors === 'undefined' ||
           typeof $connectors.executeAsOwner !== 'function'
         ) {
-          return null
+          return ''
         }
+        const dlRes = $connectors.executeAsOwner('GOOGLEDRIVE_DOWNLOAD_FILE', { fileId: fileId })
+        if (!dlRes || !dlRes.successful || !dlRes.data) return ''
 
-        const dlRes = $connectors.executeAsOwner('GOOGLEDRIVE_DOWNLOAD_FILE', {
-          fileId: fileId,
-        })
-
-        if (!dlRes || !dlRes.successful || !dlRes.data) {
-          return null
-        }
-
-        let markdown = ''
         const dlData = dlRes.data
+        const s3url =
+          dlData.downloaded_file_content && dlData.downloaded_file_content.s3url
+            ? dlData.downloaded_file_content.s3url
+            : ''
+        if (!s3url) return ''
 
-        if (dlData.downloaded_file_content && typeof dlData.downloaded_file_content === 'object') {
-          const dfc = dlData.downloaded_file_content
-          if (dfc.s3url) {
-            const fetchRes = $http.send({
-              url: dfc.s3url,
-              method: 'GET',
-              timeout: 20,
-            })
-            if (fetchRes && fetchRes.statusCode === 200 && fetchRes.raw) {
-              const fileObj = $filesystem.fileFromBytes(fetchRes.raw, fileName || 'documento.pdf')
-              if (
-                typeof $documents !== 'undefined' &&
-                typeof $documents.toMarkdown === 'function'
-              ) {
-                const docRes = $documents.toMarkdown({ file: fileObj })
-                if (docRes && typeof docRes === 'object') {
-                  markdown = docRes.markdown || ''
-                } else if (typeof docRes === 'string') {
-                  markdown = docRes
-                }
-              }
-            }
-          }
+        const fetchRes = $http.send({ url: s3url, method: 'GET', timeout: 30 })
+        if (!fetchRes || fetchRes.statusCode !== 200 || !fetchRes.raw) return ''
+
+        const fileObj = $filesystem.fileFromBytes(fetchRes.raw, fileName || 'documento.pdf')
+        if (typeof $documents !== 'undefined' && typeof $documents.toMarkdown === 'function') {
+          const docRes = $documents.toMarkdown({ file: fileObj })
+          if (docRes && typeof docRes === 'object') return docRes.markdown || ''
+          if (typeof docRes === 'string') return docRes
         }
+        return ''
+      } catch (err) {
+        console.log(
+          '[drive-download] Erro ao baixar/converter PDF ' + fileName + ':',
+          err && err.message ? err.message : err,
+        )
+        return ''
+      }
+    }
 
-        if (!markdown || markdown.trim().length < 10) {
-          return null
+    function fnParseValorBR(raw) {
+      if (!raw) return 0
+      let s = String(raw).replace(/[^\d.,]/g, '')
+      if (!s) return 0
+      if (s.indexOf(',') >= 0) {
+        s = s.replace(/\./g, '').replace(',', '.')
+      } else if (/^\d{1,3}(\.\d{3})+$/.test(s)) {
+        s = s.replace(/\./g, '')
+      } else {
+        s = s.replace(/\.(?=.*\.)/g, '')
+        if ((s.match(/\./g) || []).length === 1 && !/\.\d{3}$/.test(s)) s = s.replace('.', '.')
+      }
+      const n = Number(s)
+      return isNaN(n) ? 0 : n
+    }
+
+    function fnSanitizeCliente(raw) {
+      let c = String(raw || '')
+        .replace(/[*_#`]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .replace(/^[\s:.\-–|]+/, '')
+        .trim()
+      // Corta lixo de tabela: cnpj, datas, rótulos repetidos
+      const cutIdx = c.search(/(c\.?n\.?p\.?j|c\.?p\.?f|\d{2}\/\d{2}\/\d{4}|inscri[çc]|\bendere)/i)
+      if (cutIdx > 3) c = c.substring(0, cutIdx).trim()
+      if (!c || c.length < 3) return ''
+      const low = c.toLowerCase()
+      if (low.includes('cnpj') || low.includes('cpf') || low.includes('razão social')) return ''
+      const digitRatio = (c.match(/\d/g) || []).length / c.length
+      if (digitRatio > 0.4) return ''
+      return c.substring(0, 120)
+    }
+
+    function fnExtractPdfData(markdown, fileName) {
+      if (!markdown || markdown.trim().length < 10) return null
+      // [SCAN-DEBUG]
+      console.log('[SCAN-DEBUG] fnExtractPdfData len=' + String(markdown).length)
+      console.log(
+        '[SCAN-DEBUG] INICIO>> ' + String(markdown).substring(0, 1600).replace(/\s+/g, ' '),
+      )
+      console.log(
+        '[SCAN-DEBUG] MEIO>> ' + String(markdown).substring(1600, 3200).replace(/\s+/g, ' '),
+      )
+      console.log(
+        '[SCAN-DEBUG] FIM>> ' + String(markdown).substring(3200, 4800).replace(/\s+/g, ' '),
+      )
+      console.log(
+        '[SCAN-DEBUG] RESTO>> ' + String(markdown).substring(4800, 8000).replace(/\s+/g, ' '),
+      )
+
+      // Texto "achatado" para os campos estruturais: quebras de linha viram espaço,
+      // eliminando o problema de rótulo e valor em linhas separadas da conversão.
+      const flat = String(markdown).replace(/\s+/g, ' ')
+      const flatLower = fnAsciiLower(flat)
+
+      // 1. Tipo — SERVIÇO TEM PRIORIDADE sobre DANFE/NF-e
+      let tipo = ''
+      const serviceHints = [
+        'nfs-e',
+        'nfse',
+        'nota fiscal de serviço',
+        'nota fiscal de servico',
+        'nota fiscal de serviços eletrônica',
+        'prestador de serviços',
+        'prestador de servicos',
+        'tomador de serviços',
+        'tomador de servicos',
+        'discriminação dos serviços',
+        'discriminacao dos servicos',
+        'valor total dos serviços',
+        'valor dos serviços',
+        'código de tributação municipal',
+        'codigo de tributacao municipal',
+        'issqn',
+        'valor total dos serviços',
+      ]
+      for (let s = 0; s < serviceHints.length; s++) {
+        if (flatLower.includes(serviceHints[s])) {
+          tipo = 'servico'
+          break
         }
-
-        const text = markdown
-        const textLower = text.toLowerCase()
-
-        // 1. Identificação do Tipo (NFS-e = serviço; DANFE/NF-e = produto)
-        let tipoDetected = ''
-        if (
-          textLower.includes('danfe') ||
-          textLower.includes('documento auxiliar da nota fiscal eletrônica') ||
-          textLower.includes('nota fiscal eletrônica') ||
-          textLower.includes('danfe simplificado')
-        ) {
-          tipoDetected = 'produto'
-        } else if (
-          textLower.includes('nfs-e') ||
-          textLower.includes('nota fiscal de serviços') ||
-          textLower.includes('nota fiscal de servicos') ||
-          textLower.includes('tomador de serviços') ||
-          textLower.includes('prestador de serviços') ||
-          textLower.includes('discriminação dos serviços') ||
-          textLower.includes('discriminacao dos servicos')
-        ) {
-          tipoDetected = 'servico'
-        }
-
-        // 2. Extração de Número da Nota
-        let numeroDetected = ''
-        const numPatterns = [
-          /(?:n[úu]mero\s+da\s+nota|n[ºo]\s+da\s+nota|n[úu]mero\s+da\s+nfs-?e|n[ºo]\s+da\s+nfs-?e|n[úu]mero\s+da\s+nf-?e|n[ºo]\s+da\s+nf-?e|n[ºo]\s*[:.]?)\s*(\b\d{3,7}\b)/i,
-          /(?:nfs-?e|nf-?e|danfe|nota\s+fiscal)\s*(?:n[ºo]|n[ºo]\.|n\.|número|numero)?\s*[:.]?\s*(\b\d{3,7}\b)/i,
-          /\bNº\s*(\d{3,7})\b/,
-          /\bN[ºo]\s*(\d{3,7})\b/,
+      }
+      if (!tipo) {
+        const productHints = [
+          'danfe',
+          'danfe simplificado',
+          'documento auxiliar da nota fiscal eletrônica',
+          'documento auxiliar da nota fiscal eletronica',
+          'nota fiscal eletrônica',
+          'nota fiscal eletronica',
+          'nf-e',
+          'icms',
+          'chave de acesso',
         ]
-        for (let np = 0; np < numPatterns.length; np++) {
-          const nm = text.match(numPatterns[np])
-          if (nm && nm[1]) {
-            numeroDetected = nm[1].trim()
+        for (let p = 0; p < productHints.length; p++) {
+          if (flatLower.includes(productHints[p])) {
+            tipo = 'produto'
             break
           }
         }
+      }
 
-        // 3. Extração de Valor Total
-        let valorDetected = 0
-        const valPatterns = [
-          /(?:valor\s+total\s+da\s+nota|valor\s+total\s+da\s+nf-?e|valor\s+total\s+dos\s+servi[çc]os|valor\s+l[íi]quido\s+da\s+nfs-?e|valor\s+l[íi]quido|total\s+da\s+nota|total\s+da\s+nfs-?e|total\s+geral)[\s:=]*r?\$?\s*([0-9]{1,3}(?:\.[0-9]{3})*,\d{2})/i,
-          /(?:valor\s+dos\s+servi[çc]os|total\s+dos\s+servi[çc]os)[\s:=]*r?\$?\s*([0-9]{1,3}(?:\.[0-9]{3})*,\d{2})/i,
-          /(?:valor\s+total|total)[\s:=]*r?\$?\s*([0-9]{1,3}(?:\.[0-9]{3})*,\d{2})/i,
-        ]
-        for (let vp = 0; vp < valPatterns.length; vp++) {
-          const vm = text.match(valPatterns[vp])
-          if (vm && vm[1]) {
-            const raw = vm[1].replace(/\./g, '').replace(',', '.')
-            const valNum = Number(raw)
-            if (valNum > 0) {
-              valorDetected = valNum
-              break
-            }
+      // 2. Número da nota (sequência após NFS-e / NF-e / Nº no texto)
+      let numero = ''
+      const numPatterns = [
+        /n[uú]mero\s*d[oa]\s*nfs?-?e[^0-9]{0,15}(\d{3,7})\b/i,
+        /nfs?-?e\s*n?[ºo°]?\.?\s*[:\-]?\s*(\d{3,7})\b/i,
+        /n[uú]mero\s*d[oa]\s*nf-?e[^0-9]{0,15}(\d{3,7})\b/i,
+        /nf-?e\s*n?[ºo°]?\.?\s*[:\-]?\s*(\d{3,7})\b/i,
+        /danfe[^\d]{0,20}(\d{3,7})\b/i,
+        /n[uú]mero\s*d[oa]\s*nota[^0-9]{0,15}(\d{3,7})\b/i,
+        /n[ºo°]\.?\s*[:\-]?\s*(\d{3,7})\b/,
+      ]
+      for (let np = 0; np < numPatterns.length; np++) {
+        const nm = flat.match(numPatterns[np])
+        if (nm && nm[1]) {
+          numero = nm[1]
+          break
+        }
+      }
+
+      // 3. Valor total (robusto a quebras de linha; formatos 1.839,00 / R$ 1.184,00)
+      let valor = 0
+      const valPatterns = [
+        /(?:valor\s*total\s*d[oa]\s*nota|valor\s*total\s*d[oa]\s*nfs?-?e|valor\s*total\s*d[oa]\s*nf-?e|valor\s*total\s*dos?\s*servi[cç]os|valor\s*l[ií]quido(?:\s*d[oa]\s*nfs?-?e)?|total\s*d[oa]\s*nota|total\s*d[oa]\s*nfs?-?e|total\s*geral|valor\s*total)[^0-9R$]{0,30}(?:r?\$\s*)?((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})\b/i,
+        /r?\$\s*((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})\b/,
+      ]
+      for (let vp = 0; vp < valPatterns.length; vp++) {
+        const vm = flat.match(valPatterns[vp])
+        if (vm && vm[1]) {
+          const n = fnParseValorBR(vm[1])
+          if (n > 0) {
+            valor = n
+            break
           }
         }
+      }
 
-        // 4. Extração de Data de Emissão (YYYY-MM-DD)
-        let dataEmissaoDetected = ''
-        const datePatterns = [
-          /(?:data\s+e\s+hora\s+da\s+emiss[ãa]o|data\s+de\s+emiss[ãa]o|data\s+emiss[ãa]o|emiss[ãa]o)[\s:=]*(\d{2}\/\d{2}\/\d{4})/i,
-          /(?:data\s+sa[íi]da\/entrada|data\s+da\s+emiss[ãa]o)[\s:=]*(\d{2}\/\d{2}\/\d{4})/i,
-          /\b(\d{2}\/\d{2}\/\d{4})\b/,
-        ]
-        for (let dp = 0; dp < datePatterns.length; dp++) {
-          const dm = text.match(datePatterns[dp])
-          if (dm && dm[1]) {
-            const [d, m, y] = dm[1].split('/')
-            if (
-              Number(y) >= 2020 &&
-              Number(m) >= 1 &&
-              Number(m) <= 12 &&
-              Number(d) >= 1 &&
-              Number(d) <= 31
-            ) {
-              dataEmissaoDetected = `${y}-${m}-${d}`
-              break
-            }
+      // 4. Data de emissão (dd/mm/aaaa) — rótulo primeiro, depois qualquer data válida
+      let dataEmissao = ''
+      const datePatterns = [
+        /(?:data\s*e\s*hora\s*d[oa]\s*emiss[ãa]o|data\s*d[oa]\s*emiss[ãa]o|data\s*de\s*emiss[ãa]o|data\s*emiss[ãa]o|dt\s*emiss[ãa]o)[^0-9]{0,20}(\d{2}\/\d{2}\/\d{4})/i,
+        /(\d{2}\/\d{2}\/\d{4})/,
+      ]
+      for (let dp = 0; dp < datePatterns.length; dp++) {
+        const dm = flat.match(datePatterns[dp])
+        if (dm && dm[1]) {
+          const parts = dm[1].split('/')
+          const d = Number(parts[0])
+          const m = Number(parts[1])
+          const y = Number(parts[2])
+          if (y >= 2020 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+            dataEmissao = parts[2] + '-' + parts[1] + '-' + parts[0]
+            break
           }
         }
+      }
 
-        // 5. Extração de Destinatário / Tomador
-        let clienteDetected = ''
-        const tomadorPatterns = [
-          /(?:tomador\s+de\s+servi[çc]os?|tomador|destinat[áa]rio\s*\/\s*remetente|destinat[áa]rio)[\s\S]*?(?:raz[ãa]o\s+social|nome(?:\s*\/|\s+empresarial)?|nome)[\s:=]*([^\n\r|]{3,100})/i,
-          /(?:destinat[áa]rio\s*\/\s*remetente|tomador)[\s\S]*?(?:nome\s*\/\s*raz[ãa]o\s+social)[\s:=]*([^\n\r|]{3,100})/i,
-          /(?:cliente|sacado)[\s:=]*([^\n\r|]{3,100})/i,
+      // 5. Destinatário / Tomador
+      let cliente = ''
+      const cliPatterns = [
+        /(?:tomador\s*de\s*servi[cç]os?|destinat[áa]rio\s*\/?\s*remetente|destinat[áa]rio)[\s\S]{0,400}?(?:nome\s*\/\s*raz[ãa]o\s*social|raz[ãa]o\s*social|nome\s*empresarial|nome\s*do\s*tomador|nome\s*\/\s*raz[ãa]o|nome)[\s:\/|]*([A-Za-z0-9À-ÿ&][^\n|]{2,120})/i,
+        /(?:raz[ãa]o\s*social\s*do\s*tomador|nome\s*do\s*tomador)[\s:\/|]*([A-Za-z0-9À-ÿ&][^\n|]{2,120})/i,
+      ]
+      for (let cp = 0; cp < cliPatterns.length; cp++) {
+        const cm = flat.match(cliPatterns[cp])
+        if (cm && cm[1]) {
+          const sanitized = fnSanitizeCliente(cm[1])
+          if (sanitized) {
+            cliente = sanitized
+            break
+          }
+        }
+      }
+
+      // 6. Observação: NFS-e leva a discriminação dos serviços; NF-e fica em branco
+      let observacao = ''
+      const effectiveTipo = tipo || 'servico'
+      if (effectiveTipo === 'servico') {
+        const discPatterns = [
+          /(?:discrimina[çc][ãa]o\s*dos?\s*servi[cç]os|descri[çc][ãa]o\s*dos?\s*servi[cç]os|discrimina[çc][ãa]o\s*dos?\s*servi[cç]os\s*prestados)[\s:=]*(?:\n|\s)+([\s\S]{10,600}?)(?=(?:c[óo]digo\s*d[oa]\s*tributa|valor\s*total|valor\s*dos?\s*servi|reten[çc][õo]es|dados\s*banc|tributos|$))/i,
         ]
-        for (let tp = 0; tp < tomadorPatterns.length; tp++) {
-          const tm = text.match(tomadorPatterns[tp])
-          if (tm && tm[1]) {
-            const rawCli = tm[1]
-              .replace(/[*_#]/g, '')
-              .replace(/^[:\s-]+/, '')
+        for (let dip = 0; dip < discPatterns.length; dip++) {
+          const discM = markdown.match(discPatterns[dip])
+          if (discM && discM[1]) {
+            const cleanDisc = discM[1]
+              .replace(/[*_#`]/g, ' ')
+              .replace(/\s+/g, ' ')
               .trim()
-            if (rawCli && rawCli.length >= 3 && !rawCli.toLowerCase().includes('cnpj')) {
-              clienteDetected = rawCli
+            if (cleanDisc.length > 5) {
+              observacao = cleanDisc.substring(0, 400)
               break
             }
           }
         }
+      }
 
-        // 6. Extração de Observação:
-        // "O campo de observação pode trazer o texto da descrição nas notas NFS-e. Nas notas NF-e, deixar em branco."
-        let observacaoDetected = ''
-        const effectiveTipo = tipoDetected || 'servico'
-        if (effectiveTipo === 'servico') {
-          const discPatterns = [
-            /(?:discrimina[çc][ãa]o\s+dos\s+servi[çc]os|descri[çc][ãa]o\s+dos\s+servi[çc]os|servi[çc]os\s+prestados)[\s:=]*([\s\S]*?)(?:c[óo]digo\s+de\s+tributa[çc][ãa]o|valor\s+total|reten[çc][õo]es|impostos|dados\s+banc[áa]rios|$)/i,
-            /(?:discrimina[çc][ãa]o)[\s:=]*([\s\S]*?)(?:valor\s+total|c[óo]digo|$)/i,
-          ]
-          for (let dip = 0; dip < discPatterns.length; dip++) {
-            const discM = text.match(discPatterns[dip])
-            if (discM && discM[1]) {
-              const cleanDisc = discM[1].replace(/[*_#]/g, ' ').replace(/\s+/g, ' ').trim()
-              if (cleanDisc && cleanDisc.length > 5) {
-                observacaoDetected = cleanDisc.substring(0, 400)
-                break
-              }
-            }
-          }
-        } else {
-          // Nas notas NF-e, deixar em branco conforme solicitado
-          observacaoDetected = ''
-        }
-
-        return {
-          tipo: tipoDetected,
-          numero: numeroDetected,
-          valor: valorDetected,
-          dataEmissao: dataEmissaoDetected,
-          cliente: clienteDetected,
-          observacao: observacaoDetected,
-          rawLength: markdown.length,
-          hasDevolucaoWord: fnIsDevolucao('', text),
-        }
-      } catch (err) {
-        console.log(
-          '[drive-extract-pdf] Erro ao extrair texto do PDF ' + fileName + ':',
-          err && err.message ? err.message : err,
-        )
-        return null
+      console.log(
+        '[SCAN-DEBUG] RESULTADO EXTRAÇÃO: tipo=' +
+          tipo +
+          ' num=' +
+          numero +
+          ' valor=' +
+          valor +
+          ' data=' +
+          dataEmissao +
+          ' cliente=' +
+          cliente +
+          ' obs_len=' +
+          observacao.length,
+      )
+      return {
+        tipo: tipo,
+        numero: numero,
+        valor: valor,
+        dataEmissao: dataEmissao,
+        cliente: cliente,
+        observacao: observacao,
+        rawLength: String(markdown).length,
+        hasDevolucaoWord: fnIsDevolucao('', markdown),
       }
     }
 
@@ -512,6 +599,14 @@ routerAdd(
     let driveConnected = false
     let driveError = ''
     let pastaResolvida = ''
+    const resumo = {
+      downloads: 0,
+      servico: 0,
+      produto: 0,
+      jaRegistrados: 0,
+      pendentes: 0,
+      ignorados: 0,
+    }
 
     if (typeof $connectors === 'undefined' || typeof $connectors.executeAsOwner !== 'function') {
       driveError = 'Conector do Google Drive não está habilitado neste app (modo owner).'
@@ -559,15 +654,18 @@ routerAdd(
               for (let i = 0; i < files.length; i++) {
                 const file = files[i]
                 const name = file.name || 'documento.pdf'
+                const comp = monthObj.competencia
+                const fileDate = file.createdTime || file.modifiedTime || ''
 
-                // 1. Checagem inicial de devolução pelo nome
+                // 1. Devolução (qualquer grafia) é ignorada direto, sem abrir o PDF
                 if (fnIsDevolucao(name, '')) {
+                  resumo.ignorados++
                   resultados.push({
                     drive_file_id: file.id,
                     drive_file_name: name,
                     tamanho: file.size || 0,
-                    data_arquivo: file.createdTime || file.modifiedTime || '',
-                    competencia: monthObj.competencia,
+                    data_arquivo: fileDate,
+                    competencia: comp,
                     status: 'ignorado_devolucao',
                     status_motivo: 'Arquivo de devolução desconsiderado conforme regra de negócio',
                     numero_nota: '',
@@ -579,16 +677,45 @@ routerAdd(
                   continue
                 }
 
-                // Fallback pelo nome do arquivo
                 const parsedName = fnParseFilename(name)
-                const comp = monthObj.competencia
-                const fileDate = file.createdTime || file.modifiedTime || ''
 
-                // 2. Abertura do PDF e extração do conteúdo real
-                const pdfData = fnExtractPdfData(file.id, name)
+                // 2. Caminho rápido: se o nome já traz o número e ele JÁ EXISTE no banco,
+                //    marca como Já Registrado usando os dados do lançamento (sem baixar o PDF).
+                if (parsedName.numero) {
+                  const preDedupe = fnCheckExistingInDatabase(parsedName.numero)
+                  if (preDedupe.exists) {
+                    resumo.jaRegistrados++
+                    if (preDedupe.tipo === 'servico') resumo.servico++
+                    else if (preDedupe.tipo === 'produto') resumo.produto++
+                    resultados.push({
+                      drive_file_id: file.id,
+                      drive_file_name: name,
+                      tamanho: file.size || 0,
+                      data_arquivo: fileDate,
+                      competencia: preDedupe.competencia || comp,
+                      status: 'ja_registrado',
+                      status_motivo:
+                        'Já consta registrado na base contábil (' + preDedupe.origem + ')',
+                      numero_nota: parsedName.numero,
+                      tipo: preDedupe.tipo || parsedName.tipo || 'servico',
+                      valor_total: preDedupe.valor || parsedName.valor || 0,
+                      cliente: preDedupe.cliente || parsedName.cliente || '',
+                      data_emissao: (preDedupe.data_emissao || comp + '-01').split(' ')[0],
+                      observacao: '',
+                      transcrito: false,
+                      origem_dados: 'registro_existente',
+                    })
+                    continue
+                  }
+                }
 
-                // Se o conteúdo do PDF contiver termo de devolução, ignora
+                // 3. Abertura do PDF e extração do conteúdo real
+                const markdown = fnDownloadPdfMarkdown(file.id, name)
+                const pdfData = markdown ? fnExtractPdfData(markdown, name) : null
+                if (markdown) resumo.downloads++
+
                 if (pdfData && pdfData.hasDevolucaoWord) {
+                  resumo.ignorados++
                   resultados.push({
                     drive_file_id: file.id,
                     drive_file_name: name,
@@ -598,20 +725,20 @@ routerAdd(
                     status: 'ignorado_devolucao',
                     status_motivo: 'Conteúdo do documento identificado como devolução',
                     numero_nota: pdfData.numero || parsedName.numero,
-                    tipo: pdfData.tipo || parsedName.tipo,
-                    valor_total: pdfData.valor || parsedName.valor,
-                    cliente: pdfData.cliente || parsedName.cliente,
+                    tipo: pdfData.tipo || parsedName.tipo || 'servico',
+                    valor_total: pdfData.valor || parsedName.valor || 0,
+                    cliente: pdfData.cliente || parsedName.cliente || '',
                     observacao: '',
                   })
                   continue
                 }
 
-                // Prioriza dados do PDF; usa nome do arquivo como fallback
-                const numeroFinal = pdfData && pdfData.numero ? pdfData.numero : parsedName.numero
-                const tipoFinal = pdfData && pdfData.tipo ? pdfData.tipo : parsedName.tipo
-                const valorFinal = pdfData && pdfData.valor > 0 ? pdfData.valor : parsedName.valor
-                const clienteFinal =
-                  pdfData && pdfData.cliente ? pdfData.cliente : parsedName.cliente
+                const numeroFinal = (pdfData && pdfData.numero) || parsedName.numero || ''
+                let tipoFinal = (pdfData && pdfData.tipo) || parsedName.tipo || ''
+                if (!tipoFinal) tipoFinal = Number(numeroFinal) >= 20000 ? 'produto' : 'servico'
+                const valorFinal =
+                  pdfData && pdfData.valor > 0 ? pdfData.valor : parsedName.valor || 0
+                const clienteFinal = (pdfData && pdfData.cliente) || parsedName.cliente || ''
                 const dataEmissaoFinal =
                   pdfData && pdfData.dataEmissao
                     ? pdfData.dataEmissao
@@ -620,30 +747,40 @@ routerAdd(
                       : comp + '-01'
                 const observacaoFinal = pdfData && pdfData.observacao ? pdfData.observacao : ''
 
-                // Dedupe estrito contra banco de dados
-                const dedupe = fnCheckExistingInDatabase(numeroFinal, tipoFinal, comp)
+                // Dedupe final (conteúdo pode ter revelado outro número)
+                const dedupe = numeroFinal
+                  ? fnCheckExistingInDatabase(numeroFinal)
+                  : { exists: false }
 
                 let itemStatus = 'pronto'
                 let motivo = ''
 
                 if (dedupe.exists) {
                   itemStatus = 'ja_registrado'
+                  resumo.jaRegistrados++
                   motivo = 'Já consta registrado na base contábil (' + dedupe.origem + ')'
+                  if (dedupe.tipo && dedupe.tipo !== tipoFinal) {
+                    motivo += ' — tipo no registro: ' + dedupe.tipo
+                  }
                 } else if (!numeroFinal || valorFinal <= 0) {
                   itemStatus = 'pendente_revisao'
+                  resumo.pendentes++
                   if (!numeroFinal && valorFinal <= 0) {
                     motivo = 'Número e valor não detectados no PDF/nome — requer revisão'
                   } else if (!numeroFinal) {
                     motivo = 'Número da nota não detectado — requer conferência manual'
                   } else {
-                    motivo = 'Valor total zerado ou ilegível no PDF — requer conferência'
+                    motivo = 'Valor total não identificado no PDF — pendente de revisão'
                   }
-                } else if (!pdfData) {
-                  // PDF não pôde ser aberto/lido, mas nome tinha dados suficientes
-                  motivo =
-                    'Dados obtidos pelo nome do arquivo (PDF ilegível ou sem texto selecionável)'
                 } else {
-                  motivo = 'Conteúdo validado com sucesso via PDF'
+                  if (tipoFinal === 'servico') resumo.servico++
+                  else resumo.produto++
+                  if (!pdfData) {
+                    motivo =
+                      'Dados obtidos pelo nome do arquivo (PDF ilegível ou sem texto selecionável)'
+                  } else {
+                    motivo = 'Conteúdo validado com sucesso via PDF'
+                  }
                 }
 
                 resultados.push({
@@ -660,7 +797,7 @@ routerAdd(
                   cliente: clienteFinal,
                   data_emissao: dataEmissaoFinal,
                   observacao: observacaoFinal,
-                  transcrito: !!(pdfData && pdfData.valor > 0),
+                  transcrito: !!(pdfData && (pdfData.valor > 0 || pdfData.numero)),
                   origem_dados: pdfData ? 'pdf_conteudo' : 'nome_arquivo',
                 })
               }
@@ -691,9 +828,25 @@ routerAdd(
       }
     }
 
-    if (driveConnected && !driveError) {
-      driveError = ''
-    }
+    console.log(
+      '[drive-scan] Resumo: ' +
+        JSON.stringify({
+          arquivos: resultados.length,
+          ...resumo,
+        }),
+    )
+    console.log(
+      '[drive-scan] Itens: ' +
+        JSON.stringify(
+          resultados.map((r) => ({
+            nome: r.drive_file_name,
+            num: r.numero_nota,
+            tipo: r.tipo,
+            val: r.valor_total,
+            st: r.status,
+          })),
+        ),
+    )
 
     return e.json(200, {
       ok: true,
@@ -701,6 +854,7 @@ routerAdd(
       drive_error: driveError,
       pasta_resolvida: pastaResolvida,
       total_encontrados: resultados.length,
+      resumo: resumo,
       meses: mesesToScan,
       arquivos: resultados,
     })
@@ -715,14 +869,19 @@ routerAdd(
   'POST',
   '/backend/v1/accounting/drive-transcribe',
   (e) => {
+    function fnAsciiLower(s) {
+      return String(s || '')
+        .toLowerCase()
+        .replace(/[ç]/g, 'c')
+        .replace(/[áàâãä]/g, 'a')
+        .replace(/[éèêë]/g, 'e')
+        .replace(/[íìîï]/g, 'i')
+        .replace(/[óòôõö]/g, 'o')
+        .replace(/[úùûü]/g, 'u')
+    }
+
     function fnIsDevolucao(name, text) {
-      const target = ((name || '') + ' ' + (text || '')).toLowerCase()
-      return (
-        target.includes('devolucao') ||
-        target.includes('devolução') ||
-        target.includes('devolucoes') ||
-        target.includes('devoluções')
-      )
+      return fnAsciiLower((name || '') + ' ' + (text || '')).includes('devoluc')
     }
 
     function fnParseFilename(filename) {
@@ -731,104 +890,284 @@ routerAdd(
         .trim()
       const lower = clean.toLowerCase()
 
-      let tipo = 'servico'
+      let tipo = ''
       if (
-        lower.includes('danfe') ||
-        lower.includes('nf-e') ||
-        lower.includes('nfe') ||
-        lower.includes('produto') ||
-        lower.includes('material')
-      ) {
-        tipo = 'produto'
-      } else if (
         lower.includes('nfs-e') ||
         lower.includes('nfse') ||
+        lower.includes('nota fiscal de serviço') ||
+        lower.includes('nota fiscal de servico') ||
         lower.includes('servico') ||
         lower.includes('serviço')
       ) {
         tipo = 'servico'
+      } else if (
+        lower.includes('danfe') ||
+        lower.includes('nf-e') ||
+        lower.includes('nfe') ||
+        lower.includes('nf e') ||
+        lower.includes('nota fiscal eletronica') ||
+        lower.includes('produto') ||
+        lower.includes('material')
+      ) {
+        tipo = 'produto'
       }
 
       let numero = ''
       const numMatch = clean.match(
-        /(?:nfs-?e|danfe|nf-?e|nota|n[ºo]|nf)\s*[:._-]?\s*(\b\d{3,7}\b)/i,
+        /(?:nfs-?e|nf-?e|danfe|nota|n[ºo°]|nf)\s*[:._\-º°]?\s*(\d{3,7})\b/i,
       )
       if (numMatch && numMatch[1]) {
         numero = numMatch[1]
       } else {
         const anyNum = clean.match(/\b\d{3,7}\b/)
-        if (anyNum) {
-          numero = anyNum[0]
-        }
+        if (anyNum) numero = anyNum[0]
+      }
+
+      if (numero && !tipo) {
+        tipo = Number(numero) >= 20000 ? 'produto' : 'servico'
       }
 
       let cliente = ''
       if (clean.includes(' - ')) {
         const parts = clean.split(' - ')
-        if (parts.length >= 2) {
-          cliente = parts.slice(1).join(' - ').trim()
-        }
+        if (parts.length >= 2) cliente = parts.slice(1).join(' - ').trim()
+      } else if (clean.includes('_')) {
+        const parts = clean.split('_')
+        if (parts.length >= 3) cliente = parts.slice(2).join(' ').trim()
+        else if (parts.length === 2 && isNaN(Number(parts[1]))) cliente = parts[1].trim()
       }
 
       let valor = 0
-      const valorMatch = clean.match(/(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/i)
+      const valorMatch = clean.match(/(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})\b/)
       if (valorMatch && valorMatch[1]) {
-        const rawVal = valorMatch[1].replace(/\./g, '').replace(',', '.')
-        valor = Number(rawVal) || 0
+        valor = Number(valorMatch[1].replace(/\./g, '').replace(',', '.')) || 0
       }
 
       return { tipo, numero, cliente, valor }
     }
 
-    function fnCheckExistingInDatabase(numero, tipo, competencia) {
-      if (!numero) return { exists: false, record: null }
+    function fnCheckExistingInDatabase(numero) {
+      const cleanNum = String(numero || '').replace(/\D/g, '')
+      if (!cleanNum) return { exists: false }
       try {
-        const cleanNum = String(numero).replace(/\D/g, '')
-        if (!cleanNum) return { exists: false, record: null }
-
-        const filter = `numero_nota ~ "${cleanNum}" && tipo = "${tipo}"`
-        const records = $app.findRecordsByFilter('accounting_invoices', filter, '-data_emissao', 5)
+        const records = $app.findRecordsByFilter(
+          'accounting_invoices',
+          'numero_nota ~ "' + cleanNum + '"',
+          '-created',
+          10,
+          0,
+        )
         for (let i = 0; i < records.length; i++) {
           const rec = records[i]
-          const recNum = String(rec.getString('numero_nota')).replace(/\D/g, '')
+          const recNum = String(rec.getString('numero_nota') || '').replace(/\D/g, '')
           if (recNum === cleanNum) {
             return {
               exists: true,
               origem: 'accounting_invoices',
               id: rec.id,
+              tipo: rec.getString('tipo'),
               competencia: rec.getString('competencia'),
-              cliente: rec.getString('cliente'),
-              valor: rec.getInt('valor_total') || 0,
             }
           }
         }
 
         const invRecords = $app.findRecordsByFilter(
           'invoices',
-          `status != "Rascunho" && (numero ~ "${cleanNum}" || numero_nfe_oficial ~ "${cleanNum}" || numero_rps ~ "${cleanNum}")`,
-          '-data_emissao',
-          5,
+          'status != "Rascunho" && (numero ~ "' +
+            cleanNum +
+            '" || numero_nfe_oficial ~ "' +
+            cleanNum +
+            '" || numero_rps ~ "' +
+            cleanNum +
+            '")',
+          '-created',
+          10,
+          0,
         )
         for (let j = 0; j < invRecords.length; j++) {
           const inv = invRecords[j]
           const ofNum = String(
-            inv.getString('numero_nfe_oficial') || inv.getString('numero'),
+            inv.getString('numero_nfe_oficial') || inv.getString('numero') || '',
           ).replace(/\D/g, '')
           if (ofNum === cleanNum) {
-            return {
-              exists: true,
-              origem: 'invoices',
-              id: inv.id,
-              cliente: inv.getString('cliente'),
-              valor: inv.getInt('valor') || 0,
-            }
+            return { exists: true, origem: 'invoices', id: inv.id, tipo: '', competencia: '' }
           }
         }
       } catch (err) {
         console.log('[drive-dedupe] Erro ao checar dedupe no banco:', err)
       }
+      return { exists: false }
+    }
 
-      return { exists: false, record: null }
+    function fnParseValorBR(raw) {
+      if (!raw) return 0
+      let s = String(raw).replace(/[^\d.,]/g, '')
+      if (!s) return 0
+      if (s.indexOf(',') >= 0) {
+        s = s.replace(/\./g, '').replace(',', '.')
+      } else if (/^\d{1,3}(\.\d{3})+$/.test(s)) {
+        s = s.replace(/\./g, '')
+      }
+      const n = Number(s)
+      return isNaN(n) ? 0 : n
+    }
+
+    function fnSanitizeCliente(raw) {
+      let c = String(raw || '')
+        .replace(/[*_#`]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .replace(/^[\s:.\-–|]+/, '')
+        .trim()
+      const cutIdx = c.search(/(c\.?n\.?p\.?j|c\.?p\.?f|\d{2}\/\d{2}\/\d{4}|inscri[çc]|\bendere)/i)
+      if (cutIdx > 3) c = c.substring(0, cutIdx).trim()
+      if (!c || c.length < 3) return ''
+      const low = c.toLowerCase()
+      if (low.includes('cnpj') || low.includes('cpf') || low.includes('razão social')) return ''
+      const digitRatio = (c.match(/\d/g) || []).length / c.length
+      if (digitRatio > 0.4) return ''
+      return c.substring(0, 120)
+    }
+
+    function fnExtractPdfData(markdown, fileName) {
+      if (!markdown || markdown.trim().length < 10) return null
+      const flat = String(markdown).replace(/\s+/g, ' ')
+      const flatLower = fnAsciiLower(flat)
+
+      let tipo = ''
+      const serviceHints = [
+        'nfs-e',
+        'nfse',
+        'nota fiscal de serviço',
+        'nota fiscal de servico',
+        'prestador de serviços',
+        'prestador de servicos',
+        'tomador de serviços',
+        'tomador de servicos',
+        'discriminação dos serviços',
+        'discriminacao dos servicos',
+        'valor total dos serviços',
+        'código de tributação municipal',
+        'codigo de tributacao municipal',
+        'issqn',
+      ]
+      for (let s = 0; s < serviceHints.length; s++) {
+        if (flatLower.includes(serviceHints[s])) {
+          tipo = 'servico'
+          break
+        }
+      }
+      if (!tipo) {
+        const productHints = [
+          'danfe',
+          'documento auxiliar da nota fiscal eletrônica',
+          'documento auxiliar da nota fiscal eletronica',
+          'nota fiscal eletrônica',
+          'nota fiscal eletronica',
+          'nf-e',
+          'icms',
+          'chave de acesso',
+        ]
+        for (let p = 0; p < productHints.length; p++) {
+          if (flatLower.includes(productHints[p])) {
+            tipo = 'produto'
+            break
+          }
+        }
+      }
+
+      let numero = ''
+      const numPatterns = [
+        /n[uú]mero\s*d[oa]\s*nfs?-?e[^0-9]{0,15}(\d{3,7})\b/i,
+        /nfs?-?e\s*n?[ºo°]?\.?\s*[:\-]?\s*(\d{3,7})\b/i,
+        /n[uú]mero\s*d[oa]\s*nf-?e[^0-9]{0,15}(\d{3,7})\b/i,
+        /nf-?e\s*n?[ºo°]?\.?\s*[:\-]?\s*(\d{3,7})\b/i,
+        /danfe[^\d]{0,20}(\d{3,7})\b/i,
+        /n[uú]mero\s*d[oa]\s*nota[^0-9]{0,15}(\d{3,7})\b/i,
+        /n[ºo°]\.?\s*[:\-]?\s*(\d{3,7})\b/,
+      ]
+      for (let np = 0; np < numPatterns.length; np++) {
+        const nm = flat.match(numPatterns[np])
+        if (nm && nm[1]) {
+          numero = nm[1]
+          break
+        }
+      }
+
+      let valor = 0
+      const valPatterns = [
+        /(?:valor\s*total\s*d[oa]\s*nota|valor\s*total\s*d[oa]\s*nfs?-?e|valor\s*total\s*d[oa]\s*nf-?e|valor\s*total\s*dos?\s*servi[cç]os|valor\s*l[ií]quido(?:\s*d[oa]\s*nfs?-?e)?|total\s*d[oa]\s*nota|total\s*d[oa]\s*nfs?-?e|total\s*geral|valor\s*total)[^0-9R$]{0,30}(?:r?\$\s*)?((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})\b/i,
+        /r?\$\s*((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})\b/,
+      ]
+      for (let vp = 0; vp < valPatterns.length; vp++) {
+        const vm = flat.match(valPatterns[vp])
+        if (vm && vm[1]) {
+          const n = fnParseValorBR(vm[1])
+          if (n > 0) {
+            valor = n
+            break
+          }
+        }
+      }
+
+      let dataEmissao = ''
+      const datePatterns = [
+        /(?:data\s*e\s*hora\s*d[oa]\s*emiss[ãa]o|data\s*d[oa]\s*emiss[ãa]o|data\s*de\s*emiss[ãa]o|data\s*emiss[ãa]o|dt\s*emiss[ãa]o)[^0-9]{0,20}(\d{2}\/\d{2}\/\d{4})/i,
+        /(\d{2}\/\d{2}\/\d{4})/,
+      ]
+      for (let dp = 0; dp < datePatterns.length; dp++) {
+        const dm = flat.match(datePatterns[dp])
+        if (dm && dm[1]) {
+          const parts = dm[1].split('/')
+          const d = Number(parts[0])
+          const m = Number(parts[1])
+          const y = Number(parts[2])
+          if (y >= 2020 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+            dataEmissao = parts[2] + '-' + parts[1] + '-' + parts[0]
+            break
+          }
+        }
+      }
+
+      let cliente = ''
+      const cliPatterns = [
+        /(?:tomador\s*de\s*servi[cç]os?|destinat[áa]rio\s*\/?\s*remetente|destinat[áa]rio)[\s\S]{0,400}?(?:nome\s*\/\s*raz[ãa]o\s*social|raz[ãa]o\s*social|nome\s*empresarial|nome\s*do\s*tomador|nome\s*\/\s*raz[ãa]o|nome)[\s:\/|]*([A-Za-z0-9À-ÿ&][^\n|]{2,120})/i,
+        /(?:raz[ãa]o\s*social\s*do\s*tomador|nome\s*do\s*tomador)[\s:\/|]*([A-Za-z0-9À-ÿ&][^\n|]{2,120})/i,
+      ]
+      for (let cp = 0; cp < cliPatterns.length; cp++) {
+        const cm = flat.match(cliPatterns[cp])
+        if (cm && cm[1]) {
+          const sanitized = fnSanitizeCliente(cm[1])
+          if (sanitized) {
+            cliente = sanitized
+            break
+          }
+        }
+      }
+
+      let observacao = ''
+      const effectiveTipo = tipo || 'servico'
+      if (effectiveTipo === 'servico') {
+        const discPattern =
+          /(?:discrimina[çc][ãa]o\s*dos?\s*servi[cç]os|descri[çc][ãa]o\s*dos?\s*servi[cç]os|discrimina[çc][ãa]o\s*dos?\s*servi[cç]os\s*prestados)[\s:=]*(?:\n|\s)+([\s\S]{10,600}?)(?=(?:c[óo]digo\s*d[oa]\s*tributa|valor\s*total|valor\s*dos?\s*servi|reten[çc][õo]es|dados\s*banc|tributos|$))/i
+        const discM = markdown.match(discPattern)
+        if (discM && discM[1]) {
+          const cleanDisc = discM[1]
+            .replace(/[*_#`]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+          if (cleanDisc.length > 5) observacao = cleanDisc.substring(0, 400)
+        }
+      }
+
+      return {
+        tipo: tipo,
+        numero: numero,
+        valor: valor,
+        dataEmissao: dataEmissao,
+        cliente: cliente,
+        observacao: observacao,
+        rawLength: String(markdown).length,
+      }
     }
 
     const body = e.requestInfo().body || {}
@@ -858,148 +1197,75 @@ routerAdd(
     let observacao = ''
     let transcritoComSucesso = false
 
-    if (
-      fileId &&
-      typeof $connectors !== 'undefined' &&
-      typeof $connectors.executeAsOwner === 'function'
-    ) {
+    if (fileId) {
+      // Download local (fnDownloadPdfMarkdown vive no escopo da rota de scan)
+      let pdfMarkdown = ''
       try {
-        const dlRes = $connectors.executeAsOwner('GOOGLEDRIVE_DOWNLOAD_FILE', {
-          fileId: fileId,
-        })
-
-        let pdfMarkdown = ''
-        if (dlRes && dlRes.successful && dlRes.data) {
-          const dlData = dlRes.data
-          const s3Url =
-            dlData.downloaded_file_content && dlData.downloaded_file_content.s3url
-              ? dlData.downloaded_file_content.s3url
-              : ''
-
-          if (s3Url) {
-            const fetchRes = $http.send({
-              url: s3Url,
-              method: 'GET',
-              timeout: 20,
-            })
-
-            if (fetchRes && fetchRes.statusCode === 200 && fetchRes.raw) {
-              const fileObj = $filesystem.fileFromBytes(fetchRes.raw, fileName || 'documento.pdf')
-              if (
-                typeof $documents !== 'undefined' &&
-                typeof $documents.toMarkdown === 'function'
-              ) {
-                const docRes = $documents.toMarkdown({ file: fileObj })
-                if (docRes && typeof docRes === 'object') {
-                  pdfMarkdown = docRes.markdown || ''
-                } else if (typeof docRes === 'string') {
-                  pdfMarkdown = docRes
+        if (
+          fileId &&
+          typeof $connectors !== 'undefined' &&
+          typeof $connectors.executeAsOwner === 'function'
+        ) {
+          const dlRes = $connectors.executeAsOwner('GOOGLEDRIVE_DOWNLOAD_FILE', { fileId: fileId })
+          if (dlRes && dlRes.successful && dlRes.data) {
+            const s3url =
+              dlRes.data.downloaded_file_content && dlRes.data.downloaded_file_content.s3url
+                ? dlRes.data.downloaded_file_content.s3url
+                : ''
+            if (s3url) {
+              const fetchRes = $http.send({ url: s3url, method: 'GET', timeout: 30 })
+              if (fetchRes && fetchRes.statusCode === 200 && fetchRes.raw) {
+                const fileObj = $filesystem.fileFromBytes(fetchRes.raw, fileName || 'documento.pdf')
+                if (
+                  typeof $documents !== 'undefined' &&
+                  typeof $documents.toMarkdown === 'function'
+                ) {
+                  const docRes = $documents.toMarkdown({ file: fileObj })
+                  if (docRes && typeof docRes === 'object') pdfMarkdown = docRes.markdown || ''
+                  else if (typeof docRes === 'string') pdfMarkdown = docRes
                 }
               }
             }
           }
         }
-
-        if (pdfMarkdown && pdfMarkdown.length > 10) {
-          transcritoComSucesso = true
-          const textLower = pdfMarkdown.toLowerCase()
-
-          if (fnIsDevolucao('', pdfMarkdown)) {
-            return e.json(200, {
-              ok: true,
-              ignorado: true,
-              motivo: 'Conteúdo do documento identificado como devolução.',
-              item: {
-                drive_file_id: fileId,
-                drive_file_name: fileName,
-                status: 'ignorado_devolucao',
-              },
-            })
-          }
-
-          if (
-            textLower.includes('danfe') ||
-            textLower.includes('documento auxiliar da nota fiscal eletrônica') ||
-            textLower.includes('nota fiscal eletrônica')
-          ) {
-            tipo = 'produto'
-          } else if (
-            textLower.includes('nfs-e') ||
-            textLower.includes('nota fiscal de serviços') ||
-            textLower.includes('discriminação dos serviços')
-          ) {
-            tipo = 'servico'
-          }
-
-          const valPatterns = [
-            /(?:valor\s+total\s+da\s+nota|valor\s+total\s+da\s+nf-?e|valor\s+total\s+dos\s+servi[çc]os|valor\s+l[íi]quido|total\s+da\s+nota|total\s+da\s+nfs-?e)[\s:=]*r?\$?\s*([0-9]{1,3}(?:\.[0-9]{3})*,\d{2})/i,
-            /(?:valor\s+dos\s+servi[çc]os|total\s+dos\s+servi[çc]os)[\s:=]*r?\$?\s*([0-9]{1,3}(?:\.[0-9]{3})*,\d{2})/i,
-            /(?:valor\s+total|total)[\s:=]*r?\$?\s*([0-9]{1,3}(?:\.[0-9]{3})*,\d{2})/i,
-          ]
-
-          for (let vp = 0; vp < valPatterns.length; vp++) {
-            const vMatch = pdfMarkdown.match(valPatterns[vp])
-            if (vMatch && vMatch[1]) {
-              const numStr = vMatch[1].replace(/\./g, '').replace(',', '.')
-              const parsedVal = Number(numStr)
-              if (parsedVal > 0) {
-                valorTotal = parsedVal
-                break
-              }
-            }
-          }
-
-          const tomadorMatch = pdfMarkdown.match(
-            /(?:tomador\s+de\s+servi[çc]os?|tomador|destinat[áa]rio\s*\/\s*remetente|destinat[áa]rio)[\s\S]*?(?:raz[ãa]o\s+social|nome(?:\s*\/|\s+empresarial)?|nome)[\s:=]*([^\n\r|]{3,100})/i,
-          )
-          if (tomadorMatch && tomadorMatch[1]) {
-            const rawCli = tomadorMatch[1].replace(/[*_#]/g, '').trim()
-            if (rawCli && rawCli.length >= 3 && !rawCli.toLowerCase().includes('cnpj')) {
-              cliente = rawCli
-            }
-          }
-
-          const numPdfMatch = pdfMarkdown.match(
-            /(?:n[úu]mero\s+da\s+nota|n[ºo]\s+da\s+nota|n[úu]mero\s+da\s+nfs-?e|n[ºo]\s+da\s+nfs-?e|nf-?e\s+n[ºo]?|nfs-?e\s+n[ºo]?)[\s:=]*(\b\d{3,7}\b)/i,
-          )
-          if (numPdfMatch && numPdfMatch[1]) {
-            numero = numPdfMatch[1].trim()
-          }
-
-          const dateMatch = pdfMarkdown.match(
-            /(?:data\s+e\s+hora\s+da\s+emiss[ãa]o|data\s+de\s+emiss[ãa]o|data\s+emiss[ãa]o|emiss[ãa]o)[\s:=]*(\d{2}\/\d{2}\/\d{4})/i,
-          )
-          if (dateMatch && dateMatch[1]) {
-            const [d, m, y] = dateMatch[1].split('/')
-            if (Number(y) >= 2020) {
-              dataEmissao = `${y}-${m}-${d}`
-            }
-          }
-
-          if (tipo === 'servico') {
-            const discMatch = pdfMarkdown.match(
-              /(?:discrimina[çc][ãa]o\s+dos\s+servi[çc]os|descri[çc][ãa]o\s+dos\s+servi[çc]os)[\s:=]*([\s\S]*?)(?:c[óo]digo\s+de\s+tributa[çc][ãa]o|valor\s+total|reten[çc][õo]es|$)/i,
-            )
-            if (discMatch && discMatch[1]) {
-              observacao = discMatch[1]
-                .replace(/[*_#]/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim()
-                .substring(0, 400)
-            }
-          } else {
-            observacao = ''
-          }
-        }
-      } catch (transcribeErr) {
+      } catch (dlErr) {
         console.log(
-          '[drive-transcribe] Erro ao transcrever PDF via $documents:',
-          transcribeErr && transcribeErr.message ? transcribeErr.message : transcribeErr,
+          '[drive-transcribe] Erro no download do PDF:',
+          dlErr && dlErr.message ? dlErr.message : dlErr,
         )
+      }
+      if (pdfMarkdown && pdfMarkdown.length > 10) {
+        transcritoComSucesso = true
+
+        if (fnIsDevolucao('', pdfMarkdown)) {
+          return e.json(200, {
+            ok: true,
+            ignorado: true,
+            motivo: 'Conteúdo do documento identificado como devolução.',
+            item: {
+              drive_file_id: fileId,
+              drive_file_name: fileName,
+              status: 'ignorado_devolucao',
+            },
+          })
+        }
+
+        const extracted = fnExtractPdfData(pdfMarkdown, fileName)
+        if (extracted) {
+          if (extracted.tipo) tipo = extracted.tipo
+          if (extracted.numero) numero = extracted.numero
+          if (extracted.valor > 0) valorTotal = extracted.valor
+          if (extracted.dataEmissao) dataEmissao = extracted.dataEmissao
+          if (extracted.cliente) cliente = extracted.cliente
+          if (tipo === 'servico') observacao = extracted.observacao
+          else observacao = ''
+        }
       }
     }
 
-    const dedupe = fnCheckExistingInDatabase(numero, tipo, competencia)
+    if (!tipo) tipo = 'servico'
+
+    const dedupe = fnCheckExistingInDatabase(numero)
     let status = 'pronto'
     let statusMotivo = ''
 
@@ -1049,66 +1315,66 @@ routerAdd(
   'POST',
   '/backend/v1/accounting/drive-import-confirm',
   (e) => {
-    function fnIsDevolucao(name) {
-      if (!name) return false
-      const lower = String(name).toLowerCase()
-      return (
-        lower.includes('devolucao') ||
-        lower.includes('devolução') ||
-        lower.includes('devolucoes') ||
-        lower.includes('devoluções')
-      )
+    function fnAsciiLower(s) {
+      return String(s || '')
+        .toLowerCase()
+        .replace(/[ç]/g, 'c')
+        .replace(/[áàâãä]/g, 'a')
+        .replace(/[éèêë]/g, 'e')
+        .replace(/[íìîï]/g, 'i')
+        .replace(/[óòôõö]/g, 'o')
+        .replace(/[úùûü]/g, 'u')
     }
 
-    function fnCheckExistingInDatabase(numero, tipo, competencia) {
-      if (!numero) return { exists: false, record: null }
-      try {
-        const cleanNum = String(numero).replace(/\D/g, '')
-        if (!cleanNum) return { exists: false, record: null }
+    function fnIsDevolucao(name, text) {
+      return fnAsciiLower((name || '') + ' ' + (text || '')).includes('devoluc')
+    }
 
-        const filter = `numero_nota ~ "${cleanNum}" && tipo = "${tipo}"`
-        const records = $app.findRecordsByFilter('accounting_invoices', filter, '-data_emissao', 5)
+    function fnCheckExistingInDatabase(numero) {
+      const cleanNum = String(numero || '').replace(/\D/g, '')
+      if (!cleanNum) return { exists: false }
+      try {
+        const records = $app.findRecordsByFilter(
+          'accounting_invoices',
+          'numero_nota ~ "' + cleanNum + '"',
+          '-created',
+          10,
+          0,
+        )
         for (let i = 0; i < records.length; i++) {
           const rec = records[i]
-          const recNum = String(rec.getString('numero_nota')).replace(/\D/g, '')
+          const recNum = String(rec.getString('numero_nota') || '').replace(/\D/g, '')
           if (recNum === cleanNum) {
-            return {
-              exists: true,
-              origem: 'accounting_invoices',
-              id: rec.id,
-              competencia: rec.getString('competencia'),
-              cliente: rec.getString('cliente'),
-              valor: rec.getInt('valor_total') || 0,
-            }
+            return { exists: true, origem: 'accounting_invoices', id: rec.id }
           }
         }
 
         const invRecords = $app.findRecordsByFilter(
           'invoices',
-          `status != "Rascunho" && (numero ~ "${cleanNum}" || numero_nfe_oficial ~ "${cleanNum}" || numero_rps ~ "${cleanNum}")`,
-          '-data_emissao',
-          5,
+          'status != "Rascunho" && (numero ~ "' +
+            cleanNum +
+            '" || numero_nfe_oficial ~ "' +
+            cleanNum +
+            '" || numero_rps ~ "' +
+            cleanNum +
+            '")',
+          '-created',
+          10,
+          0,
         )
         for (let j = 0; j < invRecords.length; j++) {
           const inv = invRecords[j]
           const ofNum = String(
-            inv.getString('numero_nfe_oficial') || inv.getString('numero'),
+            inv.getString('numero_nfe_oficial') || inv.getString('numero') || '',
           ).replace(/\D/g, '')
           if (ofNum === cleanNum) {
-            return {
-              exists: true,
-              origem: 'invoices',
-              id: inv.id,
-              cliente: inv.getString('cliente'),
-              valor: inv.getInt('valor') || 0,
-            }
+            return { exists: true, origem: 'invoices', id: inv.id }
           }
         }
       } catch (err) {
-        console.log('[drive-dedupe] Erro ao checar dedupe no banco:', err)
+        console.log('[drive-dedupe] Erro ao checar dedupe no banco (confirm):', err)
       }
-
-      return { exists: false, record: null }
+      return { exists: false }
     }
 
     const body = e.requestInfo().body || {}
@@ -1127,28 +1393,22 @@ routerAdd(
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i]
-      const numNota = String(item.numero_nota || '').trim()
+      const numNota = String(item.numero_nota || '').replace(/\D/g, '')
       const tipo = item.tipo === 'produto' ? 'produto' : 'servico'
       const comp = String(item.competencia || '').trim()
       const fileName = String(item.drive_file_name || '').trim()
 
-      if (fnIsDevolucao(fileName)) {
-        ignorados.push({
-          item,
-          motivo: 'Arquivo de devolução não pode ser importado.',
-        })
+      if (fnIsDevolucao(fileName, item.observacao || '')) {
+        ignorados.push({ item, motivo: 'Arquivo de devolução não pode ser importado.' })
         continue
       }
 
       if (!numNota) {
-        erros.push({
-          item,
-          motivo: 'Número da nota ausente. Requer conferência manual.',
-        })
+        erros.push({ item, motivo: 'Número da nota ausente. Requer conferência manual.' })
         continue
       }
 
-      const dedupe = fnCheckExistingInDatabase(numNota, tipo, comp)
+      const dedupe = fnCheckExistingInDatabase(numNota)
       if (dedupe.exists) {
         ignorados.push({
           item,
@@ -1159,10 +1419,7 @@ routerAdd(
 
       const valTotal = Number(item.valor_total) || 0
       if (valTotal <= 0) {
-        erros.push({
-          item,
-          motivo: 'Valor total zerado ou inválido.',
-        })
+        erros.push({ item, motivo: 'Valor total zerado ou inválido.' })
         continue
       }
 
@@ -1176,7 +1433,10 @@ routerAdd(
         record.set('data_emissao', item.data_emissao || comp + '-01')
         record.set('cliente', item.cliente || '')
         record.set('valor_total', valTotal)
-        record.set('origem', 'drive_import')
+        // Campo REAL da coleção: origem_lancamento (select: manual | drive_import | sistema)
+        record.set('origem_lancamento', 'drive_import')
+        record.set('drive_file_id', String(item.drive_file_id || ''))
+        record.set('drive_file_name', fileName)
 
         // Nas NFS-e, observação com texto dos serviços; nas NF-e, em branco.
         const customObs = String(item.observacao || '').trim()
@@ -1185,7 +1445,6 @@ routerAdd(
         } else if (tipo === 'servico') {
           record.set('observacao', 'Importado do Google Drive (' + (fileName || 'NFS-e') + ')')
         } else {
-          // NF-e: deixar em branco
           record.set('observacao', '')
         }
 

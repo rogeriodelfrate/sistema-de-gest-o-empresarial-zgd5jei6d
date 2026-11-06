@@ -63,7 +63,7 @@ export interface DriveImportConfirmPayload {
 
 export interface DriveImportConfirmResponse {
   ok: boolean
-  total_processados: number
+  total_recebidos: number
   total_criados: number
   total_ignorados: number
   total_erros: number
@@ -81,7 +81,7 @@ export interface DriveImportConfirmResponse {
   }>
   erros: Array<{
     item: Record<string, unknown>
-    erro: string
+    motivo: string
   }>
 }
 
