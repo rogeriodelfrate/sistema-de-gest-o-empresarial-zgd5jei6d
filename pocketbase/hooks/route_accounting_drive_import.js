@@ -51,6 +51,16 @@ routerAdd(
 // ROTA 2: Varredura de Arquivos por Mês
 // Recebe ?competencia=2026-05 (ou lista todos de 2026-05 a 2026-11)
 // -------------------------------------------------------------
+// Alias de compatibilidade com especificações que chamam scan-month ou drive-scan
+routerAdd(
+  'GET',
+  '/backend/v1/accounting/drive/scan-month',
+  (e) => {
+    return e.json(307, { redirect: '/backend/v1/accounting/drive-scan' })
+  },
+  $apis.requireAuth(),
+)
+
 routerAdd(
   'GET',
   '/backend/v1/accounting/drive-scan',
@@ -458,6 +468,16 @@ routerAdd(
 // ROTA 4: Confirmação e Criação de Lançamentos em Lote (Dedupe estrito)
 // Nada é criado sem confirmação explícita
 // -------------------------------------------------------------
+// Alias de compatibilidade com chamadas /backend/v1/accounting/drive/import
+routerAdd(
+  'POST',
+  '/backend/v1/accounting/drive/import',
+  (e) => {
+    return e.json(307, { redirect: '/backend/v1/accounting/drive-import-confirm' })
+  },
+  $apis.requireAuth(),
+)
+
 routerAdd(
   'POST',
   '/backend/v1/accounting/drive-import-confirm',
