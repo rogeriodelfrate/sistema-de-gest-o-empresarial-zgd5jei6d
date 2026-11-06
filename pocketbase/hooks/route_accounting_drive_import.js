@@ -12,6 +12,17 @@
 //  - Valor sem extração => status pendente_revisao (nunca grava 0,00).
 //  - Dedupe por IGUALDADE DE DÍGITOS do número (tipo checado em seguida, só para informação).
 //  - Gravação usa origem_lancamento (campo real de accounting_invoices).
+//
+// Correções desta rodada:
+//  - Removido o spread de objeto no log de resumo (virava __spreadValues indefinido no
+//    bundle pb.js e derrubava a rota /drive-scan com status 0) — resumo agora é montado
+//    por concatenação manual de string.
+//  - Número da nota: reconhece o formato real da NFS-e Paulistana
+//    "Número da Nota # PREFEITURA ... ## 00001428 ##" (tags <u> removidas antes de casar)
+//    e normaliza zeros à esquerda (PDF 00001415 == banco 1415).
+//  - Observação: discriminação dos serviços extraída do texto cru E do achatado (500 chars);
+//    NF-e de produto continua em branco.
+//  - Logs [SCAN-DEBUG] removidos (regra: nada de debug disponível em produção).
 
 routerAdd(
   'GET',
@@ -390,24 +401,13 @@ routerAdd(
 
     function fnExtractPdfData(markdown, fileName) {
       if (!markdown || markdown.trim().length < 10) return null
-      // [SCAN-DEBUG]
-      console.log('[SCAN-DEBUG] fnExtractPdfData len=' + String(markdown).length)
-      console.log(
-        '[SCAN-DEBUG] INICIO>> ' + String(markdown).substring(0, 1600).replace(/\s+/g, ' '),
-      )
-      console.log(
-        '[SCAN-DEBUG] MEIO>> ' + String(markdown).substring(1600, 3200).replace(/\s+/g, ' '),
-      )
-      console.log(
-        '[SCAN-DEBUG] FIM>> ' + String(markdown).substring(3200, 4800).replace(/\s+/g, ' '),
-      )
-      console.log(
-        '[SCAN-DEBUG] RESTO>> ' + String(markdown).substring(4800, 8000).replace(/\s+/g, ' '),
-      )
 
       // Texto "achatado" para os campos estruturais: quebras de linha viram espaço,
       // eliminando o problema de rótulo e valor em linhas separadas da conversão.
-      const flat = String(markdown).replace(/\s+/g, ' ')
+      // Markdown cru mantém <u>...</u> em volta do número da nota; removemos as tags
+      // preservando o número para casar com o formato real ("## <u>00001428</u> ##").
+      const rawText = String(markdown).replace(/<\/?u>/g, '')
+      const flat = rawText.replace(/\s+/g, ' ')
       const flatLower = fnAsciiLower(flat)
 
       // 1. Tipo — SERVIÇO TEM PRIORIDADE sobre DANFE/NF-e
@@ -460,6 +460,10 @@ routerAdd(
       // 2. Número da nota (sequência após NFS-e / NF-e / Nº no texto)
       let numero = ''
       const numPatterns = [
+        // Formato real da NFS-e Paulistana: "Número da Nota # PREFEITURA ... ## 00001428 ##"
+        /n[uú]mero\s*d[oa]?\s*(?:nf-?s?e?)?[^0-9#]{0,40}(?:#[^0-9]{0,120}##)?\s*0*(\d{3,8})\b/i,
+        // Rede de segurança: número isolado entre marcadores ## ... ## do mesmo layout
+        /##\s*0*(\d{3,8})\s*##/,
         /n[uú]mero\s*d[oa]\s*nfs?-?e[^0-9]{0,15}(\d{3,7})\b/i,
         /nfs?-?e\s*n?[ºo°]?\.?\s*[:\-]?\s*(\d{3,7})\b/i,
         /n[uú]mero\s*d[oa]\s*nf-?e[^0-9]{0,15}(\d{3,7})\b/i,
@@ -471,7 +475,8 @@ routerAdd(
       for (let np = 0; np < numPatterns.length; np++) {
         const nm = flat.match(numPatterns[np])
         if (nm && nm[1]) {
-          numero = nm[1]
+          // Normaliza zeros à esquerda (PDF traz "00001428"; banco tem "1428")
+          numero = nm[1].replace(/^0+(?=\d)/, '')
           break
         }
       }
@@ -535,37 +540,30 @@ routerAdd(
       const effectiveTipo = tipo || 'servico'
       if (effectiveTipo === 'servico') {
         const discPatterns = [
-          /(?:discrimina[çc][ãa]o\s*dos?\s*servi[cç]os|descri[çc][ãa]o\s*dos?\s*servi[cç]os|discrimina[çc][ãa]o\s*dos?\s*servi[cç]os\s*prestados)[\s:=]*(?:\n|\s)+([\s\S]{10,600}?)(?=(?:c[óo]digo\s*d[oa]\s*tributa|valor\s*total|valor\s*dos?\s*servi|reten[çc][õo]es|dados\s*banc|tributos|$))/i,
+          // Rótulo da seção ("Discriminação de Serviços" / "Discriminação dos Serviços")
+          // seguido do texto no mesmo fluxo — tolerante a markdown cru (##, quebras) ou achatado
+          /discrimina[çc][ãa]o\s*d[oe]s?\s*servi[çc]os[^\n:]{0,20}[:\s\n]+([\s\S]{10,800}?)(?=(?:c[óo]digo\s*d[oa]\s*tributa|valor\s*total|valor\s*dos?\s*servi[çc]|reten[çc][õo]es|dados\s*banc|tributos\s|valor\s*l[ií]quido|c[óo]d\.?\s*de\s*tribut|$))/i,
         ]
-        for (let dip = 0; dip < discPatterns.length; dip++) {
-          const discM = markdown.match(discPatterns[dip])
-          if (discM && discM[1]) {
-            const cleanDisc = discM[1]
-              .replace(/[*_#`]/g, ' ')
-              .replace(/\s+/g, ' ')
-              .trim()
-            if (cleanDisc.length > 5) {
-              observacao = cleanDisc.substring(0, 400)
-              break
+        // Busca no texto cru (mantém quebras e ## da conversão do PDF) e, se falhar,
+        // no texto achatado — os dois com o mesmo padrão para não divergirem.
+        const sources = [rawText, flat]
+        for (let src = 0; src < sources.length && !observacao; src++) {
+          for (let dip = 0; dip < discPatterns.length; dip++) {
+            const discM = sources[src].match(discPatterns[dip])
+            if (discM && discM[1]) {
+              const cleanDisc = discM[1]
+                .replace(/[*_#`>]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()
+              if (cleanDisc.length > 5) {
+                observacao = cleanDisc.substring(0, 500)
+                break
+              }
             }
           }
         }
       }
 
-      console.log(
-        '[SCAN-DEBUG] RESULTADO EXTRAÇÃO: tipo=' +
-          tipo +
-          ' num=' +
-          numero +
-          ' valor=' +
-          valor +
-          ' data=' +
-          dataEmissao +
-          ' cliente=' +
-          cliente +
-          ' obs_len=' +
-          observacao.length,
-      )
       return {
         tipo: tipo,
         numero: numero,
@@ -828,25 +826,13 @@ routerAdd(
       }
     }
 
-    console.log(
-      '[drive-scan] Resumo: ' +
-        JSON.stringify({
-          arquivos: resultados.length,
-          ...resumo,
-        }),
-    )
-    console.log(
-      '[drive-scan] Itens: ' +
-        JSON.stringify(
-          resultados.map((r) => ({
-            nome: r.drive_file_name,
-            num: r.numero_nota,
-            tipo: r.tipo,
-            val: r.valor_total,
-            st: r.status,
-          })),
-        ),
-    )
+    var scanSummaryStr = '{"arquivos":' + resultados.length
+    var resumoKeys = ['downloads', 'servico', 'produto', 'jaRegistrados', 'pendentes', 'ignorados']
+    for (var rk = 0; rk < resumoKeys.length; rk++) {
+      scanSummaryStr += ',"' + resumoKeys[rk] + '":' + resumo[resumoKeys[rk]]
+    }
+    scanSummaryStr += '}'
+    console.log('[drive-scan] Resumo: ' + scanSummaryStr)
 
     return e.json(200, {
       ok: true,
@@ -1030,7 +1016,9 @@ routerAdd(
 
     function fnExtractPdfData(markdown, fileName) {
       if (!markdown || markdown.trim().length < 10) return null
-      const flat = String(markdown).replace(/\s+/g, ' ')
+      // Remove tags <u> do markdown cru antes dos padrões (número vem como <u>00001428</u>)
+      const rawText = String(markdown).replace(/<\/?u>/g, '')
+      const flat = rawText.replace(/\s+/g, ' ')
       const flatLower = fnAsciiLower(flat)
 
       let tipo = ''
@@ -1077,6 +1065,10 @@ routerAdd(
 
       let numero = ''
       const numPatterns = [
+        // Formato real da NFS-e Paulistana: "Número da Nota # PREFEITURA ... ## 00001428 ##"
+        /n[uú]mero\s*d[oa]?\s*(?:nf-?s?e?)?[^0-9#]{0,40}(?:#[^0-9]{0,120}##)?\s*0*(\d{3,8})\b/i,
+        // Rede de segurança: número isolado entre marcadores ## ... ## do mesmo layout
+        /##\s*0*(\d{3,8})\s*##/,
         /n[uú]mero\s*d[oa]\s*nfs?-?e[^0-9]{0,15}(\d{3,7})\b/i,
         /nfs?-?e\s*n?[ºo°]?\.?\s*[:\-]?\s*(\d{3,7})\b/i,
         /n[uú]mero\s*d[oa]\s*nf-?e[^0-9]{0,15}(\d{3,7})\b/i,
@@ -1088,7 +1080,8 @@ routerAdd(
       for (let np = 0; np < numPatterns.length; np++) {
         const nm = flat.match(numPatterns[np])
         if (nm && nm[1]) {
-          numero = nm[1]
+          // Normaliza zeros à esquerda (PDF traz "00001428"; banco tem "1428")
+          numero = nm[1].replace(/^0+(?=\d)/, '')
           break
         }
       }
@@ -1148,14 +1141,17 @@ routerAdd(
       const effectiveTipo = tipo || 'servico'
       if (effectiveTipo === 'servico') {
         const discPattern =
-          /(?:discrimina[çc][ãa]o\s*dos?\s*servi[cç]os|descri[çc][ãa]o\s*dos?\s*servi[cç]os|discrimina[çc][ãa]o\s*dos?\s*servi[cç]os\s*prestados)[\s:=]*(?:\n|\s)+([\s\S]{10,600}?)(?=(?:c[óo]digo\s*d[oa]\s*tributa|valor\s*total|valor\s*dos?\s*servi|reten[çc][õo]es|dados\s*banc|tributos|$))/i
-        const discM = markdown.match(discPattern)
-        if (discM && discM[1]) {
-          const cleanDisc = discM[1]
-            .replace(/[*_#`]/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim()
-          if (cleanDisc.length > 5) observacao = cleanDisc.substring(0, 400)
+          /discrimina[çc][ãa]o\s*d[oe]s?\s*servi[çc]os[^\n:]{0,20}[:\s\n]+([\s\S]{10,800}?)(?=(?:c[óo]digo\s*d[oa]\s*tributa|valor\s*total|valor\s*dos?\s*servi[çc]|reten[çc][õo]es|dados\s*banc|tributos\s|valor\s*l[ií]quido|c[óo]d\.?\s*de\s*tribut|$))/i
+        const sources = [rawText, flat]
+        for (let src = 0; src < sources.length && !observacao; src++) {
+          const discM = sources[src].match(discPattern)
+          if (discM && discM[1]) {
+            const cleanDisc = discM[1]
+              .replace(/[*_#`>]/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+            if (cleanDisc.length > 5) observacao = cleanDisc.substring(0, 500)
+          }
         }
       }
 
