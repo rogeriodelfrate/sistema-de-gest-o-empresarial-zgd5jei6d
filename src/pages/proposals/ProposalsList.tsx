@@ -1141,7 +1141,7 @@ export default function ProposalsList() {
       {/* Desktop: largura limitada (max-w-2xl) centralizada. Mobile: 100% largura  */}
       {/* ========================================================================= */}
       <div className="w-full max-w-full overflow-hidden">
-        <div className="flex flex-col gap-2.5 max-w-2xl mx-auto w-full">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 max-w-7xl mx-auto w-full items-stretch">
           {filtered.map((p) => {
             const num = p.numero || ''
             const isNewest = newestVersionIdByNumber[num] === p.id
@@ -1158,109 +1158,111 @@ export default function ProposalsList() {
                 type="button"
                 key={`proposal-card-${p.id}`}
                 onClick={() => handleOpenDetail(p)}
-                className={`w-full max-w-full text-left px-3.5 py-3 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-800 active:scale-[0.99] text-white flex flex-col gap-2.5 shadow-md transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-teal-500/50 box-border ${
+                className={`w-full max-w-md mx-auto sm:max-w-none text-left p-4 rounded-xl border border-slate-700/80 bg-slate-800/90 hover:bg-slate-850 hover:border-teal-500/50 active:scale-[0.99] text-white flex flex-col justify-between gap-3 shadow-md transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-teal-500/50 box-border min-h-[220px] ${
                   isDiscarded ? 'opacity-60 border-dashed' : ''
                 }`}
               >
-                {/* Cabeçalho do card: Ícone + Cliente / Unidade + Número/Versão + Chevron */}
-                <div className="flex items-start justify-between gap-2.5 w-full min-w-0">
-                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                    <div className="h-10 w-10 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0 mt-0.5">
-                      <FileText className="h-4.5 w-4.5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2 flex-wrap">
-                        <h3
-                          className="text-base font-bold text-white tracking-tight leading-snug break-words"
-                          title={nomeCliente}
-                        >
-                          {nomeCliente}
-                        </h3>
+                {/* Bloco Superior e Intermediário empilhados e alinhados à esquerda */}
+                <div className="flex flex-col items-start gap-2.5 w-full min-w-0 text-left">
+                  {/* Linha 1: Número, Versão, Badges de Versão e Chevron sutil no canto */}
+                  <div className="flex items-center justify-between w-full min-w-0 gap-2">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      <div className="h-7 w-7 rounded-md bg-teal-500/15 border border-teal-500/30 text-teal-300 flex items-center justify-center shrink-0">
+                        <FileText className="h-3.5 w-3.5" />
                       </div>
-                      {nomeUnidade && (
-                        <p
-                          className="text-xs text-teal-300/90 break-words mt-0.5 font-medium"
-                          title={`Unidade: ${nomeUnidade}`}
-                        >
-                          Unidade: <span className="text-white font-semibold">{nomeUnidade}</span>
-                        </p>
+                      <Badge
+                        variant="outline"
+                        className="font-mono text-xs px-2.5 py-0.5 border-teal-400/50 text-teal-200 bg-teal-950/70 font-bold shrink-0 shadow-xs"
+                        title={`Proposta Nº ${formatProposalNumberDisplay(p.numero)}`}
+                      >
+                        {formatProposalNumberDisplay(p.numero)}
+                      </Badge>
+                      <span
+                        className="text-[11px] font-sans font-bold px-2 py-0.5 rounded border border-slate-600 bg-slate-900/80 text-teal-200 shrink-0"
+                        title={`Versão ${p.versao || '1.0'}`}
+                      >
+                        v{p.versao || '1.0'}
+                      </span>
+                      {isNewest && hasMultipleVersions && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-teal-900/50 text-teal-300 border border-teal-500/30 shrink-0">
+                          Mais recente
+                        </span>
+                      )}
+                      {isDiscarded && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-900/50 text-rose-300 border border-rose-500/30 shrink-0">
+                          Descartada
+                        </span>
                       )}
                     </div>
-                  </div>
-
-                  {/* Topo direito: Número da Proposta / Versão + Chevron */}
-                  <div className="flex items-center gap-1.5 shrink-0 pt-0.5 ml-1 flex-wrap justify-end">
-                    <Badge
-                      variant="outline"
-                      className="font-mono text-xs px-2.5 py-0.5 border-teal-400/50 text-teal-200 bg-teal-950/70 font-bold shrink-0 shadow-xs"
-                      title={`Proposta Nº ${formatProposalNumberDisplay(p.numero)}`}
-                    >
-                      {formatProposalNumberDisplay(p.numero)}
-                    </Badge>
-                    <span
-                      className="text-[11px] font-sans font-bold px-2 py-0.5 rounded border border-slate-600 bg-slate-900/80 text-teal-200 shrink-0"
-                      title={`Versão ${p.versao || '1.0'}`}
-                    >
-                      v{p.versao || '1.0'}
-                    </span>
                     <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
                   </div>
-                </div>
 
-                {/* Sub-linha de contexto: Badges de Mais Recente / Descartada / Data */}
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-400 flex-wrap">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {isNewest && hasMultipleVersions && (
-                      <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-teal-900/40 text-teal-300 border border-teal-500/30">
-                        Versão mais recente
-                      </span>
-                    )}
-                    {isDiscarded && (
-                      <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-rose-900/40 text-rose-300 border border-rose-500/30">
-                        Descartada
-                      </span>
-                    )}
-                    {p.descricao && (
-                      <span className="text-slate-300 text-xs line-clamp-1 break-words">
-                        {p.descricao}
-                      </span>
-                    )}
+                  {/* Linha 2: Status como Badge destacado alinhado à esquerda */}
+                  <div className="flex items-center justify-start w-full min-w-0">
+                    <div
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold ${cfg.darkBg}`}
+                      title={`Status: ${cfg.label}`}
+                    >
+                      <span
+                        className={`h-2 w-2 rounded-full ${cfg.dotColor} ring-2 ${cfg.ringClass} shrink-0`}
+                        aria-hidden="true"
+                      />
+                      <span className="leading-none">{cfg.label}</span>
+                    </div>
                   </div>
-                  <span className="text-[11px] text-slate-400 font-medium shrink-0 ml-auto">
-                    {formatDate(p.data)}
-                  </span>
-                </div>
 
-                {/* Rodapé do card: VALOR em destaque + STATUS com bolinha colorida */}
-                <div className="pt-2 border-t border-slate-700/70 w-full min-w-0 flex items-center justify-between gap-2 flex-wrap">
-                  {/* Bloco de Valor */}
-                  <div className="flex items-baseline gap-1.5 min-w-0">
-                    <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold shrink-0">
-                      VALOR:
+                  {/* Linha 3: Valor destacado alinhado à esquerda */}
+                  <div className="flex flex-col items-start w-full min-w-0 pt-0.5">
+                    <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                      VALOR DA PROPOSTA
                     </span>
-                    <span className="text-base sm:text-lg font-black font-mono text-emerald-300 tracking-tight shrink-0">
+                    <span className="text-lg sm:text-xl font-black font-mono text-emerald-300 tracking-tight break-words">
                       {formatCurrency(p.valor)}
                     </span>
                   </div>
 
-                  {/* Bloco de Status */}
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold shrink-0">
-                      STATUS:
+                  {/* Linha 4: Cliente alinhado à esquerda */}
+                  <div className="flex flex-col items-start w-full min-w-0">
+                    <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                      CLIENTE
                     </span>
-                    <div className="inline-flex items-center gap-1.5 min-w-0">
-                      <span
-                        className={`h-2.5 w-2.5 rounded-full ${cfg.dotColor} ring-2 ${cfg.ringClass} shrink-0`}
-                        aria-hidden="true"
-                      />
-                      <span
-                        className={`text-sm font-semibold leading-tight ${cfg.textColor} break-words`}
-                        title={cfg.label}
-                      >
-                        {cfg.label}
-                      </span>
-                    </div>
+                    <h3
+                      className="text-sm sm:text-base font-bold text-white tracking-tight leading-snug break-words text-left line-clamp-2"
+                      title={nomeCliente}
+                    >
+                      {nomeCliente}
+                    </h3>
                   </div>
+
+                  {/* Linha 5: Unidade alinhada à esquerda (se houver) */}
+                  {nomeUnidade && (
+                    <div className="flex flex-col items-start w-full min-w-0">
+                      <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                        UNIDADE
+                      </span>
+                      <p
+                        className="text-xs text-teal-300/90 font-medium break-words text-left line-clamp-2"
+                        title={`Unidade: ${nomeUnidade}`}
+                      >
+                        {nomeUnidade}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Linha 6: Descrição / Escopo resumido (se houver) */}
+                  {p.descricao && (
+                    <p className="text-xs text-slate-300/80 line-clamp-2 break-words text-left pt-0.5">
+                      {p.descricao}
+                    </p>
+                  )}
+                </div>
+
+                {/* Rodapé do card: Data da Proposta e indicação de detalhes */}
+                <div className="pt-2 border-t border-slate-700/70 w-full min-w-0 flex items-center justify-between text-[11px] text-slate-400">
+                  <span className="font-medium">Data: {formatDate(p.data)}</span>
+                  <span className="text-[10px] text-teal-300/70 hover:text-teal-300">
+                    Toque para ver detalhes
+                  </span>
                 </div>
               </button>
             )
