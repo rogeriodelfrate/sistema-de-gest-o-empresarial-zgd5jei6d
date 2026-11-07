@@ -1893,19 +1893,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // Classificação tributária federal (cClassTrib) e CSTs da Reforma Tributária são
         // resolvidos em buildNfseNacionalTributoCampos() (fiscal_nfse_nacional_payload.js).
 
-        const servicoPayload = {
-          valor_servicos: invoice.getFloat('valor'),
-          iss_retido: false,
-          item_lista_servico: itemListaServicoEnvio,
-          codigo_tributacao_nacional_iss: codTribNacionalIss,
-          discriminacao: discriminacao.substring(0, 2000),
-          codigo_municipio: codMunTomador,
-        }
-        if (cTribMun3Digitos) {
-          servicoPayload.codigo_tributacao_municipal_iss = cTribMun3Digitos
-        }
-
         const isoEmissao = getIsoDateTimeSp()
+        const valorServicoNum = invoice.getFloat('valor')
         const payload = {
           data_emissao: isoEmissao,
           data_competencia: isoEmissao.slice(0, 10),
@@ -1938,17 +1927,20 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           telefone_tomador: tomadorPayload.telefone || '',
           email_tomador: tomadorPayload.email || '',
           tomador: tomadorPayload,
+          // Campos PLANOS do serviço conforme EmissaoDPSXml da Focus NFe (sem objeto aninhado 'servico')
           codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           descricao_servico: discriminacao.substring(0, 2000),
-          valor_servico: invoice.getFloat('valor'),
-          valor_servicos: invoice.getFloat('valor'),
+          valor_servico: valorServicoNum,
+          valor_servicos: valorServicoNum,
+          aliquota_iss: 2.0,
+          valor_iss: parseFloat(((valorServicoNum * 2.0) / 100).toFixed(2)),
           tributacao_iss: 1,
           tipo_retencao_iss: 1,
           iss_retido: false,
           item_lista_servico: itemListaServicoEnvio,
+          codigo_indicador_operacao: '100301',
 
-          servico: servicoPayload,
           numero_rps: String(usedRpsNum),
           serie_rps: String(usedRpsSerie),
           numero_dps: String(usedRpsNum),
@@ -1968,6 +1960,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
         }
 
+        // Garantia defensiva absoluta: neutralizar quaisquer chaves aninhadas redundantes
+        delete payload.servico
+        delete payload.valores
+        delete payload.trib
+
         if (isCnpjTomador) {
           payload.cnpj_tomador = docCliente
         } else if (docCliente.length === 11) {
@@ -1982,8 +1979,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         // recusa o envio ANTES de gastar a tentativa de emissão no Focus.
         const errosEstruturaCron = (function validarEstruturaNfseNacionalCron(pl) {
           const erros = []
-          if (String(pl.codigo_indicador_operacao || '') !== '1') {
-            erros.push('codigo_indicador_operacao (cIndOp) ausente/inválido — obrigatório "1"')
+          const cIndOpCron = String(pl.codigo_indicador_operacao || '').trim()
+          if (!cIndOpCron || (cIndOpCron.length !== 6 && cIndOpCron !== '1')) {
+            erros.push(
+              'codigo_indicador_operacao (cIndOp) ausente ou inválido ("' + cIndOpCron + '")',
+            )
           }
           if (!pl.ibs_cbs_situacao_tributaria || pl.ibs_cbs_situacao_tributaria === '000') {
             erros.push('ibs_cbs_situacao_tributaria ausente ou "000" (usar "400")')
@@ -2010,12 +2010,21 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           if (pl.valor_total_tributos === undefined || pl.valor_total_tributos === null) {
             erros.push('valor_total_tributos (vTotTrib) ausente')
           }
-          const proibidasCron = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
+          const proibidasCron = [
+            'trib',
+            'trib_fed',
+            'tribFed',
+            'tot_trib',
+            'totTrib',
+            'indTotTrib',
+            'valores',
+            'servico',
+          ]
           const inventadasCron = proibidasCron.filter(function (k) {
             return Object.prototype.hasOwnProperty.call(pl, k)
           })
           if (inventadasCron.length > 0) {
-            erros.push('Chaves aninhadas proibidas: ' + inventadasCron.join(', '))
+            erros.push('Chaves aninhadas proibidas/redundantes: ' + inventadasCron.join(', '))
           }
           return erros
         })(payload)
@@ -3702,9 +3711,11 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         regime_tributario_simples_nacional: regApTribSNNum,
         reg_ap_trib_sn: regApTribSNNum,
       },
-      servico: {
-        item_lista_servico: codMunItem,
-      },
+      // Campos planos do serviço (sem objeto aninhado 'servico' nem 'valores'/'trib')
+      item_lista_servico: codMunItem,
+      valor_servicos: 100.0,
+      aliquota_iss: 2.0,
+      valor_iss: 2.0,
     }
 
     const tribKeysSample = Object.keys(tributoCampos)
@@ -3741,7 +3752,16 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       if (pl.valor_total_tributos === undefined || pl.valor_total_tributos === null) {
         erros.push('valor_total_tributos (vTotTrib) ausente')
       }
-      const proibidasSim = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
+      const proibidasSim = [
+        'trib',
+        'trib_fed',
+        'tribFed',
+        'tot_trib',
+        'totTrib',
+        'indTotTrib',
+        'valores',
+        'servico',
+      ]
       const inventadasSim = proibidasSim.filter(function (k) {
         return Object.prototype.hasOwnProperty.call(pl, k)
       })

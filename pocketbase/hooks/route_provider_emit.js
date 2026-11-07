@@ -106,16 +106,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         codigo_indicador_operacao: payload.codigo_indicador_operacao,
         codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
       }
-      const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
+      const chavesProibidas = [
+        'trib',
+        'trib_fed',
+        'tribFed',
+        'tot_trib',
+        'totTrib',
+        'indTotTrib',
+        'valores',
+        'servico',
+      ]
       const inventados = chavesProibidas.filter((k) =>
         Object.prototype.hasOwnProperty.call(payload, k),
       )
-      if (payload.servico && typeof payload.servico === 'object') {
-        chavesProibidas.forEach((k) => {
-          if (Object.prototype.hasOwnProperty.call(payload.servico, k))
-            inventados.push('servico.' + k)
-        })
-      }
       console.log(
         '[NFSE_NACIONAL][DEBUG] Bloco tributação federal (campos PLANOS): ' + JSON.stringify(bloco),
       )
@@ -184,13 +187,24 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     if (payload.valor_total_tributos === undefined || payload.valor_total_tributos === null) {
       erros.push('valor_total_tributos (vTotTrib) ausente')
     }
-    // Chaves aninhadas inventadas não podem sobreviver (Focus monta XML errado com elas)
-    const chavesProibidas = ['trib', 'trib_fed', 'tribFed', 'tot_trib', 'totTrib', 'indTotTrib']
+    // Chaves aninhadas inventadas ou redundantes não podem sobreviver (Focus monta XML com <valores> desordenado e <trib> sem totTrib)
+    const chavesProibidas = [
+      'trib',
+      'trib_fed',
+      'tribFed',
+      'tot_trib',
+      'totTrib',
+      'indTotTrib',
+      'valores',
+      'servico',
+    ]
     const inventadas = chavesProibidas.filter((k) =>
       Object.prototype.hasOwnProperty.call(payload, k),
     )
     if (inventadas.length > 0) {
-      erros.push('Chaves aninhadas proibidas presentes no payload: ' + inventadas.join(', '))
+      erros.push(
+        'Chaves aninhadas proibidas/redundantes presentes no payload: ' + inventadas.join(', '),
+      )
     }
     console.log(
       '[NFSE_NACIONAL][VALIDACAO] Payload completo pré-envio (JSON): ' + JSON.stringify(payload),
@@ -1390,8 +1404,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         email_tomador: tomadorEnvio.email || '',
         tomador: tomadorEnvio,
 
-        // Serviço no padrão nacional e estruturado
-        // REGRA 2: codigo_municipio_prestacao = CÓDIGO IBGE DO TOMADOR/CLIENTE
+        // Serviço no padrão nacional — campos PLANOS da doc EmissaoDPSXml da Focus NFe
+        // (NÃO enviar objeto aninhado 'servico' nem 'valores'/'trib', pois a duplicidade faz o XML desordenar)
         codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
         codigo_tributacao_nacional_iss: codTribNacionalIss,
         descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
@@ -1401,6 +1415,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         aliquota_iss: aliquotaIssEfetiva,
         aliquota_servico: aliquotaIssEfetiva,
         aliquota: aliquotaIssEfetiva,
+        valor_iss: parseFloat(((valorTotalSrv * (aliquotaIssEfetiva || 2.0)) / 100).toFixed(2)),
         aliquota_simples: aliquotaSimplesTotal,
         tributacao_iss: deveReterIss ? 2 : 1,
         tipo_retencao_iss: deveReterIss ? 2 : 1,
@@ -1410,20 +1425,6 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
         // REGRA 2: cIndOp (Código Indicador da Operação) SEMPRE com 6 dígitos da tabela oficial
         codigo_indicador_operacao: cIndOpServico,
-
-        servico: {
-          valor_servicos: valorTotalSrv,
-          aliquota_iss: aliquotaIssEfetiva,
-          aliquota: aliquotaIssEfetiva,
-          aliquota_servico: aliquotaIssEfetiva,
-          iss_retido: deveReterIss,
-          item_lista_servico: itemListaServicoEnvio,
-          codigo_tributacao_nacional_iss: codTribNacionalIss,
-          discriminacao: (discriminacao + avisoRetencao).substring(0, 2000),
-          codigo_municipio: codMunTomador,
-          codigo_municipio_prestacao: codMunTomador,
-          codigo_indicador_operacao: cIndOpServico,
-        },
       }
 
       // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS com
@@ -1437,8 +1438,12 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       if (cTribMun3Digitos) {
         payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
-        payload.servico.codigo_tributacao_municipal_iss = cTribMun3Digitos
       }
+
+      // Garantia defensiva absoluta: neutralizar quaisquer chaves aninhadas redundantes
+      delete payload.servico
+      delete payload.valores
+      delete payload.trib
 
       if (isCnpjTomador) {
         payload.cnpj_tomador = docCliente

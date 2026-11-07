@@ -2,6 +2,20 @@
 // Endpoint para consultar a situação de notas fiscais emitidas (Focus NFe, Nuvem Fiscal, etc.)
 // GET /backend/v1/fiscal/nfe/{numero_provedor}/consultar
 // GET /backend/v1/fiscal/nfe/{numero_provedor}/danfe
+// Helper de limpeza de payload para reemissão NFS-e Nacional (doc EmissaoDPSXml da Focus NFe):
+// Garante que nenhum objeto aninhado 'servico', 'valores' ou 'trib' sobreviva em qualquer reemissão.
+function sanitizarPayloadNfseNacionalPlanos(payload) {
+  if (!payload || typeof payload !== 'object') return payload
+  delete payload.servico
+  delete payload.valores
+  delete payload.trib
+  delete payload.trib_fed
+  delete payload.tribFed
+  delete payload.tot_trib
+  delete payload.totTrib
+  delete payload.indTotTrib
+  return payload
+}
 
 routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
   try {
