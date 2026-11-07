@@ -53,6 +53,7 @@ import { GenerateInvoiceFromOsModal } from '@/components/financial/GenerateInvoi
 import { InvoiceReceiptModal } from '@/components/financial/InvoiceReceiptModal'
 import { ServiceOrderModel, CompanySettingsModel, CustomerModel } from '@/types/erp'
 import { downloadCartaIsencaoPdf, isCartaIsencaoApplicable } from '@/services/cartaIsencaoService'
+import { BotaoAcao } from '@/components/common/BotaoAcao'
 
 export default function InvoicesList() {
   const [invoices, setInvoices] = useState<InvoiceModel[]>([])
@@ -2432,6 +2433,7 @@ export default function InvoicesList() {
                       {/* BOTÕES DE EMISSÃO DE NF E RECIBO (REGRA UNIVERSAL v0.0.414):
                           - Botão de emitir NF (juntas/separadas) SOMENTE na linha principal da fatura (mãe / fatura_mae ou não-filha e não-recebível).
                           - Em recebimentos/parcelas (desdobradas -PRD/-SRV, recebíveis, filhas de qualquer origem proposta/OS/manual): NUNCA botão de Emitir NF, SEMPRE 'Emitir Recibo' (com estado pós-quitação).
+                          - APÓS EMITIR NOTA: O botão de emissão vira "Ver notas" (abre modal de notas da fatura).
                       */}
                       {(inv as any).tipo_documento_financeiro === 'recebivel' ||
                       Boolean((inv as any).parcela_numero && (inv as any).parcela_numero > 0) ||
@@ -2461,10 +2463,20 @@ export default function InvoicesList() {
                             Recibo pós-quitação
                           </span>
                         )
+                      ) : /* Linha principal de faturamento (mãe): Botões de NF (juntas ou separadas).
+                           Se já tiver nota vinculada ou status Emitida com notas, vira 'Ver notas'. */
+                      hasNotasFiscaisVinculadas(inv) ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleOpenNotes(inv)}
+                          className="h-7 text-xs border-teal-300 text-teal-800 bg-teal-50 hover:bg-teal-100 font-medium"
+                          title="Ver notas fiscais autorizadas e vinculadas a esta fatura"
+                        >
+                          <FileText className="h-3 w-3 mr-1 text-teal-700" />
+                          Ver notas
+                        </Button>
                       ) : (
-                        /* Linha principal de faturamento (mãe): Botões de NF (juntas ou separadas).
-                           Sem notas reais vinculadas: permite reemissão mesmo com status 'Emitida'
-                           (ex.: REC-0012 — emissão falhou e o status gravado ficou 'Emitida'). */
                         (inv.status === 'Rascunho' ||
                           (inv.status === 'Emitida' && !hasNotasFiscaisVinculadas(inv))) &&
                         hasPermission('financeiro', 'editar') && (
@@ -2613,34 +2625,38 @@ export default function InvoicesList() {
                           )
                         })()
                       ) : (
-                        /* FATURA COMUM: COMPORTAMENTO INALTERADO (UMA LINHA, UMA BAIXA) */
+                        /* FATURA COMUM: COMPORTAMENTO COM BOTAOACAO (UMA LINHA, UMA BAIXA / REVERSÃO) */
                         <>
-                          {inv.status !== 'Paga' &&
-                            inv.status !== 'Cancelada' &&
+                          {inv.status !== 'Cancelada' &&
                             hasPermission('financeiro', 'alterar_status') && (
-                              <Button
+                              <BotaoAcao
+                                estado={inv.status === 'Paga' ? 'executada' : 'disponivel'}
+                                labelDisponivel="Marcar Paga"
+                                labelExecutada="Paga ✓"
+                                labelReversao="Estornar"
+                                permitirReversao={true}
+                                variantDisponivel="ghost"
                                 size="sm"
-                                variant="ghost"
-                                onClick={() => handleOpenPayModal(inv)}
-                                title="Marcar como Paga com seleção de carteira"
                                 className="h-7 text-xs text-emerald-700 hover:bg-emerald-50"
-                              >
-                                <CheckCircle className="h-3.5 w-3.5 mr-1" /> Paga
-                              </Button>
+                                iconDisponivel={<CheckCircle className="h-3.5 w-3.5 mr-1" />}
+                                onClick={() => handleOpenPayModal(inv)}
+                                onRevert={() => handleOpenRevert(inv)}
+                                title="Marcar como Paga ou Estornar"
+                              />
                             )}
                         </>
                       )}
 
-                      {/* Botão de Reverter Status Geral (FRENTE 1) */}
-                      {hasPermission('financeiro', 'alterar_status') && (
+                      {/* Botão de Reverter Status Geral (quando não for Paga ou precisar alterar para outro status como Cancelada) */}
+                      {inv.status !== 'Paga' && hasPermission('financeiro', 'alterar_status') && (
                         <Button
                           size="sm"
                           variant="outline"
                           onClick={() => handleOpenRevert(inv)}
-                          title="Reverter ou alterar status do pagamento a qualquer momento"
+                          title="Alterar status do faturamento"
                           className="h-7 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
                         >
-                          <RotateCcw className="h-3 w-3 mr-1" /> Reverter
+                          <RotateCcw className="h-3 w-3 mr-1" /> Status
                         </Button>
                       )}
                       {hasPermission('financeiro', 'editar') && (

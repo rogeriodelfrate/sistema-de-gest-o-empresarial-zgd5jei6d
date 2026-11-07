@@ -52,6 +52,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import pb from '@/lib/pocketbase/client'
 import { InboundInvoiceModel, ProductModel, FiscalSettingsModel } from '@/types/erp'
 import { formatCurrency, formatDate, formatCPFCNPJ } from '@/lib/formatters'
+import { BotaoAcao } from '@/components/common/BotaoAcao'
+import { revertInboundServicePayment } from '@/services/servicePaymentService'
 import { useToast } from '@/hooks/use-toast'
 import {
   fetchReceivedNfes,
@@ -1094,10 +1096,19 @@ export function ReceivedInvoicesPage() {
                               >
                                 NFS-e Municipal
                               </Badge>
-                              <Button
-                                type="button"
-                                variant="outline"
+                              <BotaoAcao
+                                estado={
+                                  inv.manifestacao_tipo === 'concluida_dispensada' ||
+                                  inv.manifestacao_status?.includes('Dispensada')
+                                    ? 'executada'
+                                    : 'disponivel'
+                                }
+                                labelDisponivel="Concluir (dispensa manifestação)"
+                                labelExecutada="Concluída ✓"
                                 size="sm"
+                                variantDisponivel="outline"
+                                className="h-6 text-[10px] text-emerald-800 border-emerald-300 hover:bg-emerald-50 px-1.5 font-semibold"
+                                title="Concluir NFS-e sem transmissão à SEFAZ"
                                 onClick={async () => {
                                   try {
                                     await pb.collection('inbound_invoices').update(inv.id, {
@@ -1128,11 +1139,7 @@ export function ReceivedInvoicesPage() {
                                     })
                                   }
                                 }}
-                                className="h-6 text-[10px] text-emerald-800 border-emerald-300 hover:bg-emerald-50 px-1.5 font-semibold"
-                                title="Concluir NFS-e sem transmissão à SEFAZ"
-                              >
-                                Concluir (dispensa manifestação)
-                              </Button>
+                              />
                             </div>
                           ) : (
                             <div className="flex flex-col items-center gap-1">
@@ -1231,28 +1238,60 @@ export function ReceivedInvoicesPage() {
                             {/* Botões de Pagamento (NFS-e / notas de serviço) */}
                             {isServiceNota(inv) && hasPermission('financeiro', 'editar') && (
                               <>
-                                <Button
-                                  type="button"
+                                <BotaoAcao
+                                  estado={
+                                    inv.pagamento_status === 'pago' ? 'executada' : 'disponivel'
+                                  }
+                                  labelDisponivel="Marcar como Paga"
+                                  labelExecutada="Paga"
+                                  labelReversao="Estornar Pagamento"
+                                  permitirReversao={true}
+                                  variantDisponivel="outline"
                                   size="sm"
-                                  variant="outline"
+                                  className="h-7 text-[11px]"
+                                  iconDisponivel={
+                                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                                  }
                                   onClick={() => handleOpenPayDialog(inv)}
-                                  className="h-7 text-[11px] gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-semibold"
+                                  onRevert={async () => {
+                                    try {
+                                      await revertInboundServicePayment(inv.id, currentUser?.name)
+                                      toast({
+                                        title: 'Pagamento Estornado',
+                                        description:
+                                          'A nota retornou para o status Pendente com sucesso.',
+                                      })
+                                      await loadInitialData()
+                                    } catch (revErr: any) {
+                                      toast({
+                                        title: 'Erro ao estornar',
+                                        description:
+                                          revErr?.message || 'Falha ao estornar pagamento.',
+                                        variant: 'destructive',
+                                      })
+                                    }
+                                  }}
                                   title="Marcar nota de serviço como paga"
-                                >
-                                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                                  Marcar como Paga
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => handleOpenScheduleDialog(inv)}
-                                  className="h-7 text-[11px] gap-1 border-indigo-300 text-indigo-900 hover:bg-indigo-50 font-semibold"
-                                  title="Programar vencimentos da nota de serviço"
-                                >
-                                  <Calendar className="h-3 w-3 text-indigo-700" />
-                                  Programar Pagamento
-                                </Button>
+                                />
+                                {inv.pagamento_status !== 'pago' && (
+                                  <BotaoAcao
+                                    estado={
+                                      inv.pagamento_status === 'programado'
+                                        ? 'executada'
+                                        : 'disponivel'
+                                    }
+                                    labelDisponivel="Programar Pagamento"
+                                    labelExecutada="Programada"
+                                    size="sm"
+                                    variantDisponivel="outline"
+                                    className="h-7 text-[11px]"
+                                    iconDisponivel={
+                                      <Calendar className="h-3 w-3 text-indigo-700" />
+                                    }
+                                    onClick={() => handleOpenScheduleDialog(inv)}
+                                    title="Programar vencimentos da nota de serviço"
+                                  />
+                                )}
                               </>
                             )}
 

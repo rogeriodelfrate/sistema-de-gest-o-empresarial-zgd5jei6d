@@ -318,6 +318,62 @@ export async function markInboundServiceAsPaid(
 }
 
 /**
+ * Estorna o pagamento de uma NOTA RECEBIDA (inbound_invoices), revertendo-a para Pendente:
+ * - Atualiza inbound_invoices: pagamento_status='pendente', remove data de pagamento
+ * - Estorna as despesas (expenses) vinculadas correspondentes de 'Paga' para 'Pendente'
+ */
+export async function revertInboundServicePayment(
+  inboundId: string,
+  userName?: string,
+): Promise<InboundInvoiceModel> {
+  const current = await pb.collection('inbound_invoices').getOne<InboundInvoiceModel>(inboundId)
+  const auditLog = Array.isArray(current.audit_log_json) ? [...current.audit_log_json] : []
+  auditLog.unshift({
+    data: new Date().toISOString(),
+    usuario: userName || 'Usuário',
+    acao: 'Estorno de Pagamento de Serviço',
+    detalhe: 'Pagamento desfeito/estornado pelo usuário. Nota retornada para status Pendente.',
+  })
+
+  const updated = await pb.collection('inbound_invoices').update<InboundInvoiceModel>(inboundId, {
+    pagamento_status: 'pendente',
+    pagamento_pago_em: null,
+    audit_log_json: auditLog,
+  })
+
+  // Reverte despesas vinculadas para 'Pendente'
+  try {
+    const linkedExpenses = await pb.collection('expenses').getFullList({
+      filter: `link_nota_entrada = "${inboundId}"`,
+      requestKey: null,
+    })
+
+    for (const exp of linkedExpenses) {
+      if (exp.status === 'Paga') {
+        const hist = Array.isArray(exp.historico_status) ? [...exp.historico_status] : []
+        hist.unshift({
+          data: new Date().toISOString(),
+          usuario: userName || 'Sistema',
+          usuario_nome: userName || 'Usuário',
+          status_anterior: 'Paga',
+          novo_status: 'Pendente',
+          motivo: 'Estorno de pagamento efetuado via tela de notas de serviço recebidas',
+        })
+
+        await pb.collection('expenses').update(exp.id, {
+          status: 'Pendente',
+          historico_status: hist,
+        })
+      }
+    }
+  } catch (expErr) {
+    console.warn('Aviso: Não foi possível estornar despesas vinculadas:', expErr)
+  }
+
+  return updated
+}
+
+/**
  * Programa pagamento de uma NOTA RECEBIDA (inbound_invoices):
  * - Atualiza pagamento_status='programado'
  * - Salva pagamento_parcelas_json

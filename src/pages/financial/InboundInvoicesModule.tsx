@@ -79,6 +79,8 @@ import {
   ServiceInvoiceScheduleDialog,
   type ServiceInvoiceScheduleTarget,
 } from '@/components/financial/ServiceInvoiceScheduleDialog'
+import { BotaoAcao } from '@/components/common/BotaoAcao'
+import { revertInboundServicePayment } from '@/services/servicePaymentService'
 import { useAuth } from '@/contexts/AuthContext'
 
 interface ParsedItemWithForm {
@@ -2148,28 +2150,58 @@ export default function InboundInvoicesModule() {
                           {/* Botões de Pagamento (NFS-e / notas de serviço) */}
                           {isServiceNota(inv) && hasPermission('financeiro', 'editar') && (
                             <>
-                              <Button
-                                type="button"
+                              <BotaoAcao
+                                estado={
+                                  inv.pagamento_status === 'pago' ? 'executada' : 'disponivel'
+                                }
+                                labelDisponivel="Marcar como Paga"
+                                labelExecutada="Paga"
+                                labelReversao="Estornar Pagamento"
+                                permitirReversao={true}
+                                variantDisponivel="outline"
                                 size="sm"
-                                variant="outline"
+                                className="h-7 text-xs font-semibold"
+                                iconDisponivel={
+                                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                                }
                                 onClick={() => handleOpenPayDialog(inv)}
-                                className="h-7 text-xs gap-1 border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-semibold"
+                                onRevert={async () => {
+                                  try {
+                                    await revertInboundServicePayment(inv.id, user?.name)
+                                    toast({
+                                      title: 'Pagamento Estornado',
+                                      description:
+                                        'A nota retornou para o status Pendente com sucesso.',
+                                    })
+                                    await loadInvoices()
+                                  } catch (revErr: any) {
+                                    toast({
+                                      title: 'Erro ao estornar',
+                                      description:
+                                        revErr?.message || 'Falha ao estornar pagamento.',
+                                      variant: 'destructive',
+                                    })
+                                  }
+                                }}
                                 title="Marcar nota de serviço como paga"
-                              >
-                                <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                                Marcar como Paga
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handleOpenScheduleDialog(inv)}
-                                className="h-7 text-xs gap-1 border-indigo-300 text-indigo-900 hover:bg-indigo-50 font-semibold"
-                                title="Programar vencimentos da nota de serviço"
-                              >
-                                <Calendar className="h-3 w-3 text-indigo-700" />
-                                Programar Pagamento
-                              </Button>
+                              />
+                              {inv.pagamento_status !== 'pago' && (
+                                <BotaoAcao
+                                  estado={
+                                    inv.pagamento_status === 'programado'
+                                      ? 'executada'
+                                      : 'disponivel'
+                                  }
+                                  labelDisponivel="Programar Pagamento"
+                                  labelExecutada="Programada"
+                                  size="sm"
+                                  variantDisponivel="outline"
+                                  className="h-7 text-xs font-semibold"
+                                  iconDisponivel={<Calendar className="h-3 w-3 text-indigo-700" />}
+                                  onClick={() => handleOpenScheduleDialog(inv)}
+                                  title="Programar vencimentos da nota de serviço"
+                                />
+                              )}
                             </>
                           )}
 

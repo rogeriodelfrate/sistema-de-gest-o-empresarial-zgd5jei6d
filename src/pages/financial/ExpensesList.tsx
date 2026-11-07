@@ -30,6 +30,7 @@ import {
   Loader2,
   Building2,
 } from 'lucide-react'
+import { BotaoAcao } from '@/components/common/BotaoAcao'
 
 export default function ExpensesList() {
   const [expenses, setExpenses] = useState<ExpenseModel[]>([])
@@ -398,31 +399,14 @@ export default function ExpensesList() {
                     </td>
                     <td className="px-4 py-3.5 text-center">
                       <div className="flex items-center justify-center gap-1.5">
-                        {hasPermission('financeiro', 'alterar_status') ? (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleStatus(e)}
-                            className="cursor-pointer"
-                            title="Clique para alternar status rapidamente"
-                          >
-                            {e.status === 'Paga' ? (
-                              <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-200">
-                                Paga
-                              </Badge>
-                            ) : (
-                              <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-200">
-                                Pendente
-                              </Badge>
-                            )}
-                          </button>
+                        {e.status === 'Paga' ? (
+                          <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300">
+                            Paga ✓
+                          </Badge>
                         ) : (
-                          <span>
-                            {e.status === 'Paga' ? (
-                              <Badge className="bg-emerald-100 text-emerald-800">Paga</Badge>
-                            ) : (
-                              <Badge className="bg-amber-100 text-amber-800">Pendente</Badge>
-                            )}
-                          </span>
+                          <Badge className="bg-amber-100 text-amber-800 border-amber-300">
+                            Pendente
+                          </Badge>
                         )}
                         {Array.isArray(e.historico_status) && e.historico_status.length > 0 && (
                           <button
@@ -441,15 +425,22 @@ export default function ExpensesList() {
                     </td>
                     <td className="px-4 py-3.5 text-right space-x-1">
                       {hasPermission('financeiro', 'alterar_status') && (
-                        <Button
+                        <BotaoAcao
+                          estado={e.status === 'Paga' ? 'executada' : 'disponivel'}
+                          labelDisponivel="Pagar"
+                          labelExecutada="Paga ✓"
+                          labelReversao="Estornar"
+                          permitirReversao={true}
                           size="sm"
-                          variant="outline"
-                          onClick={() => handleOpenRevert(e)}
-                          title="Reverter status da despesa"
-                          className="h-7 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
-                        >
-                          <RotateCcw className="h-3 w-3 mr-1" /> Reverter
-                        </Button>
+                          className="h-7 text-xs"
+                          variantDisponivel="outline"
+                          iconDisponivel={
+                            <CheckCircle className="h-3.5 w-3.5 mr-1 text-emerald-600" />
+                          }
+                          onClick={() => handleToggleStatus(e)}
+                          onRevert={() => handleOpenRevert(e)}
+                          title="Pagar ou Estornar despesa"
+                        />
                       )}
                       {hasPermission('financeiro', 'editar') && (
                         <Link to={`/financeiro/despesas/${e.id}/editar`}>
