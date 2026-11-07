@@ -391,6 +391,25 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     return String(val || '').replace(/\D/g, '')
   }
 
+  // Helper canônico de resolução de CFOP por item e operação
+  function getCfopForItem(rawCfop, isInter, tipoContr) {
+    if (typeof globalThis.__resolveCfopForOperation === 'function') {
+      return globalThis.__resolveCfopForOperation({
+        cfopBase: rawCfop,
+        isInterestadual: isInter,
+        tipoContribuinte: tipoContr,
+      })
+    }
+    const rawClean = cleanDigits(rawCfop)
+    if (isInter) {
+      if (tipoContr === 'contribuinte') {
+        return rawClean && rawClean.startsWith('6') ? rawClean : '6102'
+      }
+      return rawClean && rawClean.startsWith('6') ? rawClean : '6108'
+    }
+    return rawClean && rawClean.startsWith('5') ? rawClean : '5102'
+  }
+
   // Função para registrar evento (falha ou aviso) no historico_status da fatura e persistir via $app.save
   function registrarFalhaFatura(invRecord, etapa, mensagemErro, isErro = true) {
     if (!invRecord) return
@@ -913,7 +932,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         )
       }
 
-      // Validação item a item de produtos: NCM, valor, e TRAVA DE CFOP INTERESTADUAL (REGRA 1)
+      // Validação item a item de produtos: NCM, valor, e atribuição automática do CFOP correto pela operação
       for (let pIdx = 0; pIdx < itensProdutos.length; pIdx++) {
         const itP = itensProdutos[pIdx]
         const itNome = itP.item || `Item ${pIdx + 1}`
@@ -929,20 +948,23 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           )
         }
 
-        // REGRA 1: TRAVA DE CFOP INTERESTADUAL
-        // Se UF destinatário ≠ UF emitente E destinatário contribuinte do ICMS, o CFOP deve ser
-        // obrigatoriamente 6xxx. Se os dados/itens apontarem CFOP 5xxx, BLOQUEAR. Nunca deduzir em silêncio.
-        const itCfopClean = cleanDigits(itP.cfop)
-        if (isInterestadualGeral && tipoContribuinteIcmsPre === 'contribuinte') {
-          if (itCfopClean.startsWith('5')) {
-            inconsistenciasPreEmissao.push(
-              `Operação interestadual exige CFOP 6xxx — verifique o CFOP do cliente/itens (Item "${itNome}" cadastrado com CFOP ${itCfopClean} para destinatário em ${ufDestinatarioGeral} contribuinte de ICMS).`,
-            )
-          } else if (itCfopClean && !itCfopClean.startsWith('6')) {
-            inconsistenciasPreEmissao.push(
-              `Operação interestadual exige CFOP 6xxx — verifique o CFOP do cliente/itens (Item "${itNome}" cadastrado com CFOP ${itCfopClean} inválido para operação interestadual).`,
-            )
-          }
+        // Resolução estrutural do CFOP para a operação:
+        // Mesma UF -> 5xxx (ex.: 5102); Outra UF com contribuinte -> 6xxx (ex.: 6102); Outra UF não contribuinte -> 6xxx (ex.: 6108)
+        const cfopCalculado = getCfopForItem(
+          itP.cfop,
+          isInterestadualGeral,
+          tipoContribuinteIcmsPre,
+        )
+        itP.cfop = cfopCalculado
+
+        if (isInterestadualGeral && !cfopCalculado.startsWith('6')) {
+          inconsistenciasPreEmissao.push(
+            `Operação interestadual (${ufEmitenteGeral} -> ${ufDestinatarioGeral}) exige CFOP 6xxx (Item "${itNome}" com CFOP ${cfopCalculado}).`,
+          )
+        } else if (!isInterestadualGeral && !cfopCalculado.startsWith('5')) {
+          inconsistenciasPreEmissao.push(
+            `Operação interna (${ufEmitenteGeral}) exige CFOP 5xxx (Item "${itNome}" com CFOP ${cfopCalculado}).`,
+          )
         }
       }
     }
@@ -1560,21 +1582,17 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         }
       }
 
-      const defaultCfop = isInterestadual
-        ? tipoContribuinteIcms === 'contribuinte'
-          ? '6102'
-          : '6108'
-        : '5102'
-
       const itemsNfe = listaProd.map((it, idx) => {
-        const itemCfopRaw = cleanDigits(it.cfop)
-        let finalCfop = itemCfopRaw || defaultCfop
-        if (isInterestadual && tipoContribuinteIcms === 'contribuinte') {
-          if (!finalCfop.startsWith('6')) {
-            throw new Error(
-              `Operação interestadual exige CFOP 6xxx — verifique o CFOP do cliente/itens (Item "${it.item}" com CFOP ${finalCfop}).`,
-            )
-          }
+        const finalCfop = getCfopForItem(it.cfop, isInterestadual, tipoContribuinteIcms)
+        if (isInterestadual && !finalCfop.startsWith('6')) {
+          throw new Error(
+            `Operação interestadual exige CFOP 6xxx — verifique o CFOP do cliente/itens (Item "${it.item}" com CFOP ${finalCfop}).`,
+          )
+        }
+        if (!isInterestadual && !finalCfop.startsWith('5')) {
+          throw new Error(
+            `Operação interna exige CFOP 5xxx — verifique o CFOP do cliente/itens (Item "${it.item}" com CFOP ${finalCfop}).`,
+          )
         }
 
         const itemObj = {

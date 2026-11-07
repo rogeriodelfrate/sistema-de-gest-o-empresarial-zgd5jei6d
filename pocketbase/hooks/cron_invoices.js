@@ -2112,25 +2112,45 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const usedNfeNum = freshFs.getInt('proximo_numero_nfe') || 1
         const usedNfeSerie = freshFs.getString('serie_nfe') || '1'
 
-        const itemsNfe = items.map((it, idx) => ({
-          numero_item: idx + 1,
-          codigo_produto: 'PROD-' + (idx + 1),
-          descricao: (it.getString('nome_item') || 'Item').substring(0, 120),
-          cfop: sanitizeCleanDigits(it.getString('cfop')) || '5102',
-          quantidade_comercial: it.getFloat('quantidade') || 1,
-          quantidade_tributavel: it.getFloat('quantidade') || 1,
-          valor_unitario_comercial: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
-          valor_unitario_tributavel: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
-          unidade_comercial: 'UN',
-          unidade_tributavel: 'UN',
-          valor_bruto: it.getFloat('subtotal'),
-          codigo_ncm: sanitizeCleanDigits(it.getString('ncm')) || '85437099',
-          inclui_no_total: 1,
-          icms_origem: 0,
-          icms_situacao_tributaria: '102',
-          pis_situacao_tributaria: '07',
-          cofins_situacao_tributaria: '07',
-        }))
+        const ufEmitCron = (fs.getString('empresa_uf') || 'SP').trim().toUpperCase()
+        const ufDestCron = (tomadorPayload.endereco.uf || 'SP').trim().toUpperCase()
+        const isInterCron = ufEmitCron !== ufDestCron
+        const tipoContrCron =
+          cliente.getString('tipo_contribuinte_icms') ||
+          (cliente.getString('inscricao_estadual') ? 'contribuinte' : 'nao_contribuinte')
+
+        const itemsNfe = items.map((it, idx) => {
+          let itemCfop = sanitizeCleanDigits(it.getString('cfop'))
+          if (typeof globalThis.__resolveCfopForOperation === 'function') {
+            itemCfop = globalThis.__resolveCfopForOperation({
+              cfopBase: itemCfop,
+              isInterestadual: isInterCron,
+              tipoContribuinte: tipoContrCron,
+            })
+          } else {
+            itemCfop = isInterCron ? (tipoContrCron === 'contribuinte' ? '6102' : '6108') : '5102'
+          }
+
+          return {
+            numero_item: idx + 1,
+            codigo_produto: 'PROD-' + (idx + 1),
+            descricao: (it.getString('nome_item') || 'Item').substring(0, 120),
+            cfop: itemCfop,
+            quantidade_comercial: it.getFloat('quantidade') || 1,
+            quantidade_tributavel: it.getFloat('quantidade') || 1,
+            valor_unitario_comercial: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
+            valor_unitario_tributavel: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
+            unidade_comercial: 'UN',
+            unidade_tributavel: 'UN',
+            valor_bruto: it.getFloat('subtotal'),
+            codigo_ncm: sanitizeCleanDigits(it.getString('ncm')) || '85437099',
+            inclui_no_total: 1,
+            icms_origem: 0,
+            icms_situacao_tributaria: '102',
+            pis_situacao_tributaria: '07',
+            cofins_situacao_tributaria: '07',
+          }
+        })
 
         const payload = {
           natureza_operacao: 'Remessa de locacao ou material',

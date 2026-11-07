@@ -504,16 +504,35 @@ routerAdd('GET', '/backend/v1/fiscal/exec-rec005-reemit', (e) => {
     const endpoint = `${baseUrl}/v2/nfe?ref=${encodeURIComponent(refFocus)}`
     const valorProdutos = invoice.getFloat('valor_produtos') || 3441.14
 
+    const ufEmitNfe = (fs.getString('empresa_uf') || 'SP').trim().toUpperCase()
+    const ufDestNfe = (cliente ? cliente.getString('uf') || 'SP' : 'SP').trim().toUpperCase()
+    const isInterNfe = ufEmitNfe !== ufDestNfe
+    const tipoContrNfe = cliente
+      ? cliente.getString('tipo_contribuinte_icms') ||
+        (cliente.getString('inscricao_estadual') ? 'contribuinte' : 'nao_contribuinte')
+      : 'nao_contribuinte'
+
     const itensNfe = itensTarget.map((it, idx) => {
       const vUnit = it.getFloat('valor_unitario') || 0
       const q = it.getFloat('quantidade') || 1
       const vTot = it.getFloat('valor_total') || vUnit * q
+      let cfopItem = cleanDigits(it.getString('cfop'))
+      if (typeof globalThis.__resolveCfopForOperation === 'function') {
+        cfopItem = globalThis.__resolveCfopForOperation({
+          cfopBase: cfopItem,
+          isInterestadual: isInterNfe,
+          tipoContribuinte: tipoContrNfe,
+        })
+      } else {
+        cfopItem = isInterNfe ? (tipoContrNfe === 'contribuinte' ? '6102' : '6108') : '5102'
+      }
+
       return {
         numero_item: idx + 1,
         codigo_produto: it.getString('codigo_produto') || String(idx + 1),
         descricao: it.getString('descricao') || 'ITEM',
         codigo_ncm: cleanDigits(it.getString('ncm')) || '84818099',
-        cfop: cleanDigits(it.getString('cfop')) || '5102',
+        cfop: cfopItem,
         unidade_comercial: it.getString('unidade') || 'UN',
         quantidade_comercial: q,
         valor_unitario_comercial: vUnit,

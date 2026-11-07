@@ -268,6 +268,59 @@ export function classifyFiscal(nome: string): ServiceFiscalClassification {
   }
 }
 
+/**
+ * Resolve o CFOP de 4 dígitos para itens de materiais/produtos com base na operação fiscal.
+ * Regras do projeto:
+ * - Operação interna (mesma UF): 5xxx (ex: 5102 para venda)
+ * - Operação interestadual para contribuinte ICMS: 6xxx (ex: 6102 para venda)
+ * - Operação interestadual para não contribuinte / isento: 6xxx (ex: 6108 venda consumidor final com DIFAL)
+ */
+export function resolveItemCfopForOperation(params: {
+  cfopBase?: string | number
+  isInterestadual: boolean
+  tipoContribuinte?: TipoContribuinteIcms | string
+}): string {
+  const isInter = Boolean(params.isInterestadual)
+  const tipoContr = params.tipoContribuinte || 'nao_contribuinte'
+  const rawClean = String(params.cfopBase || '').replace(/\D/g, '')
+
+  if (!rawClean || rawClean === '5102' || rawClean === '6102' || rawClean === '6108') {
+    if (isInter) {
+      return tipoContr === 'contribuinte' ? '6102' : '6108'
+    }
+    return '5102'
+  }
+
+  if (rawClean.length === 4) {
+    const firstDigit = rawClean.charAt(0)
+    const suffix = rawClean.substring(1)
+
+    if (isInter) {
+      if (firstDigit === '5') {
+        if (suffix === '101') return tipoContr === 'contribuinte' ? '6101' : '6107'
+        if (suffix === '102') return tipoContr === 'contribuinte' ? '6102' : '6108'
+        if (suffix === '405') return tipoContr === 'contribuinte' ? '6404' : '6108'
+        return '6' + suffix
+      }
+      if (firstDigit === '6') {
+        if (rawClean === '6102' && tipoContr !== 'contribuinte') return '6108'
+        if (rawClean === '6108' && tipoContr === 'contribuinte') return '6102'
+        return rawClean
+      }
+      return tipoContr === 'contribuinte' ? '6102' : '6108'
+    } else {
+      if (firstDigit === '6') {
+        if (suffix === '108' || suffix === '102') return '5102'
+        if (suffix === '107' || suffix === '101') return '5101'
+        return '5' + suffix
+      }
+      return rawClean
+    }
+  }
+
+  return isInter ? (tipoContr === 'contribuinte' ? '6102' : '6108') : '5102'
+}
+
 // Gera o array de dados para a migration PocketBase
 export function generateMigrationData() {
   return PDF_SERVICES.map((item, idx) => {
