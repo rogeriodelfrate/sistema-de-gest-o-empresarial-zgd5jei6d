@@ -1325,16 +1325,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         tomador: tomadorEnvio,
 
         // Serviço no padrão nacional — campos PLANOS da doc EmissaoDPSXml da Focus NFe
-        // (NÃO enviar objeto aninhado 'servico' nem 'valores'/'trib', pois a duplicidade faz o XML desordenar)
+        // (NÃO enviar objeto aninhado 'servico' nem 'valores'/'trib', nem campos municipais redundantes)
         codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
         codigo_tributacao_nacional_iss: codTribNacionalIss,
         descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
-        valor_servico: valorTotalSrv,
         valor_servicos: valorTotalSrv,
         // REGRA 4: Alíquota Simples Anexo III calculada via RBT12 Contabilidade
         aliquota_iss: aliquotaIssEfetiva,
-        aliquota_servico: aliquotaIssEfetiva,
-        aliquota: aliquotaIssEfetiva,
         valor_iss: parseFloat(((valorTotalSrv * (aliquotaIssEfetiva || 2.0)) / 100).toFixed(2)),
         aliquota_simples: aliquotaSimplesTotal,
         tributacao_iss: deveReterIss ? 2 : 1,

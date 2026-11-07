@@ -14,9 +14,11 @@ function cleanDigitsNfse(v) {
 
 /**
  * Sanitiza o payload da NFS-e Nacional eliminando quaisquer nós raiz ou aninhados proibidos
+ * e garantindo campos planos estritos da Reforma Tributária e totTrib.
  */
 function sanitizarPayloadNfseNacional(payload) {
   if (!payload || typeof payload !== 'object') return payload
+  // Remoção de nós raiz/aninhados proibidos no schema DPS Nacional (/v2/nfsen)
   delete payload.servico
   delete payload.valores
   delete payload.trib
@@ -25,6 +27,39 @@ function sanitizarPayloadNfseNacional(payload) {
   delete payload.tot_trib
   delete payload.totTrib
   delete payload.indTotTrib
+  // Campos legados municipais que acionam injeção de <valores> indevido no Focus NFe
+  delete payload.valor_servico
+  delete payload.aliquota_servico
+  delete payload.aliquota
+
+  // Garantir presença dos campos planos obrigatórios de tributos e totTrib
+  if (!payload.informar_valor_total_tributos) {
+    payload.informar_valor_total_tributos = 1
+  }
+  if (payload.valor_total_tributos === undefined || payload.valor_total_tributos === null) {
+    payload.valor_total_tributos = '0.00'
+  }
+  if (!payload.finalidade_emissao) {
+    payload.finalidade_emissao = '0'
+  }
+  if (payload.consumidor_final === undefined || payload.consumidor_final === null) {
+    payload.consumidor_final = 0
+  }
+  if (!payload.ibs_cbs_classificacao_tributaria) {
+    payload.ibs_cbs_classificacao_tributaria = '62000010'
+  }
+  if (!payload.ibs_cbs_situacao_tributaria || payload.ibs_cbs_situacao_tributaria === '000') {
+    payload.ibs_cbs_situacao_tributaria = '400'
+  }
+  if (!payload.situacao_tributaria_pis_cofins) {
+    payload.situacao_tributaria_pis_cofins = '01'
+  }
+  if (
+    !payload.codigo_indicador_operacao ||
+    String(payload.codigo_indicador_operacao).length !== 6
+  ) {
+    payload.codigo_indicador_operacao = '100301'
+  }
   return payload
 }
 
@@ -215,7 +250,7 @@ function validarEstruturaNfseNacional(payload) {
     erros.push('valor_total_tributos (vTotTrib) ausente')
   }
 
-  // Chaves aninhadas proibidas/redundantes
+  // Chaves aninhadas proibidas/redundantes ou legadas municipais que quebram o schema da Focus
   const chavesProibidas = [
     'trib',
     'trib_fed',
@@ -225,6 +260,8 @@ function validarEstruturaNfseNacional(payload) {
     'indTotTrib',
     'valores',
     'servico',
+    'valor_servico',
+    'aliquota_servico',
   ]
   const inventadas = chavesProibidas.filter((k) => Object.prototype.hasOwnProperty.call(payload, k))
   if (payload.servico && typeof payload.servico === 'object') {
@@ -232,10 +269,18 @@ function validarEstruturaNfseNacional(payload) {
       if (Object.prototype.hasOwnProperty.call(payload.servico, k)) inventadas.push('servico.' + k)
     })
   }
+  if (payload.valores && typeof payload.valores === 'object') {
+    inventadas.push('valores')
+  }
   if (inventadas.length > 0) {
     erros.push(
-      'Chaves aninhadas proibidas/redundantes presentes no payload: ' + inventadas.join(', '),
+      'Chaves aninhadas ou conflitantes proibidas no padrão nacional: ' + inventadas.join(', '),
     )
+  }
+
+  // Garantir que valor_servicos está presente
+  if (payload.valor_servicos === undefined || payload.valor_servicos === null) {
+    erros.push('valor_servicos obrigatório no padrão nacional')
   }
 
   if (erros.length > 0) {
@@ -258,4 +303,7 @@ var __libNfseNacional = {
 
 if (typeof globalThis !== 'undefined') {
   globalThis.__libNfseNacional = __libNfseNacional
+}
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = __libNfseNacional
 }

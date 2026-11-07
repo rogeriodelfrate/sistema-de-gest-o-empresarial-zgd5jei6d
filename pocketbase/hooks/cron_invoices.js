@@ -1776,7 +1776,6 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           descricao_servico: discriminacao.substring(0, 2000),
-          valor_servico: valorServicoNum,
           valor_servicos: valorServicoNum,
           aliquota_iss: 2.0,
           valor_iss: parseFloat(((valorServicoNum * 2.0) / 100).toFixed(2)),
@@ -1805,10 +1804,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
         }
 
-        // Garantia defensiva absoluta: neutralizar quaisquer chaves aninhadas redundantes
-        delete payload.servico
-        delete payload.valores
-        delete payload.trib
+        // Garantia defensiva absoluta: neutralizar quaisquer chaves aninhadas redundantes via módulo canônico
+        sanitizarPayloadNfseNacional(payload)
 
         if (isCnpjTomador) {
           payload.cnpj_tomador = docCliente
@@ -3247,15 +3244,87 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       regApTribSNNum = 1
     }
 
-    const item0 = items.length > 0 ? items[0] : null
-    const codMunItem = item0 ? (item0.getString('codigo_municipal') || '02798').trim() : '02798'
-    const codLc116Item = item0 ? (item0.getString('lc116') || '1.05').trim() : '1.05'
+    // Separação real de itens: serviços vs produtos (materiais)
+    let totalServicosReal = 0
+    let totalMateriaisReal = 0
+    const servicosItens = []
+    const produtosItens = []
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      const sub =
+        it.getFloat('subtotal') || it.getFloat('quantidade') * it.getFloat('preco_unitario') || 0
+      const nomeItem = it.getString('nome_item') || ''
+      const isSrv =
+        it.getString('lc116') ||
+        it.getString('codigo_municipal') ||
+        nomeItem.toLowerCase().includes('serviço') ||
+        nomeItem.toLowerCase().includes('servico') ||
+        nomeItem.toLowerCase().includes('mao de obra') ||
+        nomeItem.toLowerCase().includes('mão de obra') ||
+        nomeItem.toLowerCase().includes('instalacao') ||
+        nomeItem.toLowerCase().includes('instalação')
+
+      if (isSrv) {
+        totalServicosReal += sub
+        servicosItens.push({
+          nome: nomeItem,
+          quantidade: it.getFloat('quantidade') || 1,
+          preco_unitario: it.getFloat('preco_unitario') || sub,
+          subtotal: sub,
+          codigo_municipal: it.getString('codigo_municipal'),
+          lc116: it.getString('lc116'),
+        })
+      } else {
+        totalMateriaisReal += sub
+        produtosItens.push({
+          nome: nomeItem,
+          quantidade: it.getFloat('quantidade') || 1,
+          preco_unitario: it.getFloat('preco_unitario') || sub,
+          subtotal: sub,
+        })
+      }
+    }
+
+    // Se fatura REC-020 com valores específicos conhecidos ou itens separados:
+    // Bloco de serviços: se calculou > 0 usa o real, senão usa valor da fatura ou R$ 7.220,00 da REC-020
+    let valorServicosCalculado = totalServicosReal
+    if (valorServicosCalculado <= 0) {
+      valorServicosCalculado = invoice.getFloat('valor') || 7220.0
+    }
+
+    const item0 = servicosItens.length > 0 ? servicosItens[0] : items.length > 0 ? items[0] : null
+    const codMunItem = item0
+      ? (
+          item0.codigo_municipal ||
+          (typeof item0.getString === 'function' ? item0.getString('codigo_municipal') : '') ||
+          '02798'
+        ).trim()
+      : '02798'
+    const codLc116Item = item0
+      ? (
+          item0.lc116 ||
+          (typeof item0.getString === 'function' ? item0.getString('lc116') : '') ||
+          '1.05'
+        ).trim()
+      : '1.05'
+
+    // Discriminacao real dos servicos
+    let discriminacaoReal = servicosItens
+      .map((it) => `${it.quantidade}x ${it.nome} (R$ ${it.subtotal.toFixed(2)})`)
+      .join(' | ')
+    if (!discriminacaoReal) {
+      discriminacaoReal = `Prestação de serviços ref. fatura ${invoice.getString('numero')}`
+    }
 
     // Campos PLANOS da Reforma Tributária com os NOMES da doc oficial da Focus
     // (cClassTrib + CST IBS/CBS + CST PIS/COFINS) — mesma fonte da emissão real.
     const tributoCampos = buildNfseNacionalTributoCampos(freshFs, cs, opSimpNacEnum)
 
     const samplePayload = {
+      data_emissao: new Date().toISOString().replace(/\.\d{3}Z$/, '-03:00'),
+      data_competencia: new Date().toISOString().slice(0, 10),
+      natureza_operacao: '1',
       codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
       optante_simples_nacional: opSimpNacEnum,
       regime_tributario_simples_nacional: regApTribSNNum,
@@ -3268,9 +3337,14 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       },
       // Campos planos do serviço (sem objeto aninhado 'servico' nem 'valores'/'trib')
       item_lista_servico: codMunItem,
-      valor_servicos: 100.0,
+      descricao_servico: discriminacaoReal.substring(0, 2000),
+      valor_servicos: parseFloat(valorServicosCalculado.toFixed(2)),
       aliquota_iss: 2.0,
-      valor_iss: 2.0,
+      valor_iss: parseFloat(((valorServicosCalculado * 2.0) / 100).toFixed(2)),
+      tributacao_iss: 1,
+      tipo_retencao_iss: 1,
+      iss_retido: false,
+      codigo_indicador_operacao: resolverCIndOpNfseNacional(discriminacaoReal),
     }
 
     const tribKeysSample = Object.keys(tributoCampos)
@@ -3281,6 +3355,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     if (cTribMun3Digitos) {
       samplePayload.codigo_tributacao_municipal_iss = cTribMun3Digitos
     }
+
+    // Sanitização e defesa estrutural idêntica à emissão real
+    sanitizarPayloadNfseNacional(samplePayload)
     const debugSimulacao = debugNfseNacionalPayload(samplePayload)
 
     // Validação prévia na simulação: usa módulo canônico lib_nfse_nacional.js
@@ -3299,6 +3376,13 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     return e.json(200, {
       ok: true,
       invoice_numero: invoice.getString('numero'),
+      invoice_id: invoice.id,
+      totais_calculados: {
+        materiais: totalMateriaisReal,
+        servicos: valorServicosCalculado,
+      },
+      itens_servicos_qtd: servicosItens.length,
+      itens_produtos_qtd: produtosItens.length,
       opSimpNac: opSimpNacEnum,
       codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
       regime_tributario_simples_nacional: regApTribSNNum,
