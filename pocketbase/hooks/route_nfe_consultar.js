@@ -881,6 +881,26 @@ routerAdd(
                 'Nota autorizada e ativa na SEFAZ/Prefeitura via Focus NFe (' +
                 (isProducao ? 'Produção' : 'Homologação') +
                 ').'
+
+              // FLUXO BIPARTIDO: Se a nota foi autorizada na SEFAZ/Prefeitura, acionar
+              // geração idempotente das parcelas 0/30/60 para a fatura-mãe caso ainda não tenham sido geradas.
+              try {
+                if (typeof globalThis.__generateBipartiteInstallmentsForBlock === 'function') {
+                  const fatPai = invoice.getString('fatura_pai')
+                  const maeId =
+                    fatPai || (invoice.getString('nota_divisao') === 'mae' ? invoice.id : null)
+                  if (maeId) {
+                    const bloco = isServico ? 'servico' : 'produto'
+                    const dtBase = (focusData.data_emissao || new Date().toISOString()).slice(0, 10)
+                    globalThis.__generateBipartiteInstallmentsForBlock($app, maeId, bloco, dtBase)
+                  }
+                }
+              } catch (errParcCons) {
+                console.warn(
+                  '[route_nfe_consultar] Falha não impeditiva ao checar parcelas:',
+                  errParcCons,
+                )
+              }
             } else if (focusData.status === 'cancelado') {
               consultaMensagem = 'Nota cancelada na SEFAZ/Prefeitura via Focus NFe.'
             } else if (focusData.status === 'processando_autorizacao') {

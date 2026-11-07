@@ -2508,44 +2508,50 @@ export default function InvoicesList() {
                           (inv.status === 'Emitida' && !hasNotasFiscaisVinculadas(inv))) &&
                         hasPermission('financeiro', 'editar') && (
                           <div className="inline-flex items-center gap-1">
-                            {/* Se fatura mista de materiais + serviços, permitir emitir juntas ou separadas */}
+                            {/* Se fatura mista de materiais + serviços, permitir emitir juntas ou separadas, respeitando emissão de cada bloco */}
                             {(inv.valor_produtos || 0) > 0 && (inv.valor_servicos || 0) > 0 ? (
                               <>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => handleEmitInvoice(inv, 'ambos')}
-                                  disabled={emittingId === inv.id}
-                                  className="h-7 text-[11px] px-2 border-teal-400 text-teal-900 bg-teal-50 hover:bg-teal-100 font-semibold"
-                                  title="Emitir NF-e (Materiais) e NFS-e (Serviços) juntas"
-                                >
-                                  {emittingId === inv.id ? (
-                                    <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                                  ) : (
-                                    <Receipt className="h-3 w-3 mr-1 text-teal-700" />
-                                  )}
-                                  Emitir NF (Juntas)
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => handleEmitInvoice(inv, 'produto')}
-                                  disabled={emittingId === inv.id}
-                                  className="h-7 text-[10px] px-1.5 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100"
-                                  title="Emitir apenas NF-e de Materiais"
-                                >
-                                  Só NF-e Mat
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => handleEmitInvoice(inv, 'servico')}
-                                  disabled={emittingId === inv.id}
-                                  className="h-7 text-[10px] px-1.5 border-blue-300 text-blue-900 bg-blue-50 hover:bg-blue-100"
-                                  title="Emitir apenas NFS-e de Serviços"
-                                >
-                                  Só NFS-e Serv
-                                </Button>
+                                {!inv.numero_nfe && !inv.numero_nfse && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleEmitInvoice(inv, 'ambos')}
+                                    disabled={emittingId === inv.id}
+                                    className="h-7 text-[11px] px-2 border-teal-400 text-teal-900 bg-teal-50 hover:bg-teal-100 font-semibold"
+                                    title="Emitir NF-e (Materiais) e NFS-e (Serviços) juntas"
+                                  >
+                                    {emittingId === inv.id ? (
+                                      <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                                    ) : (
+                                      <Receipt className="h-3 w-3 mr-1 text-teal-700" />
+                                    )}
+                                    Emitir NF (Juntas)
+                                  </Button>
+                                )}
+                                {!inv.numero_nfe && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleEmitInvoice(inv, 'produto')}
+                                    disabled={emittingId === inv.id}
+                                    className="h-7 text-[10px] px-1.5 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100"
+                                    title="Emitir apenas NF-e de Materiais"
+                                  >
+                                    Só NF-e Mat
+                                  </Button>
+                                )}
+                                {!inv.numero_nfse && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => handleEmitInvoice(inv, 'servico')}
+                                    disabled={emittingId === inv.id}
+                                    className="h-7 text-[10px] px-1.5 border-blue-300 text-blue-900 bg-blue-50 hover:bg-blue-100"
+                                    title="Emitir apenas NFS-e de Serviços"
+                                  >
+                                    Só NFS-e Serv
+                                  </Button>
+                                )}
                               </>
                             ) : (
                               <Button

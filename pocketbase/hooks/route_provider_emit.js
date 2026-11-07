@@ -2101,11 +2101,39 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       // Criar ou atualizar faturas desdobradas filhas se desejado para controle autônomo
       // ou retornar objeto rico com as duas notas
+      // Geração idempotente de parcelas para ambos os blocos (Caso 1: emissão simultânea)
+      let parcelasProdInfo = null
+      let parcelasSrvInfo = null
+      try {
+        if (typeof globalThis.__generateBipartiteInstallmentsForBlock === 'function') {
+          const hojeIso = new Date().toISOString().slice(0, 10)
+          parcelasProdInfo = globalThis.__generateBipartiteInstallmentsForBlock(
+            $app,
+            invoice.id,
+            'produto',
+            hojeIso,
+          )
+          parcelasSrvInfo = globalThis.__generateBipartiteInstallmentsForBlock(
+            $app,
+            invoice.id,
+            'servico',
+            hojeIso,
+          )
+        }
+      } catch (errParcMisto) {
+        console.warn(
+          '[route_provider_emit] Falha ao gerar parcelas em emissão conjunta:',
+          errParcMisto,
+        )
+      }
+
       return e.json(200, {
         ok: true,
         divisao: true,
         message: `Fatura dividida com sucesso em 2 notas fiscais na Focus NFe (${ambiente})!${avancoInfoMisto ? ' ' + avancoInfoMisto : ''}`,
         numeracao_avancada_info: avancoInfoMisto || null,
+        parcelas_materiais: parcelasProdInfo,
+        parcelas_servicos: parcelasSrvInfo,
         nfe: {
           tipo: 'produto',
           documento: 'NF-e (Materiais)',
@@ -2590,6 +2618,35 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
     }
 
+    // REGRA ESTRUTURAL FLUXO BIPARTIDO (v0.0.506):
+    // Quando uma nota do bloco é AUTORIZADA (ou enviada/emitida com sucesso), gerar
+    // automaticamente as parcelas 0/30/60 do respectivo bloco (materiais ou serviços)
+    // de forma IDEMPOTENTE vinculadas à fatura-mãe (fatura_pai).
+    let parcelasGeradasInfo = null
+    try {
+      if (typeof globalThis.__generateBipartiteInstallmentsForBlock === 'function') {
+        const maeIdParaParcelas = maeInvoice ? maeInvoice.id : isSplitInvoice ? invoice.id : null
+        if (maeIdParaParcelas) {
+          const blocoAutorizado = isServico ? 'servico' : 'produto'
+          parcelasGeradasInfo = globalThis.__generateBipartiteInstallmentsForBlock(
+            $app,
+            maeIdParaParcelas,
+            blocoAutorizado,
+            new Date().toISOString().slice(0, 10),
+          )
+          console.log(
+            '[route_provider_emit] Geração de parcelas 0/30/60:',
+            JSON.stringify(parcelasGeradasInfo),
+          )
+        }
+      }
+    } catch (errParc) {
+      console.warn(
+        '[route_provider_emit] Falha não bloqueante ao gerar parcelas bipartidas:',
+        errParc,
+      )
+    }
+
     return e.json(200, {
       ok: true,
       divisao: isSplitInvoice,
@@ -2604,6 +2661,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       serie_utilizada: activeSerieUsada,
       numeracao_avancada_info: activeMsgAvanco || null,
       filha_id: targetChildInvoice ? targetChildInvoice.id : null,
+      parcelas_geradas: parcelasGeradasInfo,
     })
   } catch (err) {
     return e.json(500, {

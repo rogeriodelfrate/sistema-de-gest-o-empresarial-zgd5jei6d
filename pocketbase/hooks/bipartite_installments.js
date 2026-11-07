@@ -1,0 +1,287 @@
+// pocketbase/hooks/bipartite_installments.js
+// Helper global para geração idempotente de parcelas 0/30/60 de propostas bipartidas
+// Regras aprovadas pelo usuário:
+// 1. Vencimentos 0/30/60 dias a partir da data de autorização da nota; cada data recebe um PAR de faturas (uma de materiais, uma de serviços).
+// 2. Blocos INDEPENDENTES: NF-e de materiais autorizada gera só as 3 parcelas de materiais; NFS-e de serviços gera só as 3 de serviços.
+// 3. Valores: dividir total do bloco em 3 parcelas com centavo ajustado na última.
+// 4. IDEMPOTÊNCIA: não duplicar parcelas se já existirem para a mãe/bloco.
+// 5. fatura_pai vinculada à mãe para cascata de exclusão/cancelamento funcionar intacta.
+
+/**
+ * Gera parcelas 0/30/60 de forma idempotente para um bloco de fatura bipartida.
+ * @param {object} app Instância do PocketBase ($app)
+ * @param {string} motherInvoiceId ID da fatura-mãe
+ * @param {'produto' | 'servico'} bloco Bloco fiscal autorizado ('produto' ou 'servico')
+ * @param {string} [baseDateStr] Data base da autorização (YYYY-MM-DD), default hoje
+ * @returns {object} { count: number, total: number, message: string, ja_existia: boolean }
+ */
+function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, baseDateStr) {
+  if (!motherInvoiceId || !bloco) {
+    return { count: 0, total: 0, message: 'Parâmetros inválidos.', ja_existia: false }
+  }
+
+  let mother = null
+  try {
+    mother = app.findFirstRecordByData('invoices', 'id', motherInvoiceId)
+  } catch (e) {
+    return {
+      count: 0,
+      total: 0,
+      message: 'Fatura-mãe não encontrada: ' + String(e),
+      ja_existia: false,
+    }
+  }
+
+  if (!mother) {
+    return { count: 0, total: 0, message: 'Fatura-mãe inexistente.', ja_existia: false }
+  }
+
+  // PROTEÇÃO INEGOCIÁVEL: faturas protegidas historicamente
+  const numLimpo = (mother.getString('numero') || '').toUpperCase().trim()
+  if (['REC-005', 'REC-006', 'REC-007', 'REC-008', 'REC-0012', 'REC-0013'].indexOf(numLimpo) >= 0) {
+    return {
+      count: 0,
+      total: 0,
+      message: 'Fatura ' + numLimpo + ' protegida por integridade histórica.',
+      ja_existia: true,
+    }
+  }
+
+  // 1. IDEMPOTÊNCIA ESTRITA: Verificar se já existem parcelas recebíveis para este bloco
+  const isProd = bloco === 'produto'
+  const colInvoices = app.findCollectionByNameOrId('invoices')
+
+  // Checar filhas existentes da mãe com tipo correspondente
+  let existingChildReceivables = []
+  try {
+    existingChildReceivables = app.findRecordsByFilter(
+      'invoices',
+      `fatura_pai = "${mother.id}" && tipo = "${bloco}" && (tipo_documento_financeiro = "recebivel" || parcela_numero > 0)`,
+      'parcela_numero',
+      100,
+      0,
+    )
+  } catch (_) {}
+
+  if (existingChildReceivables && existingChildReceivables.length > 0) {
+    return {
+      count: 0,
+      total: 0,
+      message: `Parcelas de ${isProd ? 'materiais' : 'serviços'} já foram geradas para a fatura-mãe ${numLimpo} (idempotência preservada).`,
+      ja_existia: true,
+    }
+  }
+
+  // Checar se existem recebíveis vinculados à mesma proposta criados manualmente pelo usuário
+  const propostaId = mother.getString('link_proposta')
+  if (propostaId) {
+    let existingProposalReceivables = []
+    try {
+      existingProposalReceivables = app.findRecordsByFilter(
+        'invoices',
+        `link_proposta = "${propostaId}" && tipo = "${bloco}" && tipo_documento_financeiro = "recebivel"`,
+        'parcela_numero',
+        100,
+        0,
+      )
+    } catch (_) {}
+
+    if (existingProposalReceivables && existingProposalReceivables.length >= 3) {
+      // Se já existem 3 ou mais parcelas lançadas para a proposta deste tipo, vincular à fatura_pai se faltar
+      for (let ep = 0; ep < existingProposalReceivables.length; ep++) {
+        const er = existingProposalReceivables[ep]
+        if (!er.getString('fatura_pai')) {
+          er.set('fatura_pai', mother.id)
+          try {
+            app.save(er)
+          } catch (_) {}
+        }
+      }
+      return {
+        count: 0,
+        total: 0,
+        message: `Parcelas manuais de ${isProd ? 'materiais' : 'serviços'} da proposta já identificadas e vinculadas à fatura-mãe.`,
+        ja_existia: true,
+      }
+    }
+  }
+
+  // 2. Determinar o valor do bloco
+  const valorBloco = isProd
+    ? mother.getFloat('valor_produtos') || 0
+    : mother.getFloat('valor_servicos') || 0
+
+  if (valorBloco <= 0) {
+    return {
+      count: 0,
+      total: 0,
+      message: `Valor do bloco de ${isProd ? 'materiais' : 'serviços'} é zero ou não informado na fatura-mãe.`,
+      ja_existia: false,
+    }
+  }
+
+  // 3. Determinar as datas de vencimento 0/30/60
+  // REGRA DE PAREAMENTO: se o outro bloco já gerou parcelas, USAR AS MESMAS DATAS para parear perfeitamente
+  const outroBloco = isProd ? 'servico' : 'produto'
+  let datasPareadas = []
+  try {
+    const irmaosRecebiveis = app.findRecordsByFilter(
+      'invoices',
+      `fatura_pai = "${mother.id}" && tipo = "${outroBloco}" && (tipo_documento_financeiro = "recebivel" || parcela_numero > 0)`,
+      'parcela_numero',
+      10,
+      0,
+    )
+    if (irmaosRecebiveis && irmaosRecebiveis.length >= 3) {
+      for (let ir = 0; ir < irmaosRecebiveis.length; ir++) {
+        const dtV = irmaosRecebiveis[ir].getString('data_vencimento')
+        if (dtV) datasPareadas.push(dtV.slice(0, 10))
+      }
+    }
+  } catch (_) {}
+
+  // Helpers de data
+  const baseDate = baseDateStr ? new Date(baseDateStr) : new Date()
+  const addDays = (d, days) => {
+    const nd = new Date(d.getTime())
+    nd.setDate(nd.getDate() + days)
+    return nd.toISOString().slice(0, 10)
+  }
+
+  const dueDates = [
+    datasPareadas[0] || baseDate.toISOString().slice(0, 10),
+    datasPareadas[1] || addDays(baseDate, 30),
+    datasPareadas[2] || addDays(baseDate, 60),
+  ]
+
+  // 4. Calcular valores das 3 parcelas com centavo ajustado na última
+  // Exemplo: 57.898,93 -> 19.299,64 / 19.299,64 / 19.299,65
+  // Exemplo: 7.220,00  -> 2.406,67 / 2.406,67 / 2.406,66
+  const partBase = Math.round((valorBloco / 3) * 100) / 100
+  const p1 = partBase
+  const p2 = partBase
+  const p3 = Math.round((valorBloco - p1 - p2) * 100) / 100
+  const parcelValues = [p1, p2, p3]
+
+  // 5. Próximo sequencial de fatura REC-XXXX
+  let nextSeqNum = 1
+  try {
+    const lastInvs = app.findRecordsByFilter('invoices', '', '-created', 40, 0)
+    for (let li = 0; li < lastInvs.length; li++) {
+      const nStr = lastInvs[li].getString('numero') || ''
+      const mN = nStr.match(/REC-?(\d+)/i)
+      if (mN && mN[1]) {
+        const parsedN = parseInt(mN[1], 10)
+        if (parsedN >= nextSeqNum) nextSeqNum = parsedN + 1
+      }
+    }
+  } catch (_) {}
+
+  const compLabel = isProd ? 'Materiais (NF-e)' : 'Serviços (NFS-e)'
+  const todayStr = new Date().toISOString().slice(0, 10)
+  const nowIso = new Date().toISOString()
+  let createdCount = 0
+  let createdTotal = 0
+
+  for (let i = 0; i < 3; i++) {
+    const pVal = parcelValues[i]
+    const pDue = dueDates[i]
+    const pNum = i + 1
+    const pSeq = 'REC-' + String(nextSeqNum++).padStart(4, '0')
+
+    const rec = new Record(colInvoices)
+    rec.set('numero', pSeq)
+    rec.set('cliente', mother.getString('cliente'))
+    rec.set('endereco_execucao', mother.getString('endereco_execucao') || '')
+    rec.set('tipo', bloco)
+    rec.set('data_emissao', todayStr)
+    rec.set('data_vencimento', pDue)
+    rec.set('status', 'Emitida')
+    rec.set('valor', pVal)
+    rec.set('valor_produtos', isProd ? pVal : 0)
+    rec.set('valor_servicos', isProd ? 0 : pVal)
+    rec.set('custo_total', 0)
+    rec.set('margem', mother.getFloat('margem') || 100)
+    rec.set('provedor', 'manual')
+    rec.set('link_proposta', mother.getString('link_proposta') || '')
+    rec.set('link_orcamento', mother.getString('link_orcamento') || '')
+    rec.set('link_os', mother.getString('link_os') || '')
+    rec.set('contrato_id', mother.getString('contrato_id') || '')
+    rec.set('fatura_pai', mother.id)
+    rec.set('tipo_documento_financeiro', 'recebivel')
+    rec.set('parcela_numero', pNum)
+    rec.set('parcelas_total', 3)
+    rec.set(
+      'observacoes',
+      `Contas a Receber — ${compLabel} — Parcela ${pNum}/3 (${pDue}) — Origem: Fatura ${mother.getString('numero')}`,
+    )
+    rec.set(
+      'historico_status',
+      JSON.stringify([
+        {
+          data: nowIso,
+          status_anterior: '',
+          novo_status: 'Emitida',
+          motivo: `Parcela ${pNum}/3 (${pDue}) gerada automaticamente após autorização da nota fiscal de ${compLabel}`,
+        },
+      ]),
+    )
+
+    app.save(rec)
+    createdCount++
+    createdTotal = Math.round((createdTotal + pVal) * 100) / 100
+  }
+
+  // 6. Atualizar a fatura-mãe com status e vencimentos correspondentes
+  if (isProd) {
+    mother.set('status_produto', 'Pendente')
+    mother.set('data_vencimento_produto', dueDates[0])
+  } else {
+    mother.set('status_servico', 'Pendente')
+    mother.set('data_vencimento_servico', dueDates[0])
+  }
+
+  if (!mother.getString('data_vencimento')) {
+    mother.set('data_vencimento', dueDates[0])
+  }
+
+  // Atualizar detalhe de status financeiro
+  const outroTemParcelas = datasPareadas.length >= 3
+  if (outroTemParcelas) {
+    mother.set(
+      'financeiro_status_detalhe',
+      'Parcelas 0/30/60 geradas para Materiais e Serviços após autorização fiscal (6 parcelas pareadas)',
+    )
+  } else {
+    mother.set(
+      'financeiro_status_detalhe',
+      `Parcelas 0/30/60 de ${isProd ? 'Materiais' : 'Serviços'} geradas. Aguardando emissão da nota do outro bloco.`,
+    )
+  }
+
+  // Registrar histórico na mãe
+  let maeHistory = []
+  try {
+    const rawH = mother.getString('historico_status')
+    if (rawH) maeHistory = JSON.parse(rawH)
+  } catch (_) {}
+  if (!Array.isArray(maeHistory)) maeHistory = []
+  maeHistory.unshift({
+    data: nowIso,
+    status_anterior: mother.getString('status') || 'Emitida',
+    novo_status: mother.getString('status') || 'Emitida',
+    motivo: `3 parcelas de recebimento (0/30/60) geradas com sucesso para o bloco de ${compLabel} (R$ ${createdTotal.toFixed(2)}).`,
+  })
+  mother.set('historico_status', JSON.stringify(maeHistory.slice(0, 30)))
+
+  app.save(mother)
+
+  return {
+    count: createdCount,
+    total: createdTotal,
+    message: `${createdCount} parcelas de ${compLabel} geradas com sucesso (R$ ${createdTotal.toFixed(2)}).`,
+    ja_existia: false,
+  }
+}
+
+globalThis.__generateBipartiteInstallmentsForBlock = generateBipartiteInstallmentsForBlock

@@ -429,17 +429,19 @@ export async function generateInstallmentsAfterEmission(params: {
         value: compValor,
         label: `Faturado para ${dias} dias da emissão`,
       })
-    } else if (formaTipo.startsWith('Parcelas') || formaTipo === 'parcelado') {
-      const n = parseN(formaDetalhe, 3)
+    } else if (faturaBipartida || formaTipo.startsWith('Parcelas') || formaTipo === 'parcelado') {
+      // Regra 1 e 3 do usuário para propostas bipartidas (ou parcelado):
+      // Vencimentos 0/30/60 dias a partir da autorização; 3 parcelas com centavo ajustado na última.
+      const n = faturaBipartida ? 3 : parseN(formaDetalhe, 3)
       const part = Math.round((compValor / n) * 100) / 100
       let acc = 0
-      const dates = getDatesForPlan(n)
+      const dates = [today.toISOString().slice(0, 10), addDays(today, 30), addDays(today, 60)]
       for (let i = 1; i <= n; i++) {
         const isLast = i === n
         const v = isLast ? Math.round((compValor - acc) * 100) / 100 : part
         acc += v
         plans.push({
-          dueDate: dates[i - 1] || addDays(today, i * 30),
+          dueDate: dates[i - 1] || addDays(today, (i - 1) * 30),
           value: v,
           label: `Parcela ${i}/${n}`,
         })
