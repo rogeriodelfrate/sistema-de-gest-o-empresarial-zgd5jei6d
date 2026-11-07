@@ -1080,10 +1080,60 @@ export function ReceivedInvoicesPage() {
                           {isManifestada ? (
                             <Badge className="bg-indigo-100 text-indigo-900 border-indigo-200 text-[10px] gap-1 font-semibold">
                               <ShieldCheck className="h-3 w-3 text-indigo-700" />
-                              {inv.manifestacao_tipo
-                                ? inv.manifestacao_tipo.toUpperCase()
-                                : 'Manifestada'}
+                              {inv.manifestacao_tipo === 'concluida_dispensada'
+                                ? 'DISPENSADA (NFS-E)'
+                                : inv.manifestacao_tipo
+                                  ? inv.manifestacao_tipo.toUpperCase()
+                                  : 'Manifestada'}
                             </Badge>
+                          ) : isServiceNota(inv) ? (
+                            <div className="flex flex-col items-center gap-1">
+                              <Badge
+                                variant="outline"
+                                className="bg-slate-50 text-slate-600 border-slate-300 text-[10px]"
+                              >
+                                NFS-e Municipal
+                              </Badge>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={async () => {
+                                  try {
+                                    await pb.collection('inbound_invoices').update(inv.id, {
+                                      manifestacao_tipo: 'concluida_dispensada',
+                                      manifestacao_status:
+                                        'Dispensada de Manifestação SEFAZ (NFS-e de Serviço)',
+                                      manifestacao_data: new Date().toISOString(),
+                                      dispensa_estoque_servico: true,
+                                      financeiro_auto_gerado: true,
+                                      status:
+                                        inv.status === 'Importada'
+                                          ? 'Processada sem Estoque'
+                                          : inv.status,
+                                      status_automacao:
+                                        'NFS-e concluída (dispensa manifestação municipal)',
+                                    })
+                                    toast({
+                                      title: 'NFS-e Concluída',
+                                      description:
+                                        'NFS-e concluída com sucesso (documento municipal dispensado de manifestação SEFAZ).',
+                                    })
+                                    await loadInitialData()
+                                  } catch (err: any) {
+                                    toast({
+                                      title: 'Erro ao concluir',
+                                      description: err?.message || 'Falha ao atualizar nota.',
+                                      variant: 'destructive',
+                                    })
+                                  }
+                                }}
+                                className="h-6 text-[10px] text-emerald-800 border-emerald-300 hover:bg-emerald-50 px-1.5 font-semibold"
+                                title="Concluir NFS-e sem transmissão à SEFAZ"
+                              >
+                                Concluir (dispensa manifestação)
+                              </Button>
+                            </div>
                           ) : (
                             <div className="flex flex-col items-center gap-1">
                               <Badge

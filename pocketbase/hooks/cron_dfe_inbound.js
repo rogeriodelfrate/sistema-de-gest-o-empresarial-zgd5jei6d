@@ -478,6 +478,7 @@ cronAdd('dfe_inbound_daily_sync', '0 3 * * *', () => {
 
       if (!existingNfse) {
         const newNfse = new Record(inboundCol)
+        const isCancelada = (s.situacao || '').toLowerCase() === 'cancelado'
         newNfse.set('chave_acesso', chaveNfse)
         newNfse.set('numero_nota', chaveNfse.slice(-8))
         newNfse.set('serie', '1')
@@ -488,15 +489,22 @@ cronAdd('dfe_inbound_daily_sync', '0 3 * * *', () => {
         newNfse.set('data_entrada', hojeSp)
         newNfse.set('valor_total', parseFloat(s.valor_total || '0'))
         newNfse.set('valor_produtos', parseFloat(s.valor_total || '0'))
-        newNfse.set(
-          'status',
-          (s.situacao || '').toLowerCase() === 'cancelado' ? 'Cancelada' : 'Importada',
-        )
+        newNfse.set('status', isCancelada ? 'Cancelada' : 'Processada sem Estoque')
         newNfse.set('origem', 'DF-e Automático Contra Empresa')
         newNfse.set('tipo_documento', 'nfse')
         newNfse.set('situacao_provedor', s.situacao || 'autorizado')
         newNfse.set('url_danfe', '/backend/v1/fiscal/dfe/pdf/' + encodeURIComponent(chaveNfse))
-        newNfse.set('status_automacao', 'NFS-e tomada importada automaticamente via cron')
+        newNfse.set('dispensa_estoque_servico', true)
+        newNfse.set('financeiro_auto_gerado', true)
+        newNfse.set('manifestacao_tipo', 'concluida_dispensada')
+        newNfse.set('manifestacao_status', 'Dispensada de Manifestação SEFAZ (NFS-e de Serviço)')
+        newNfse.set('manifestacao_data', new Date().toISOString())
+        newNfse.set(
+          'status_automacao',
+          isCancelada
+            ? 'NFS-e cancelada no prestador'
+            : 'NFS-e tomada concluída (serviço não movimenta estoque)',
+        )
 
         try {
           $app.save(newNfse)

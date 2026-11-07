@@ -159,9 +159,23 @@ export async function manifestNfe(params: {
     })
     return res
   } catch (err: any) {
+    // Tentar extrair a mensagem real do JSON retornado pelo backend/SEFAZ/Focus
+    let msg = err?.data?.error || err?.response?.error || err?.data?.message || err?.message || ''
+    if (typeof err?.data === 'string') {
+      try {
+        const parsed = JSON.parse(err.data)
+        if (parsed.error) msg = parsed.error
+        else if (parsed.message) msg = parsed.message
+      } catch {
+        /* intentionally ignored */
+      }
+    }
+    if (!msg || msg === 'Something went wrong.') {
+      msg = 'Falha ao comunicar com a SEFAZ. Verifique o tipo do documento ou tente novamente.'
+    }
     return {
       ok: false,
-      error: err?.message || 'Falha ao manifestar nota fiscal.',
+      error: msg,
     }
   }
 }

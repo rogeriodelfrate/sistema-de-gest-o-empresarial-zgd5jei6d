@@ -247,6 +247,43 @@ routerAdd(
       const tipoManifesto = (body.tipo || 'ciencia').trim() // 'ciencia' | 'confirmacao' | 'desconhecimento' | 'nao_realizada'
       const justificativa = (body.justificativa || '').trim()
 
+      // Verificar se a nota existe em inbound_invoices e se é NFS-e
+      if (chave) {
+        try {
+          const inbRec = $app.findFirstRecordByData('inbound_invoices', 'chave_acesso', chave)
+          if (inbRec) {
+            const tipoDoc = (inbRec.getString('tipo_documento') || '').toLowerCase()
+            if (tipoDoc === 'nfse') {
+              // Auto-concluir como dispensada de manifestação se ainda não estiver
+              if (inbRec.getString('manifestacao_tipo') !== 'concluida_dispensada') {
+                inbRec.set('manifestacao_tipo', 'concluida_dispensada')
+                inbRec.set(
+                  'manifestacao_status',
+                  'Dispensada de Manifestação SEFAZ (NFS-e de Serviço)',
+                )
+                inbRec.set('manifestacao_data', new Date().toISOString())
+                inbRec.set('dispensa_estoque_servico', true)
+                inbRec.set('financeiro_auto_gerado', true)
+                if (inbRec.getString('status') === 'Importada') {
+                  inbRec.set('status', 'Processada sem Estoque')
+                  inbRec.set(
+                    'status_automacao',
+                    'NFS-e tomada concluída (serviço não movimenta estoque)',
+                  )
+                }
+                $app.save(inbRec)
+              }
+              return e.json(400, {
+                ok: false,
+                error:
+                  'NFS-e não se manifesta na SEFAZ (documento municipal) — use Concluir entrada.',
+                is_nfse: true,
+              })
+            }
+          }
+        } catch (_) {}
+      }
+
       if (!chave || chave.length !== 44) {
         return e.json(400, {
           ok: false,
@@ -1091,6 +1128,7 @@ function handleDfeSyncExecution(e) {
 
       if (!existingNfse) {
         const newNfse = new Record(inboundCol)
+        const isCancelada = (s.situacao || '').toLowerCase() === 'cancelado'
         newNfse.set('chave_acesso', chaveNfse)
         newNfse.set('numero_nota', chaveNfse.slice(-8))
         newNfse.set('serie', '1')
@@ -1101,15 +1139,22 @@ function handleDfeSyncExecution(e) {
         newNfse.set('data_entrada', hojeSp)
         newNfse.set('valor_total', parseFloat(s.valor_total || '0'))
         newNfse.set('valor_produtos', parseFloat(s.valor_total || '0'))
-        newNfse.set(
-          'status',
-          (s.situacao || '').toLowerCase() === 'cancelado' ? 'Cancelada' : 'Importada',
-        )
+        newNfse.set('status', isCancelada ? 'Cancelada' : 'Processada sem Estoque')
         newNfse.set('origem', 'DF-e Automático Contra Empresa')
         newNfse.set('tipo_documento', 'nfse')
         newNfse.set('situacao_provedor', s.situacao || 'autorizado')
         newNfse.set('url_danfe', '/backend/v1/fiscal/dfe/pdf/' + encodeURIComponent(chaveNfse))
-        newNfse.set('status_automacao', 'NFS-e tomada importada automaticamente')
+        newNfse.set('dispensa_estoque_servico', true)
+        newNfse.set('financeiro_auto_gerado', true)
+        newNfse.set('manifestacao_tipo', 'concluida_dispensada')
+        newNfse.set('manifestacao_status', 'Dispensada de Manifestação SEFAZ (NFS-e de Serviço)')
+        newNfse.set('manifestacao_data', new Date().toISOString())
+        newNfse.set(
+          'status_automacao',
+          isCancelada
+            ? 'NFS-e cancelada no prestador'
+            : 'NFS-e tomada concluída (serviço não movimenta estoque)',
+        )
 
         try {
           $app.save(newNfse)
