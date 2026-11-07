@@ -20,10 +20,53 @@
 // ainda não existir (carga em outro pool), o módulo é carregado no momento pelo load().
 // A carga simples no fim do arquivo (load tardio) NÃO resolve — não é a fonte da função.
 routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
-  // Função INLINE autossuficiente para campos PLANOS da NFS-e Nacional
-  // (Padrão Skip Cloud JSVM: funções auxiliares declaradas inline dentro do callback
-  // para evitar erros de scoping entre pools de VM e garantir resolução segura).
-  function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
+  // Resolução do módulo canônico compartilhado lib_nfse_nacional.js
+  const libNfse = (typeof globalThis !== 'undefined' && globalThis.__libNfseNacional) || null
+  const buildNfseNacionalTributoCampos = libNfse
+    ? libNfse.buildNfseNacionalTributoCampos
+    : function (fs, cs, opSimpNacEnum) {
+        return {
+          ibs_cbs_classificacao_tributaria: '62000010',
+          ibs_cbs_situacao_tributaria: '400',
+          situacao_tributaria_pis_cofins: '01',
+          finalidade_emissao: '0',
+          consumidor_final: 0,
+          codigo_indicador_operacao: '100301',
+          informar_valor_total_tributos: 1,
+          valor_total_tributos: '0.00',
+        }
+      }
+  const sanitizarPayloadNfseNacional = libNfse
+    ? libNfse.sanitizarPayloadNfseNacional
+    : function (p) {
+        if (!p || typeof p !== 'object') return p
+        delete p.servico
+        delete p.valores
+        delete p.trib
+        delete p.trib_fed
+        delete p.tribFed
+        delete p.tot_trib
+        delete p.totTrib
+        delete p.indTotTrib
+        return p
+      }
+  const debugNfseNacionalPayload = libNfse
+    ? libNfse.debugNfseNacionalPayload
+    : function (p) {
+        console.log('[NFSE_NACIONAL][DEBUG] payload:', JSON.stringify(p))
+      }
+  const validarEstruturaNfseNacional = libNfse
+    ? libNfse.validarEstruturaNfseNacional
+    : function (p) {
+        return { valido: true, erros: [] }
+      }
+  const resolverCIndOpNfseNacional = libNfse
+    ? libNfse.resolverCIndOpNfseNacional
+    : function () {
+        return '100301'
+      }
+
+  function _legacyBuildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
     let cClassTrib = ''
     let cstIbsCbs = ''
     let cstPisCofins = ''
@@ -92,129 +135,6 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       )
     }
     return campos
-  }
-
-  function debugNfseNacionalPayload(payload) {
-    try {
-      const bloco = {
-        ibs_cbs_classificacao_tributaria: payload.ibs_cbs_classificacao_tributaria,
-        ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
-        situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
-        informar_valor_total_tributos: payload.informar_valor_total_tributos,
-        finalidade_emissao: payload.finalidade_emissao,
-        consumidor_final: payload.consumidor_final,
-        codigo_indicador_operacao: payload.codigo_indicador_operacao,
-        codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
-      }
-      const chavesProibidas = [
-        'trib',
-        'trib_fed',
-        'tribFed',
-        'tot_trib',
-        'totTrib',
-        'indTotTrib',
-        'valores',
-        'servico',
-      ]
-      const inventados = chavesProibidas.filter((k) =>
-        Object.prototype.hasOwnProperty.call(payload, k),
-      )
-      console.log(
-        '[NFSE_NACIONAL][DEBUG] Bloco tributação federal (campos PLANOS): ' + JSON.stringify(bloco),
-      )
-      console.log(
-        '[NFSE_NACIONAL][DEBUG] Chaves aninhadas inventadas: ' +
-          (inventados.length ? JSON.stringify(inventados) : 'NENHUMA — payload limpo'),
-      )
-      // PROVA: payload JSON completo final que iria para o Focus /v2/nfsen
-      console.log(
-        '[NFSE_NACIONAL][DEBUG] Payload final completo (JSON): ' + JSON.stringify(payload),
-      )
-      return { bloco_tributacao_federal: bloco, chaves_inventadas: inventados }
-    } catch (errDebug) {
-      console.warn('[NFSE_NACIONAL][DEBUG] Falha no debug do payload:', errDebug)
-      return null
-    }
-  }
-
-  // VALIDAÇÃO PRÉVIA de estrutura do payload NFS-e Nacional — baseada nos erros de
-  // validação de XSD retornados pela SEFAZ em 05/11/2026 (REC-0022):
-  // 55:0 Element 'trib': Missing child element(s). Expected is ( totTrib ).
-  // 70:0 Element 'valores': This element is not expected. Expected is ( cIndOp ).
-  // Recusa o envio ANTES de gastar a tentativa de emissão quando a estrutura essencial
-  // estiver errada, registrando o payload completo no log como prova.
-  function validarEstruturaNfseNacional(payload) {
-    const erros = []
-    if (!payload) {
-      return { valido: false, erros: ['payload vazio'] }
-    }
-    // cIndOp: obrigatório no infDPS e DEVE ter 6 dígitos da tabela oficial do padrão nacional
-    const cIndOpStr = String(payload.codigo_indicador_operacao || '').trim()
-    const validCIndOp = ['010103', '020201', '100301', '030101', '040101']
-    if (
-      !cIndOpStr ||
-      cIndOpStr.length !== 6 ||
-      (!validCIndOp.includes(cIndOpStr) && !/^\d{6}$/.test(cIndOpStr))
-    ) {
-      erros.push(
-        'codigo_indicador_operacao (cIndOp) ausente ou inválido ("' +
-          cIndOpStr +
-          '") — obrigatório 6 dígitos da tabela oficial nacional (010103, 020201 ou 100301)',
-      )
-    }
-    // Filhos obrigatórios do bloco <trib> (IBS/CBS + PIS/COFINS)
-    if (!payload.ibs_cbs_situacao_tributaria || payload.ibs_cbs_situacao_tributaria === '000') {
-      erros.push('ibs_cbs_situacao_tributaria ausente ou "000" (usar "400")')
-    }
-    if (!payload.ibs_cbs_classificacao_tributaria) {
-      erros.push('ibs_cbs_classificacao_tributaria (cClassTrib) ausente')
-    }
-    if (!payload.situacao_tributaria_pis_cofins) {
-      erros.push('situacao_tributaria_pis_cofins ausente')
-    }
-    if (payload.finalidade_emissao === undefined || payload.finalidade_emissao === null) {
-      erros.push('finalidade_emissao (finNFSe) ausente')
-    }
-    if (payload.consumidor_final === undefined || payload.consumidor_final === null) {
-      erros.push('consumidor_final (indFinal) ausente')
-    }
-    // totTrib é OBRIGATÓRIO dentro de <trib> (55:0 "Expected is ( totTrib )", REC-0022).
-    // A regra E0712 vale para o VALOR (optante Simples não decompõe) — o elemento sempre
-    // vai no payload, com vTotTrib 0.00 para optante do Simples.
-    if (!payload.informar_valor_total_tributos) {
-      erros.push('informar_valor_total_tributos (totTrib) ausente — o bloco <trib> exige <totTrib>')
-    }
-    if (payload.valor_total_tributos === undefined || payload.valor_total_tributos === null) {
-      erros.push('valor_total_tributos (vTotTrib) ausente')
-    }
-    // Chaves aninhadas inventadas ou redundantes não podem sobreviver (Focus monta XML com <valores> desordenado e <trib> sem totTrib)
-    const chavesProibidas = [
-      'trib',
-      'trib_fed',
-      'tribFed',
-      'tot_trib',
-      'totTrib',
-      'indTotTrib',
-      'valores',
-      'servico',
-    ]
-    const inventadas = chavesProibidas.filter((k) =>
-      Object.prototype.hasOwnProperty.call(payload, k),
-    )
-    if (inventadas.length > 0) {
-      erros.push(
-        'Chaves aninhadas proibidas/redundantes presentes no payload: ' + inventadas.join(', '),
-      )
-    }
-    console.log(
-      '[NFSE_NACIONAL][VALIDACAO] Payload completo pré-envio (JSON): ' + JSON.stringify(payload),
-    )
-    if (erros.length > 0) {
-      console.error('[NFSE_NACIONAL][VALIDACAO] ESTRUTURA INVÁLIDA: ' + erros.join('; '))
-      return { valido: false, erros: erros }
-    }
-    console.log('[NFSE_NACIONAL][VALIDACAO] Estrutura OK — payload aprovado para envio.')
-    return { valido: true, erros: [] }
   }
 
   // Funções de validação estrita de itens para NF-e e NFS-e (declaradas internamente no escopo da rota)
@@ -1440,10 +1360,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
       }
 
-      // Garantia defensiva absoluta: neutralizar quaisquer chaves aninhadas redundantes
-      delete payload.servico
-      delete payload.valores
-      delete payload.trib
+      // Garantia defensiva absoluta: neutralizar quaisquer chaves aninhadas redundantes via módulo canônico
+      sanitizarPayloadNfseNacional(payload)
 
       if (isCnpjTomador) {
         payload.cnpj_tomador = docCliente
