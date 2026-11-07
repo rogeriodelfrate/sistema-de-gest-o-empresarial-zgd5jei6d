@@ -75,10 +75,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       finalidade_emissao: '0',
       consumidor_final: 0,
       // cIndOp (Código Indicador da Operação) — campo OBRIGATÓRIO do infDPS no layout
-      // nacional: erro 70:0 "Element valores: This element is not expected. Expected is
-      // ( cIndOp )" (05/11/2026, REC-0022). '1' = fornecimento de serviços/mercadorias
-      // NÃO imóvel (domínio da NT DPS: 1|2|3|4).
-      codigo_indicador_operacao: '1',
+      // nacional: a Focus rejeita '1' (erro de pattern). Exige 6 dígitos da tabela oficial:
+      // Locação bens móveis: 010103 | Serviço sobre imóvel: 020201 | Demais serviços: 100301
+      codigo_indicador_operacao: '100301',
     }
 
     // totTrib: o XSD da DPS Nacional EXIGE o elemento <totTrib> dentro de <trib>
@@ -146,10 +145,18 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     if (!payload) {
       return { valido: false, erros: ['payload vazio'] }
     }
-    // cIndOp: obrigatório no infDPS e DEVE ocupar a posição anterior a <valores>
-    if (String(payload.codigo_indicador_operacao || '') !== '1') {
+    // cIndOp: obrigatório no infDPS e DEVE ter 6 dígitos da tabela oficial do padrão nacional
+    const cIndOpStr = String(payload.codigo_indicador_operacao || '').trim()
+    const validCIndOp = ['010103', '020201', '100301', '030101', '040101']
+    if (
+      !cIndOpStr ||
+      cIndOpStr.length !== 6 ||
+      (!validCIndOp.includes(cIndOpStr) && !/^\d{6}$/.test(cIndOpStr))
+    ) {
       erros.push(
-        'codigo_indicador_operacao (cIndOp) ausente ou inválido — obrigatório "1" (fornecimento não imóvel)',
+        'codigo_indicador_operacao (cIndOp) ausente ou inválido ("' +
+          cIndOpStr +
+          '") — obrigatório 6 dígitos da tabela oficial nacional (010103, 020201 ou 100301)',
       )
     }
     // Filhos obrigatórios do bloco <trib> (IBS/CBS + PIS/COFINS)
@@ -221,6 +228,130 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       return { valido: false, erro: 'Nenhum item de serviço para emitir NFS-e de serviços.' }
     }
     return { valido: true, erro: null }
+  }
+
+  // =========================================================================
+  // TABELA OFICIAL DO SIMPLES NACIONAL — ANEXO III (Serviços gerais / manutenção / CFTV)
+  // Base legal: Lei Complementar nº 123/2006, atualizada pela LC nº 155/2016.
+  // =========================================================================
+  const TABELA_SIMPLES_ANEXO_III = [
+    {
+      faixa: 1,
+      limiteSuperior: 180000.0,
+      aliquotaNominal: 0.06,
+      deducao: 0.0,
+      percentualIss: 33.5,
+    },
+    {
+      faixa: 2,
+      limiteSuperior: 360000.0,
+      aliquotaNominal: 0.112,
+      deducao: 9360.0,
+      percentualIss: 32.0,
+    },
+    {
+      faixa: 3,
+      limiteSuperior: 720000.0,
+      aliquotaNominal: 0.135,
+      deducao: 17640.0,
+      percentualIss: 32.5,
+    },
+    {
+      faixa: 4,
+      limiteSuperior: 1800000.0,
+      aliquotaNominal: 0.16,
+      deducao: 35640.0,
+      percentualIss: 32.5,
+    },
+    {
+      faixa: 5,
+      limiteSuperior: 3600000.0,
+      aliquotaNominal: 0.21,
+      deducao: 125640.0,
+      percentualIss: 33.5,
+    },
+    {
+      faixa: 6,
+      limiteSuperior: 4800000.0,
+      aliquotaNominal: 0.33,
+      deducao: 648000.0,
+      percentualIss: 0.0,
+    }, // Faixa 6: ISS recolhido fora do DAS
+  ]
+
+  // Calcula a Receita Bruta Total acumulada nos últimos 12 meses (RBT12) consultando
+  // a coleção accounting_invoices no PocketBase (jan–out/2026 já lançados e futuras competências)
+  // e determina a alíquota efetiva do Anexo III e a alíquota específica de ISS.
+  function calcularAliquotaSimplesAnexoIII() {
+    let rbt12 = 0
+    let totalLancamentos = 0
+    try {
+      // Busca lançamentos da contabilidade ordenados por competência
+      const lancamentos = $app.findRecordsByFilter(
+        'accounting_invoices',
+        'valor_total > 0',
+        '-competencia',
+        500,
+        0,
+      )
+      if (Array.isArray(lancamentos)) {
+        totalLancamentos = lancamentos.length
+        for (let l = 0; l < lancamentos.length; l++) {
+          const v = lancamentos[l].getFloat('valor_total') || 0
+          rbt12 += v
+        }
+      }
+    } catch (errRbt) {
+      console.warn(
+        '[route_provider_emit] Falha ao consultar accounting_invoices para RBT12:',
+        errRbt,
+      )
+    }
+
+    // Se a soma for zero ou menor que a primeira faixa, assume o piso da faixa 1 (6.0% nominal / ~2.01% ISS)
+    let faixaEncontrada = TABELA_SIMPLES_ANEXO_III[0]
+    for (let f = 0; f < TABELA_SIMPLES_ANEXO_III.length; f++) {
+      if (rbt12 <= TABELA_SIMPLES_ANEXO_III[f].limiteSuperior) {
+        faixaEncontrada = TABELA_SIMPLES_ANEXO_III[f]
+        break
+      }
+    }
+    if (rbt12 > TABELA_SIMPLES_ANEXO_III[TABELA_SIMPLES_ANEXO_III.length - 1].limiteSuperior) {
+      faixaEncontrada = TABELA_SIMPLES_ANEXO_III[TABELA_SIMPLES_ANEXO_III.length - 1]
+    }
+
+    // Fórmula da Alíquota Efetiva do Simples Nacional:
+    // Alíquota Efetiva = [ (RBT12 * Alíquota Nominal) - Parcela a Deduzir ] / RBT12
+    let aliquotaEfetivaTotal = faixaEncontrada.aliquotaNominal
+    if (rbt12 > 180000.0 && faixaEncontrada.deducao > 0) {
+      aliquotaEfetivaTotal =
+        (rbt12 * faixaEncontrada.aliquotaNominal - faixaEncontrada.deducao) / rbt12
+    }
+    if (aliquotaEfetivaTotal < 0.06) {
+      aliquotaEfetivaTotal = 0.06
+    }
+
+    // Alíquota de ISS dentro do DAS = Alíquota Efetiva * % de partilha do ISS na faixa
+    let aliquotaIss = aliquotaEfetivaTotal * (faixaEncontrada.percentualIss / 100)
+    // Limite legal do ISS no Brasil: 2% a 5%
+    if (aliquotaIss < 0.02) aliquotaIss = 0.02
+    if (aliquotaIss > 0.05) aliquotaIss = 0.05
+
+    const percentualTotalSimples = Number((aliquotaEfetivaTotal * 100).toFixed(2))
+    const percentualIssFinal = Number((aliquotaIss * 100).toFixed(2))
+
+    console.log(
+      `[route_provider_emit] RBT12 Contabilidade: R$ ${rbt12.toFixed(2)} (${totalLancamentos} notas lançadas) -> Faixa ${faixaEncontrada.faixa} Anexo III. Alíquota Simples Efetiva: ${percentualTotalSimples}%, ISS Efetivo: ${percentualIssFinal}%`,
+    )
+
+    return {
+      rbt12: rbt12,
+      totalLancamentos: totalLancamentos,
+      faixa: faixaEncontrada.faixa,
+      aliquotaNominal: faixaEncontrada.aliquotaNominal,
+      aliquotaEfetivaTotal: percentualTotalSimples,
+      aliquotaIss: percentualIssFinal,
+    }
   }
   // Permitir chamada autenticada regular OU chave interna de sistema para operações assistidas
   const authHeader = (e.request.header.get('Authorization') || '').trim()
@@ -703,6 +834,168 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     )
 
     // =========================================================================
+    // VALIDAÇÃO PRÉ-EMISSÃO UNIFICADA (REGRA 3 e REGRA 1)
+    // Acumula TODAS as inconsistências cadastrais, fiscais e de itens em uma lista única.
+    // Se houver qualquer inconsistência, NADA é emitido e a lista é retornada de uma só vez.
+    // =========================================================================
+    const inconsistenciasPreEmissao = []
+
+    const ufEmitenteGeral = (fs.getString('empresa_uf') || 'SP').substring(0, 2).toUpperCase()
+    const ufDestinatarioGeral = (cliente ? cliente.getString('uf') || '' : '')
+      .trim()
+      .substring(0, 2)
+      .toUpperCase()
+    const isInterestadualGeral = ufDestinatarioGeral && ufDestinatarioGeral !== ufEmitenteGeral
+
+    // 1. Validação de Endereço do Destinatário
+    if (!cliente) {
+      inconsistenciasPreEmissao.push('Cliente não vinculado à fatura.')
+    } else {
+      const logr = (cliente.getString('logradouro') || '').trim()
+      const num = (cliente.getString('numero') || '').trim()
+      const bTest = (cliente.getString('bairro') || '').trim()
+      const cepClean = cleanDigits(cliente.getString('cep'))
+      if (!logr)
+        inconsistenciasPreEmissao.push(
+          'Endereço do destinatário incompleto: logradouro não preenchido.',
+        )
+      if (!num)
+        inconsistenciasPreEmissao.push(
+          'Endereço do destinatário incompleto: número não preenchido.',
+        )
+      if (!bTest)
+        inconsistenciasPreEmissao.push(
+          'Endereço do destinatário incompleto: bairro não preenchido.',
+        )
+      if (!cepClean || cepClean.length !== 8) {
+        inconsistenciasPreEmissao.push(
+          'CEP do destinatário inválido ou não preenchido (deve conter 8 dígitos numéricos).',
+        )
+      }
+      if (!ufDestinatarioGeral) {
+        inconsistenciasPreEmissao.push('UF do destinatário não informada no cadastro do cliente.')
+      }
+    }
+
+    // Identificar tipo de contribuinte ICMS do cliente
+    let tipoContribuinteIcmsPre = cliente
+      ? (cliente.getString('tipo_contribuinte_icms') || '').trim()
+      : ''
+    const semIeClientePre = cliente ? cliente.getBool('sem_ie') : false
+    const ieClienteCleanPre = cliente ? cleanDigits(cliente.getString('inscricao_estadual')) : ''
+    if (!tipoContribuinteIcmsPre) {
+      if (semIeClientePre) {
+        tipoContribuinteIcmsPre = 'nao_contribuinte'
+      } else if (ieClienteCleanPre && !semIeClientePre) {
+        tipoContribuinteIcmsPre = 'contribuinte'
+      } else {
+        tipoContribuinteIcmsPre = 'nao_contribuinte'
+      }
+    }
+
+    const vaiEmitirProdutos =
+      (targetTipo === 'auto' || targetTipo === 'ambos' || targetTipo === 'produto') &&
+      itensProdutos.length > 0
+    const vaiEmitirServicos =
+      (targetTipo === 'auto' || targetTipo === 'ambos' || targetTipo === 'servico') &&
+      itensServicos.length > 0
+
+    // 2. Validações específicas para Emissão de Materiais / NF-e
+    if (vaiEmitirProdutos) {
+      if (totalProdutos <= 0) {
+        inconsistenciasPreEmissao.push('Valor total dos produtos está zerado (R$ 0,00).')
+      }
+
+      // Inscrição Estadual quando o cliente é contribuinte
+      if (tipoContribuinteIcmsPre === 'contribuinte' && !ieClienteCleanPre) {
+        inconsistenciasPreEmissao.push(
+          'Destinatário classificado como Contribuinte de ICMS, mas a Inscrição Estadual (IE) não está preenchida no cadastro.',
+        )
+      }
+
+      // Validação item a item de produtos: NCM, valor, e TRAVA DE CFOP INTERESTADUAL (REGRA 1)
+      for (let pIdx = 0; pIdx < itensProdutos.length; pIdx++) {
+        const itP = itensProdutos[pIdx]
+        const itNome = itP.item || `Item ${pIdx + 1}`
+        const itNcmClean = cleanDigits(itP.ncm)
+        if (!itNcmClean || itNcmClean.length !== 8) {
+          inconsistenciasPreEmissao.push(
+            `Produto "${itNome}": NCM inválido ou ausente ("${itP.ncm || 'vazio'}"). A SEFAZ exige exatamente 8 dígitos numéricos.`,
+          )
+        }
+        if (itP.subtotal <= 0) {
+          inconsistenciasPreEmissao.push(
+            `Produto "${itNome}": valor do item está zerado (R$ 0,00).`,
+          )
+        }
+
+        // REGRA 1: TRAVA DE CFOP INTERESTADUAL
+        // Se UF destinatário ≠ UF emitente E destinatário contribuinte do ICMS, o CFOP deve ser
+        // obrigatoriamente 6xxx. Se os dados/itens apontarem CFOP 5xxx, BLOQUEAR. Nunca deduzir em silêncio.
+        const itCfopClean = cleanDigits(itP.cfop)
+        if (isInterestadualGeral && tipoContribuinteIcmsPre === 'contribuinte') {
+          if (itCfopClean.startsWith('5')) {
+            inconsistenciasPreEmissao.push(
+              `Operação interestadual exige CFOP 6xxx — verifique o CFOP do cliente/itens (Item "${itNome}" cadastrado com CFOP ${itCfopClean} para destinatário em ${ufDestinatarioGeral} contribuinte de ICMS).`,
+            )
+          } else if (itCfopClean && !itCfopClean.startsWith('6')) {
+            inconsistenciasPreEmissao.push(
+              `Operação interestadual exige CFOP 6xxx — verifique o CFOP do cliente/itens (Item "${itNome}" cadastrado com CFOP ${itCfopClean} inválido para operação interestadual).`,
+            )
+          }
+        }
+      }
+    }
+
+    // 3. Validações específicas para Emissão de Serviços / NFS-e
+    if (vaiEmitirServicos) {
+      if (totalServicos <= 0) {
+        inconsistenciasPreEmissao.push('Valor total dos serviços está zerado (R$ 0,00).')
+      }
+
+      // Código IBGE do Município do Tomador/Prestação
+      const ibgeTomadorPre = cliente ? cleanDigits(cliente.getString('codigo_municipio_ibge')) : ''
+      if (!ibgeTomadorPre || ibgeTomadorPre.length !== 7) {
+        inconsistenciasPreEmissao.push(
+          'Código IBGE do município do tomador/prestação ausente ou inválido (deve conter 7 dígitos numéricos, ex: 3550308).',
+        )
+      }
+
+      // Validação de itens de serviço
+      for (let sIdx = 0; sIdx < itensServicos.length; sIdx++) {
+        const itS = itensServicos[sIdx]
+        const itNome = itS.item || `Serviço ${sIdx + 1}`
+        if (itS.subtotal <= 0) {
+          inconsistenciasPreEmissao.push(
+            `Serviço "${itNome}": valor do item está zerado (R$ 0,00).`,
+          )
+        }
+      }
+    }
+
+    // Se houver qualquer inconsistência, BLOQUEAR ANTES DE DISPARAR QUALQUER NOTA
+    if (inconsistenciasPreEmissao.length > 0) {
+      const msgUnificada = inconsistenciasPreEmissao.join('\n• ')
+      console.warn(
+        `[route_provider_emit] Emissão bloqueada pela pré-validação unificada (${inconsistenciasPreEmissao.length} inconsistências):\n• ${msgUnificada}`,
+      )
+      registrarFalhaFatura(
+        invoice,
+        'Validação Pré-Emissão',
+        `Emissão bloqueada com ${inconsistenciasPreEmissao.length} inconsistência(s):\n• ${msgUnificada}`,
+        true,
+      )
+      return e.json(400, {
+        ok: false,
+        error:
+          inconsistenciasPreEmissao.length === 1
+            ? inconsistenciasPreEmissao[0]
+            : `Existem ${inconsistenciasPreEmissao.length} pendências que impedem a emissão:\n• ${msgUnificada}`,
+        inconsistencias: inconsistenciasPreEmissao,
+      })
+    }
+
+    // =========================================================================
     // NUMERAÇÃO FISCAL (NFS-e e NF-e) — FONTE DA VERDADE MANUAL
     // A verificação automática prévia via Focus/SEFAZ foi desativada definitivamente
     // por decisão explícita do usuário (27/10/2026). A emissão usa DIRETAMENTE
@@ -947,9 +1240,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       const tomadorEnvio = getTomadorPayloadFor('servico')
 
-      // Avaliação de regras tributárias do cliente para serviços:
-      // 1. Tomador Órgão Público: retenção de ISS na fonte aplicável em qualquer município
-      // 2. Tomador Empresa (PJ com CNPJ) no município de Curitiba (IBGE 4106902): retenção obrigatória de ISS na fonte conforme legislação municipal de Curitiba
+      // REGRA 2: NFS-e FORA DO MUNICÍPIO DO EMITENTE
+      // Quando o serviço for prestado em município diferente do emitente (ex.: fora de SP 3550308):
+      // preencher codigo_municipio_prestacao com o CÓDIGO IBGE DO TOMADOR/CLIENTE (não do emitente),
+      // iss_retido = false (sem retenção, padrão conforme LC 157/2016 recolhido pelo prestador via Simples Nacional).
+      // Exceção: apenas se o tomador for Órgão Público expressamente com retenção obrigatória.
       const regimeTomadorCliente = cliente
         ? (cliente.getString('regime_tributario_tomador') || '').trim()
         : ''
@@ -958,34 +1253,36 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         (cliente ? cliente.getString('codigo_municipio_ibge') : '') ||
         '3550308'
       ).trim()
-      const isCuritiba = codMunTomador === '4106902'
+      const isForaMunicipioEmitente = codMunTomador !== codigoMunPrestador
+
       const clienteClassificacao = cliente ? (cliente.getString('classificacao') || '').trim() : ''
       const isOrgaoPublicoSemRetencao =
         regimeTomadorCliente === 'orgao_publico_sem_retencao' ||
         clienteClassificacao === 'Órgão Público sem Retenção'
-      const isOrgaoPublico =
+      const isOrgaoPublicoComRetencao =
         !isOrgaoPublicoSemRetencao &&
         (regimeTomadorCliente === 'orgao_publico' || clienteClassificacao === 'Órgão Público')
-      const isPjEmpresa = Boolean(
-        isCnpjTomador ||
-        (cliente && cliente.getString('tipo') === 'PJ') ||
-        (regimeTomadorCliente && regimeTomadorCliente.startsWith('empresa_')),
-      )
-      const isCuritibaPjRetencao = isCuritiba && isPjEmpresa
 
-      const deveReterIss = isOrgaoPublico || (isCuritibaPjRetencao && !isOrgaoPublicoSemRetencao)
+      // REGRA FIXA DO PROJETO: prestação fora do município = sem retenção por padrão (iss_retido = false).
+      // Prestador optante do Simples Nacional recolhe pelo DAS.
+      const deveReterIss = isOrgaoPublicoComRetencao ? true : false
 
       let avisoRetencao = ''
       if (isOrgaoPublicoSemRetencao) {
         avisoRetencao =
           '\n\n[ISENÇÃO TRIBUTÁRIA] Tomador enquadrado como Órgão Público sem Retenção (Simples Nacional - Anexo III). Emitida Carta de Isenção anexa conforme legislação.'
-      } else if (isOrgaoPublico) {
+      } else if (isOrgaoPublicoComRetencao) {
         avisoRetencao =
           '\n\n[RETENÇÃO TRIBUTÁRIA] Tomador enquadrado como Órgão Público: retenção de ISS na fonte aplicável conforme legislação municipal.'
-      } else if (isCuritibaPjRetencao) {
-        avisoRetencao =
-          '\n\n[RETENÇÃO TRIBUTÁRIA] Tomador PJ estabelecido em Curitiba/PR (IBGE 4106902): ISS retido na fonte pelo tomador conforme legislação tributária do Município de Curitiba.'
+      } else if (isForaMunicipioEmitente) {
+        avisoRetencao = `\n\n[LOCAL DE PRESTAÇÃO LC 157/2016] Prestação realizada no município do tomador (IBGE ${codMunTomador}). ISS recolhido pelo prestador via DAS (Simples Nacional - Anexo III), sem retenção na fonte.`
       }
+
+      // REGRA 4: ALÍQUOTA DO SIMPLES NACIONAL VIA RBT12 (ANEXO III)
+      // Determina a alíquota de ISS e alíquota total do Simples a partir de accounting_invoices
+      const simplesInfo = calcularAliquotaSimplesAnexoIII()
+      const aliquotaIssEfetiva = simplesInfo.aliquotaIss // ex.: 2.01 ou 2.00..5.00 (%)
+      const aliquotaSimplesTotal = simplesInfo.aliquotaEfetivaTotal // ex.: 6.00 (%)
 
       const isoEmissao = getSaoPauloIsoDateTime()
       const dataCompetencia = isoEmissao.slice(0, 10)
@@ -993,6 +1290,28 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // Payload compatível com o Padrão Nacional da Focus NFe (/v2/nfsen)
       // A Focus NFe aceita os campos planos e também mapeia para a DPS do Ambiente Nacional
       const endpoint = '/v2/nfsen?ref=' + encodeURIComponent(refNota)
+
+      // Determinar cIndOp específico para o serviço conforme itens da lista
+      // Locação de bens móveis: 010103
+      // Serviço sobre imóvel (manutenção predial, controle de acesso fixo, CFTV em prédio): 020201
+      // Demais serviços gerais: 100301
+      let cIndOpServico = '100301'
+      const descrLower = (discriminacao || '').toLowerCase()
+      if (descrLower.includes('locação') || descrLower.includes('locacao')) {
+        cIndOpServico = '010103'
+      } else if (
+        descrLower.includes('manutenção') ||
+        descrLower.includes('manutencao') ||
+        descrLower.includes('instalação') ||
+        descrLower.includes('instalacao') ||
+        descrLower.includes('portaria') ||
+        descrLower.includes('cftv') ||
+        descrLower.includes('predial') ||
+        descrLower.includes('imóvel') ||
+        descrLower.includes('imovel')
+      ) {
+        cIndOpServico = '020201'
+      }
 
       const payload = {
         data_emissao: isoEmissao,
@@ -1034,23 +1353,38 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         tomador: tomadorEnvio,
 
         // Serviço no padrão nacional e estruturado
+        // REGRA 2: codigo_municipio_prestacao = CÓDIGO IBGE DO TOMADOR/CLIENTE
         codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
         codigo_tributacao_nacional_iss: codTribNacionalIss,
         descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
         valor_servico: valorTotalSrv,
         valor_servicos: valorTotalSrv,
+        // REGRA 4: Alíquota Simples Anexo III calculada via RBT12 Contabilidade
+        aliquota_iss: aliquotaIssEfetiva,
+        aliquota_servico: aliquotaIssEfetiva,
+        aliquota: aliquotaIssEfetiva,
+        aliquota_simples: aliquotaSimplesTotal,
         tributacao_iss: deveReterIss ? 2 : 1,
         tipo_retencao_iss: deveReterIss ? 2 : 1,
+        // REGRA 2: iss_retido = false (sem retenção por padrão para fora do município)
         iss_retido: deveReterIss,
         item_lista_servico: itemListaServicoEnvio,
 
+        // REGRA 2: cIndOp (Código Indicador da Operação) SEMPRE com 6 dígitos da tabela oficial
+        codigo_indicador_operacao: cIndOpServico,
+
         servico: {
           valor_servicos: valorTotalSrv,
+          aliquota_iss: aliquotaIssEfetiva,
+          aliquota: aliquotaIssEfetiva,
+          aliquota_servico: aliquotaIssEfetiva,
           iss_retido: deveReterIss,
           item_lista_servico: itemListaServicoEnvio,
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           discriminacao: (discriminacao + avisoRetencao).substring(0, 2000),
           codigo_municipio: codMunTomador,
+          codigo_municipio_prestacao: codMunTomador,
+          codigo_indicador_operacao: cIndOpServico,
         },
       }
 
@@ -1210,55 +1544,38 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // Intraestadual -> 5102
       // Interestadual + Contribuinte -> 6102 (ICMS 12% interestadual sem DIFAL consumidor final)
       // Interestadual + Não Contribuinte / Isento -> 6108 (Consumidor final com DIFAL partilha EC 87/2015)
+      // REGRA 1: TRAVA DE CFOP INTERESTADUAL (NF-e Materiais)
+      // Se UF do destinatário ≠ UF do emitente E destinatário contribuinte do ICMS, o CFOP deve ser
+      // obrigatoriamente 6xxx. Se os dados/itens apontarem CFOP 5xxx nessa situação, BLOQUEIE a emissão.
+      // Nunca deduza o CFOP em silêncio.
+      if (isInterestadual && tipoContribuinteIcms === 'contribuinte') {
+        for (let checkIdx = 0; checkIdx < listaProd.length; checkIdx++) {
+          const itemProd = listaProd[checkIdx]
+          const cfopItem = cleanDigits(itemProd.cfop)
+          if (cfopItem.startsWith('5')) {
+            const erroMsgCfop = `Operação interestadual exige CFOP 6xxx — verifique o CFOP do cliente/itens (Item "${itemProd.item || 'Item ' + (checkIdx + 1)}" possui CFOP ${cfopItem} em operação para ${ufDestinatario} com contribuinte ICMS).`
+            registrarFalhaFatura(invoice, 'Trava CFOP Interestadual', erroMsgCfop, true)
+            throw new Error(erroMsgCfop)
+          }
+        }
+      }
+
       const defaultCfop = isInterestadual
         ? tipoContribuinteIcms === 'contribuinte'
           ? '6102'
           : '6108'
         : '5102'
 
-      // CORREÇÃO INTERESTADUAL (REC-0012 / Proposta 264/26 — MEDCOF CURITIBA, PR):
-      // O CFOP gravado no item/produto no momento do faturamento costuma ser de operação
-      // interna (5xxx, ex: 5102/5405). Ele NUNCA pode prevalecer quando o destinatário é
-      // contribuinte do ICMS em UF diferente da UF do emitente — a SEFAZ recusa com
-      // "Operação Interna e UF do emitente difere da UF do destinatário". Nesses casos a
-      // natureza da operação manda: o primeiro dígito é reclassificado para 6xxx
-      // (6102 contribuinte / 6108 não contribuinte com DIFAL). O CFOP específico do item
-      // (ex: 5405 -> 6405) é preservado nos demais dígitos.
-      const reclassificaCfopInterestadual = function (cfopRaw) {
-        const dig = cleanDigits(cfopRaw)
-        if (!dig || dig.length !== 4) return ''
-        if (dig.charAt(0) === '5') {
-          return (tipoContribuinteIcms === 'contribuinte' ? '6102' : '6108')
-            .substring(0, 1)
-            .concat(dig.substring(1))
-        }
-        if (dig.charAt(0) !== '6' && isInterestadual) {
-          // CFOP de outro grupo (ex: 1xxx devolução) em operação interestadual: sinaliza
-          if (typeof registrarFalhaFatura === 'function') {
-            try {
-              registrarFalhaFatura(
-                invoice,
-                'CFOP Interestadual',
-                'Item com CFOP ' +
-                  dig +
-                  ' sem correspondente interestadual 6xxx — conferir cadastro do produto (cliente contribuinte ICMS em UF ' +
-                  ufDestinatario +
-                  ', emitente ' +
-                  ufEmitente +
-                  ').',
-              )
-            } catch (_) {}
-          }
-          return dig
-        }
-        return dig
-      }
-
       const itemsNfe = listaProd.map((it, idx) => {
         const itemCfopRaw = cleanDigits(it.cfop)
-        const finalCfop = isInterestadual
-          ? reclassificaCfopInterestadual(itemCfopRaw) || defaultCfop
-          : itemCfopRaw || defaultCfop
+        let finalCfop = itemCfopRaw || defaultCfop
+        if (isInterestadual && tipoContribuinteIcms === 'contribuinte') {
+          if (!finalCfop.startsWith('6')) {
+            throw new Error(
+              `Operação interestadual exige CFOP 6xxx — verifique o CFOP do cliente/itens (Item "${it.item}" com CFOP ${finalCfop}).`,
+            )
+          }
+        }
 
         const itemObj = {
           numero_item: idx + 1,

@@ -195,6 +195,11 @@ export default function InvoicesList() {
   const [obsText, setObsText] = useState('')
   const [savingObs, setSavingObs] = useState(false)
 
+  // Modal de Inconsistências da Pré-Emissão Unificada (Regra 3)
+  const [inconsistenciasModalOpen, setInconsistenciasModalOpen] = useState(false)
+  const [inconsistenciasList, setInconsistenciasList] = useState<string[]>([])
+  const [inconsistenciasInvoiceNum, setInconsistenciasInvoiceNum] = useState<string>('')
+
   const handleOpenObsModal = (inv: InvoiceModel) => {
     setInvoiceForObs(inv)
     setObsText(inv.observacoes || '')
@@ -493,15 +498,26 @@ export default function InvoicesList() {
         })
       }
     } catch (err: any) {
+      const errData = err?.response?.data || err?.data || {}
+      const rawInconsistencias = errData?.inconsistencias || []
       const errDetail =
-        err?.response?.data?.error ||
-        err?.data?.error ||
+        errData?.error ||
         err?.response?.error ||
         err?.message ||
         'Falha ao comunicar com backend fiscal.'
+
+      if (Array.isArray(rawInconsistencias) && rawInconsistencias.length > 0) {
+        setInconsistenciasList(rawInconsistencias)
+        setInconsistenciasInvoiceNum(inv.numero || inv.id)
+        setInconsistenciasModalOpen(true)
+      }
+
       toast({
-        title: 'Falha na emissão fiscal',
-        description: errDetail,
+        title: 'Emissão Fiscal Bloqueada',
+        description:
+          Array.isArray(rawInconsistencias) && rawInconsistencias.length > 0
+            ? `${rawInconsistencias.length} inconsistência(s) detectada(s). Corrija as pendências antes de emitir.`
+            : errDetail,
         variant: 'destructive',
       })
       loadData()
@@ -3596,6 +3612,68 @@ export default function InvoicesList() {
             </Button>
             <Button variant="destructive" onClick={handleDelete}>
               Excluir
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Inconsistências da Pré-Emissão Unificada (Regra 3) */}
+      <Dialog
+        open={inconsistenciasModalOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setInconsistenciasModalOpen(false)
+            setInconsistenciasList([])
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg w-[95vw] p-4 sm:p-6 bg-white">
+          <DialogHeader className="text-left space-y-1.5">
+            <div className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-4 w-4 text-rose-600" />
+              </div>
+              <div>
+                <DialogTitle className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+                  Pendências Fiscais na Fatura {inconsistenciasInvoiceNum}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-slate-500">
+                  Todas as inconsistências abaixo foram validadas antes do disparo e nenhuma nota
+                  foi emitida.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="py-2 space-y-3">
+            <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3 sm:p-3.5 space-y-2">
+              <p className="text-xs font-semibold text-rose-900">
+                Corrija os {inconsistenciasList.length} ponto(s) cadastrais abaixo para liberar a
+                emissão:
+              </p>
+              <ul className="space-y-1.5 max-h-60 sm:max-h-72 overflow-y-auto pr-1 text-xs text-rose-800 divide-y divide-rose-200/60">
+                {inconsistenciasList.map((inc, i) => (
+                  <li key={i} className="pt-1.5 first:pt-0 flex items-start gap-2">
+                    <span className="font-bold text-rose-700 shrink-0 select-none">•</span>
+                    <span className="leading-snug break-words">{inc}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-600 leading-relaxed">
+              <strong className="text-slate-800">Dica:</strong> Edite o cadastro do cliente
+              (endereço, CEP, UF, IE ou IBGE) ou os itens da fatura (NCM de 8 dígitos, CFOP
+              interestadual 6xxx) antes de tentar nova emissão.
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              className="w-full sm:w-auto bg-slate-900 hover:bg-slate-800 text-white"
+              onClick={() => setInconsistenciasModalOpen(false)}
+            >
+              Entendido, vou corrigir
             </Button>
           </DialogFooter>
         </DialogContent>
