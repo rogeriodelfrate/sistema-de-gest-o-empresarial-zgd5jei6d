@@ -1384,6 +1384,26 @@ export default function InvoicesList() {
     return { faturamento, aReceber, recebido, taxaInadimplencia }
   }, [invoices])
 
+  // Evidência de notas vinculadas independentemente de como o vínculo foi gravado:
+  // provedor externo, referência no provedor, nº oficial/RPS, URL do provedor ou
+  // histórico de emissão gravado pelo sistema fiscal (ex.: REC-0012, provedor 'manual')
+  const hasNotasFiscaisVinculadas = (inv: InvoiceModel): boolean => {
+    if (inv.provedor && inv.provedor !== 'manual') return true
+    if (inv.numero_provedor || (inv as any).url_provedor) return true
+    if ((inv as any).numero_rps || (inv as any).numero_nfe_oficial) return true
+    if (Array.isArray(inv.historico_status)) {
+      return inv.historico_status.some(
+        (h: any) =>
+          h?.tem_erro === true ||
+          (typeof h?.motivo === 'string' &&
+            /Sistema Fiscal|Focus NFe|autorizad|reemitid|Falha na Emiss|NF-e|NFS-e/i.test(
+              h.motivo,
+            )),
+      )
+    }
+    return false
+  }
+
   const getStatusBadge = (s?: string, inv?: InvoiceModel) => {
     // Quando fatura em Rascunho tiver evento com tem_erro=true ou motivo contendo 'Falha na Emissão' em historico_status
     if (inv && (!s || s === 'Rascunho') && Array.isArray(inv.historico_status)) {
@@ -2027,8 +2047,8 @@ export default function InvoicesList() {
                       </div>
                     </td>
                     <td className="px-4 py-3.5 text-right space-x-1">
-                      {/* GRUPO DE OPERAÇÕES FISCAIS: Notas Emitidas ou com número no provedor */}
-                      {((inv.provedor && inv.provedor !== 'manual') || inv.numero_provedor) && (
+                      {/* GRUPO DE OPERAÇÕES FISCAIS: sempre que houver evidência de notas vinculadas */}
+                      {hasNotasFiscaisVinculadas(inv) && (
                         <>
                           {/* OPERAÇÕES FISCAIS BIPARTIDAS (Par de notas independentes: NF-e Materiais e NFS-e Serviços) */}
                           {(() => {
@@ -2206,6 +2226,9 @@ export default function InvoicesList() {
 
                             // FLUXO NORMAL (NOTA ÚNICA NÃO BIPARTIDA)
                             const identRef = rawRefs[0] || inv.numero
+                            // Sem referência real no provedor: não renderizar DANFE/PDF/Portal
+                            // (o botão "Notas da Fatura", fora deste bloco, continua disponível)
+                            if (!rawRefs[0]) return null
                             const danfeProxyHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(identRef)}/danfe`
                             const hasPrefeituraUrl =
                               inv.url_provedor && inv.url_provedor.startsWith('http')
@@ -2248,7 +2271,7 @@ export default function InvoicesList() {
                               .split(';')
                               .map((r) => r.trim())
                               .filter(Boolean)
-                            if (rawRefs.length > 1) return null
+                            if (rawRefs.length !== 1) return null
 
                             const backendBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(
                               /\/$/,
@@ -2273,7 +2296,7 @@ export default function InvoicesList() {
                           })()}
 
                           {/* 3. Consultar Situação da Nota em Tempo Real (quando não for mista) */}
-                          {!(inv.numero_provedor && inv.numero_provedor.includes(';')) && (
+                          {inv.numero_provedor && !inv.numero_provedor.includes(';') && (
                             <Button
                               size="sm"
                               variant="outline"
@@ -2345,7 +2368,8 @@ export default function InvoicesList() {
 
                           {/* 4. Carta de Correção (CC-e) — Apenas NF-e de Produto (modelo 55) */}
                           {inv.status !== 'Cancelada' &&
-                            !(inv.numero_provedor && inv.numero_provedor.includes(';')) &&
+                            inv.numero_provedor &&
+                            !inv.numero_provedor.includes(';') &&
                             (inv.tipo === 'produto' ? (
                               <Button
                                 size="sm"
@@ -2372,7 +2396,8 @@ export default function InvoicesList() {
 
                           {/* 5. Cancelar Nota Fiscal Inteira (para notas normais) */}
                           {inv.status !== 'Cancelada' &&
-                            !(inv.numero_provedor && inv.numero_provedor.includes(';')) &&
+                            inv.numero_provedor &&
+                            !inv.numero_provedor.includes(';') &&
                             hasPermission('financeiro', 'alterar_status') && (
                               <Button
                                 size="sm"
@@ -2421,11 +2446,11 @@ export default function InvoicesList() {
                           </span>
                         )
                       ) : (
-                        /* Linha principal de faturamento (mãe): Botões de NF (juntas ou separadas) */
+                        /* Linha principal de faturamento (mãe): Botões de NF (juntas ou separadas).
+                           Sem notas reais vinculadas: permite reemissão mesmo com status 'Emitida'
+                           (ex.: REC-0012 — emissão falhou e o status gravado ficou 'Emitida'). */
                         (inv.status === 'Rascunho' ||
-                          (inv.status === 'Emitida' &&
-                            (!inv.provedor || inv.provedor === 'manual') &&
-                            !inv.numero_provedor)) &&
+                          (inv.status === 'Emitida' && !hasNotasFiscaisVinculadas(inv))) &&
                         hasPermission('financeiro', 'editar') && (
                           <div className="inline-flex items-center gap-1">
                             {/* Se fatura mista de materiais + serviços, permitir emitir juntas ou separadas */}
