@@ -347,6 +347,28 @@ export async function generateInstallmentsAfterEmission(params: {
     (Number(invoice.valor_produtos) || 0) > 0 && (Number(invoice.valor_servicos) || 0) > 0
   const avisosRevisao: string[] = []
 
+  // Determinar estrutura de datas de vencimento sincronizadas por condição de pagamento
+  // Para que parcelas de materiais e serviços tenham exatamente as MESMAS datas pareadas
+  const getDatesForPlan = (nParcelas: number): string[] => {
+    const dates: string[] = []
+    if (formaTipo.startsWith('Parcelas') || formaTipo === 'parcelado') {
+      for (let i = 1; i <= nParcelas; i++) {
+        // Se a fatura-mãe já tem duplicatas com datas definidas, tentar alinhar
+        dates.push(addDays(today, i * 30))
+      }
+    } else if (formaTipo.includes('50% Sinal')) {
+      const prazoDias = parseDays(proposal?.prazo_execucao, 30)
+      dates.push(today.toISOString().slice(0, 10))
+      dates.push(addDays(today, prazoDias))
+    } else if (formaTipo.startsWith('Faturado')) {
+      const dias = parseDays(formaDetalhe, 30)
+      dates.push(addDays(today, dias))
+    } else {
+      dates.push(today.toISOString().slice(0, 10))
+    }
+    return dates
+  }
+
   for (const comp of componentsToGenerate) {
     const valorComponente =
       comp === 'produto' ? Number(invoice.valor_produtos) || 0 : Number(invoice.valor_servicos) || 0
@@ -355,22 +377,24 @@ export async function generateInstallmentsAfterEmission(params: {
     if (valorComponente > 0) {
       compValor = valorComponente
     } else if (faturaBipartida) {
-      // Fatura bipartida com valor do componente indeterminável: sinalizar, não inferir.
+      // Fatura bipartida com valor do componente indeterminável: sinalizar, NUNCA inferir nem usar o total geral.
       avisosRevisao.push(
         comp === 'produto'
-          ? 'valor de produtos não pôde ser determinado na fatura bipartida — vencimento de Materiais NÃO gerado (revisar manualmente a composição produtos × serviços)'
-          : 'valor de serviços não pôde ser determinado na fatura bipartida — vencimento de Serviços NÃO gerado (revisar manualmente a composição produtos × serviços)',
+          ? 'valor de produtos não determinado na fatura bipartida — vencimento de Materiais NÃO gerado (revisar manualmente a composição produtos × serviços)'
+          : 'valor de serviços não determinado na fatura bipartida — vencimento de Serviços NÃO gerado (revisar manualmente a composição produtos × serviços)',
       )
       continue
     } else {
-      // Fatura de componente único: o total da fatura É o valor do componente emitido.
+      // Fatura de componente único estrito: o total da fatura É o valor deste componente.
       compValor =
         comp === 'produto'
           ? componente === 'produto'
             ? Number(params.valorEmitido || invoice.valor)
             : 0
           : componente === 'servico'
-            ? Number(params.valorEmitido || invoice.valor)
+            ? componente === 'servico'
+              ? Number(params.valorEmitido || invoice.valor)
+              : 0
             : 0
     }
 
@@ -409,12 +433,13 @@ export async function generateInstallmentsAfterEmission(params: {
       const n = parseN(formaDetalhe, 3)
       const part = Math.round((compValor / n) * 100) / 100
       let acc = 0
+      const dates = getDatesForPlan(n)
       for (let i = 1; i <= n; i++) {
         const isLast = i === n
         const v = isLast ? Math.round((compValor - acc) * 100) / 100 : part
         acc += v
         plans.push({
-          dueDate: addDays(today, i * 30),
+          dueDate: dates[i - 1] || addDays(today, i * 30),
           value: v,
           label: `Parcela ${i}/${n}`,
         })
@@ -423,16 +448,16 @@ export async function generateInstallmentsAfterEmission(params: {
       // No momento da emissão, se houver término/parcela restante
       const half1 = Math.round(compValor * 0.5 * 100) / 100
       const half2 = Math.round((compValor - half1) * 100) / 100
-      const prazoDias = parseDays(proposal?.prazo_execucao, 30)
+      const dates = getDatesForPlan(2)
       plans.push({
-        dueDate: today.toISOString().slice(0, 10),
+        dueDate: dates[0] || today.toISOString().slice(0, 10),
         value: half1,
         label: '1ª Parcela (50%)',
       })
       plans.push({
-        dueDate: addDays(today, prazoDias),
+        dueDate: dates[1] || addDays(today, 30),
         value: half2,
-        label: `2ª Parcela (50% - ${prazoDias} dias)`,
+        label: `2ª Parcela (50%)`,
       })
     } else {
       plans.push({
@@ -458,6 +483,8 @@ export async function generateInstallmentsAfterEmission(params: {
         data_vencimento: pl.dueDate,
         status: 'Emitida',
         valor: pl.value,
+        valor_produtos: comp === 'produto' ? pl.value : 0,
+        valor_servicos: comp === 'servico' ? pl.value : 0,
         custo_total: 0,
         margem: 100,
         provedor: 'manual',
