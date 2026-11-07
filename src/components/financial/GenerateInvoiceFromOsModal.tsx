@@ -19,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { BotaoAcao } from '@/components/common/BotaoAcao'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -462,23 +463,17 @@ export const GenerateInvoiceFromOsModal: React.FC<GenerateInvoiceFromOsModalProp
             >
               Cancelar
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleGenerate}
-              disabled={creating || loading || activeItems.length === 0}
+            <BotaoAcao
+              estado={creating ? 'executada' : 'disponivel'}
+              labelDisponivel="Gerar Fatura da OS"
+              labelExecutada="Fatura Gerada ✓"
+              iconDisponivel={<Receipt className="h-3.5 w-3.5 mr-1.5" />}
+              variantDisponivel="default"
               className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold shadow-xs"
-            >
-              {creating ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> Gerando Fatura...
-                </>
-              ) : (
-                <>
-                  <Receipt className="h-3.5 w-3.5 mr-1.5" /> Gerar Fatura da OS
-                </>
-              )}
-            </Button>
+              onClick={handleGenerate}
+              loading={creating}
+              disabled={creating || loading || activeItems.length === 0}
+            />
           </div>
         </DialogFooter>
       </DialogContent>

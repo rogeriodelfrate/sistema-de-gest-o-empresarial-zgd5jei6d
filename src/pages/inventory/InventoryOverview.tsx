@@ -24,6 +24,7 @@ import { listStockDeliveries } from '@/services/stockDeliveryService'
 import { sortByNome } from '@/lib/sortUtils'
 import { TechnicianDeliveryConfirmationDialog } from '@/components/inventory/TechnicianDeliveryConfirmationDialog'
 import { StockDeliveryReceiptDialog } from '@/components/documents/StockDeliveryReceiptDialog'
+import { BotaoAcao } from '@/components/common/BotaoAcao'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -2248,21 +2249,18 @@ export default function InventoryOverview() {
                       </div>
 
                       {/* Botão de Atender */}
-                      {isPending && canMoveStock && (
+                      {canMoveStock && (
                         <div className="flex justify-end pt-1">
-                          <Button
-                            size="sm"
-                            onClick={() => handleFulfillRequest(req.id)}
-                            disabled={isFulfilling}
+                          <BotaoAcao
+                            estado={isPending ? 'disponivel' : 'executada'}
+                            labelDisponivel="Atender com Transferência do Central"
+                            labelExecutada="Atendido ✓"
+                            iconDisponivel={<Check className="h-3 w-3 mr-1" />}
+                            variantDisponivel="default"
                             className="h-7 text-xs bg-emerald-700 hover:bg-emerald-800 text-white"
-                          >
-                            {isFulfilling ? (
-                              <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                            ) : (
-                              <Check className="h-3 w-3 mr-1" />
-                            )}
-                            Atender com Transferência do Central
-                          </Button>
+                            onClick={() => handleFulfillRequest(req.id)}
+                            loading={isFulfilling}
+                          />
                         </div>
                       )}
                     </CardContent>

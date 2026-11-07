@@ -45,6 +45,29 @@ onRecordUpdateRequest((e) => {
   e.next()
 }, 'inbound_invoices')
 
+// 2.1 Trava contra encerramento duplicado ou alteração de contrato encerrado/cancelado
+onRecordUpdateRequest((e) => {
+  if (e.record.collection().name === 'contracts') {
+    const original = $app.findRecordById('contracts', e.record.id)
+    const oldStatus = original.getString('status')
+    const newStatus = e.record.getString('status')
+
+    if (
+      (oldStatus === 'Cancelado' || oldStatus === 'Encerrado') &&
+      (newStatus === 'Cancelado' || newStatus === 'Encerrado')
+    ) {
+      const oldObs = original.getString('observacoes') || ''
+      const newObs = e.record.getString('observacoes') || ''
+      if (newObs.includes('RESCISÃO') && !oldObs.includes('RESCISÃO')) {
+        // Primeira rescisão permitida
+      } else if (newObs.includes('RESCISÃO') && oldObs.includes('RESCISÃO')) {
+        throw new BadRequestError('Este contrato já se encontra cancelado/encerrado.')
+      }
+    }
+  }
+  e.next()
+}, 'contracts')
+
 // 3. Trava contra pagamento duplicado em invoices (faturamento)
 onRecordUpdateRequest((e) => {
   if (e.record.collection().name === 'invoices') {

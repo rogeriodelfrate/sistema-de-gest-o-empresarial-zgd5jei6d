@@ -16,16 +16,24 @@ export interface BotaoAcaoProps extends Omit<ButtonProps, 'onClick'> {
   estado?: BotaoAcaoEstado
 
   /**
+   * Se true e o estado for 'executada', o botão entra em modo reversível ("Estornar", "Cancelar")
+   */
+  permitirReversao?: boolean
+
+  /**
    * Se true, é uma ação que não muta estado persistido (ex.: Atualizar varredura, Reenviar PDF, buscar)
    * mantendo-se repetível mas exibindo feedback visual quando aplicável.
    */
   repetivel?: boolean
 
   /**
-   * Rótulo e ícone para o estado 'disponivel'
+   * Rótulo e ícone para o estado 'disponivel' (aceita label ou labelDisponivel)
    */
-  label: React.ReactNode
+  label?: React.ReactNode
+  labelDisponivel?: React.ReactNode
   icon?: React.ReactNode
+  iconDisponivel?: React.ReactNode
+  variantDisponivel?: ButtonProps['variant']
 
   /**
    * Rótulo e ícone quando 'executada' (desabilitado)
@@ -36,8 +44,10 @@ export interface BotaoAcaoProps extends Omit<ButtonProps, 'onClick'> {
 
   /**
    * Rótulo e ícone quando 'reversivel' (vira a ação oposta: "Estornar", "Cancelar")
+   * Aceita labelReversivel ou labelReversao
    */
   labelReversivel?: React.ReactNode
+  labelReversao?: React.ReactNode
   iconReversivel?: React.ReactNode
 
   /**
@@ -54,14 +64,16 @@ export interface BotaoAcaoProps extends Omit<ButtonProps, 'onClick'> {
   loadingLabel?: React.ReactNode
 
   /**
-   * Callback quando clicado no estado disponível (ou quando repetível)
+   * Callback quando clicado no estado disponível (aceita onExecutar ou onClick)
    */
   onExecutar?: (e: React.MouseEvent<HTMLButtonElement>) => void | Promise<void>
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void | Promise<void>
 
   /**
-   * Callback quando clicado no estado reversível
+   * Callback quando clicado no estado reversível (aceita onReverter ou onRevert)
    */
   onReverter?: (e: React.MouseEvent<HTMLButtonElement>) => void | Promise<void>
+  onRevert?: (e: React.MouseEvent<HTMLButtonElement>) => void | Promise<void>
 
   /**
    * Tooltips para os estados
@@ -78,12 +90,17 @@ export interface BotaoAcaoProps extends Omit<ButtonProps, 'onClick'> {
  */
 export const BotaoAcao: React.FC<BotaoAcaoProps> = ({
   estado = 'disponivel',
+  permitirReversao = false,
   repetivel = false,
   label,
+  labelDisponivel,
   icon,
+  iconDisponivel,
+  variantDisponivel,
   labelExecutada,
   iconExecutada,
   labelReversivel,
+  labelReversao,
   iconReversivel,
   exibirBadgeQuandoExecutada = false,
   badgeVariant = 'secondary',
@@ -91,7 +108,9 @@ export const BotaoAcao: React.FC<BotaoAcaoProps> = ({
   loading = false,
   loadingLabel,
   onExecutar,
+  onClick,
   onReverter,
+  onRevert,
   titleDisponivel,
   titleExecutada,
   titleReversivel,
@@ -99,14 +118,28 @@ export const BotaoAcao: React.FC<BotaoAcaoProps> = ({
   className,
   variant = 'outline',
   size = 'sm',
+  title,
   ...rest
 }) => {
-  // Estado efetivo: se for declarada repetível, comporta-se sempre como disponível
-  const modoEfetivo: BotaoAcaoEstado = repetivel ? 'disponivel' : estado
+  // Resolução de compatibilidade de nomes de props
+  const effectiveLabel = label ?? labelDisponivel ?? 'Executar'
+  const effectiveIcon = icon ?? iconDisponivel
+  const effectiveRevLabel = labelReversivel ?? labelReversao ?? 'Reverter'
+  const handleExec = onExecutar ?? onClick
+  const handleRev = onReverter ?? onRevert
+
+  // Estado efetivo:
+  // Se for repetível, sempre disponível.
+  // Se estado === 'executada' e permitirReversao === true, vira 'reversivel'
+  let modoEfetivo: BotaoAcaoEstado = estado
+  if (repetivel) {
+    modoEfetivo = 'disponivel'
+  } else if (estado === 'executada' && permitirReversao) {
+    modoEfetivo = 'reversivel'
+  }
 
   // 1. ESTADO REVERSÍVEL: vira botão da ação oposta (ex.: "Estornar pagamento", "Cancelar baixa")
   if (modoEfetivo === 'reversivel') {
-    const revLabel = labelReversivel || 'Reverter'
     const revIcon = iconReversivel || <RotateCcw className="h-3 w-3 mr-1 text-amber-700" />
     return (
       <Button
@@ -115,9 +148,9 @@ export const BotaoAcao: React.FC<BotaoAcaoProps> = ({
         variant={variant}
         disabled={disabled || loading}
         onClick={(e) => {
-          if (onReverter) onReverter(e)
+          if (handleRev) handleRev(e)
         }}
-        title={titleReversivel || 'Clique para desfazer ou reverter esta ação'}
+        title={titleReversivel || title || 'Clique para desfazer ou reverter esta ação'}
         className={cn(
           'transition-all border-amber-300 text-amber-900 bg-amber-50/70 hover:bg-rose-50 hover:text-rose-800 hover:border-rose-300',
           className,
@@ -132,7 +165,7 @@ export const BotaoAcao: React.FC<BotaoAcaoProps> = ({
         ) : (
           <>
             {revIcon}
-            {revLabel}
+            {effectiveRevLabel}
           </>
         )}
       </Button>
@@ -143,7 +176,7 @@ export const BotaoAcao: React.FC<BotaoAcaoProps> = ({
   if (modoEfetivo === 'executada') {
     const defaultLabelExec = labelExecutada || (
       <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
-        {label} <Check className="h-3 w-3 text-emerald-600 inline" />
+        {effectiveLabel} <Check className="h-3 w-3 text-emerald-600 inline" />
       </span>
     )
     const execIcon = iconExecutada || <Check className="h-3 w-3 mr-1 text-emerald-600" />
@@ -152,14 +185,14 @@ export const BotaoAcao: React.FC<BotaoAcaoProps> = ({
       return (
         <Badge
           variant={badgeVariant}
-          title={titleExecutada || 'Ação já executada com sucesso'}
+          title={titleExecutada || title || 'Ação já executada com sucesso'}
           className={cn(
             'bg-emerald-100 text-emerald-800 border-emerald-300 font-medium inline-flex items-center gap-1 select-none',
             badgeClassName,
           )}
         >
           {iconExecutada || <Check className="h-2.5 w-2.5 text-emerald-700" />}
-          <span>{labelExecutada || label}</span>
+          <span>{labelExecutada || effectiveLabel}</span>
         </Badge>
       )
     }
@@ -170,7 +203,7 @@ export const BotaoAcao: React.FC<BotaoAcaoProps> = ({
         size={size}
         variant={variant}
         disabled
-        title={titleExecutada || 'Ação já concluída — indisponível para nova execução'}
+        title={titleExecutada || title || 'Ação já concluída — indisponível para nova execução'}
         className={cn(
           'cursor-not-allowed opacity-90 border-emerald-200 bg-emerald-50/70 text-emerald-800 font-medium shadow-none select-none',
           className,
@@ -188,12 +221,12 @@ export const BotaoAcao: React.FC<BotaoAcaoProps> = ({
     <Button
       type="button"
       size={size}
-      variant={variant}
+      variant={variantDisponivel ?? variant}
       disabled={disabled || loading}
       onClick={(e) => {
-        if (onExecutar) onExecutar(e)
+        if (handleExec) handleExec(e)
       }}
-      title={titleDisponivel}
+      title={titleDisponivel || title}
       className={cn('transition-all', className)}
       {...rest}
     >
@@ -204,8 +237,8 @@ export const BotaoAcao: React.FC<BotaoAcaoProps> = ({
         </>
       ) : (
         <>
-          {icon && <span className="mr-1 inline-flex items-center">{icon}</span>}
-          {label}
+          {effectiveIcon && <span className="mr-1 inline-flex items-center">{effectiveIcon}</span>}
+          {effectiveLabel}
         </>
       )}
     </Button>

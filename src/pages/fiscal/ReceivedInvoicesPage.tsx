@@ -80,7 +80,7 @@ import { useAuth } from '@/contexts/AuthContext'
 export function ReceivedInvoicesPage() {
   const { toast } = useToast()
   const navigate = useNavigate()
-  const { hasPermission } = useAuth()
+  const { user, hasPermission } = useAuth()
 
   // Estados principais
   const [loading, setLoading] = useState(false)
@@ -1255,7 +1255,7 @@ export function ReceivedInvoicesPage() {
                                   onClick={() => handleOpenPayDialog(inv)}
                                   onRevert={async () => {
                                     try {
-                                      await revertInboundServicePayment(inv.id, currentUser?.name)
+                                      await revertInboundServicePayment(inv.id, user?.name)
                                       toast({
                                         title: 'Pagamento Estornado',
                                         description:

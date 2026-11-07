@@ -190,6 +190,11 @@ export default function InvoicesList() {
   const [notesModalOpen, setNotesModalOpen] = useState(false)
   const [selectedInvoiceForNotes, setSelectedInvoiceForNotes] = useState<InvoiceModel | null>(null)
 
+  const handleOpenNotes = (inv: InvoiceModel) => {
+    setSelectedInvoiceForNotes(inv)
+    setNotesModalOpen(true)
+  }
+
   // Diálogo rápido de Observação da REC
   const [obsModalOpen, setObsModalOpen] = useState(false)
   const [invoiceForObs, setInvoiceForObs] = useState<InvoiceModel | null>(null)

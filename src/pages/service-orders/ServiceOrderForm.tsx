@@ -25,6 +25,7 @@ import { formatCurrency, formatDateTime } from '@/lib/formatters'
 import { listClientAddresses, formatAddressDisplay } from '@/services/clientAddressService'
 import { compareStringsPtBr, sortByNome } from '@/lib/sortUtils'
 import { useAuth } from '@/contexts/AuthContext'
+import { BotaoAcao } from '@/components/common/BotaoAcao'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -3381,13 +3382,16 @@ export default function ServiceOrderForm() {
 
                 {/* Botão Concluir Atividade (exclusivo de gestores) */}
                 {isGestorPerfil && (
-                  <Button
-                    type="button"
-                    onClick={handleAbrirConcluirAtividade}
+                  <BotaoAcao
+                    estado={isConcluidaBloqueada ? 'executada' : 'disponivel'}
+                    labelDisponivel="Concluir Atividade"
+                    labelExecutada="OS Concluída ✓"
+                    iconDisponivel={<CheckCircle2 className="mr-2 h-4 w-4" />}
+                    variantDisponivel="default"
                     className="bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs px-5 h-10 shadow-sm"
-                  >
-                    <CheckCircle2 className="mr-2 h-4 w-4" /> Concluir Atividade
-                  </Button>
+                    onClick={handleAbrirConcluirAtividade}
+                    disabled={isConcluidaBloqueada}
+                  />
                 )}
               </div>
             </CardContent>

@@ -2173,7 +2173,7 @@ export default function InboundInvoicesModule() {
                                       description:
                                         'A nota retornou para o status Pendente com sucesso.',
                                     })
-                                    await loadInvoices()
+                                    await loadData()
                                   } catch (revErr: any) {
                                     toast({
                                       title: 'Erro ao estornar',

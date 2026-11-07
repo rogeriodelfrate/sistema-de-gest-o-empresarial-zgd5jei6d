@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { BotaoAcao } from '@/components/common/BotaoAcao'
 import {
   CheckCircle2,
   AlertTriangle,
@@ -338,33 +339,21 @@ export const ContractValidationDialog: React.FC<ContractValidationDialogProps> =
             </Button>
 
             {validationData && validationData.valido && (
-              <Button
-                type="button"
-                size="sm"
-                className="bg-emerald-600 hover:bg-emerald-700 text-white w-full sm:w-auto"
-                disabled={
-                  loadingExecution ||
-                  (executionResult && executionResult.status === 'SUCESSO_EMITIDO')
+              <BotaoAcao
+                estado={
+                  executionResult && executionResult.status === 'SUCESSO_EMITIDO'
+                    ? 'executada'
+                    : 'disponivel'
                 }
+                labelDisponivel="Emitir Nota Agora (REC-)"
+                labelExecutada="Nota Emitida ✓"
+                iconDisponivel={<Play className="w-4 h-4 mr-1.5" />}
+                variantDisponivel="default"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white w-full sm:w-auto"
                 onClick={handleExecuteRoutine}
-              >
-                {loadingExecution ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-                    Processando Emissão...
-                  </>
-                ) : executionResult && executionResult.status === 'SUCESSO_EMITIDO' ? (
-                  <>
-                    <CheckCircle2 className="w-4 h-4 mr-1.5" />
-                    Nota Emitida
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-4 h-4 mr-1.5" />
-                    Emitir Nota Agora (REC-)
-                  </>
-                )}
-              </Button>
+                loading={loadingExecution}
+                disabled={Boolean(executionResult && executionResult.status === 'SUCESSO_EMITIDO')}
+              />
             )}
           </div>
         </DialogFooter>
