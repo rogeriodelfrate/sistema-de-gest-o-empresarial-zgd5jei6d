@@ -1146,21 +1146,43 @@ export default function InvoicesList() {
       setRevertModalOpen(false)
       loadData()
     } catch (err: any) {
-      toast({ title: 'Erro ao reverter status', description: err?.message, variant: 'destructive' })
+      const errMsg =
+        err?.data?.message || err?.response?.message || err?.message || 'Falha ao reverter status.'
+      toast({ title: 'Erro ao reverter status', description: errMsg, variant: 'destructive' })
     } finally {
       setSavingRevert(false)
     }
   }
 
+  const targetInvoiceForDelete = useMemo(
+    () => (deleteId ? invoices.find((inv) => inv.id === deleteId) : null),
+    [deleteId, invoices],
+  )
+  const childCountForDelete = useMemo(() => {
+    if (!deleteId) return 0
+    return invoices.filter((child) => child.fatura_pai === deleteId).length
+  }, [deleteId, invoices])
+
   const handleDelete = async () => {
     if (!deleteId) return
     try {
       await pb.collection('invoices').delete(deleteId)
-      toast({ title: 'Fatura removida.' })
+      toast({
+        title: 'Fatura removida.',
+        description:
+          childCountForDelete > 0
+            ? `A fatura-mãe e suas ${childCountForDelete} parcelas/filhas vinculadas foram removidas com sucesso.`
+            : undefined,
+      })
       setDeleteId(null)
       loadData()
     } catch (err: any) {
-      toast({ title: 'Erro ao excluir', description: err?.message, variant: 'destructive' })
+      const errMsg =
+        err?.data?.message ||
+        err?.response?.message ||
+        err?.message ||
+        'Não foi possível excluir a fatura.'
+      toast({ title: 'Erro ao excluir', description: errMsg, variant: 'destructive' })
     }
   }
 
@@ -3624,9 +3646,21 @@ export default function InvoicesList() {
           <DialogHeader>
             <DialogTitle>Confirmar Exclusão</DialogTitle>
           </DialogHeader>
-          <p className="text-xs text-slate-500">
-            Deseja excluir esta fatura e seus itens fiscais vinculados?
-          </p>
+          <div className="space-y-2 text-xs text-slate-600">
+            <p>
+              Deseja excluir esta fatura{' '}
+              {targetInvoiceForDelete?.numero ? `(${targetInvoiceForDelete.numero})` : ''} e seus
+              itens fiscais vinculados?
+            </p>
+            {childCountForDelete > 0 && (
+              <div className="p-2.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] leading-relaxed">
+                <strong>Atenção:</strong> Esta é uma fatura-mãe com{' '}
+                <strong>{childCountForDelete} parcela(s)/filha(s)</strong> vinculadas. A exclusão
+                removerá todas as parcelas não-pagas em cascata. Caso alguma parcela já tenha
+                pagamento registrado, a exclusão será bloqueada com segurança.
+              </div>
+            )}
+          </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteId(null)}>
               Cancelar
