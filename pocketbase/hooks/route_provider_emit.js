@@ -1153,6 +1153,22 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       const semIeCliente = cliente ? cliente.getBool('sem_ie') : false
       const ieClienteClean = cliente ? cleanDigits(cliente.getString('inscricao_estadual')) : ''
 
+      // SINALIZAÇÃO (não inferir silenciosamente): cadastro do cliente incompleto.
+      // Quando UF ou tipo de contribuinte ICMS faltam, a classificação fiscal é inferida
+      // — mas o usuário precisa saber disso no histórico da fatura para corrigir o
+      // cadastro ANTES de emitir (registro somente leitura no historico_status).
+      const ufDestRaw = cliente ? (cliente.getString('uf') || '').trim() : ''
+      if (!ufDestRaw) {
+        try {
+          registrarFalhaFatura(
+            invoice,
+            'Cadastro do Cliente',
+            'Cliente sem UF preenchida no cadastro — a UF do destinatário foi assumida como SP (operação interna). Corrija o cadastro do cliente antes de emitir a nota.',
+            false,
+          )
+        } catch (_) {}
+      }
+
       if (!tipoContribuinteIcms) {
         if (semIeCliente) {
           tipoContribuinteIcms = 'nao_contribuinte'
@@ -1160,6 +1176,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           tipoContribuinteIcms = 'contribuinte'
         } else {
           tipoContribuinteIcms = 'nao_contribuinte'
+        }
+        if (isInterestadual) {
+          try {
+            registrarFalhaFatura(
+              invoice,
+              'Cadastro do Cliente',
+              'Cliente sem "Tipo Contribuinte ICMS" no cadastro — classificado como ' +
+                tipoContribuinteIcms +
+                ' a partir da IE (interestadual, UF ' +
+                ufDestinatario +
+                '). Corrija o cadastro do cliente antes de emitir a nota.',
+              false,
+            )
+          } catch (_) {}
         }
       }
 
@@ -1186,9 +1216,49 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           : '6108'
         : '5102'
 
+      // CORREÇÃO INTERESTADUAL (REC-0012 / Proposta 264/26 — MEDCOF CURITIBA, PR):
+      // O CFOP gravado no item/produto no momento do faturamento costuma ser de operação
+      // interna (5xxx, ex: 5102/5405). Ele NUNCA pode prevalecer quando o destinatário é
+      // contribuinte do ICMS em UF diferente da UF do emitente — a SEFAZ recusa com
+      // "Operação Interna e UF do emitente difere da UF do destinatário". Nesses casos a
+      // natureza da operação manda: o primeiro dígito é reclassificado para 6xxx
+      // (6102 contribuinte / 6108 não contribuinte com DIFAL). O CFOP específico do item
+      // (ex: 5405 -> 6405) é preservado nos demais dígitos.
+      const reclassificaCfopInterestadual = function (cfopRaw) {
+        const dig = cleanDigits(cfopRaw)
+        if (!dig || dig.length !== 4) return ''
+        if (dig.charAt(0) === '5') {
+          return (tipoContribuinteIcms === 'contribuinte' ? '6102' : '6108')
+            .substring(0, 1)
+            .concat(dig.substring(1))
+        }
+        if (dig.charAt(0) !== '6' && isInterestadual) {
+          // CFOP de outro grupo (ex: 1xxx devolução) em operação interestadual: sinaliza
+          if (typeof registrarFalhaFatura === 'function') {
+            try {
+              registrarFalhaFatura(
+                invoice,
+                'CFOP Interestadual',
+                'Item com CFOP ' +
+                  dig +
+                  ' sem correspondente interestadual 6xxx — conferir cadastro do produto (cliente contribuinte ICMS em UF ' +
+                  ufDestinatario +
+                  ', emitente ' +
+                  ufEmitente +
+                  ').',
+              )
+            } catch (_) {}
+          }
+          return dig
+        }
+        return dig
+      }
+
       const itemsNfe = listaProd.map((it, idx) => {
         const itemCfopRaw = cleanDigits(it.cfop)
-        const finalCfop = itemCfopRaw || defaultCfop
+        const finalCfop = isInterestadual
+          ? reclassificaCfopInterestadual(itemCfopRaw) || defaultCfop
+          : itemCfopRaw || defaultCfop
 
         const itemObj = {
           numero_item: idx + 1,
