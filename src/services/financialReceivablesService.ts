@@ -338,13 +338,41 @@ export async function generateInstallmentsAfterEmission(params: {
   let totalCreated = 0
   let totalValue = 0
 
+  // ESTRUTURA (correção REC-0012 / Proposta 264/26): em fatura bipartida (produtos E serviços),
+  // se o valor do componente estiver ausente/zerado, NUNCA usar o total da fatura como fallback —
+  // isso gerava recebível de "Serviços (NFS-e)" com materiais+serviços somados. Nesses casos o
+  // vencimento do componente NÃO é gerado e o resultado sinaliza a pendência para revisão manual
+  // (sem recálculo automático de valores — faturamento a partir de OS é somente leitura).
+  const faturaBipartida =
+    (Number(invoice.valor_produtos) || 0) > 0 && (Number(invoice.valor_servicos) || 0) > 0
+  const avisosRevisao: string[] = []
+
   for (const comp of componentsToGenerate) {
-    const compValor =
-      comp === 'produto'
-        ? Number(invoice.valor_produtos) ||
-          (componente === 'produto' ? Number(params.valorEmitido || invoice.valor) : 0)
-        : Number(invoice.valor_servicos) ||
-          (componente === 'servico' ? Number(params.valorEmitido || invoice.valor) : 0)
+    const valorComponente =
+      comp === 'produto' ? Number(invoice.valor_produtos) || 0 : Number(invoice.valor_servicos) || 0
+
+    let compValor: number
+    if (valorComponente > 0) {
+      compValor = valorComponente
+    } else if (faturaBipartida) {
+      // Fatura bipartida com valor do componente indeterminável: sinalizar, não inferir.
+      avisosRevisao.push(
+        comp === 'produto'
+          ? 'valor de produtos não pôde ser determinado na fatura bipartida — vencimento de Materiais NÃO gerado (revisar manualmente a composição produtos × serviços)'
+          : 'valor de serviços não pôde ser determinado na fatura bipartida — vencimento de Serviços NÃO gerado (revisar manualmente a composição produtos × serviços)',
+      )
+      continue
+    } else {
+      // Fatura de componente único: o total da fatura É o valor do componente emitido.
+      compValor =
+        comp === 'produto'
+          ? componente === 'produto'
+            ? Number(params.valorEmitido || invoice.valor)
+            : 0
+          : componente === 'servico'
+            ? Number(params.valorEmitido || invoice.valor)
+            : 0
+    }
 
     if (compValor <= 0) continue
 
@@ -475,9 +503,10 @@ export async function generateInstallmentsAfterEmission(params: {
       .catch(() => {})
   }
 
+  const sufixoAviso = avisosRevisao.length > 0 ? ` ATENÇÃO: ${avisosRevisao.join(' | ')}.` : ''
   return {
     count: totalCreated,
     total: totalValue,
-    message: `${totalCreated} vencimento(s) gerado(s) com sucesso a partir da emissão efetiva das notas (R$ ${totalValue.toFixed(2)}).`,
+    message: `${totalCreated} vencimento(s) gerado(s) com sucesso a partir da emissão efetiva das notas (R$ ${totalValue.toFixed(2)}).${sufixoAviso}`,
   }
 }
