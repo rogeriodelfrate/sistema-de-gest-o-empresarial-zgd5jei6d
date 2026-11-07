@@ -1165,8 +1165,9 @@ export default function InvoicesList() {
 
   const handleDelete = async () => {
     if (!deleteId) return
+    const idToDelete = deleteId
     try {
-      await pb.collection('invoices').delete(deleteId)
+      await pb.collection('invoices').delete(idToDelete)
       toast({
         title: 'Fatura removida.',
         description:
@@ -1175,8 +1176,31 @@ export default function InvoicesList() {
             : undefined,
       })
       setDeleteId(null)
+      setInvoices((prev) =>
+        prev.filter((inv) => inv.id !== idToDelete && inv.fatura_pai !== idToDelete),
+      )
       loadData()
     } catch (err: any) {
+      const status = err?.status || err?.response?.status || err?.data?.code || err?.statusCode
+      // 404 (resource wasn't found) tratado com idempotência defensiva:
+      // se a fatura já foi excluída ou não existe mais no banco, remove da lista local e dá feedback amigável
+      if (
+        status === 404 ||
+        err?.message?.includes?.('404') ||
+        err?.message?.toLowerCase?.().includes?.('not found')
+      ) {
+        toast({
+          title: 'Fatura já removida.',
+          description: 'A fatura já não constava no sistema e foi removida da visualização.',
+        })
+        setDeleteId(null)
+        setInvoices((prev) =>
+          prev.filter((inv) => inv.id !== idToDelete && inv.fatura_pai !== idToDelete),
+        )
+        loadData()
+        return
+      }
+
       const errMsg =
         err?.data?.message ||
         err?.response?.message ||
@@ -1245,8 +1269,23 @@ export default function InvoicesList() {
         for (const item of items) {
           await pb.collection('invoice_items').delete(item.id)
         }
-        await pb.collection('invoices').delete(target.id)
-        success++
+        try {
+          await pb.collection('invoices').delete(target.id)
+          success++
+        } catch (delErr: any) {
+          const status =
+            delErr?.status || delErr?.response?.status || delErr?.data?.code || delErr?.statusCode
+          if (
+            status === 404 ||
+            delErr?.message?.includes?.('404') ||
+            delErr?.message?.toLowerCase?.().includes?.('not found')
+          ) {
+            // Fatura já não existe mais no servidor — considerar sucesso idempotente
+            success++
+          } else {
+            throw delErr
+          }
+        }
       } catch {
         failed++
         failedLabels.push(target.numero)

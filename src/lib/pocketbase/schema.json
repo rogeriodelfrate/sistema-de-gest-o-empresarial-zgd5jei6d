@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-07T21:00:39.435Z",
+  "generatedAt": "2026-11-07T21:29:48.484Z",
   "collections": [
     {
       "name": "users",
@@ -11322,8 +11322,8 @@
       "name": "product_brands",
       "type": "base",
       "apiRules": {
-        "list": null,
-        "view": null,
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
         "create": null,
         "update": null,
         "delete": "@request.auth.id != \"\""
@@ -11335,8 +11335,8 @@
       "name": "product_manufacturers",
       "type": "base",
       "apiRules": {
-        "list": null,
-        "view": null,
+        "list": "@request.auth.id != \"\"",
+        "view": "@request.auth.id != \"\"",
         "create": "@request.auth.id != \"\"",
         "update": "@request.auth.id != \"\"",
         "delete": "@request.auth.id != \"\""
