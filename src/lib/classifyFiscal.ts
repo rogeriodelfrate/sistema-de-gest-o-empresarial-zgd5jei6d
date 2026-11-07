@@ -321,6 +321,51 @@ export function resolveItemCfopForOperation(params: {
   return isInter ? (tipoContr === 'contribuinte' ? '6102' : '6108') : '5102'
 }
 
+/**
+ * Resolve o identificador de local de destino (idDest no XML da NF-e / local_destino na Focus NFe):
+ * 1 = Operação interna (mesma UF)
+ * 2 = Operação interestadual (UFs distintas)
+ * 3 = Operação com exterior
+ */
+export function resolveLocalDestino(ufEmitente?: string, ufDestinatario?: string): 1 | 2 | 3 {
+  const ufEmit = String(ufEmitente || 'SP')
+    .trim()
+    .substring(0, 2)
+    .toUpperCase()
+  const ufDest = String(ufDestinatario || '')
+    .trim()
+    .substring(0, 2)
+    .toUpperCase()
+  if (ufDest === 'EX') return 3
+  if (!ufDest || ufDest === ufEmit) return 1
+  return 2
+}
+
+/**
+ * Valida a consistência entre o CFOP e o idDest (local_destino):
+ * CFOP 6xxx exige idDest=2; CFOP 5xxx exige idDest=1; CFOP 7xxx exige idDest=3.
+ */
+export function validateCfopIdDestConsistency(
+  cfop: string | number,
+  localDestino: number,
+): string | null {
+  const clean = String(cfop || '').replace(/\D/g, '')
+  const idDest = Number(localDestino) || 1
+  if (!clean || clean.length !== 4) {
+    return `CFOP inválido ("${cfop}"). Deve conter 4 dígitos numéricos.`
+  }
+  if (clean.startsWith('6') && idDest !== 2) {
+    return `Inconsistência pré-emissão SEFAZ: CFOP interestadual (${clean}) exige idDest=2, mas foi informado idDest=${idDest}.`
+  }
+  if (clean.startsWith('5') && idDest !== 1) {
+    return `Inconsistência pré-emissão SEFAZ: CFOP interno (${clean}) exige idDest=1, mas foi informado idDest=${idDest}.`
+  }
+  if (clean.startsWith('7') && idDest !== 3) {
+    return `Inconsistência pré-emissão SEFAZ: CFOP de exterior (${clean}) exige idDest=3, mas foi informado idDest=${idDest}.`
+  }
+  return null
+}
+
 // Gera o array de dados para a migration PocketBase
 export function generateMigrationData() {
   return PDF_SERVICES.map((item, idx) => {

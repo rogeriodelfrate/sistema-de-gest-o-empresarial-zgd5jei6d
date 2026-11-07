@@ -2152,11 +2152,17 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           }
         })
 
+        const localDestinoCron = globalThis.__resolveLocalDestino
+          ? globalThis.__resolveLocalDestino(ufEmitCron, ufDestCron)
+          : isInterCron
+            ? 2
+            : 1
+
         const payload = {
           natureza_operacao: 'Remessa de locacao ou material',
           data_emissao: getIsoDateTimeSp(),
           tipo_documento: 1,
-          local_destino: 1,
+          local_destino: localDestinoCron,
           finalidade_emissao: 1,
           consumidor_final: 1,
           presenca_comprador: 9,

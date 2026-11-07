@@ -99,5 +99,52 @@ function validateCfopForOperation(cfopResolved, isInterestadual) {
   return null
 }
 
+/**
+ * Resolve o identificador de local de destino da operação (idDest no XML, local_destino na Focus NFe):
+ * 1 = Operação interna (mesma UF)
+ * 2 = Operação interestadual (UFs distintas)
+ * 3 = Operação com exterior
+ */
+function resolveLocalDestino(ufEmitente, ufDestinatario) {
+  const ufEmit = String(ufEmitente || 'SP')
+    .trim()
+    .substring(0, 2)
+    .toUpperCase()
+  const ufDest = String(ufDestinatario || '')
+    .trim()
+    .substring(0, 2)
+    .toUpperCase()
+  if (ufDest === 'EX') return 3
+  if (!ufDest || ufDest === ufEmit) return 1
+  return 2
+}
+
+/**
+ * Valida a estrita consistência entre o CFOP do item e o local de destino da operação.
+ * Impede envio de XML com idDest <> 2 quando CFOP for 6xxx, ou idDest <> 1 quando CFOP for 5xxx.
+ * @param {string|number} cfop
+ * @param {number} localDestino (1, 2 ou 3)
+ * @returns {string|null} Mensagem de erro ou null se consistente
+ */
+function validateCfopIdDestConsistency(cfop, localDestino) {
+  const clean = cleanDigitsCfop(cfop)
+  const idDestNum = Number(localDestino) || 1
+  if (!clean || clean.length !== 4) {
+    return `CFOP inválido ("${cfop}"). Deve conter 4 dígitos numéricos.`
+  }
+  if (clean.startsWith('6') && idDestNum !== 2) {
+    return `Inconsistência pré-emissão SEFAZ: CFOP de operação interestadual (${clean}) exige local_destino=2 (idDest=2 no XML), mas foi fornecido idDest=${idDestNum}.`
+  }
+  if (clean.startsWith('5') && idDestNum !== 1) {
+    return `Inconsistência pré-emissão SEFAZ: CFOP de operação interna (${clean}) exige local_destino=1 (idDest=1 no XML), mas foi fornecido idDest=${idDestNum}.`
+  }
+  if (clean.startsWith('7') && idDestNum !== 3) {
+    return `Inconsistência pré-emissão SEFAZ: CFOP de operação com exterior (${clean}) exige local_destino=3 (idDest=3 no XML), mas foi fornecido idDest=${idDestNum}.`
+  }
+  return null
+}
+
 globalThis.__resolveCfopForOperation = resolveCfopForOperation
 globalThis.__validateCfopForOperation = validateCfopForOperation
+globalThis.__resolveLocalDestino = resolveLocalDestino
+globalThis.__validateCfopIdDestConsistency = validateCfopIdDestConsistency

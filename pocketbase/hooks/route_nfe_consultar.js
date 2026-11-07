@@ -550,10 +550,20 @@ routerAdd('GET', '/backend/v1/fiscal/exec-rec005-reemit', (e) => {
     const rawIe = cliente ? cleanDigits(cliente.getString('inscricao_estadual')) : ''
     const isIsento = cliente ? cliente.getBool('sem_ie') : false
 
+    const ufDestConsultar = cliente
+      ? (cliente.getString('uf') || 'SP').trim().substring(0, 2).toUpperCase()
+      : 'SP'
+    const localDestinoConsultar = globalThis.__resolveLocalDestino
+      ? globalThis.__resolveLocalDestino('SP', ufDestConsultar)
+      : ufDestConsultar && ufDestConsultar !== 'SP'
+        ? 2
+        : 1
+
     const payloadFocus = {
       natureza_operacao: 'VENDA DE MERCADORIAS',
       data_emissao: getSaoPauloIsoDateTime(),
       tipo_documento: 1,
+      local_destino: localDestinoConsultar,
       finalidade_emissao: 1,
       consumidor_final: 1,
       presenca_comprador: 9,

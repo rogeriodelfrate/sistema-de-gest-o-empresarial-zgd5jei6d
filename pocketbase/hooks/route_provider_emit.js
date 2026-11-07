@@ -957,6 +957,22 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         )
         itP.cfop = cfopCalculado
 
+        // Resolução e validação do local_destino (idDest no XML):
+        // 1 = interna, 2 = interestadual, 3 = exterior
+        const localDestinoItem = globalThis.__resolveLocalDestino
+          ? globalThis.__resolveLocalDestino(ufEmitenteGeral, ufDestinatarioGeral)
+          : isInterestadualGeral
+            ? 2
+            : 1
+
+        const erroInconsistencia = globalThis.__validateCfopIdDestConsistency
+          ? globalThis.__validateCfopIdDestConsistency(cfopCalculado, localDestinoItem)
+          : null
+
+        if (erroInconsistencia) {
+          inconsistenciasPreEmissao.push(`Produto "${itNome}": ${erroInconsistencia}`)
+        }
+
         if (isInterestadualGeral && !cfopCalculado.startsWith('6')) {
           inconsistenciasPreEmissao.push(
             `Operação interestadual (${ufEmitenteGeral} -> ${ufDestinatarioGeral}) exige CFOP 6xxx (Item "${itNome}" com CFOP ${cfopCalculado}).`,
@@ -1687,14 +1703,41 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       const infoComplementarCompleta = `${dadosBancariosStr}${vencimentoTexto}`
 
+      // Resolução estrutural do local_destino (idDest no XML da SEFAZ):
+      // 1 = Operação interna (mesma UF)
+      // 2 = Operação interestadual (UFs distintas)
+      // 3 = Operação com exterior
+      const localDestinoCalculado = globalThis.__resolveLocalDestino
+        ? globalThis.__resolveLocalDestino(ufEmitente, ufDestinatario)
+        : isInterestadual
+          ? 2
+          : 1
+
+      // Validação defensiva de consistência CFOP x idDest antes de montar payload
+      for (let chkI = 0; chkI < itemsNfe.length; chkI++) {
+        const itemChk = itemsNfe[chkI]
+        const errConsist = globalThis.__validateCfopIdDestConsistency
+          ? globalThis.__validateCfopIdDestConsistency(itemChk.cfop, localDestinoCalculado)
+          : null
+        if (errConsist) {
+          registrarFalhaFatura(invoice, 'Consistência CFOP/idDest', errConsist, true)
+          throw new Error(errConsist)
+        }
+      }
+
+      // indFinal (consumidor_final na Focus):
+      // 0 = Normal / revenda (cliente contribuinte com IE em operação de materiais)
+      // 1 = Consumidor final (não contribuinte, isento ou pessoa física)
+      const consumidorFinalCalculado = tipoContribuinteIcms === 'contribuinte' ? 0 : 1
+
       const endpoint = '/v2/nfe?ref=' + encodeURIComponent(refNota)
       const payload = {
         natureza_operacao: 'Venda de mercadoria',
         data_emissao: getSaoPauloIsoDateTime(),
         tipo_documento: 1,
-        local_destino: 1,
+        local_destino: localDestinoCalculado,
         finalidade_emissao: 1,
-        consumidor_final: 1,
+        consumidor_final: consumidorFinalCalculado,
         presenca_comprador: 9,
         cnpj_emitente: cnpjEmitente,
         inscricao_estadual_emitente: cleanDigits(fs.getString('empresa_ie') || '126453909116'),
