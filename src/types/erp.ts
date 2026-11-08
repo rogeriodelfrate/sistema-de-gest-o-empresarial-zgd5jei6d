@@ -2124,6 +2124,8 @@ export interface InvoiceModel extends RecordModel {
   serie_rps?: string
   numero_nfe_oficial?: string
   serie_nfe_oficial?: string
+  numero_nfe?: string
+  numero_nfse?: string
   numeracao_avancada_info?: string
   custo_total?: number
   margem?: number

@@ -2582,11 +2582,23 @@ export default function InvoicesList() {
                                     size="sm"
                                     variant="outline"
                                     onClick={() => {
+                                      const hasPrdChildAut = invoices.some(
+                                        (c) =>
+                                          c.fatura_pai === inv.id &&
+                                          (c.nota_divisao === 'desdobrada_produto' ||
+                                            c.tipo === 'produto') &&
+                                          (c.status_produto === 'Autorizada' ||
+                                            c.status_produto === 'autorizada' ||
+                                            Boolean(c.numero_nfe_oficial) ||
+                                            Boolean(c.numero_nfe) ||
+                                            c.status === 'Emitida'),
+                                      )
                                       const isNfeAutorizada =
                                         Boolean(inv.numero_nfe) ||
                                         Boolean(inv.numero_nfe_oficial) ||
                                         inv.status_produto === 'Autorizada' ||
-                                        inv.status_produto === 'autorizada'
+                                        inv.status_produto === 'autorizada' ||
+                                        hasPrdChildAut
                                       if (!isNfeAutorizada) {
                                         toast({
                                           title: 'A nota de materiais deve ser emitida primeiro',
@@ -2603,14 +2615,36 @@ export default function InvoicesList() {
                                         Boolean(inv.numero_nfe) ||
                                         Boolean(inv.numero_nfe_oficial) ||
                                         inv.status_produto === 'Autorizada' ||
-                                        inv.status_produto === 'autorizada'
+                                        inv.status_produto === 'autorizada' ||
+                                        invoices.some(
+                                          (c) =>
+                                            c.fatura_pai === inv.id &&
+                                            (c.nota_divisao === 'desdobrada_produto' ||
+                                              c.tipo === 'produto') &&
+                                            (c.status_produto === 'Autorizada' ||
+                                              c.status_produto === 'autorizada' ||
+                                              Boolean(c.numero_nfe_oficial) ||
+                                              Boolean(c.numero_nfe) ||
+                                              c.status === 'Emitida'),
+                                        )
                                       ) || emittingId === inv.id
                                     }
                                     className={`h-7 text-[10px] px-2 font-semibold ${
                                       Boolean(inv.numero_nfe) ||
                                       Boolean(inv.numero_nfe_oficial) ||
                                       inv.status_produto === 'Autorizada' ||
-                                      inv.status_produto === 'autorizada'
+                                      inv.status_produto === 'autorizada' ||
+                                      invoices.some(
+                                        (c) =>
+                                          c.fatura_pai === inv.id &&
+                                          (c.nota_divisao === 'desdobrada_produto' ||
+                                            c.tipo === 'produto') &&
+                                          (c.status_produto === 'Autorizada' ||
+                                            c.status_produto === 'autorizada' ||
+                                            Boolean(c.numero_nfe_oficial) ||
+                                            Boolean(c.numero_nfe) ||
+                                            c.status === 'Emitida'),
+                                      )
                                         ? 'border-blue-400 text-blue-950 bg-blue-50 hover:bg-blue-100'
                                         : 'border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed'
                                     }`}
@@ -2618,7 +2652,18 @@ export default function InvoicesList() {
                                       Boolean(inv.numero_nfe) ||
                                       Boolean(inv.numero_nfe_oficial) ||
                                       inv.status_produto === 'Autorizada' ||
-                                      inv.status_produto === 'autorizada'
+                                      inv.status_produto === 'autorizada' ||
+                                      invoices.some(
+                                        (c) =>
+                                          c.fatura_pai === inv.id &&
+                                          (c.nota_divisao === 'desdobrada_produto' ||
+                                            c.tipo === 'produto') &&
+                                          (c.status_produto === 'Autorizada' ||
+                                            c.status_produto === 'autorizada' ||
+                                            Boolean(c.numero_nfe_oficial) ||
+                                            Boolean(c.numero_nfe) ||
+                                            c.status === 'Emitida'),
+                                      )
                                         ? '2º Passo: Emitir NFS-e de Serviços'
                                         : 'A nota de materiais deve ser emitida primeiro'
                                     }

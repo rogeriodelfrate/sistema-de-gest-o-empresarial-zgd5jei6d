@@ -651,9 +651,13 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             // erros antigos do histórico não devem ser exibidos como falha ativa.
             const jaAutorizada =
               invoice.status_produto === 'Autorizada' ||
+              invoice.status_produto === 'autorizada' ||
               invoice.status_servico === 'Autorizada' ||
+              invoice.status_servico === 'autorizada' ||
               Boolean(invoice.numero_nfe_oficial) ||
-              Boolean(invoice.numero_rps)
+              Boolean(invoice.numero_nfe) ||
+              Boolean(invoice.numero_rps) ||
+              Boolean(invoice.numero_nfse)
 
             if (jaAutorizada && invoice.status !== 'Rascunho') {
               return null
@@ -829,6 +833,9 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             // Considera autorizada pela Focus NFe (attempts) OU pelo registro salvo no banco (status_produto / numero_nfe_oficial / filhas)
             const hasAutPrdFromAttempts = deduplicatedAttempts.some(
               (a) => a.tipo === 'produto' && a.isAutorizada,
+            )
+            const hasAutSrvFromAttempts = deduplicatedAttempts.some(
+              (a) => a.tipo === 'servico' && a.isAutorizada,
             )
             const isProdStatusAutorizada = (st?: string) =>
               st === 'Autorizada' || st === 'autorizada' || st === 'Emitida'
@@ -1143,16 +1150,23 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                                         (a) => a.tipo === 'produto' && a.isAutorizada,
                                       ) ||
                                       invoice.status_produto === 'Autorizada' ||
+                                      invoice.status_produto === 'autorizada' ||
                                       Boolean(
                                         invoice.numero_nfe_oficial &&
                                         String(invoice.numero_nfe_oficial).trim() !== '',
+                                      ) ||
+                                      Boolean(
+                                        invoice.numero_nfe &&
+                                        String(invoice.numero_nfe).trim() !== '',
                                       ) ||
                                       childrenInvoices.some(
                                         (ch) =>
                                           (ch.nota_divisao === 'desdobrada_produto' ||
                                             ch.tipo === 'produto') &&
                                           (ch.status_produto === 'Autorizada' ||
-                                            Boolean(ch.numero_nfe_oficial)),
+                                            ch.status_produto === 'autorizada' ||
+                                            Boolean(ch.numero_nfe_oficial) ||
+                                            Boolean(ch.numero_nfe)),
                                       )
                                     const blockedByOrder = isSrv && isSplitInvoice && !hasAutPrd
 
