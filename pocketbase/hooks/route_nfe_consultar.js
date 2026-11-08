@@ -1049,15 +1049,33 @@ routerAdd(
               focusData.status === 'rejeitado' ||
               focusData.status === 'erro'
             ) {
-              const codSefaz = focusData.codigo_sefaz || focusData.codigo_status || ''
-              const msgSefaz = focusData.mensagem_sefaz || focusData.mensagem || ''
-              const corrSefaz = focusData.correcao ? ` Sugestão: ${focusData.correcao}` : ''
-              consultaMensagem =
-                'Rejeição na SEFAZ/Ambiente Nacional' +
-                (codSefaz ? ` [Código ${codSefaz}]` : '') +
-                ': ' +
-                (msgSefaz || JSON.stringify(focusData.erros || '') || 'Erro de validação fiscal.') +
-                corrSefaz
+              // Se a fatura já possui status canônico 'Autorizada' gravado no banco ou número oficial emitido,
+              // NUNCA sobrepor com mensagem de rejeição obsoleta
+              const statusProdGravado = (invoice.getString('status_produto') || '').toLowerCase()
+              const statusServGravado = (invoice.getString('status_servico') || '').toLowerCase()
+              const jaAutorizada = isServico
+                ? statusServGravado === 'autorizada' || Boolean(invoice.getString('numero_rps'))
+                : statusProdGravado === 'autorizada' ||
+                  Boolean(invoice.getString('numero_nfe_oficial'))
+
+              if (jaAutorizada) {
+                consultaMensagem =
+                  'Nota autorizada e ativa na SEFAZ/Prefeitura via Focus NFe (' +
+                  (isProducao ? 'Produção' : 'Homologação') +
+                  ').'
+              } else {
+                const codSefaz = focusData.codigo_sefaz || focusData.codigo_status || ''
+                const msgSefaz = focusData.mensagem_sefaz || focusData.mensagem || ''
+                const corrSefaz = focusData.correcao ? ` Sugestão: ${focusData.correcao}` : ''
+                consultaMensagem =
+                  'Rejeição na SEFAZ/Ambiente Nacional' +
+                  (codSefaz ? ` [Código ${codSefaz}]` : '') +
+                  ': ' +
+                  (msgSefaz ||
+                    JSON.stringify(focusData.erros || '') ||
+                    'Erro de validação fiscal.') +
+                  corrSefaz
+              }
             } else {
               consultaMensagem = 'Situação na Focus: ' + (focusData.status || 'Registrada')
             }

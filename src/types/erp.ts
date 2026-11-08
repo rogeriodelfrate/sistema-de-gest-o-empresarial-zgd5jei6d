@@ -2101,7 +2101,15 @@ export type InvoiceStatus =
   | 'Vencida'
   | 'Cancelada'
 
-export type SplitBlockStatus = 'Pendente' | 'Pago' | 'Vencido' | 'Cancelado'
+export type SplitBlockStatus =
+  | 'Pendente'
+  | 'Pago'
+  | 'Vencido'
+  | 'Cancelado'
+  | 'Autorizada'
+  | 'autorizada'
+  | 'Erro'
+  | 'NaoEmitida'
 
 export interface InvoiceModel extends RecordModel {
   numero: string
@@ -2147,8 +2155,8 @@ export interface InvoiceModel extends RecordModel {
   valor_frete?: number
   valor_produtos?: number
   valor_servicos?: number
-  status_produto?: SplitBlockStatus | 'Autorizada'
-  status_servico?: SplitBlockStatus | 'Autorizada'
+  status_produto?: SplitBlockStatus | string
+  status_servico?: SplitBlockStatus | string
   data_vencimento_produto?: string
   data_vencimento_servico?: string
   data_pagamento_produto?: string

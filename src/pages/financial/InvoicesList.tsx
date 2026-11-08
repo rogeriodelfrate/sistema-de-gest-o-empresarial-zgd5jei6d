@@ -785,14 +785,22 @@ export default function InvoicesList() {
       }
     } catch (err: any) {
       const identRef = inv.numero_provedor || inv.numero
-      const backendBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(/\/$/, '')
+      const isAuto =
+        inv.status_produto === 'Autorizada' ||
+        inv.status_servico === 'Autorizada' ||
+        Boolean(inv.numero_nfe_oficial) ||
+        inv.status === 'Emitida'
+      const msgErro = isAuto
+        ? `Nota autorizada e ativa no ERP (número ${identRef}). Situação remota não pôde ser atualizada no momento — consulte novamente ou abra o DANFE pelo link abaixo.`
+        : `Nota registrada no ERP com número ${identRef}. Situação ainda não confirmada — consulte novamente ou acerte o documento pelo link abaixo.`
+
       setConsultResult({
         invoice: inv,
         status: inv.status,
         numero_provedor: inv.numero_provedor || 'N/A',
         url_provedor: inv.url_provedor || '',
         provedor: inv.provedor || 'focus_nfe',
-        mensagem_sefaz: `Nota registrada no ERP com número ${inv.numero_provedor || inv.numero}. Caso necessário, consulte o documento emitido pelo link abaixo. (${err?.message || 'Sem conexão com SEFAZ'})`,
+        mensagem_sefaz: msgErro,
       })
       setConsultModalOpen(true)
     } finally {
@@ -2574,7 +2582,12 @@ export default function InvoicesList() {
                                     size="sm"
                                     variant="outline"
                                     onClick={() => {
-                                      if (!inv.numero_nfe) {
+                                      const isNfeAutorizada =
+                                        Boolean(inv.numero_nfe) ||
+                                        Boolean(inv.numero_nfe_oficial) ||
+                                        inv.status_produto === 'Autorizada' ||
+                                        inv.status_produto === 'autorizada'
+                                      if (!isNfeAutorizada) {
                                         toast({
                                           title: 'A nota de materiais deve ser emitida primeiro',
                                           description:
@@ -2585,14 +2598,27 @@ export default function InvoicesList() {
                                       }
                                       handleEmitInvoice(inv, 'servico')
                                     }}
-                                    disabled={!inv.numero_nfe || emittingId === inv.id}
+                                    disabled={
+                                      !(
+                                        Boolean(inv.numero_nfe) ||
+                                        Boolean(inv.numero_nfe_oficial) ||
+                                        inv.status_produto === 'Autorizada' ||
+                                        inv.status_produto === 'autorizada'
+                                      ) || emittingId === inv.id
+                                    }
                                     className={`h-7 text-[10px] px-2 font-semibold ${
-                                      inv.numero_nfe
+                                      Boolean(inv.numero_nfe) ||
+                                      Boolean(inv.numero_nfe_oficial) ||
+                                      inv.status_produto === 'Autorizada' ||
+                                      inv.status_produto === 'autorizada'
                                         ? 'border-blue-400 text-blue-950 bg-blue-50 hover:bg-blue-100'
                                         : 'border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed'
                                     }`}
                                     title={
-                                      inv.numero_nfe
+                                      Boolean(inv.numero_nfe) ||
+                                      Boolean(inv.numero_nfe_oficial) ||
+                                      inv.status_produto === 'Autorizada' ||
+                                      inv.status_produto === 'autorizada'
                                         ? '2º Passo: Emitir NFS-e de Serviços'
                                         : 'A nota de materiais deve ser emitida primeiro'
                                     }
@@ -2838,7 +2864,19 @@ export default function InvoicesList() {
               </div>
 
               {consultResult.mensagem_sefaz && (
-                <SefazStatusDisplay mensagemSefaz={consultResult.mensagem_sefaz} />
+                <SefazStatusDisplay
+                  mensagemSefaz={consultResult.mensagem_sefaz}
+                  isAutorizada={
+                    consultResult.invoice.status_produto === 'Autorizada' ||
+                    consultResult.invoice.status_servico === 'Autorizada' ||
+                    Boolean(consultResult.invoice.numero_nfe_oficial) ||
+                    consultResult.status === 'Autorizada' ||
+                    consultResult.status === 'Emitida' ||
+                    consultResult.status === 'autorizado' ||
+                    consultResult.status === 'emitido' ||
+                    consultResult.status === 'aprovado'
+                  }
+                />
               )}
 
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">

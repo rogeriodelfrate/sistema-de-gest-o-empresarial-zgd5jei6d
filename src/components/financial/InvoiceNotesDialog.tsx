@@ -646,6 +646,19 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
           {/* Banner de Falha na Emissão Fiscal Gravada */}
           {(() => {
             if (!invoice || !Array.isArray(invoice.historico_status)) return null
+
+            // REGRA: Se a nota já está autorizada (status_produto='Autorizada' ou numero_nfe_oficial),
+            // erros antigos do histórico não devem ser exibidos como falha ativa.
+            const jaAutorizada =
+              invoice.status_produto === 'Autorizada' ||
+              invoice.status_servico === 'Autorizada' ||
+              Boolean(invoice.numero_nfe_oficial) ||
+              Boolean(invoice.numero_rps)
+
+            if (jaAutorizada && invoice.status !== 'Rascunho') {
+              return null
+            }
+
             const falhaEvent = invoice.historico_status.find(
               (h: any) =>
                 h?.tem_erro === true ||
@@ -702,6 +715,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                       codigo={(falhaEvent as any).codigo_erro_sefaz || (falhaEvent as any).codigo}
                       mensagem={msgLimpa}
                       showTitle={false}
+                      isAutorizada={jaAutorizada}
                     />
                   </div>
                   {falhaEvent.data && (
@@ -816,28 +830,38 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             const hasAutPrdFromAttempts = deduplicatedAttempts.some(
               (a) => a.tipo === 'produto' && a.isAutorizada,
             )
+            const isProdStatusAutorizada = (st?: string) =>
+              st === 'Autorizada' || st === 'autorizada' || st === 'Emitida'
+
             const hasAutPrdFromRecord =
-              invoice.status_produto === 'Autorizada' ||
+              isProdStatusAutorizada(invoice.status_produto) ||
               Boolean(
                 invoice.numero_nfe_oficial && String(invoice.numero_nfe_oficial).trim() !== '',
               ) ||
+              Boolean(invoice.numero_nfe && String(invoice.numero_nfe).trim() !== '') ||
               childrenInvoices.some(
                 (ch) =>
                   (ch.nota_divisao === 'desdobrada_produto' || ch.tipo === 'produto') &&
-                  (ch.status_produto === 'Autorizada' || Boolean(ch.numero_nfe_oficial)),
+                  (isProdStatusAutorizada(ch.status_produto) ||
+                    Boolean(ch.numero_nfe_oficial) ||
+                    Boolean(ch.numero_nfe) ||
+                    ch.status === 'Emitida'),
               )
             const hasAutPrd = hasAutPrdFromAttempts || hasAutPrdFromRecord
 
-            const hasAutSrvFromAttempts = deduplicatedAttempts.some(
-              (a) => a.tipo === 'servico' && a.isAutorizada,
-            )
+            const isServStatusAutorizada = (st?: string) =>
+              st === 'Autorizada' || st === 'autorizada'
+
             const hasAutSrvFromRecord =
-              invoice.status_servico === 'Autorizada' ||
+              isServStatusAutorizada(invoice.status_servico) ||
               Boolean(invoice.numero_rps && String(invoice.numero_rps).trim() !== '') ||
+              Boolean(invoice.numero_nfse && String(invoice.numero_nfse).trim() !== '') ||
               childrenInvoices.some(
                 (ch) =>
                   (ch.nota_divisao === 'desdobrada_servico' || ch.tipo === 'servico') &&
-                  (ch.status_servico === 'Autorizada' || Boolean(ch.numero_rps)),
+                  (isServStatusAutorizada(ch.status_servico) ||
+                    Boolean(ch.numero_rps) ||
+                    Boolean(ch.numero_nfse)),
               )
             const hasAutSrv = hasAutSrvFromAttempts || hasAutSrvFromRecord
 
