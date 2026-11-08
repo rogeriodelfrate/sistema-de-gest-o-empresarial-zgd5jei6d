@@ -1945,6 +1945,70 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         const libRateioCron =
           (typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) || null
 
+        const ratearFreteCronLocal =
+          libRateioCron && typeof libRateioCron.ratearFreteItensNfe === 'function'
+            ? libRateioCron.ratearFreteItensNfe
+            : function (totalFrete, itensMat) {
+                const fTotal = Math.round((Number(totalFrete) || 0) * 100) / 100
+                if (!Array.isArray(itensMat) || itensMat.length === 0) return []
+                if (fTotal <= 0) {
+                  return itensMat.map((it) => Object.assign({}, it, { valor_frete: 0 }))
+                }
+                const totalProdBase =
+                  Math.round(
+                    itensMat.reduce((acc, it) => {
+                      const sub =
+                        Number(it.subtotal != null ? it.subtotal : it.valor_bruto) ||
+                        Number(it.quantidade || 1) * Number(it.preco_unitario || 0)
+                      return acc + sub
+                    }, 0) * 100,
+                  ) / 100
+                let acum = 0
+                return itensMat.map((it, idx) => {
+                  const copia = Object.assign({}, it)
+                  const valItem =
+                    Number(it.subtotal != null ? it.subtotal : it.valor_bruto) ||
+                    Number(it.quantidade || 1) * Number(it.preco_unitario || 0)
+                  if (idx === itensMat.length - 1) {
+                    copia.valor_frete = Math.round((fTotal - acum) * 100) / 100
+                  } else {
+                    const prop = totalProdBase > 0 ? valItem / totalProdBase : 1 / itensMat.length
+                    const v = Math.round(fTotal * prop * 100) / 100
+                    copia.valor_frete = v
+                    acum = Math.round((acum + v) * 100) / 100
+                  }
+                  return copia
+                })
+              }
+
+        const validarCoerenciaCronLocal =
+          libRateioCron && typeof libRateioCron.validarCoerenciaFreteNfe === 'function'
+            ? libRateioCron.validarCoerenciaFreteNfe
+            : function (totalFrete, itensComFrete) {
+                const fTotal = Math.round((Number(totalFrete) || 0) * 100) / 100
+                if (fTotal <= 0) {
+                  return { valido: true, diferenca: 0, somaItens: 0, freteTotal: 0, mensagem: null }
+                }
+                let soma = 0
+                if (Array.isArray(itensComFrete)) {
+                  for (let i = 0; i < itensComFrete.length; i++) {
+                    soma += Number(itensComFrete[i].valor_frete) || 0
+                  }
+                }
+                soma = Math.round(soma * 100) / 100
+                const diff = Math.round(Math.abs(soma - fTotal) * 100) / 100
+                const tolerado = diff <= 0.01
+                return {
+                  valido: tolerado,
+                  diferenca: diff,
+                  somaItens: soma,
+                  freteTotal: fTotal,
+                  mensagem: tolerado
+                    ? null
+                    : `Somatório do frete dos itens (R$ ${soma.toFixed(2)}) difere do frete total (R$ ${fTotal.toFixed(2)}) em R$ ${diff.toFixed(2)} — emissão bloqueada (NT 2013/005 / Rejeição 535 SEFAZ).`,
+                }
+              }
+
         // Mapeia itens crus em formato padronizado com subtotal para o rateio
         const itensMateriaisCru = items.map((it) => ({
           record: it,
@@ -1957,15 +2021,8 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         }))
 
         let itensMateriaisComFrete = itensMateriaisCru
-        if (
-          freteTotalCron > 0 &&
-          libRateioCron &&
-          typeof libRateioCron.ratearFreteItensNfe === 'function'
-        ) {
-          itensMateriaisComFrete = libRateioCron.ratearFreteItensNfe(
-            freteTotalCron,
-            itensMateriaisCru,
-          )
+        if (freteTotalCron > 0) {
+          itensMateriaisComFrete = ratearFreteCronLocal(freteTotalCron, itensMateriaisCru)
         }
 
         const itemsNfe = itensMateriaisComFrete.map((it, idx) => {
@@ -2004,32 +2061,14 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
         // GUARDA DE COERÊNCIA PRÉ-TRANSMISSÃO (NT 2013/005 / Rejeição 535)
         if (freteTotalCron > 0) {
-          if (libRateioCron && typeof libRateioCron.validarCoerenciaFreteNfe === 'function') {
-            const checkCoerenciaCron = libRateioCron.validarCoerenciaFreteNfe(
-              freteTotalCron,
-              itemsNfe,
-            )
-            if (!checkCoerenciaCron.valido) {
-              const msgErroCoerenciaCron =
-                checkCoerenciaCron.mensagem ||
-                'Somatório do frete dos itens difere do frete total da nota — emissão bloqueada'
-              return {
-                ok: false,
-                error: msgErroCoerenciaCron,
-              }
-            }
-          } else {
-            const somaFreteItensCron =
-              Math.round(
-                itemsNfe.reduce((acc, it) => acc + (Number(it.valor_frete) || 0), 0) * 100,
-              ) / 100
-            const diffFreteCron =
-              Math.round(Math.abs(somaFreteItensCron - freteTotalCron) * 100) / 100
-            if (diffFreteCron > 0.01) {
-              return {
-                ok: false,
-                error: `Somatório do frete dos itens (R$ ${somaFreteItensCron.toFixed(2)}) difere do frete total (R$ ${freteTotalCron.toFixed(2)}) em R$ ${diffFreteCron.toFixed(2)} — emissão bloqueada (NT 2013/005 / Rejeição 535 SEFAZ).`,
-              }
+          const checkCoerenciaCron = validarCoerenciaCronLocal(freteTotalCron, itemsNfe)
+          if (!checkCoerenciaCron.valido) {
+            const msgErroCoerenciaCron =
+              checkCoerenciaCron.mensagem ||
+              'Somatório do frete dos itens difere do frete total da nota — emissão bloqueada'
+            return {
+              ok: false,
+              error: msgErroCoerenciaCron,
             }
           }
         }

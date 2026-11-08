@@ -1573,16 +1573,78 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
 
       // Rateio canônico de frete nos itens de materiais (NT 2013/005 / Rejeição 535)
+      // Garante rateio canônico mesmo se globalThis.__libRateioFrete não estiver no pool de JSVM atual
       const freteTotalEmitNfe = Number(globalThis.__freteNfeValorEmit) || 0
       const libRateioEmit =
         (typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) || null
+
+      const ratearFreteLocal =
+        libRateioEmit && typeof libRateioEmit.ratearFreteItensNfe === 'function'
+          ? libRateioEmit.ratearFreteItensNfe
+          : function (totalFrete, itensMat) {
+              const fTotal = Math.round((Number(totalFrete) || 0) * 100) / 100
+              if (!Array.isArray(itensMat) || itensMat.length === 0) return []
+              if (fTotal <= 0) {
+                return itensMat.map((it) => Object.assign({}, it, { valor_frete: 0 }))
+              }
+              const totalProdBase =
+                Math.round(
+                  itensMat.reduce((acc, it) => {
+                    const sub =
+                      Number(it.subtotal != null ? it.subtotal : it.valor_bruto) ||
+                      Number(it.quantidade || 1) * Number(it.preco_unitario || 0)
+                    return acc + sub
+                  }, 0) * 100,
+                ) / 100
+              let acum = 0
+              return itensMat.map((it, idx) => {
+                const copia = Object.assign({}, it)
+                const valItem =
+                  Number(it.subtotal != null ? it.subtotal : it.valor_bruto) ||
+                  Number(it.quantidade || 1) * Number(it.preco_unitario || 0)
+                if (idx === itensMat.length - 1) {
+                  copia.valor_frete = Math.round((fTotal - acum) * 100) / 100
+                } else {
+                  const prop = totalProdBase > 0 ? valItem / totalProdBase : 1 / itensMat.length
+                  const v = Math.round(fTotal * prop * 100) / 100
+                  copia.valor_frete = v
+                  acum = Math.round((acum + v) * 100) / 100
+                }
+                return copia
+              })
+            }
+
+      const validarCoerenciaLocal =
+        libRateioEmit && typeof libRateioEmit.validarCoerenciaFreteNfe === 'function'
+          ? libRateioEmit.validarCoerenciaFreteNfe
+          : function (totalFrete, itensComFrete) {
+              const fTotal = Math.round((Number(totalFrete) || 0) * 100) / 100
+              if (fTotal <= 0) {
+                return { valido: true, diferenca: 0, somaItens: 0, freteTotal: 0, mensagem: null }
+              }
+              let soma = 0
+              if (Array.isArray(itensComFrete)) {
+                for (let i = 0; i < itensComFrete.length; i++) {
+                  soma += Number(itensComFrete[i].valor_frete) || 0
+                }
+              }
+              soma = Math.round(soma * 100) / 100
+              const diff = Math.round(Math.abs(soma - fTotal) * 100) / 100
+              const tolerado = diff <= 0.01
+              return {
+                valido: tolerado,
+                diferenca: diff,
+                somaItens: soma,
+                freteTotal: fTotal,
+                mensagem: tolerado
+                  ? null
+                  : `Somatório do frete dos itens (R$ ${soma.toFixed(2)}) difere do frete total (R$ ${fTotal.toFixed(2)}) em R$ ${diff.toFixed(2)} — emissão bloqueada (NT 2013/005 / Rejeição 535 SEFAZ).`,
+              }
+            }
+
       let listaProdComFrete = listaProd
-      if (
-        freteTotalEmitNfe > 0 &&
-        libRateioEmit &&
-        typeof libRateioEmit.ratearFreteItensNfe === 'function'
-      ) {
-        listaProdComFrete = libRateioEmit.ratearFreteItensNfe(freteTotalEmitNfe, listaProd)
+      if (freteTotalEmitNfe > 0) {
+        listaProdComFrete = ratearFreteLocal(freteTotalEmitNfe, listaProd)
       }
 
       const itemsNfe = listaProdComFrete.map((it, idx) => {
@@ -1630,31 +1692,18 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // GUARDA DE COERÊNCIA PRÉ-TRANSMISSÃO (NT 2013/005 / Rejeição 535)
       // Compara a soma de valor_frete dos itens com o frete total da nota (tolerância R$ 0,01)
       if (freteTotalEmitNfe > 0) {
-        if (libRateioEmit && typeof libRateioEmit.validarCoerenciaFreteNfe === 'function') {
-          const checkCoerencia = libRateioEmit.validarCoerenciaFreteNfe(freteTotalEmitNfe, itemsNfe)
-          if (!checkCoerencia.valido) {
-            const msgErroCoerencia =
-              checkCoerencia.mensagem ||
-              'Somatório do frete dos itens difere do frete total da nota — emissão bloqueada'
-            registrarFalhaFatura(
-              invoice,
-              'Guarda de Coerência de Frete SEFAZ',
-              msgErroCoerencia,
-              true,
-            )
-            throw new Error(msgErroCoerencia)
-          }
-        } else {
-          const somaFreteItensDef =
-            Math.round(itemsNfe.reduce((acc, it) => acc + (Number(it.valor_frete) || 0), 0) * 100) /
-            100
-          const diffFreteDef =
-            Math.round(Math.abs(somaFreteItensDef - freteTotalEmitNfe) * 100) / 100
-          if (diffFreteDef > 0.01) {
-            const msgDef = `Somatório do frete dos itens (R$ ${somaFreteItensDef.toFixed(2)}) difere do frete total (R$ ${freteTotalEmitNfe.toFixed(2)}) em R$ ${diffFreteDef.toFixed(2)} — emissão bloqueada (NT 2013/005 / Rejeição 535 SEFAZ).`
-            registrarFalhaFatura(invoice, 'Guarda de Coerência de Frete SEFAZ', msgDef, true)
-            throw new Error(msgDef)
-          }
+        const checkCoerencia = validarCoerenciaLocal(freteTotalEmitNfe, itemsNfe)
+        if (!checkCoerencia.valido) {
+          const msgErroCoerencia =
+            checkCoerencia.mensagem ||
+            'Somatório do frete dos itens difere do frete total da nota — emissão bloqueada'
+          registrarFalhaFatura(
+            invoice,
+            'Guarda de Coerência de Frete SEFAZ',
+            msgErroCoerencia,
+            true,
+          )
+          throw new Error(msgErroCoerencia)
         }
       }
 
