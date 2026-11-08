@@ -50,8 +50,10 @@ import {
   FileSpreadsheet,
   Split,
   FileText,
+  Package,
 } from 'lucide-react'
 import { SefazStatusDisplay } from '@/components/financial/SefazStatusDisplay'
+import { isItemFrete } from '@/lib/classifyFiscal'
 import { InvoiceNotesDialog } from '@/components/financial/InvoiceNotesDialog'
 import {
   downloadCartaIsencaoPdf,
@@ -156,6 +158,7 @@ export default function InvoiceForm() {
   const [notaDivisao, setNotaDivisao] = useState<string>('')
   const [valorProdutos, setValorProdutos] = useState<number>(0)
   const [valorServicos, setValorServicos] = useState<number>(0)
+  const [valorFrete, setValorFrete] = useState<number>(0)
 
   // Operações Fiscais na fatura individual
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
@@ -239,6 +242,7 @@ export default function InvoiceForm() {
           setNotaDivisao(rec.nota_divisao || '')
           setValorProdutos(rec.valor_produtos || 0)
           setValorServicos(rec.valor_servicos || 0)
+          setValorFrete((rec as any).valor_frete || 0)
           setDataVencimentoProduto(
             rec.data_vencimento_produto
               ? rec.data_vencimento_produto.slice(0, 10)
@@ -416,26 +420,27 @@ export default function InvoiceForm() {
         })
       }
 
-      // Se a proposta tiver valor de frete definido, incluir item de frete (transporte/produto)
+      // REGRA ESTRUTURAL PERMANENTE: Frete NUNCA é item de fatura/nota!
+      // Se a proposta tiver valor de frete definido, direciona para o campo valorFrete
       if ((prop.frete || 0) > 0) {
-        importedItems.push({
-          produtoId: '',
-          tipo_item: 'produto',
-          nome: `Frete e Despacho de Materiais — Proposta ${prop.numero}`,
-          quantidade: 1,
-          preco: prop.frete || 0,
-          custo: 0,
-          subtotal: prop.frete || 0,
-          ncm: '',
-          cfop: '5.353',
-          codigo_emissao: '',
-          codigo_municipal: '',
-          cnae: '',
-          lc116: '',
-          aliquota_icms: 0,
-          aliquota_ipi: 0,
-        })
-        hasProd = true
+        setValorFrete(prop.frete || 0)
+      } else {
+        setValorFrete(0)
+      }
+
+      // Também expurgar qualquer item de quote_items que seja frete
+      let freteExtraido = (prop.frete || 0) > 0 ? prop.frete || 0 : 0
+      const itensSemFrete: InvItemForm[] = []
+      for (const it of importedItems) {
+        if (isItemFrete(it)) {
+          freteExtraido += it.subtotal
+        } else {
+          itensSemFrete.push(it)
+        }
+      }
+      importedItems = itensSemFrete
+      if (freteExtraido > 0) {
+        setValorFrete(freteExtraido)
       }
 
       // Se não havia quote_items ou se o orçamento não tinha itens cadastrados, cria item sintético com o valor da proposta
@@ -509,6 +514,13 @@ export default function InvoiceForm() {
       }
 
       setRawExtractedOsItems(extraction.items)
+
+      // Alocar frete da OS diretamente no campo valorFrete (se escopo permitir produtos)
+      if (effectiveScope === 'servicos') {
+        setValorFrete(0)
+      } else if (extraction.valorFrete > 0) {
+        setValorFrete(extraction.valorFrete)
+      }
 
       const filtered = filterItemsByBillingScope(extraction.items, effectiveScope)
 
@@ -615,6 +627,15 @@ export default function InvoiceForm() {
     const p = products.find((prod) => prod.id === pId)
     if (!p) return
 
+    if (isItemFrete({ nome: p.nome, cfop: p.cfop })) {
+      toast({
+        title: 'Frete não é item',
+        description: 'Frete não é item. Use o campo Valor do Frete da fatura.',
+        variant: 'destructive',
+      })
+      return
+    }
+
     const pTipoStr = String(p.tipo || '')
       .toLowerCase()
       .trim()
@@ -648,6 +669,15 @@ export default function InvoiceForm() {
   }
 
   const updateItem = (index: number, fields: Partial<InvItemForm>) => {
+    if (fields.nome && isItemFrete(fields.nome)) {
+      toast({
+        title: 'Frete não é item',
+        description: 'Frete não é item. Use o campo Valor do Frete da fatura.',
+        variant: 'destructive',
+      })
+      return
+    }
+
     setItems((prev) =>
       prev.map((it, i) => {
         if (i !== index) return it
@@ -835,8 +865,9 @@ export default function InvoiceForm() {
     }
   }
 
-  // Totais e Margem
-  const totalFatura = items.reduce((acc, it) => acc + it.subtotal, 0)
+  // Totais e Margem (incluindo campo valorFrete)
+  const totalItens = items.reduce((acc, it) => acc + it.subtotal, 0)
+  const totalFatura = totalItens + (Number(valorFrete) || 0)
   const custoTotal = items.reduce((acc, it) => acc + it.quantidade * it.custo, 0)
   const margemPercent = totalFatura > 0 ? ((totalFatura - custoTotal) / totalFatura) * 100 : 0
 
@@ -929,6 +960,7 @@ export default function InvoiceForm() {
         nota_divisao: isMista ? 'mae' : notaDivisao || 'unica',
         valor_produtos: calcValorProdutos > 0 ? calcValorProdutos : undefined,
         valor_servicos: calcValorServicos > 0 ? calcValorServicos : undefined,
+        valor_frete: valorFrete > 0 ? valorFrete : null,
         status_produto: isMista ? statusProduto : undefined,
         status_servico: isMista ? statusServico : undefined,
         data_vencimento_produto:
@@ -2252,6 +2284,45 @@ export default function InvoiceForm() {
           </Card>
         )}
 
+        {/* Campo dedicado para Valor do Frete */}
+        <Card className="border-teal-200 bg-white shadow-xs">
+          <CardHeader className="py-2.5 px-4 bg-teal-50/60 border-b border-teal-100 flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Package className="h-4 w-4 text-teal-800" />
+              <CardTitle className="text-xs font-bold text-teal-950 uppercase tracking-wide">
+                Frete e Despacho de Materiais (Campo Dedicado da NF-e)
+              </CardTitle>
+            </div>
+            <span className="text-[11px] text-teal-700 font-medium">
+              Conformidade Fiscal: Frete nunca vira item com NCM
+            </span>
+          </CardHeader>
+          <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+            <div className="space-y-1 sm:col-span-1">
+              <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                Valor do Frete (R$)
+              </Label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                value={valorFrete || ''}
+                onChange={(e) => setValorFrete(parseFloat(e.target.value) || 0)}
+                placeholder="0,00"
+                className="h-8 text-xs font-mono font-bold text-slate-800"
+              />
+            </div>
+            <div className="sm:col-span-2 text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded border border-slate-200">
+              <p>
+                <strong>Regra SEFAZ:</strong> O valor do frete incide na base da NF-e de materiais e
+                compõe o total da fatura, sendo transmitido no grupo{' '}
+                <code>&lt;total&gt;&lt;vFrete&gt;</code> e não na lista de itens (evitando
+                tributação e CFOP errôneos de produto).
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Resumo e Margem */}
         <Card className="border-teal-200 bg-teal-50/40 shadow-sm">
           <CardContent className="p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -2271,6 +2342,10 @@ export default function InvoiceForm() {
             </div>
 
             <div className="text-right">
+              <div className="text-[11px] text-slate-500 font-mono">
+                Itens: {formatCurrency(totalItens)}{' '}
+                {valorFrete > 0 && `+ Frete: ${formatCurrency(valorFrete)}`}
+              </div>
               <span className="text-xs text-slate-600 block">Total da Fatura:</span>
               <span className="text-2xl font-extrabold text-teal-900 font-mono">
                 {formatCurrency(totalFatura)}
@@ -2319,6 +2394,7 @@ export default function InvoiceForm() {
                 valor: totalFatura,
                 valor_produtos: valorProdutos,
                 valor_servicos: valorServicos,
+                valor_frete: valorFrete,
                 nota_divisao: notaDivisao,
                 provedor,
                 observacoes,

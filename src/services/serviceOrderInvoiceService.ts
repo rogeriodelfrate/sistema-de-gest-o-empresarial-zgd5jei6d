@@ -1,6 +1,7 @@
 import pb from '@/lib/pocketbase/client'
 import { ProductModel, ServiceOrderModel, InvoiceModel, getNextSequence } from '@/types/erp'
 import { sanitizeRelation, sanitizeDate, sanitizeText } from '@/lib/pocketbase/payload'
+import { isItemFrete } from '@/lib/classifyFiscal'
 
 export type BillingScope = 'ambos' | 'servicos' | 'produtos'
 
@@ -31,6 +32,7 @@ export interface OsExtractionResult {
   hasServicos: boolean
   totalProdutos: number
   totalServicos: number
+  valorFrete: number
   totalGeral: number
   sugeridoScope: BillingScope
 }
@@ -540,13 +542,26 @@ export async function extractOsBillableItems(
     parsedGeneratedItems.forEach((it) => addItemSafely(it))
   }
 
-  // 9. Calcular totais separados por produto e serviço
+  // 9. REGRA ESTRUTURAL PERMANENTE: Frete NUNCA é item de orçamento/proposta/fatura/nota.
+  // Expurgar itens de frete da lista de itens e alocar a somatória em valorFrete.
+  const nonFreteItems: ExtractedBillableItem[] = []
+  let valorFrete = 0
+
+  for (const it of collectedItems) {
+    if (isItemFrete(it)) {
+      valorFrete += it.subtotal
+    } else {
+      nonFreteItems.push(it)
+    }
+  }
+
+  // 10. Calcular totais separados por produto e serviço (sem itens de frete)
   let totalProdutos = 0
   let totalServicos = 0
   let hasProdutos = false
   let hasServicos = false
 
-  for (const it of collectedItems) {
+  for (const it of nonFreteItems) {
     if (it.tipo === 'produto') {
       hasProdutos = true
       totalProdutos += it.subtotal
@@ -556,7 +571,7 @@ export async function extractOsBillableItems(
     }
   }
 
-  const totalGeral = totalProdutos + totalServicos
+  const totalGeral = totalProdutos + totalServicos + valorFrete
 
   let sugeridoScope: BillingScope = 'ambos'
   if (hasProdutos && !hasServicos) sugeridoScope = 'produtos'
@@ -564,11 +579,12 @@ export async function extractOsBillableItems(
 
   return {
     os: osRec,
-    items: collectedItems,
+    items: nonFreteItems,
     hasProdutos,
     hasServicos,
     totalProdutos,
     totalServicos,
+    valorFrete,
     totalGeral,
     sugeridoScope,
   }
@@ -614,9 +630,22 @@ export async function createInvoiceFromOS(params: {
   // 1. Extrair itens da OS se não foram fornecidos
   const extraction = await extractOsBillableItems(osId)
   const rawItems = params.items && params.items.length > 0 ? params.items : extraction.items
-  const filteredItems = filterItemsByBillingScope(rawItems, scope)
 
-  if (filteredItems.length === 0) {
+  // Isola qualquer frete que ainda possa estar na lista de itens fornecida
+  const cleanItems: ExtractedBillableItem[] = []
+  let valorFreteCalculado = extraction.valorFrete || 0
+
+  for (const it of rawItems) {
+    if (isItemFrete(it)) {
+      valorFreteCalculado += it.subtotal
+    } else {
+      cleanItems.push(it)
+    }
+  }
+
+  const filteredItems = filterItemsByBillingScope(cleanItems, scope)
+
+  if (filteredItems.length === 0 && valorFreteCalculado === 0) {
     throw new Error('Nenhum item encontrado para o escopo selecionado nesta Ordem de Serviço.')
   }
 
@@ -636,7 +665,8 @@ export async function createInvoiceFromOS(params: {
   const srvItems = filteredItems.filter((it) => it.tipo === 'servico')
   const valProdutos = prodItems.reduce((acc, it) => acc + it.subtotal, 0)
   const valServicos = srvItems.reduce((acc, it) => acc + it.subtotal, 0)
-  const totalFatura = valProdutos + valServicos
+  // Frete compõe o total da fatura e pertence à NF-e de materiais / produtos
+  const totalFatura = valProdutos + valServicos + valorFreteCalculado
 
   const invNum = await getNextSequence('invoices', 'REC')
 
@@ -689,6 +719,7 @@ export async function createInvoiceFromOS(params: {
     nota_divisao: notaDivisao,
     valor_produtos: valProdutos,
     valor_servicos: valServicos,
+    valor_frete: valorFreteCalculado > 0 ? valorFreteCalculado : null,
     data_vencimento_produto: isBipartida ? sanitizeDate(defaultDueDate) : null,
     data_vencimento_servico: isBipartida ? sanitizeDate(defaultDueDate) : null,
     status_produto: isBipartida ? 'Pendente' : null,

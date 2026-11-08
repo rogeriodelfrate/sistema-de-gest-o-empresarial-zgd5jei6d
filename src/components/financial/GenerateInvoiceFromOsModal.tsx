@@ -61,6 +61,7 @@ export const GenerateInvoiceFromOsModal: React.FC<GenerateInvoiceFromOsModalProp
   )
 
   const [extractedItems, setExtractedItems] = useState<ExtractedBillableItem[]>([])
+  const [valorFrete, setValorFrete] = useState<number>(0)
   const [hasProdutos, setHasProdutos] = useState(false)
   const [hasServicos, setHasServicos] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -68,6 +69,7 @@ export const GenerateInvoiceFromOsModal: React.FC<GenerateInvoiceFromOsModalProp
   useEffect(() => {
     if (!open || !order?.id) {
       setExtractedItems([])
+      setValorFrete(0)
       setLoadError(null)
       return
     }
@@ -80,6 +82,7 @@ export const GenerateInvoiceFromOsModal: React.FC<GenerateInvoiceFromOsModalProp
       .then((res) => {
         if (!isMounted) return
         setExtractedItems(res.items)
+        setValorFrete(res.valorFrete || 0)
         setHasProdutos(res.hasProdutos)
         setHasServicos(res.hasServicos)
         setScope(res.sugeridoScope)
@@ -107,7 +110,9 @@ export const GenerateInvoiceFromOsModal: React.FC<GenerateInvoiceFromOsModalProp
   const totalServicos = activeItems
     .filter((it) => it.tipo === 'servico')
     .reduce((acc, it) => acc + it.subtotal, 0)
-  const totalFinal = totalProdutos + totalServicos
+  // Se o escopo for 'servicos' apenas, o frete de materiais não é computado na fatura de serviços
+  const freteAtivo = scope === 'servicos' ? 0 : valorFrete
+  const totalFinal = totalProdutos + totalServicos + freteAtivo
 
   const handleGenerate = async () => {
     if (!order.cliente) {
@@ -323,6 +328,25 @@ export const GenerateInvoiceFromOsModal: React.FC<GenerateInvoiceFromOsModalProp
             </div>
           </div>
 
+          {/* Destaque do Frete caso existente */}
+          {valorFrete > 0 && (
+            <div className="p-3 rounded-lg border border-teal-200 bg-teal-50/80 text-teal-900 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold flex items-center gap-1.5 text-xs">
+                  <Package className="h-4 w-4 text-teal-700" />
+                  Frete (campo próprio da nota fiscal):
+                </span>
+                <span className="font-mono font-bold text-sm text-teal-800">
+                  {formatCurrency(valorFrete)}
+                </span>
+              </div>
+              <p className="text-[11px] text-teal-700 leading-tight">
+                Item de frete da proposta/OS convertido para o campo dedicado de frete da fatura.
+                Não vira item com NCM/CFOP, atendendo estritamente à legislação fiscal.
+              </p>
+            </div>
+          )}
+
           {/* Tabela de Itens Puxados da OS */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
@@ -425,7 +449,21 @@ export const GenerateInvoiceFromOsModal: React.FC<GenerateInvoiceFromOsModalProp
                     </span>
                     <span className="font-mono font-semibold">{formatCurrency(totalServicos)}</span>
                   </div>
+                  {freteAtivo > 0 && (
+                    <div>
+                      <span className="text-[10px] text-teal-300 block uppercase">
+                        Frete (NF-e)
+                      </span>
+                      <span className="font-mono font-semibold">{formatCurrency(freteAtivo)}</span>
+                    </div>
+                  )}
                 </>
+              )}
+              {scope === 'produtos' && freteAtivo > 0 && (
+                <div>
+                  <span className="text-[10px] text-teal-300 block uppercase">Frete (NF-e)</span>
+                  <span className="font-mono font-semibold">{formatCurrency(freteAtivo)}</span>
+                </div>
               )}
             </div>
             <div className="text-right">

@@ -373,14 +373,22 @@ export function validateCfopIdDestConsistency(
  * Utiliza o MESMO critério da migração 1741500270 e dos hooks de emissão
  * (route_provider_emit.js / cron_invoices.js) para identificar itens de frete.
  */
-export function isFreteItem(item: {
-  nome?: string
-  nome_item?: string
-  cfop?: string
-  tipo_item?: string
-  tipo?: string
-}): boolean {
+export function isFreteItem(
+  item:
+    | {
+        nome?: string
+        nome_item?: string
+        cfop?: string
+        tipo_item?: string
+        tipo?: string
+      }
+    | string,
+): boolean {
   if (!item) return false
+  if (typeof item === 'string') {
+    const nome = item.toLowerCase().trim()
+    return nome.includes('frete') || nome.includes('despacho')
+  }
   const nome = String(item.nome || item.nome_item || '')
     .toLowerCase()
     .trim()
@@ -393,6 +401,11 @@ export function isFreteItem(item: {
     nome.includes('despacho')
   )
 }
+
+/**
+ * Alias de isFreteItem para chamadas com nome ou item
+ */
+export const isItemFrete = isFreteItem
 
 // Gera o array de dados para a migration PocketBase
 export function generateMigrationData() {
