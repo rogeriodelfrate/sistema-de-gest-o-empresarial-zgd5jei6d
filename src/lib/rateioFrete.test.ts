@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest'
-import { ratearFreteItensNfe, validarCoerenciaFreteNfe, round2 } from './rateioFrete'
+import {
+  ratearFreteItensNfe,
+  validarCoerenciaFreteNfe,
+  round2,
+  type ItemComValor,
+} from './rateioFrete'
 
 describe('Rateio canônico de frete da NF-e (NT 2013/005 / Rejeição 535)', () => {
   it('rateia proporcionalmente R$ 950,00 nos 12 itens da REC-020 e fecha exatamente R$ 950,00', () => {
     // 12 itens reais de materiais da fatura REC-020
-    const itensRec020 = [
+    const itensRec020: ItemComValor[] = [
       { nome_item: 'Catraca Esquerdo', subtotal: 11617.65 },
       { nome_item: 'Catraca Meio', subtotal: 18117.65 },
       { nome_item: 'Catraca Direito', subtotal: 11617.65 },
@@ -19,7 +24,7 @@ describe('Rateio canônico de frete da NF-e (NT 2013/005 / Rejeição 535)', () 
       { nome_item: 'Cabo UTP Cat5 CMX', subtotal: 750.0 },
     ]
 
-    const totalProdutos = itensRec020.reduce((acc, it) => acc + it.subtotal, 0)
+    const totalProdutos = itensRec020.reduce((acc, it) => acc + (it.subtotal || 0), 0)
     expect(round2(totalProdutos)).toBe(56948.93)
 
     const freteTotal = 950.0
@@ -47,7 +52,7 @@ describe('Rateio canônico de frete da NF-e (NT 2013/005 / Rejeição 535)', () 
   })
 
   it('guarda de coerência rejeita quando a soma difere mais que R$ 0,01', () => {
-    const itensIncoerentes = [
+    const itensIncoerentes: ItemComValor[] = [
       { subtotal: 100, valor_frete: 10.0 },
       { subtotal: 100, valor_frete: 10.0 },
     ]
@@ -59,14 +64,14 @@ describe('Rateio canônico de frete da NF-e (NT 2013/005 / Rejeição 535)', () 
   })
 
   it('tolerância de até R$ 0,01 é aceita pela SEFAZ', () => {
-    const itensCom1CentavoDiff = [{ subtotal: 100, valor_frete: 49.99 }]
+    const itensCom1CentavoDiff: ItemComValor[] = [{ subtotal: 100, valor_frete: 49.99 }]
     const coerencia = validarCoerenciaFreteNfe(50.0, itensCom1CentavoDiff)
     expect(coerencia.valido).toBe(true)
     expect(coerencia.diferenca).toBe(0.01)
   })
 
   it('frete zerado não altera itens e é válido', () => {
-    const itens = [{ subtotal: 100 }, { subtotal: 200 }]
+    const itens: ItemComValor[] = [{ subtotal: 100 }, { subtotal: 200 }]
     const rateados = ratearFreteItensNfe(0, itens)
     expect(rateados[0].valor_frete).toBe(0)
     expect(rateados[1].valor_frete).toBe(0)
