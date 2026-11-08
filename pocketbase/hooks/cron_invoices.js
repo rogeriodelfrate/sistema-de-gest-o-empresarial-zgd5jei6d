@@ -51,6 +51,18 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         : function (p) {
             return { valido: true, erros: [] }
           }
+    const sanitizarPayloadNfseNacional =
+      libNfseCron && typeof libNfseCron.sanitizarPayloadNfseNacional === 'function'
+        ? libNfseCron.sanitizarPayloadNfseNacional
+        : function (p) {
+            return p
+          }
+    const resolverCIndOpNfseNacional =
+      libNfseCron && typeof libNfseCron.resolverCIndOpNfseNacional === 'function'
+        ? libNfseCron.resolverCIndOpNfseNacional
+        : function () {
+            return '100301'
+          }
 
     const sanitizeCleanDigits = function (str) {
       if (!str) return ''
@@ -948,6 +960,18 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       ? libNfseRoutine.validarEstruturaNfseNacional
       : function (p) {
           return { valido: true, erros: [] }
+        }
+  const sanitizarPayloadNfseNacional =
+    libNfseRoutine && typeof libNfseRoutine.sanitizarPayloadNfseNacional === 'function'
+      ? libNfseRoutine.sanitizarPayloadNfseNacional
+      : function (p) {
+          return p
+        }
+  const resolverCIndOpNfseNacional =
+    libNfseRoutine && typeof libNfseRoutine.resolverCIndOpNfseNacional === 'function'
+      ? libNfseRoutine.resolverCIndOpNfseNacional
+      : function () {
+          return '100301'
         }
   try {
     const sanitizeCleanDigits = function (str) {
@@ -2440,6 +2464,18 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       : function (p) {
           return { valido: true, erros: [] }
         }
+  const sanitizarPayloadNfseNacional =
+    libNfseVal && typeof libNfseVal.sanitizarPayloadNfseNacional === 'function'
+      ? libNfseVal.sanitizarPayloadNfseNacional
+      : function (p) {
+          return p
+        }
+  const resolverCIndOpNfseNacional =
+    libNfseVal && typeof libNfseVal.resolverCIndOpNfseNacional === 'function'
+      ? libNfseVal.resolverCIndOpNfseNacional
+      : function () {
+          return '100301'
+        }
   try {
     const sanitizeCleanDigits = function (str) {
       if (!str) return ''
@@ -3154,6 +3190,18 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       ? libNfseSim.validarEstruturaNfseNacional
       : function (p) {
           return { valido: true, erros: [] }
+        }
+  const sanitizarPayloadNfseNacional =
+    libNfseSim && typeof libNfseSim.sanitizarPayloadNfseNacional === 'function'
+      ? libNfseSim.sanitizarPayloadNfseNacional
+      : function (p) {
+          return p
+        }
+  const resolverCIndOpNfseNacional =
+    libNfseSim && typeof libNfseSim.resolverCIndOpNfseNacional === 'function'
+      ? libNfseSim.resolverCIndOpNfseNacional
+      : function () {
+          return '100301'
         }
   try {
     const invIdParam = e.requestInfo().query.invoice_id
