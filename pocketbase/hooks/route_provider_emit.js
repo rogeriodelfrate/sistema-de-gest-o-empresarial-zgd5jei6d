@@ -2120,8 +2120,165 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       $app.save(invoice)
 
-      // Criar ou atualizar faturas desdobradas filhas se desejado para controle autônomo
-      // ou retornar objeto rico com as duas notas
+      // REGRA ESTRUTURAL PERMANENTE DO USUÁRIO:
+      // Desdobramentos/filhas (-PRD/-SRV) e parcelas só nascem pós-autorização (ou emissão com sucesso)
+      // Criar ou atualizar faturas desdobradas filhas para controle autônomo de cada bloco emitido:
+      try {
+        const invoicesCol = $app.findCollectionByNameOrId('invoices')
+        const invItemsCol = $app.findCollectionByNameOrId('invoice_items')
+        const vencMaePrd =
+          invoice.getString('data_vencimento_produto') || invoice.getString('data_vencimento')
+        const vencMaeSrv =
+          invoice.getString('data_vencimento_servico') || invoice.getString('data_vencimento')
+        const cartMaePrd = invoice.getString('carteira_produto') || invoice.getString('carteira')
+        const cartMaeSrv = invoice.getString('carteira_servico') || invoice.getString('carteira')
+
+        // 1. Filha Produto (-PRD)
+        const numPrd = (invoice.getString('numero') || '') + '-PRD'
+        let childPrd = null
+        const existPrd = $app.findRecordsByFilter(
+          'invoices',
+          `fatura_pai = "${invoice.id}" && (nota_divisao = "desdobrada_produto" || numero = "${numPrd}")`,
+          'created',
+          1,
+          0,
+        )
+        if (existPrd.length > 0) {
+          childPrd = existPrd[0]
+        } else {
+          childPrd = new Record(invoicesCol)
+          childPrd.set('fatura_pai', invoice.id)
+          childPrd.set('numero', numPrd)
+          childPrd.set('cliente', invoice.getString('cliente'))
+          childPrd.set('data_emissao', invoice.getString('data_emissao'))
+          childPrd.set('link_os', invoice.getString('link_os'))
+          childPrd.set('link_proposta', invoice.getString('link_proposta'))
+          childPrd.set('link_orcamento', invoice.getString('link_orcamento'))
+          childPrd.set('contrato_id', invoice.getString('contrato_id'))
+          childPrd.set('endereco_execucao', invoice.getString('endereco_execucao'))
+          childPrd.set('margem', invoice.getFloat('margem') || 100)
+        }
+        childPrd.set('nota_divisao', 'desdobrada_produto')
+        childPrd.set('tipo', 'produto')
+        childPrd.set('data_vencimento', vencMaePrd)
+        if (cartMaePrd) childPrd.set('carteira', cartMaePrd)
+        childPrd.set('valor', totalNfeComFrete)
+        childPrd.set('valor_produtos', totalNfeComFrete)
+        childPrd.set('valor_servicos', 0)
+        childPrd.set('provedor', 'focus_nfe')
+        childPrd.set('numero_provedor', refNfeProd)
+        childPrd.set(
+          'url_provedor',
+          `/backend/v1/fiscal/nfe/${encodeURIComponent(refNfeProd)}/danfe`,
+        )
+        childPrd.set('status', 'Emitida')
+        childPrd.set('numero_nfe_oficial', String(nfeNumberingInfo.usedNfeNumero))
+        childPrd.set('serie_nfe_oficial', String(nfeNumberingInfo.usedNfeSerie))
+        $app.save(childPrd)
+
+        // Sincronizar itens de produtos na filha -PRD
+        const existPrdItems = $app.findRecordsByFilter(
+          'invoice_items',
+          `fatura = "${childPrd.id}"`,
+          'created',
+          1,
+          0,
+        )
+        if (existPrdItems.length === 0 && itensProdutos.length > 0) {
+          for (let pIdx = 0; pIdx < itensProdutos.length; pIdx++) {
+            const rawP = itensProdutos[pIdx]
+            const itP = new Record(invItemsCol)
+            itP.set('fatura', childPrd.id)
+            itP.set('nome_item', rawP.item)
+            itP.set('quantidade', rawP.quantidade)
+            itP.set('preco_unitario', rawP.preco_unitario)
+            itP.set('subtotal', rawP.subtotal)
+            itP.set('ncm', rawP.ncm || '')
+            itP.set('cfop', rawP.cfop || '')
+            $app.save(itP)
+          }
+        }
+
+        // 2. Filha Serviço (-SRV)
+        const numSrv = (invoice.getString('numero') || '') + '-SRV'
+        let childSrv = null
+        const existSrv = $app.findRecordsByFilter(
+          'invoices',
+          `fatura_pai = "${invoice.id}" && (nota_divisao = "desdobrada_servico" || numero = "${numSrv}")`,
+          'created',
+          1,
+          0,
+        )
+        if (existSrv.length > 0) {
+          childSrv = existSrv[0]
+        } else {
+          childSrv = new Record(invoicesCol)
+          childSrv.set('fatura_pai', invoice.id)
+          childSrv.set('numero', numSrv)
+          childSrv.set('cliente', invoice.getString('cliente'))
+          childSrv.set('data_emissao', invoice.getString('data_emissao'))
+          childSrv.set('link_os', invoice.getString('link_os'))
+          childSrv.set('link_proposta', invoice.getString('link_proposta'))
+          childSrv.set('link_orcamento', invoice.getString('link_orcamento'))
+          childSrv.set('contrato_id', invoice.getString('contrato_id'))
+          childSrv.set('endereco_execucao', invoice.getString('endereco_execucao'))
+          childSrv.set('margem', invoice.getFloat('margem') || 100)
+        }
+        childSrv.set('nota_divisao', 'desdobrada_servico')
+        childSrv.set('tipo', 'servico')
+        childSrv.set('data_vencimento', vencMaeSrv)
+        if (cartMaeSrv) childSrv.set('carteira', cartMaeSrv)
+        childSrv.set('valor', totalServicos)
+        childSrv.set('valor_produtos', 0)
+        childSrv.set('valor_servicos', totalServicos)
+        childSrv.set('provedor', 'focus_nfe')
+        childSrv.set('numero_provedor', refNfseSrv)
+        childSrv.set(
+          'url_provedor',
+          `/backend/v1/fiscal/nfe/${encodeURIComponent(refNfseSrv)}/danfe`,
+        )
+        childSrv.set('status', 'Emitida')
+        childSrv.set('numero_rps', String(nfseNumberingInfo.usedRpsNumero))
+        childSrv.set('serie_rps', String(nfseNumberingInfo.usedRpsSerie))
+        childSrv.set('lancamento_financeiro_auto', true)
+        childSrv.set(
+          'financeiro_status_detalhe',
+          `Receita NFS-e (${refNfseSrv}) vinculada automaticamente ao Financeiro no valor de R$ ${totalServicos.toFixed(2)}`,
+        )
+        $app.save(childSrv)
+
+        // Sincronizar itens de serviços na filha -SRV
+        const existSrvItems = $app.findRecordsByFilter(
+          'invoice_items',
+          `fatura = "${childSrv.id}"`,
+          'created',
+          1,
+          0,
+        )
+        if (existSrvItems.length === 0 && itensServicos.length > 0) {
+          for (let sIdx = 0; sIdx < itensServicos.length; sIdx++) {
+            const rawS = itensServicos[sIdx]
+            const itS = new Record(invItemsCol)
+            itS.set('fatura', childSrv.id)
+            itS.set('nome_item', rawS.item)
+            itS.set('quantidade', rawS.quantidade)
+            itS.set('preco_unitario', rawS.preco_unitario)
+            itS.set('subtotal', rawS.subtotal)
+            itS.set('codigo_emissao', rawS.codigo_emissao || '')
+            itS.set('codigo_municipal', rawS.codigo_servico_municipal || '')
+            itS.set('cnae', rawS.cnae || '')
+            itS.set('lc116', rawS.lc116 || '')
+            itS.set('lc116_codigo6', rawS.lc116_codigo6 || '')
+            $app.save(itS)
+          }
+        }
+      } catch (errSyncMisto) {
+        console.warn(
+          '[route_provider_emit] Falha ao sincronizar filhas na emissão mista:',
+          errSyncMisto,
+        )
+      }
+
       // Geração idempotente de parcelas para ambos os blocos (Caso 1: emissão simultânea)
       let parcelasProdInfo = null
       let parcelasSrvInfo = null

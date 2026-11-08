@@ -1007,118 +1007,19 @@ export default function InvoiceForm() {
         })
       }
 
-      // Se for fatura mista (produtos E serviços) com nota_divisao='mae',
-      // criar/sincronizar os dois blocos de contas a receber filhos vinculados à fatura pai
+      // REGRA ESTRUTURAL PERMANENTE DO USUÁRIO:
+      // Recebimentos/desdobramentos (-PRD/-SRV) só podem nascer DEPOIS da nota fiscal
+      // do respectivo bloco estar AUTORIZADA. Ao salvar a fatura mista, NENHUM filho
+      // deve nascer antecipadamente.
+      // Se filhos legítimos pós-autorização já existirem, sincronizar apenas vencimentos/carteira.
       if (isMista && invoiceId) {
         try {
           const existingChildren = await pb.collection('invoices').getList(1, 20, {
             filter: `fatura_pai = "${invoiceId}"`,
           })
 
-          if (existingChildren.totalItems === 0) {
-            const seqPrd = `${numero.trim()}-PRD`
-            const seqSrv = `${numero.trim()}-SRV`
-
-            // Filho 1: NF-e Materiais
-            const createdChildPrd = await pb.collection('invoices').create({
-              numero: seqPrd,
-              cliente: sanitizeRelation(cliente),
-              tipo: 'produto',
-              data_emissao: sanitizeDate(dataEmissao),
-              data_vencimento: sanitizeDate(dataVencimentoProduto || dataVencimento),
-              status:
-                statusProduto === 'Pago' ? 'Paga' : status === 'Rascunho' ? 'Rascunho' : 'Emitida',
-              valor: calcValorProdutos,
-              custo_total: 0,
-              margem: 100,
-              provedor: 'manual',
-              carteira: sanitizeRelation(carteiraProduto || carteira),
-              link_proposta:
-                origemTipo === 'proposta' && selectedPropostaId ? selectedPropostaId : null,
-              link_os: origemTipo === 'os' && selectedOsId ? selectedOsId : null,
-              link_orcamento: linkOrcamento || null,
-              fatura_pai: invoiceId,
-              nota_divisao: 'desdobrada_produto',
-              valor_produtos: calcValorProdutos,
-              observacoes: `Recebimento NF-e Materiais — Desdobramento da fatura mãe ${numero.trim()}`,
-              historico_status: [
-                {
-                  data: new Date().toISOString(),
-                  status_anterior: '',
-                  novo_status:
-                    statusProduto === 'Pago'
-                      ? 'Paga'
-                      : status === 'Rascunho'
-                        ? 'Rascunho'
-                        : 'Emitida',
-                  motivo: `Criada automaticamente a partir da fatura mãe ${numero.trim()} (NF-e Materiais)`,
-                },
-              ],
-            })
-
-            // Filho 2: NFS-e Serviços
-            const createdChildSrv = await pb.collection('invoices').create({
-              numero: seqSrv,
-              cliente: sanitizeRelation(cliente),
-              tipo: 'servico',
-              data_emissao: sanitizeDate(dataEmissao),
-              data_vencimento: sanitizeDate(dataVencimentoServico || dataVencimento),
-              status:
-                statusServico === 'Pago' ? 'Paga' : status === 'Rascunho' ? 'Rascunho' : 'Emitida',
-              valor: calcValorServicos,
-              custo_total: 0,
-              margem: 100,
-              provedor: 'manual',
-              carteira: sanitizeRelation(carteiraServico || carteira),
-              link_proposta:
-                origemTipo === 'proposta' && selectedPropostaId ? selectedPropostaId : null,
-              link_os: origemTipo === 'os' && selectedOsId ? selectedOsId : null,
-              link_orcamento: linkOrcamento || null,
-              fatura_pai: invoiceId,
-              nota_divisao: 'desdobrada_servico',
-              valor_servicos: calcValorServicos,
-              observacoes: `Recebimento NFS-e Serviços — Desdobramento da fatura mãe ${numero.trim()}`,
-              historico_status: [
-                {
-                  data: new Date().toISOString(),
-                  status_anterior: '',
-                  novo_status:
-                    statusServico === 'Pago'
-                      ? 'Paga'
-                      : status === 'Rascunho'
-                        ? 'Rascunho'
-                        : 'Emitida',
-                  motivo: `Criada automaticamente a partir da fatura mãe ${numero.trim()} (NFS-e Serviços)`,
-                },
-              ],
-            })
-
-            // Gravar itens correspondentes nas faturas filhas de forma idempotente
-            for (const it of items) {
-              const isItSrv = isItemServico(it, products)
-              const targetChildId = isItSrv ? createdChildSrv.id : createdChildPrd.id
-              await pb.collection('invoice_items').create({
-                fatura: targetChildId,
-                produto: sanitizeRelation(it.produtoId),
-                nome_item: sanitizeText(it.nome) || 'Item da Fatura',
-                quantidade: Number(it.quantidade) || 1,
-                preco_unitario: Number(it.preco) || 0,
-                subtotal: Number(it.subtotal) || 0,
-                custo_unitario: Number(it.custo) || 0,
-                ncm: !isItSrv ? sanitizeText(it.ncm) : null,
-                cfop: !isItSrv ? sanitizeText(it.cfop) : null,
-                codigo_emissao: isItSrv ? sanitizeText(it.codigo_emissao) : null,
-                codigo_municipal: isItSrv ? sanitizeText(it.codigo_municipal) : null,
-                cnae: isItSrv ? sanitizeText(it.cnae) : null,
-                lc116: isItSrv ? sanitizeText(it.lc116) : null,
-                aliquota_icms:
-                  !isItSrv && it.aliquota_icms !== undefined ? Number(it.aliquota_icms) : null,
-                aliquota_ipi:
-                  !isItSrv && it.aliquota_ipi !== undefined ? Number(it.aliquota_ipi) : null,
-              })
-            }
-          } else {
-            // Se já existem registros filhos, atualizar os vencimentos, status e garantir itens preenchidos
+          if (existingChildren.totalItems > 0) {
+            // Apenas sincronizar vencimentos e carteira se já existirem filhos gerados pós-autorização
             for (const child of existingChildren.items) {
               const isChildProd =
                 child.nota_divisao === 'desdobrada_produto' || child.tipo === 'produto'
@@ -1144,51 +1045,10 @@ export default function InvoiceForm() {
                   isChildProd ? carteiraProduto || carteira : carteiraServico || carteira,
                 ),
               })
-
-              // Sincronizar itens na filha de forma idempotente se faltar
-              const childItemsExisting = await pb
-                .collection('invoice_items')
-                .getList(1, 100, {
-                  filter: `fatura = "${child.id}"`,
-                })
-                .catch(() => ({ items: [], totalItems: 0 }))
-
-              const itemsToCopy = items.filter((it) =>
-                isChildProd ? !isItemServico(it, products) : isItemServico(it, products),
-              )
-              for (const it of itemsToCopy) {
-                const itemName = sanitizeText(it.nome) || 'Item da Fatura'
-                const alreadyExists = childItemsExisting.items.some(
-                  (cIt: any) => cIt.nome_item === itemName,
-                )
-                if (!alreadyExists) {
-                  await pb.collection('invoice_items').create({
-                    fatura: child.id,
-                    produto: sanitizeRelation(it.produtoId),
-                    nome_item: itemName,
-                    quantidade: Number(it.quantidade) || 1,
-                    preco_unitario: Number(it.preco) || 0,
-                    subtotal: Number(it.subtotal) || 0,
-                    custo_unitario: Number(it.custo) || 0,
-                    ncm: isChildProd ? sanitizeText(it.ncm) : null,
-                    cfop: isChildProd ? sanitizeText(it.cfop) : null,
-                    codigo_emissao: !isChildProd ? sanitizeText(it.codigo_emissao) : null,
-                    codigo_municipal: !isChildProd ? sanitizeText(it.codigo_municipal) : null,
-                    cnae: !isChildProd ? sanitizeText(it.cnae) : null,
-                    lc116: !isChildProd ? sanitizeText(it.lc116) : null,
-                    aliquota_icms:
-                      isChildProd && it.aliquota_icms !== undefined
-                        ? Number(it.aliquota_icms)
-                        : null,
-                    aliquota_ipi:
-                      isChildProd && it.aliquota_ipi !== undefined ? Number(it.aliquota_ipi) : null,
-                  })
-                }
-              }
             }
           }
         } catch (childErr) {
-          console.warn('Não foi possível gerar filhos da fatura mista:', childErr)
+          console.warn('Erro ao sincronizar filhos existentes da fatura mista:', childErr)
         }
       }
 

@@ -3293,16 +3293,41 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     }
 
     // Separação real de itens: serviços vs produtos (materiais)
+    // REGRA PERMANENTE DO USUÁRIO:
+    // FRETE É SEMPRE CAMPO PRÓPRIO DE FRETE DA NF-e (incide ICMS no bloco de materiais),
+    // NUNCA item de nota/orçamento/proposta — não entra como item nem de materiais nem de serviços.
     let totalServicosReal = 0
     let totalMateriaisReal = 0
+    let totalFreteReal = 0
     const servicosItens = []
     const produtosItens = []
+    const freteItens = []
 
     for (let i = 0; i < items.length; i++) {
       const it = items[i]
       const sub =
         it.getFloat('subtotal') || it.getFloat('quantidade') * it.getFloat('preco_unitario') || 0
       const nomeItem = it.getString('nome_item') || ''
+      const cfopIt = (it.getString('cfop') || '').replace(/\D/g, '')
+
+      const isFrete =
+        cfopIt.startsWith('5353') ||
+        cfopIt.startsWith('6353') ||
+        nomeItem.toLowerCase().includes('frete') ||
+        nomeItem.toLowerCase().includes('despacho')
+
+      if (isFrete) {
+        totalFreteReal += sub
+        freteItens.push({
+          nome: nomeItem,
+          quantidade: it.getFloat('quantidade') || 1,
+          preco_unitario: it.getFloat('preco_unitario') || sub,
+          subtotal: sub,
+          cfop: it.getString('cfop'),
+        })
+        continue
+      }
+
       const isSrv =
         it.getString('lc116') ||
         it.getString('codigo_municipal') ||
@@ -3330,6 +3355,8 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           quantidade: it.getFloat('quantidade') || 1,
           preco_unitario: it.getFloat('preco_unitario') || sub,
           subtotal: sub,
+          ncm: it.getString('ncm'),
+          cfop: it.getString('cfop'),
         })
       }
     }
@@ -3428,6 +3455,14 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       totais_calculados: {
         materiais: totalMateriaisReal,
         servicos: valorServicosCalculado,
+        frete: totalFreteReal,
+        total_nfe_com_frete: Math.round((totalMateriaisReal + totalFreteReal) * 100) / 100,
+      },
+      frete_info: {
+        valor_frete_campo_proprio: totalFreteReal,
+        itens_frete_qtd: freteItens.length,
+        itens_frete: freteItens,
+        fora_da_lista_de_itens: true,
       },
       itens_servicos_qtd: servicosItens.length,
       itens_produtos_qtd: produtosItens.length,

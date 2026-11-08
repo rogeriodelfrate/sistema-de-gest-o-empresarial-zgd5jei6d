@@ -98,6 +98,80 @@ onRecordDeleteRequest((e) => {
 }, 'invoices')
 
 /**
+ * Hook de criação (CREATE) de invoices:
+ * REGRA PERMANENTE DO USUÁRIO:
+ * Recebimentos e desdobramentos (-PRD/-SRV ou parcelas com fatura_pai)
+ * SÓ podem nascer DEPOIS que a nota fiscal do respectivo bloco estiver AUTORIZADA.
+ * Recusa a criação de desdobramento/filho se a fatura_pai não tiver a nota do bloco autorizada ou se a nota ainda não foi emitida.
+ */
+onRecordCreateRequest((e) => {
+  if (e.record.collection().name !== 'invoices') {
+    e.next()
+    return
+  }
+
+  const faturaPaiId = e.record.getString('fatura_pai')
+  const notaDivisao = e.record.getString('nota_divisao')
+  const num = e.record.getString('numero') || ''
+  const isDesdobramento =
+    Boolean(faturaPaiId) &&
+    (notaDivisao === 'desdobrada_produto' ||
+      notaDivisao === 'desdobrada_servico' ||
+      num.endsWith('-PRD') ||
+      num.endsWith('-SRV'))
+
+  if (isDesdobramento) {
+    let mother = null
+    try {
+      mother = $app.findRecordById('invoices', faturaPaiId)
+    } catch (_) {
+      mother = null
+    }
+
+    if (!mother) {
+      throw new BadRequestError('Criação recusada: fatura-mãe vinculada não foi encontrada.')
+    }
+
+    const tipoFilho = e.record.getString('tipo') // 'produto' ou 'servico'
+    const isProd =
+      tipoFilho === 'produto' || notaDivisao === 'desdobrada_produto' || num.endsWith('-PRD')
+    const isSrv =
+      tipoFilho === 'servico' || notaDivisao === 'desdobrada_servico' || num.endsWith('-SRV')
+
+    // Checar se o bloco foi autorizado ou se a emissão com provedor/número oficial já aconteceu
+    // Status do provedor ou ref_focus na mãe / própria filha
+    const motherProvedor = mother.getString('provedor') || ''
+    const motherNumProvedor = mother.getString('numero_provedor') || ''
+    const childNumProvedor = e.record.getString('numero_provedor') || ''
+    const childStatus = e.record.getString('status') || ''
+
+    // Se o próprio registro está sendo criado no fluxo de emissão fiscal (status Emitida com numero_provedor/oficial preenchido), é permitido
+    const isEmissaoFiscal =
+      Boolean(childNumProvedor) ||
+      childStatus === 'Emitida' ||
+      childStatus === 'Paga' ||
+      Boolean(e.record.getString('numero_nfe_oficial')) ||
+      Boolean(e.record.getString('numero_rps'))
+
+    if (!isEmissaoFiscal) {
+      // Bloqueia se a fatura mãe ainda não teve nota emitida/autorizada para o bloco
+      const hasMotherEmission =
+        Boolean(motherNumProvedor) &&
+        motherNumProvedor !== 'manual' &&
+        mother.getString('status') !== 'Rascunho'
+
+      if (!hasMotherEmission) {
+        throw new BadRequestError(
+          `Criação de desdobramento (${num || (isProd ? 'Produto' : 'Serviço')}) recusada: a nota fiscal do bloco ainda não foi autorizada. Recebimentos só podem nascer após a autorização da nota fiscal correspondente.`,
+        )
+      }
+    }
+  }
+
+  e.next()
+}, 'invoices')
+
+/**
  * Hook de atualização (UPDATE) de invoices:
  * Cancela ou reverte filhas quando a fatura-mãe for cancelada/revertida
  */
