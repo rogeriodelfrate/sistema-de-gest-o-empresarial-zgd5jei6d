@@ -1572,7 +1572,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         }
       }
 
-      const itemsNfe = listaProd.map((it, idx) => {
+      // Rateio canônico de frete nos itens de materiais (NT 2013/005 / Rejeição 535)
+      const freteTotalEmitNfe = Number(globalThis.__freteNfeValorEmit) || 0
+      const libRateioEmit =
+        (typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) || null
+      let listaProdComFrete = listaProd
+      if (
+        freteTotalEmitNfe > 0 &&
+        libRateioEmit &&
+        typeof libRateioEmit.ratearFreteItensNfe === 'function'
+      ) {
+        listaProdComFrete = libRateioEmit.ratearFreteItensNfe(freteTotalEmitNfe, listaProd)
+      }
+
+      const itemsNfe = listaProdComFrete.map((it, idx) => {
         const finalCfop = getCfopForItem(it.cfop, isInterestadual, tipoContribuinteIcms)
         if (isInterestadual && !finalCfop.startsWith('6')) {
           throw new Error(
@@ -1588,7 +1601,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         const itemObj = {
           numero_item: idx + 1,
           codigo_produto: 'PROD-' + (idx + 1),
-          descricao: it.item.substring(0, 120),
+          descricao: (it.item || it.nome_item || 'Item ' + (idx + 1)).substring(0, 120),
           cfop: finalCfop,
           quantidade_comercial: it.quantidade,
           quantidade_tributavel: it.quantidade,
@@ -1597,6 +1610,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           unidade_comercial: 'UN',
           unidade_tributavel: 'UN',
           valor_bruto: it.subtotal,
+          valor_frete: Math.round((Number(it.valor_frete) || 0) * 100) / 100,
           codigo_ncm: cleanDigits(it.ncm) || '85258019',
           inclui_no_total: 1,
           icms_origem: 0,
@@ -1612,6 +1626,37 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
         return itemObj
       })
+
+      // GUARDA DE COERÊNCIA PRÉ-TRANSMISSÃO (NT 2013/005 / Rejeição 535)
+      // Compara a soma de valor_frete dos itens com o frete total da nota (tolerância R$ 0,01)
+      if (freteTotalEmitNfe > 0) {
+        if (libRateioEmit && typeof libRateioEmit.validarCoerenciaFreteNfe === 'function') {
+          const checkCoerencia = libRateioEmit.validarCoerenciaFreteNfe(freteTotalEmitNfe, itemsNfe)
+          if (!checkCoerencia.valido) {
+            const msgErroCoerencia =
+              checkCoerencia.mensagem ||
+              'Somatório do frete dos itens difere do frete total da nota — emissão bloqueada'
+            registrarFalhaFatura(
+              invoice,
+              'Guarda de Coerência de Frete SEFAZ',
+              msgErroCoerencia,
+              true,
+            )
+            throw new Error(msgErroCoerencia)
+          }
+        } else {
+          const somaFreteItensDef =
+            Math.round(itemsNfe.reduce((acc, it) => acc + (Number(it.valor_frete) || 0), 0) * 100) /
+            100
+          const diffFreteDef =
+            Math.round(Math.abs(somaFreteItensDef - freteTotalEmitNfe) * 100) / 100
+          if (diffFreteDef > 0.01) {
+            const msgDef = `Somatório do frete dos itens (R$ ${somaFreteItensDef.toFixed(2)}) difere do frete total (R$ ${freteTotalEmitNfe.toFixed(2)}) em R$ ${diffFreteDef.toFixed(2)} — emissão bloqueada (NT 2013/005 / Rejeição 535 SEFAZ).`
+            registrarFalhaFatura(invoice, 'Guarda de Coerência de Frete SEFAZ', msgDef, true)
+            throw new Error(msgDef)
+          }
+        }
+      }
 
       const tomadorEnvio = getTomadorPayloadFor('produto')
 

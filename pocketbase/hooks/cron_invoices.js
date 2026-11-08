@@ -1940,8 +1940,36 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           cliente.getString('tipo_contribuinte_icms') ||
           (cliente.getString('inscricao_estadual') ? 'contribuinte' : 'nao_contribuinte')
 
-        const itemsNfe = items.map((it, idx) => {
-          let itemCfop = sanitizeCleanDigits(it.getString('cfop'))
+        // Rateio canônico de frete da fatura recorrente nos itens da NF-e (NT 2013/005 / Rejeição 535)
+        const freteTotalCron = Number(invoice.getFloat('valor_frete')) || 0
+        const libRateioCron =
+          (typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) || null
+
+        // Mapeia itens crus em formato padronizado com subtotal para o rateio
+        const itensMateriaisCru = items.map((it) => ({
+          record: it,
+          subtotal: it.getFloat('subtotal'),
+          quantidade: it.getFloat('quantidade') || 1,
+          preco_unitario: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
+          nome_item: it.getString('nome_item') || 'Item',
+          ncm: sanitizeCleanDigits(it.getString('ncm')) || '85437099',
+          cfop: sanitizeCleanDigits(it.getString('cfop')),
+        }))
+
+        let itensMateriaisComFrete = itensMateriaisCru
+        if (
+          freteTotalCron > 0 &&
+          libRateioCron &&
+          typeof libRateioCron.ratearFreteItensNfe === 'function'
+        ) {
+          itensMateriaisComFrete = libRateioCron.ratearFreteItensNfe(
+            freteTotalCron,
+            itensMateriaisCru,
+          )
+        }
+
+        const itemsNfe = itensMateriaisComFrete.map((it, idx) => {
+          let itemCfop = it.cfop
           if (typeof globalThis.__resolveCfopForOperation === 'function') {
             itemCfop = globalThis.__resolveCfopForOperation({
               cfopBase: itemCfop,
@@ -1955,16 +1983,17 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           return {
             numero_item: idx + 1,
             codigo_produto: 'PROD-' + (idx + 1),
-            descricao: (it.getString('nome_item') || 'Item').substring(0, 120),
+            descricao: it.nome_item.substring(0, 120),
             cfop: itemCfop,
-            quantidade_comercial: it.getFloat('quantidade') || 1,
-            quantidade_tributavel: it.getFloat('quantidade') || 1,
-            valor_unitario_comercial: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
-            valor_unitario_tributavel: it.getFloat('preco_unitario') || it.getFloat('subtotal'),
+            quantidade_comercial: it.quantidade,
+            quantidade_tributavel: it.quantidade,
+            valor_unitario_comercial: it.preco_unitario,
+            valor_unitario_tributavel: it.preco_unitario,
             unidade_comercial: 'UN',
             unidade_tributavel: 'UN',
-            valor_bruto: it.getFloat('subtotal'),
-            codigo_ncm: sanitizeCleanDigits(it.getString('ncm')) || '85437099',
+            valor_bruto: it.subtotal,
+            valor_frete: Math.round((Number(it.valor_frete) || 0) * 100) / 100,
+            codigo_ncm: it.ncm,
             inclui_no_total: 1,
             icms_origem: 0,
             icms_situacao_tributaria: '102',
@@ -1972,6 +2001,38 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             cofins_situacao_tributaria: '07',
           }
         })
+
+        // GUARDA DE COERÊNCIA PRÉ-TRANSMISSÃO (NT 2013/005 / Rejeição 535)
+        if (freteTotalCron > 0) {
+          if (libRateioCron && typeof libRateioCron.validarCoerenciaFreteNfe === 'function') {
+            const checkCoerenciaCron = libRateioCron.validarCoerenciaFreteNfe(
+              freteTotalCron,
+              itemsNfe,
+            )
+            if (!checkCoerenciaCron.valido) {
+              const msgErroCoerenciaCron =
+                checkCoerenciaCron.mensagem ||
+                'Somatório do frete dos itens difere do frete total da nota — emissão bloqueada'
+              return {
+                ok: false,
+                error: msgErroCoerenciaCron,
+              }
+            }
+          } else {
+            const somaFreteItensCron =
+              Math.round(
+                itemsNfe.reduce((acc, it) => acc + (Number(it.valor_frete) || 0), 0) * 100,
+              ) / 100
+            const diffFreteCron =
+              Math.round(Math.abs(somaFreteItensCron - freteTotalCron) * 100) / 100
+            if (diffFreteCron > 0.01) {
+              return {
+                ok: false,
+                error: `Somatório do frete dos itens (R$ ${somaFreteItensCron.toFixed(2)}) difere do frete total (R$ ${freteTotalCron.toFixed(2)}) em R$ ${diffFreteCron.toFixed(2)} — emissão bloqueada (NT 2013/005 / Rejeição 535 SEFAZ).`,
+              }
+            }
+          }
+        }
 
         const localDestinoCron = globalThis.__resolveLocalDestino
           ? globalThis.__resolveLocalDestino(ufEmitCron, ufDestCron)
@@ -2003,9 +2064,18 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           municipio_destinatario: cliente.getString('cidade') || 'Sao Paulo',
           uf_destinatario: tomadorPayload.endereco.uf,
           cep_destinatario: tomadorPayload.endereco.cep,
-          valor_total: invoice.getFloat('valor'),
-          valor_produtos: invoice.getFloat('valor'),
-          modalidade_frete: 9,
+          valor_total:
+            freteTotalCron > 0
+              ? Math.round(
+                  ((invoice.getFloat('valor_produtos') || invoice.getFloat('valor')) +
+                    freteTotalCron) *
+                    100,
+                ) / 100
+              : invoice.getFloat('valor'),
+          valor_produtos:
+            invoice.getFloat('valor_produtos') || invoice.getFloat('valor') - freteTotalCron,
+          valor_frete: freteTotalCron,
+          modalidade_frete: freteTotalCron > 0 ? 0 : 9,
           items: itemsNfe,
           numero: String(usedNfeNum),
           serie: String(usedNfeSerie),
@@ -3465,6 +3535,56 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       console.log('[NFSE_NACIONAL][VALIDACAO] Simulação: estrutura e ordem OK — payload aprovado.')
     }
 
+    // Rateio canônico de frete da simulação (NT 2013/005)
+    const libRateioSim = (typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) || null
+    let rateioSimulacaoItens = []
+    let coerenciaRateioSim = {
+      valido: true,
+      diferenca: 0,
+      somaItens: 0,
+      freteTotal: 0,
+      mensagem: null,
+    }
+
+    if (totalFreteReal > 0 && produtosItens.length > 0) {
+      if (libRateioSim && typeof libRateioSim.ratearFreteItensNfe === 'function') {
+        rateioSimulacaoItens = libRateioSim.ratearFreteItensNfe(totalFreteReal, produtosItens)
+        if (typeof libRateioSim.validarCoerenciaFreteNfe === 'function') {
+          coerenciaRateioSim = libRateioSim.validarCoerenciaFreteNfe(
+            totalFreteReal,
+            rateioSimulacaoItens,
+          )
+        }
+      } else {
+        // Fallback local se a lib não estiver carregada
+        let acum = 0
+        const totalP = produtosItens.reduce((acc, it) => acc + (it.subtotal || 0), 0)
+        rateioSimulacaoItens = produtosItens.map((it, idx) => {
+          const copia = Object.assign({}, it)
+          if (idx === produtosItens.length - 1) {
+            copia.valor_frete = Math.round((totalFreteReal - acum) * 100) / 100
+          } else {
+            const v = Math.round(totalFreteReal * ((it.subtotal || 0) / totalP) * 100) / 100
+            copia.valor_frete = v
+            acum = Math.round((acum + v) * 100) / 100
+          }
+          return copia
+        })
+        const somaSim =
+          Math.round(
+            rateioSimulacaoItens.reduce((acc, it) => acc + (it.valor_frete || 0), 0) * 100,
+          ) / 100
+        const diffSim = Math.round(Math.abs(somaSim - totalFreteReal) * 100) / 100
+        coerenciaRateioSim = {
+          valido: diffSim <= 0.01,
+          diferenca: diffSim,
+          somaItens: somaSim,
+          freteTotal: totalFreteReal,
+          mensagem: diffSim <= 0.01 ? null : 'Diferença de frete maior que 0.01',
+        }
+      }
+    }
+
     return e.json(200, {
       ok: true,
       invoice_numero: invoice.getString('numero'),
@@ -3480,6 +3600,18 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
         itens_frete_qtd: freteItens.length,
         itens_frete: freteItens,
         fora_da_lista_de_itens: true,
+        rateio_nt_2013_005: {
+          valido: coerenciaRateioSim.valido,
+          soma_frete_itens: coerenciaRateioSim.somaItens,
+          frete_total_nota: coerenciaRateioSim.freteTotal,
+          diferenca: coerenciaRateioSim.diferenca,
+          itens_materiais_qtd: rateioSimulacaoItens.length,
+          itens_rateados: rateioSimulacaoItens.map((it) => ({
+            nome: it.nome,
+            subtotal: it.subtotal,
+            valor_frete: it.valor_frete,
+          })),
+        },
       },
       itens_servicos_qtd: servicosItens.length,
       itens_produtos_qtd: produtosItens.length,
@@ -3492,14 +3624,138 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       sample_payload: samplePayload,
       debug_payload: debugSimulacao,
       validacao_estrutura: {
-        valido: errosEstruturaSimulacao.length === 0,
+        valido: errosEstruturaSimulacao.length === 0 && coerenciaRateioSim.valido,
         erros: errosEstruturaSimulacao,
         validacao_ordem: {
           valido: valOrdemRes ? valOrdemRes.valido : true,
           audit: valOrdemRes ? valOrdemRes.audit : null,
           erros: valOrdemRes ? valOrdemRes.erros : [],
         },
+        coerencia_frete_sefaz: coerenciaRateioSim,
       },
+    })
+  } catch (err) {
+    return e.json(500, { ok: false, error: String(err) })
+  }
+})
+
+/**
+ * Endpoint específico de simulação de NF-e com rateio de frete nos itens (NT 2013/005 / Rejeição 535)
+ * GET /backend/v1/fiscal/simulate-nfe-frete-payload?invoice_id=...
+ */
+routerAdd('GET', '/backend/v1/fiscal/simulate-nfe-frete-payload', (e) => {
+  const libRateio = (typeof globalThis !== 'undefined' && globalThis.__libRateioFrete) || null
+  try {
+    const invIdParam = e.requestInfo().query.invoice_id
+    let invoice = null
+    if (invIdParam) {
+      try {
+        invoice = $app.findRecordById('invoices', invIdParam)
+      } catch (_) {}
+    }
+    if (!invoice) {
+      try {
+        invoice = $app.findFirstRecordByData('invoices', 'numero', 'REC-020')
+      } catch (_) {}
+    }
+    if (!invoice) {
+      try {
+        invoice = $app.findRecordById('invoices', 'slnbm35tcqatond')
+      } catch (_) {}
+    }
+    if (!invoice) {
+      return e.json(404, { ok: false, error: 'Fatura não encontrada' })
+    }
+
+    const items = $app.findRecordsByFilter(
+      'invoice_items',
+      `fatura = "${invoice.id}"`,
+      'created',
+      100,
+      0,
+    )
+
+    const itensMateriais = []
+    const itensServicos = []
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      const ncm = it.getString('ncm') || ''
+      const lc116 = it.getString('lc116') || ''
+      const subtotal = it.getFloat('subtotal') || 0
+      const itemData = {
+        id: it.id,
+        nome_item: it.getString('nome_item') || 'Item',
+        ncm: ncm,
+        cfop: it.getString('cfop') || '',
+        quantidade: it.getFloat('quantidade') || 1,
+        preco_unitario: it.getFloat('preco_unitario') || subtotal,
+        subtotal: subtotal,
+      }
+      if (lc116 || !ncm) {
+        itensServicos.push(itemData)
+      } else {
+        itensMateriais.push(itemData)
+      }
+    }
+
+    const totalFrete = Number(invoice.getFloat('valor_frete')) || 0
+    let itensRateados = []
+    let coerencia = { valido: true, diferenca: 0, somaItens: 0, freteTotal: 0, mensagem: null }
+
+    if (libRateio && typeof libRateio.ratearFreteItensNfe === 'function') {
+      itensRateados = libRateio.ratearFreteItensNfe(totalFrete, itensMateriais)
+      if (typeof libRateio.validarCoerenciaFreteNfe === 'function') {
+        coerencia = libRateio.validarCoerenciaFreteNfe(totalFrete, itensRateados)
+      }
+    } else {
+      let acum = 0
+      const totalMat = itensMateriais.reduce((acc, it) => acc + it.subtotal, 0)
+      itensRateados = itensMateriais.map((it, idx) => {
+        const c = Object.assign({}, it)
+        if (idx === itensMateriais.length - 1) {
+          c.valor_frete = Math.round((totalFrete - acum) * 100) / 100
+        } else {
+          const v = Math.round(totalFrete * (it.subtotal / totalMat) * 100) / 100
+          c.valor_frete = v
+          acum = Math.round((acum + v) * 100) / 100
+        }
+        return c
+      })
+      const soma =
+        Math.round(itensRateados.reduce((acc, it) => acc + (it.valor_frete || 0), 0) * 100) / 100
+      const diff = Math.round(Math.abs(soma - totalFrete) * 100) / 100
+      coerencia = {
+        valido: diff <= 0.01,
+        diferenca: diff,
+        somaItens: soma,
+        freteTotal: totalFrete,
+        mensagem: diff <= 0.01 ? null : 'Diferença de frete maior que 0.01',
+      }
+    }
+
+    const somaMateriais =
+      Math.round(itensMateriais.reduce((acc, it) => acc + it.subtotal, 0) * 100) / 100
+    const totalNfeComFrete = Math.round((somaMateriais + totalFrete) * 100) / 100
+
+    return e.json(200, {
+      ok: true,
+      valido: coerencia.valido,
+      invoice_numero: invoice.getString('numero'),
+      invoice_id: invoice.id,
+      frete_total_nota: totalFrete,
+      soma_frete_itens: coerencia.somaItens,
+      diferenca_frete: coerencia.diferenca,
+      total_materiais: somaMateriais,
+      total_nfe_com_frete: totalNfeComFrete,
+      itens_materiais_qtd: itensMateriais.length,
+      itens_servicos_qtd: itensServicos.length,
+      coerencia_sefaz: coerencia,
+      itens_com_frete: itensRateados.map((it, idx) => ({
+        numero_item: idx + 1,
+        nome_item: it.nome_item,
+        subtotal: it.subtotal,
+        valor_frete: it.valor_frete,
+      })),
     })
   } catch (err) {
     return e.json(500, { ok: false, error: String(err) })
