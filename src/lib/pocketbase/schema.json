@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-08T13:57:05.795Z",
+  "generatedAt": "2026-11-08T14:55:41.888Z",
   "collections": [
     {
       "name": "users",
@@ -2678,6 +2678,12 @@
         {
           "name": "duplicatas_json",
           "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_frete",
+          "type": "number",
           "required": false,
           "system": false
         }

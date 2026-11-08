@@ -3304,7 +3304,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     // NUNCA item de nota/orçamento/proposta — não entra como item nem de materiais nem de serviços.
     let totalServicosReal = 0
     let totalMateriaisReal = 0
-    let totalFreteReal = 0
+    let totalFreteReal = Number(invoice.getFloat('valor_frete')) || 0
     const servicosItens = []
     const produtosItens = []
     const freteItens = []

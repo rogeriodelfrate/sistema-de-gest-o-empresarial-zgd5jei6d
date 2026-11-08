@@ -797,9 +797,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       })
     }
 
-    // FRETE COMO FRETE: o item de frete é excluído dos itens-produto antes do total.
-    globalThis.__freteNfeValorEmit = extrairFreteDaLista(itensProdutos)
+    // FRETE COMO FRETE: o valor de frete vem primariamente do campo próprio da fatura (valor_frete).
+    // Caso ainda existissem itens de frete na lista, eles são extraídos e somados ao frete.
+    const freteFaturaCampo = Number(invoice.getFloat('valor_frete')) || 0
+    const freteItensExtraido = extrairFreteDaLista(itensProdutos)
     extrairFreteDaLista(itensServicos) // frete NUNCA entra na NFS-e
+    globalThis.__freteNfeValorEmit =
+      Math.round(
+        (Math.max(freteFaturaCampo, freteItensExtraido) || freteFaturaCampo + freteItensExtraido) *
+          100,
+      ) / 100
     const totalProdutos = itensProdutos.reduce((acc, it) => acc + it.subtotal, 0)
     const totalServicos = itensServicos.reduce((acc, it) => acc + it.subtotal, 0)
     // Total da NF-e de materiais = itens + frete (frete via campo próprio)
@@ -2578,7 +2585,13 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       globalThis.__freteNfeValorEmit = 0
       extrairFreteDaLista(itensPayloadFinal)
     } else {
-      globalThis.__freteNfeValorEmit = extrairFreteDaLista(itensPayloadFinal)
+      const freteCampoUnico = Number(invoice.getFloat('valor_frete')) || 0
+      const freteExtraidoUnico = extrairFreteDaLista(itensPayloadFinal)
+      globalThis.__freteNfeValorEmit =
+        Math.round(
+          (Math.max(freteCampoUnico, freteExtraidoUnico) || freteCampoUnico + freteExtraidoUnico) *
+            100,
+        ) / 100
     }
 
     // Validação prévia de itens antes de submeter ao Focus NFe (apenas sobre itens do tipo alvo)
