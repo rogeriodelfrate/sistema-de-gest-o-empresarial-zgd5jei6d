@@ -366,6 +366,34 @@ export function validateCfopIdDestConsistency(
   return null
 }
 
+/**
+ * REGRA PERMANENTE: Frete é SEMPRE campo dedicado da fatura e da NF-e (valor_frete),
+ * NUNCA item com NCM/CFOP em orçamento, proposta ou fatura.
+ *
+ * Utiliza o MESMO critério da migração 1741500270 e dos hooks de emissão
+ * (route_provider_emit.js / cron_invoices.js) para identificar itens de frete.
+ */
+export function isFreteItem(item: {
+  nome?: string
+  nome_item?: string
+  cfop?: string
+  tipo_item?: string
+  tipo?: string
+}): boolean {
+  if (!item) return false
+  const nome = String(item.nome || item.nome_item || '')
+    .toLowerCase()
+    .trim()
+  const cfop = String(item.cfop || '').replace(/\D/g, '')
+
+  return (
+    cfop.startsWith('5353') ||
+    cfop.startsWith('6353') ||
+    nome.includes('frete') ||
+    nome.includes('despacho')
+  )
+}
+
 // Gera o array de dados para a migration PocketBase
 export function generateMigrationData() {
   return PDF_SERVICES.map((item, idx) => {

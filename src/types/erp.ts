@@ -2144,6 +2144,7 @@ export interface InvoiceModel extends RecordModel {
     pago?: boolean
     observacao?: string
   }>
+  valor_frete?: number
   valor_produtos?: number
   valor_servicos?: number
   status_produto?: SplitBlockStatus
