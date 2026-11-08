@@ -54,7 +54,7 @@ import PublicProposalApprovalPage from '@/pages/proposals/PublicProposalApproval
 import NotFound from '@/pages/NotFound'
 
 import { AssistantPage } from './pages/assistant/AssistantPage'
-import MobileMenuPage from '@/pages/MobileMenuPage'
+import { MobileMenuPageErrorBoundary, SafeMobileMenuPage } from '@/pages/MobileMenuPage'
 import DiarioBordoMobileHub from '@/pages/fleet/DiarioBordoMobileHub'
 import EmBrevePage from '@/pages/common/EmBrevePage'
 import DocumentosCorporativosPage from '@/pages/documents/DocumentosCorporativosPage'
@@ -65,13 +65,22 @@ const RootRedirect: React.FC = () => {
   return <Navigate to={getFirstAllowedPath()} replace />
 }
 
-// Componente de guarda para a rota /inicio no celular: se tela for desktop (>= 1024px), vai para /dashboard
+// Componente de guarda para a rota /inicio no celular: se tela for desktop (>= 1024px), vai para /dashboard.
+// Blindagem contra quebra no mount com valor indefinido: ErrorBoundary + renderização defensiva
+// garantem que a rota nunca abra em tela branca, mesmo com dados de menu vazios.
 const MobileMenuRoute: React.FC = () => {
-  const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024
+  const isDesktop =
+    typeof window !== 'undefined' &&
+    typeof window.innerWidth === 'number' &&
+    window.innerWidth >= 1024
   if (isDesktop) {
     return <Navigate to="/dashboard" replace />
   }
-  return <MobileMenuPage />
+  return (
+    <MobileMenuPageErrorBoundary>
+      <SafeMobileMenuPage />
+    </MobileMenuPageErrorBoundary>
+  )
 }
 
 // Novos Módulos RD

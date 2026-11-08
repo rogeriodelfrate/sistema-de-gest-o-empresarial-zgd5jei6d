@@ -55,6 +55,98 @@ import { PwaInstallDialog } from '@/components/pwa/PwaInstallDialog'
 import { usePwaInstall } from '@/hooks/use-pwa-install'
 import { BUILD_INFO, forceAppUpdate } from '@/lib/pwa-register'
 
+// Guarda defensiva: só aceita blocos conhecidos. Bloco desconhecido/vazio volta para a home
+// em vez de quebrar o render com valor indefinido.
+const VALID_MOBILE_BLOCKS: MobileBlockId[] = [
+  'administrativo',
+  'comercial',
+  'operacional',
+  'fiscal',
+  'financeiro',
+  'dprh',
+  'documentos',
+  'veiculos',
+]
+
+// Erro de mount no celular com valor indefinido (dados de menu ou perfil vindos vazios):
+// a página captura o próprio erro e cai num fallback amigável em vez de tela branca.
+interface MobileMenuErrorState {
+  hasError: boolean
+}
+
+class MobileMenuPageErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  MobileMenuErrorState
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props)
+    this.state = { hasError: false }
+  }
+
+  static getDerivedStateFromError(): MobileMenuErrorState {
+    return { hasError: true }
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error('[MobileMenuPage] Erro na montagem/renderização:', error)
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col items-center justify-center px-6 text-center gap-4">
+          <div className="h-14 w-14 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-300 flex items-center justify-center">
+            <Info className="h-7 w-7" />
+          </div>
+          <h1 className="text-lg font-black text-white tracking-tight">
+            Não foi possível carregar o menu
+          </h1>
+          <p className="text-sm text-slate-400 max-w-xs">
+            Ocorreu um erro inesperado ao abrir esta tela. Tente novamente.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="min-h-[48px] px-6 rounded-xl bg-teal-500 text-slate-900 text-sm font-bold active:scale-[0.98] transition-transform"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+function SafeMobileMenuPage() {
+  try {
+    return <MobileMenuPage />
+  } catch (error) {
+    // Erro síncrono no próprio mount (dado indefinido antes do primeiro paint)
+    console.error('[MobileMenuPage] Falha síncrona no mount:', error)
+    return (
+      <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col items-center justify-center px-6 text-center gap-4">
+        <div className="h-14 w-14 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-300 flex items-center justify-center">
+          <Info className="h-7 w-7" />
+        </div>
+        <h1 className="text-lg font-black text-white tracking-tight">
+          Menu temporariamente indisponível
+        </h1>
+        <p className="text-sm text-slate-400 max-w-xs">Tente novamente em instantes.</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="min-h-[48px] px-6 rounded-xl bg-teal-500 text-slate-900 text-sm font-bold active:scale-[0.98] transition-transform"
+        >
+          Recarregar
+        </button>
+      </div>
+    )
+  }
+}
+
+export { MobileMenuPageErrorBoundary, SafeMobileMenuPage }
+
 export type MobileBlockId =
   | 'administrativo'
   | 'comercial'
@@ -857,6 +949,17 @@ export default function MobileMenuPage() {
     }
   }, [currentBlock])
 
+  // Defesa estrutural: se o bloco ativo veio inválido/estranho mas o useMemo retornou algo,
+  // ou se o array de cards não vier como array, a tela cai de volta para a home em vez de quebrar.
+  const blockCards = Array.isArray(blockHeaderInfo?.cards) ? blockHeaderInfo.cards : []
+  React.useEffect(() => {
+    if (currentBlock && !VALID_MOBILE_BLOCKS.includes(currentBlock)) {
+      goBackToHome()
+    }
+  }, [currentBlock])
+
+  const safeBlockHeaderInfo = blockHeaderInfo ? { ...blockHeaderInfo, cards: blockCards } : null
+
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col selection:bg-teal-500 selection:text-white">
       {/* Topbar com logo oficial em miniatura à esquerda + "RD Gestão" + "RD ENGENHARIA E SEGURANÇA" + Link Menu Principal + versão + logout */}
@@ -921,7 +1024,7 @@ export default function MobileMenuPage() {
       {/* ========================================================================= */}
       {/* CENÁRIO A: DENTRO DE UM BLOCO (Página dedicada do bloco com grade/lista)  */}
       {/* ========================================================================= */}
-      {blockHeaderInfo ? (
+      {safeBlockHeaderInfo ? (
         <main className="flex-1 p-4 pb-12 max-w-xl mx-auto w-full space-y-4">
           {/* Barra de voltar ao nível anterior */}
           <div className="flex items-center justify-between pb-1 border-b border-slate-800">
@@ -952,19 +1055,19 @@ export default function MobileMenuPage() {
           {/* Cabeçalho do Bloco em Destaque (Título grande no topo como no desenho) */}
           <div className="pt-1">
             <h1 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
-              {blockHeaderInfo.title}
+              {safeBlockHeaderInfo.title}
             </h1>
-            <p className="text-xs text-slate-400 mt-0.5">{blockHeaderInfo.sub}</p>
+            <p className="text-xs text-slate-400 mt-0.5">{safeBlockHeaderInfo.sub}</p>
           </div>
 
           {/* Subitens em grade de 2 colunas OU lista vertical (Veículos/Frota) */}
-          {blockHeaderInfo.isGrid ? (
+          {safeBlockHeaderInfo.isGrid ? (
             <div className="grid grid-cols-2 gap-2.5 pt-1">
-              {blockHeaderInfo.cards.map((card) => renderGridCard(card))}
+              {safeBlockHeaderInfo.cards.map((card) => renderGridCard(card))}
             </div>
           ) : (
             <div className="space-y-2.5 pt-1">
-              {blockHeaderInfo.cards.map((card) => renderVerticalCard(card))}
+              {safeBlockHeaderInfo.cards.map((card) => renderVerticalCard(card))}
             </div>
           )}
 
