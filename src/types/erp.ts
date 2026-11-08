@@ -2147,8 +2147,8 @@ export interface InvoiceModel extends RecordModel {
   valor_frete?: number
   valor_produtos?: number
   valor_servicos?: number
-  status_produto?: SplitBlockStatus
-  status_servico?: SplitBlockStatus
+  status_produto?: SplitBlockStatus | 'Autorizada'
+  status_servico?: SplitBlockStatus | 'Autorizada'
   data_vencimento_produto?: string
   data_vencimento_servico?: string
   data_pagamento_produto?: string
