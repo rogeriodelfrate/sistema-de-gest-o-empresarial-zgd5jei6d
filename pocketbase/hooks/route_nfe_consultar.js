@@ -959,6 +959,68 @@ routerAdd(
                 (isProducao ? 'Produção' : 'Homologação') +
                 ').'
 
+              // Atualiza status estrutural de produto/servico na fatura
+              if (isServico) {
+                invoice.set('status_servico', 'Autorizada')
+                if (focusData.numero) {
+                  invoice.set('numero_rps', String(focusData.numero))
+                }
+              } else {
+                invoice.set('status_produto', 'Autorizada')
+                if (focusData.numero) {
+                  invoice.set('numero_nfe_oficial', String(focusData.numero))
+                }
+                if (focusData.serie) {
+                  invoice.set('serie_nfe_oficial', String(focusData.serie))
+                }
+              }
+
+              // Se for fatura filha desdobrada ou mãe, sincronizar na correspondente
+              try {
+                const fatPaiId = invoice.getString('fatura_pai')
+                if (fatPaiId) {
+                  const maeRec = $app.findRecordById('invoices', fatPaiId)
+                  if (maeRec) {
+                    if (isServico) {
+                      maeRec.set('status_servico', 'Autorizada')
+                      if (focusData.numero && !maeRec.getString('numero_rps')) {
+                        maeRec.set('numero_rps', String(focusData.numero))
+                      }
+                    } else {
+                      maeRec.set('status_produto', 'Autorizada')
+                      if (focusData.numero && !maeRec.getString('numero_nfe_oficial')) {
+                        maeRec.set('numero_nfe_oficial', String(focusData.numero))
+                      }
+                    }
+                    $app.save(maeRec)
+                  }
+                } else if (invoice.getString('nota_divisao') === 'mae') {
+                  const targetDiv = isServico ? 'desdobrada_servico' : 'desdobrada_produto'
+                  const children = $app.findRecordsByFilter(
+                    'invoices',
+                    `fatura_pai = "${invoice.id}" && nota_divisao = "${targetDiv}"`,
+                    'created',
+                    1,
+                    0,
+                  )
+                  if (children.length > 0) {
+                    const ch = children[0]
+                    if (isServico) {
+                      ch.set('status_servico', 'Autorizada')
+                      ch.set('status', 'Emitida')
+                      if (focusData.numero) ch.set('numero_rps', String(focusData.numero))
+                    } else {
+                      ch.set('status_produto', 'Autorizada')
+                      ch.set('status', 'Emitida')
+                      if (focusData.numero) ch.set('numero_nfe_oficial', String(focusData.numero))
+                    }
+                    $app.save(ch)
+                  }
+                }
+              } catch (syncErr) {
+                console.warn('[route_nfe_consultar] Sincronizacao mae/filha status:', syncErr)
+              }
+
               // FLUXO BIPARTIDO: Se a nota foi autorizada na SEFAZ/Prefeitura, acionar
               // geração idempotente das parcelas 0/30/60 para a fatura-mãe caso ainda não tenham sido geradas.
               try {
@@ -1078,7 +1140,10 @@ routerAdd(
               ? currentUrlProvedor
               : '',
         url_provedor: currentUrlProvedor,
-        status: situacaoNota,
+        status: focusData?.status || situacaoNota,
+        status_fatura: situacaoNota,
+        status_provedor: focusData?.status || '',
+        situacao_provedor: focusData?.status || '',
         status_sefaz: focusData ? focusData.status_sefaz || focusData.status || '' : '',
         mensagem_sefaz: consultaMensagem,
         ambiente: ambiente,

@@ -2899,6 +2899,25 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
     invoice.set('status', 'Emitida')
     invoice.set('provedor', 'focus_nfe')
+    const situacaoInicial =
+      statusProvedor === 'autorizado' ||
+      statusProvedor === 'emitido' ||
+      statusProvedor === 'aprovado'
+        ? 'Autorizada'
+        : statusProvedor === 'erro_autorizacao' || statusProvedor === 'rejeitado'
+          ? 'Rejeitada'
+          : 'Pendente'
+
+    if (isServico) {
+      invoice.set('status_servico', situacaoInicial)
+      if (activeNumUsado) invoice.set('numero_rps', String(activeNumUsado))
+      if (activeSerieUsada) invoice.set('serie_rps', String(activeSerieUsada))
+    } else {
+      invoice.set('status_produto', situacaoInicial)
+      if (activeNumUsado) invoice.set('numero_nfe_oficial', String(activeNumUsado))
+      if (activeSerieUsada) invoice.set('serie_nfe_oficial', String(activeSerieUsada))
+    }
+
     if (isSplitInvoice) {
       invoice.set('nota_divisao', 'mae')
       invoice.set('numero_provedor', newCombinedProvedor)
@@ -2996,6 +3015,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         )
         targetChildInvoice.set('status', 'Emitida')
         if (isServico) {
+          targetChildInvoice.set('status_servico', situacaoInicial)
           targetChildInvoice.set('numero_rps', String(activeNumUsado))
           targetChildInvoice.set('serie_rps', String(activeSerieUsada))
           targetChildInvoice.set('lancamento_financeiro_auto', true)
@@ -3004,6 +3024,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
             `Receita NFS-e (${refFocus}) vinculada automaticamente ao Financeiro no valor de R$ ${valorNotaFinal.toFixed(2)}`,
           )
         } else {
+          targetChildInvoice.set('status_produto', situacaoInicial)
           targetChildInvoice.set('numero_nfe_oficial', String(activeNumUsado))
           targetChildInvoice.set('serie_nfe_oficial', String(activeSerieUsada))
         }

@@ -812,12 +812,34 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
 
             if (!isSplit) return null
 
-            const hasAutPrd = deduplicatedAttempts.some(
+            // Considera autorizada pela Focus NFe (attempts) OU pelo registro salvo no banco (status_produto / numero_nfe_oficial / filhas)
+            const hasAutPrdFromAttempts = deduplicatedAttempts.some(
               (a) => a.tipo === 'produto' && a.isAutorizada,
             )
-            const hasAutSrv = deduplicatedAttempts.some(
+            const hasAutPrdFromRecord =
+              invoice.status_produto === 'Autorizada' ||
+              Boolean(
+                invoice.numero_nfe_oficial && String(invoice.numero_nfe_oficial).trim() !== '',
+              ) ||
+              childrenInvoices.some(
+                (ch) =>
+                  (ch.nota_divisao === 'desdobrada_produto' || ch.tipo === 'produto') &&
+                  (ch.status_produto === 'Autorizada' || Boolean(ch.numero_nfe_oficial)),
+              )
+            const hasAutPrd = hasAutPrdFromAttempts || hasAutPrdFromRecord
+
+            const hasAutSrvFromAttempts = deduplicatedAttempts.some(
               (a) => a.tipo === 'servico' && a.isAutorizada,
             )
+            const hasAutSrvFromRecord =
+              invoice.status_servico === 'Autorizada' ||
+              Boolean(invoice.numero_rps && String(invoice.numero_rps).trim() !== '') ||
+              childrenInvoices.some(
+                (ch) =>
+                  (ch.nota_divisao === 'desdobrada_servico' || ch.tipo === 'servico') &&
+                  (ch.status_servico === 'Autorizada' || Boolean(ch.numero_rps)),
+              )
+            const hasAutSrv = hasAutSrvFromAttempts || hasAutSrvFromRecord
 
             const prdPending = (invoice.valor_produtos || 0) > 0 && !hasAutPrd
             const srvPending = (invoice.valor_servicos || 0) > 0 && !hasAutSrv
@@ -1092,9 +1114,22 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                                         Boolean(
                                           invoice.valor_servicos && invoice.valor_servicos > 0,
                                         ))
-                                    const hasAutPrd = deduplicatedAttempts.some(
-                                      (a) => a.tipo === 'produto' && a.isAutorizada,
-                                    )
+                                    const hasAutPrd =
+                                      deduplicatedAttempts.some(
+                                        (a) => a.tipo === 'produto' && a.isAutorizada,
+                                      ) ||
+                                      invoice.status_produto === 'Autorizada' ||
+                                      Boolean(
+                                        invoice.numero_nfe_oficial &&
+                                        String(invoice.numero_nfe_oficial).trim() !== '',
+                                      ) ||
+                                      childrenInvoices.some(
+                                        (ch) =>
+                                          (ch.nota_divisao === 'desdobrada_produto' ||
+                                            ch.tipo === 'produto') &&
+                                          (ch.status_produto === 'Autorizada' ||
+                                            Boolean(ch.numero_nfe_oficial)),
+                                      )
                                     const blockedByOrder = isSrv && isSplitInvoice && !hasAutPrd
 
                                     return (
