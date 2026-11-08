@@ -1942,12 +1942,45 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       return payloadCopy
     }
 
-    // CASO 1: A FATURA POSSUI PRODUTOS E SERVIÇOS (MISTO)
-    // Deve gerar automaticamente duas notas distintas na Focus NFe:
-    // - NF-e (produtos): ref REC{num}_PRD_{ts}
-    // - NFS-e (serviços): ref REC{num}_SRV_{ts}
-    // NOTA: Se uma das metades JÁ estiver autorizada, targetTipo='auto' NÃO deve tentar emitir ambas ou bloquear;
-    // em vez disso, direciona a emissão automaticamente para a metade que ainda NÃO foi autorizada!
+    // =========================================================================
+    // GUARDA DE ORDEM PÚBLICA (REGRA PERMANENTE DO USUÁRIO):
+    // Em faturas bipartidas (materiais + serviços), a emissão da nota de
+    // MATERIAIS DEVE SER SEMPRE PRIMEIRO, e a nota de SERVIÇO DEPOIS.
+    // O sistema RECUSA emitir a NFS-e de serviços enquanto a NF-e de materiais
+    // da mesma fatura não estiver comprovadamente AUTORIZADA na SEFAZ/Focus.
+    // =========================================================================
+    const isBipartidaFatura =
+      hasAmbos ||
+      (invoice.getFloat('valor_produtos') > 0 && invoice.getFloat('valor_servicos') > 0) ||
+      (itensProdutos.length > 0 && itensServicos.length > 0) ||
+      invoice.getString('nota_divisao') === 'mae'
+
+    // Se o pedido for explicitamente ou resolvido como 'servico' numa fatura bipartida:
+    if (
+      isBipartidaFatura &&
+      (targetTipo === 'servico' || (targetTipo === 'auto' && itensProdutos.length > 0))
+    ) {
+      // Se a NF-e de materiais NÃO estiver autorizada, BLOQUEAR E RECUSAR
+      if (!autorizadaNfeInfo) {
+        const msgOrdemPublica =
+          'A nota de materiais deve ser emitida primeiro. Em atendimento à ordem fiscal pública, ' +
+          'a NF-e de materiais precisa estar autorizada antes da emissão da NFS-e de serviços da fatura ' +
+          (invoice.getString('numero') || '') +
+          '.'
+        registrarFalhaFatura(invoice, 'Validação de Ordem Fiscal', msgOrdemPublica)
+        return e.json(400, {
+          ok: false,
+          error: msgOrdemPublica,
+          ordem_bloqueada: true,
+          requer: 'nfe_materiais_autorizada',
+        })
+      }
+    }
+
+    // CASO 1: A FATURA POSSUI PRODUTOS E SERVIÇOS (MISTO) COM EMISSÃO 'ambos' OU 'auto'
+    // Quando nenhuma nota foi autorizada ainda:
+    // Em conformidade com a ordem pública (materiais primeiro), emite EXCLUSIVAMENTE a NF-e de Materiais
+    // e instrui o usuário a aguardar a autorização da NF-e para então emitir a NFS-e de serviços.
     if (
       hasAmbos &&
       (targetTipo === 'auto' || targetTipo === 'ambos') &&
@@ -2433,6 +2466,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
                 : itensProdutos.length > 0 && itensServicos.length === 0
                   ? false
                   : invoice.getString('tipo') === 'servico'
+
+    // GUARDA ESTRUTURAL DE ORDEM: se for emitir serviço em fatura bipartida, NF-e de materiais TEM de estar autorizada
+    if (isServico && isBipartidaFatura && !autorizadaNfeInfo) {
+      const msgOrdem =
+        'A nota de materiais deve ser emitida primeiro. A NF-e de materiais desta fatura precisa estar autorizada antes da emissão da NFS-e de serviços.'
+      registrarFalhaFatura(invoice, 'Validação de Ordem Fiscal', msgOrdem)
+      return e.json(400, {
+        ok: false,
+        error: msgOrdem,
+        ordem_bloqueada: true,
+        requer: 'nfe_materiais_autorizada',
+      })
+    }
 
     // BLINDAGEM DE REEMISSÃO CASO EMISSÃO DE UM DOS TIPOS
     if (isServico && autorizadaNfseInfo) {

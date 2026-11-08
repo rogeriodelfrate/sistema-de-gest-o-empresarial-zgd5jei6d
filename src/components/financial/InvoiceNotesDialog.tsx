@@ -801,106 +801,189 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
             </ul>
           </div>
 
-          {/* Card de Emissão da Metade Pendente do Par Bipartido */}
+          {/* Card de Ordem Pública de Emissão da Fatura Bipartida (Materiais 1º, Serviços 2º) */}
           {(() => {
             if (!invoice) return null
             const isSplit =
               invoice.nota_divisao === 'mae' ||
               (invoice.numero_provedor && invoice.numero_provedor.includes(';')) ||
-              (invoice.valor_produtos &&
-                invoice.valor_produtos > 0 &&
-                invoice.valor_servicos &&
-                invoice.valor_servicos > 0)
+              (Boolean(invoice.valor_produtos && invoice.valor_produtos > 0) &&
+                Boolean(invoice.valor_servicos && invoice.valor_servicos > 0))
 
             if (!isSplit) return null
 
-            const hasAutSrv = deduplicatedAttempts.some(
-              (a) => a.tipo === 'servico' && a.isAutorizada,
-            )
             const hasAutPrd = deduplicatedAttempts.some(
               (a) => a.tipo === 'produto' && a.isAutorizada,
             )
+            const hasAutSrv = deduplicatedAttempts.some(
+              (a) => a.tipo === 'servico' && a.isAutorizada,
+            )
 
-            // Se NFS-e autorizada mas NF-e (produtos) não autorizada
-            const needPrd = (invoice.valor_produtos || 0) > 0 && hasAutSrv && !hasAutPrd
-            // Se NF-e autorizada mas NFS-e (serviços) não autorizada
-            const needSrv = (invoice.valor_servicos || 0) > 0 && hasAutPrd && !hasAutSrv
-
-            if (!needPrd && !needSrv) return null
+            const prdPending = (invoice.valor_produtos || 0) > 0 && !hasAutPrd
+            const srvPending = (invoice.valor_servicos || 0) > 0 && !hasAutSrv
 
             return (
-              <div className="p-3.5 bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300 rounded-lg text-amber-950 space-y-2 shadow-2xs">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-1.5 font-bold text-amber-950 text-xs">
-                      <Layers className="h-4 w-4 text-amber-700 shrink-0" />
-                      <span>Emissão da Metade Pendente do Par Bipartido</span>
-                      <Badge className="bg-amber-200 text-amber-900 border-amber-300 text-[10px] py-0 px-1 font-semibold">
-                        Ação Fiscal Disponível
-                      </Badge>
+              <div className="p-3.5 bg-gradient-to-r from-slate-50 via-teal-50/40 to-slate-50 border border-teal-200 rounded-lg text-slate-900 space-y-3 shadow-2xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 border-b border-teal-100 pb-2">
+                  <div className="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
+                    <Layers className="h-4 w-4 text-teal-700 shrink-0" />
+                    <span>Ordem Fiscal de Emissão Bipartida</span>
+                    <Badge className="bg-teal-100 text-teal-900 border-teal-300 text-[10px] py-0 px-1.5 font-semibold">
+                      Regra de Ordem Pública
+                    </Badge>
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    1º Materiais (NF-e) &rarr; 2º Serviços (NFS-e)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {/* Bloco 1: Materiais */}
+                  <div
+                    className={`p-2.5 rounded-md border text-xs flex flex-col justify-between gap-2 ${
+                      hasAutPrd
+                        ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
+                        : 'bg-amber-50/80 border-amber-200 text-amber-950'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold flex items-center gap-1">
+                          <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-200 text-amber-900 text-[10px] font-bold">
+                            1º
+                          </span>
+                          NF-e (Materiais)
+                        </span>
+                        <Badge
+                          className={`text-[10px] py-0 px-1 font-semibold ${
+                            hasAutPrd
+                              ? 'bg-emerald-200 text-emerald-900 border-emerald-300'
+                              : 'bg-amber-200 text-amber-900 border-amber-300'
+                          }`}
+                        >
+                          {hasAutPrd ? 'Autorizada' : 'Pendente de Emissão'}
+                        </Badge>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-snug">
+                        Valor: <strong>R$ {(invoice.valor_produtos || 0).toFixed(2)}</strong>. Deve
+                        ser emitida e autorizada primeiro pela SEFAZ antes do serviço.
+                      </p>
                     </div>
-                    <p className="text-[11px] text-amber-900 leading-snug">
-                      {needPrd && (
-                        <>
-                          A <strong>NFS-e de Serviços já foi autorizada</strong>. A{' '}
-                          <strong>NF-e de Materiais</strong> (R${' '}
-                          {(invoice.valor_produtos || 0).toFixed(2)}) ainda está pendente de emissão
-                          com NCM normalizado (8 dígitos).
-                        </>
+
+                    <div className="pt-1 flex items-center justify-end">
+                      {hasAutPrd ? (
+                        <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                          NF-e Autorizada
+                        </span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={Boolean(emittingTipo)}
+                          onClick={() => handleEmitPendingHalf('produto')}
+                          className="bg-amber-600 hover:bg-amber-700 text-white font-bold h-7 px-2.5 text-xs shadow-xs"
+                        >
+                          {emittingTipo === 'produto' ? (
+                            <>
+                              <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                              Emitindo...
+                            </>
+                          ) : (
+                            <>
+                              <FileText className="h-3 w-3 mr-1" />
+                              Emitir NF-e (1º Passo)
+                            </>
+                          )}
+                        </Button>
                       )}
-                      {needSrv && (
-                        <>
-                          A <strong>NF-e de Materiais já foi autorizada</strong>. A{' '}
-                          <strong>NFS-e de Serviços</strong> (R${' '}
-                          {(invoice.valor_servicos || 0).toFixed(2)}) ainda está pendente de
-                          emissão.
-                        </>
-                      )}
-                    </p>
+                    </div>
                   </div>
 
-                  <div className="shrink-0 flex items-center gap-2">
-                    {needPrd && (
-                      <Button
-                        size="sm"
-                        disabled={Boolean(emittingTipo)}
-                        onClick={() => handleEmitPendingHalf('produto')}
-                        className="bg-amber-600 hover:bg-amber-700 text-white font-bold h-8 px-3 text-xs shadow-xs"
-                      >
-                        {emittingTipo === 'produto' ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                            Emitindo NF-e...
-                          </>
-                        ) : (
-                          <>
-                            <FileText className="h-3.5 w-3.5 mr-1.5" />
-                            Emitir NF-e (Materiais)
-                          </>
+                  {/* Bloco 2: Serviços */}
+                  <div
+                    className={`p-2.5 rounded-md border text-xs flex flex-col justify-between gap-2 ${
+                      hasAutSrv
+                        ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
+                        : hasAutPrd
+                          ? 'bg-blue-50/80 border-blue-200 text-blue-950'
+                          : 'bg-slate-100/80 border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold flex items-center gap-1">
+                          <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-blue-200 text-blue-900 text-[10px] font-bold">
+                            2º
+                          </span>
+                          NFS-e (Serviços)
+                        </span>
+                        <Badge
+                          className={`text-[10px] py-0 px-1 font-semibold ${
+                            hasAutSrv
+                              ? 'bg-emerald-200 text-emerald-900 border-emerald-300'
+                              : hasAutPrd
+                                ? 'bg-blue-200 text-blue-900 border-blue-300'
+                                : 'bg-slate-200 text-slate-700 border-slate-300'
+                          }`}
+                        >
+                          {hasAutSrv
+                            ? 'Autorizada'
+                            : hasAutPrd
+                              ? 'Pronta para Emissão'
+                              : 'Aguardando NF-e'}
+                        </Badge>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-snug">
+                        Valor: <strong>R$ {(invoice.valor_servicos || 0).toFixed(2)}</strong>.
+                        {!hasAutPrd && (
+                          <span className="block text-amber-800 font-medium mt-0.5">
+                            Bloqueada: a nota de materiais deve ser autorizada primeiro.
+                          </span>
                         )}
-                      </Button>
-                    )}
+                        {hasAutPrd && !hasAutSrv && (
+                          <span className="block text-blue-800 font-medium mt-0.5">
+                            Liberada: NF-e de materiais autorizada. Pode transmitir.
+                          </span>
+                        )}
+                      </p>
+                    </div>
 
-                    {needSrv && (
-                      <Button
-                        size="sm"
-                        disabled={Boolean(emittingTipo)}
-                        onClick={() => handleEmitPendingHalf('servico')}
-                        className="bg-blue-600 hover:bg-blue-700 text-white font-bold h-8 px-3 text-xs shadow-xs"
-                      >
-                        {emittingTipo === 'servico' ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                            Emitindo NFS-e...
-                          </>
-                        ) : (
-                          <>
-                            <FileText className="h-3.5 w-3.5 mr-1.5" />
-                            Emitir NFS-e (Serviços)
-                          </>
-                        )}
-                      </Button>
-                    )}
+                    <div className="pt-1 flex items-center justify-end">
+                      {hasAutSrv ? (
+                        <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                          NFS-e Autorizada
+                        </span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={!hasAutPrd || Boolean(emittingTipo)}
+                          onClick={() => handleEmitPendingHalf('servico')}
+                          className={`font-bold h-7 px-2.5 text-xs shadow-xs ${
+                            hasAutPrd
+                              ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                              : 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                          }`}
+                          title={
+                            hasAutPrd
+                              ? 'Emitir NFS-e de Serviços'
+                              : 'A nota de materiais deve ser emitida primeiro'
+                          }
+                        >
+                          {emittingTipo === 'servico' ? (
+                            <>
+                              <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                              Emitindo...
+                            </>
+                          ) : (
+                            <>
+                              <FileText className="h-3 w-3 mr-1" />
+                              Emitir NFS-e (2º Passo)
+                            </>
+                          )}
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -995,31 +1078,61 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                             <td className="py-3 px-3 text-right">
                               <div className="inline-flex items-center gap-1.5 justify-end">
                                 {/* Botão Reemitir se Rejeitada ou Não Autorizada */}
-                                {!att.isAutorizada && !att.isCancelada && (
-                                  <Button
-                                    size="sm"
-                                    disabled={Boolean(emittingTipo)}
-                                    onClick={() =>
-                                      handleEmitPendingHalf(
-                                        att.tipo === 'servico' ? 'servico' : 'produto',
-                                      )
-                                    }
-                                    className={`h-7 px-2 text-[11px] font-bold text-white shadow-2xs ${
-                                      att.tipo === 'produto'
-                                        ? 'bg-amber-600 hover:bg-amber-700'
-                                        : 'bg-blue-600 hover:bg-blue-700'
-                                    }`}
-                                    title={`Emitir ${att.tipoLabel}`}
-                                  >
-                                    {emittingTipo ===
-                                    (att.tipo === 'servico' ? 'servico' : 'produto') ? (
-                                      <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                                    ) : (
-                                      <RefreshCw className="h-3 w-3 mr-1" />
-                                    )}
-                                    <span>Emitir {att.tipo === 'servico' ? 'NFS-e' : 'NF-e'}</span>
-                                  </Button>
-                                )}
+                                {!att.isAutorizada &&
+                                  !att.isCancelada &&
+                                  (() => {
+                                    const isSrv = att.tipo === 'servico'
+                                    const isSplitInvoice =
+                                      invoice.nota_divisao === 'mae' ||
+                                      (invoice.numero_provedor &&
+                                        invoice.numero_provedor.includes(';')) ||
+                                      (Boolean(
+                                        invoice.valor_produtos && invoice.valor_produtos > 0,
+                                      ) &&
+                                        Boolean(
+                                          invoice.valor_servicos && invoice.valor_servicos > 0,
+                                        ))
+                                    const hasAutPrd = deduplicatedAttempts.some(
+                                      (a) => a.tipo === 'produto' && a.isAutorizada,
+                                    )
+                                    const blockedByOrder = isSrv && isSplitInvoice && !hasAutPrd
+
+                                    return (
+                                      <Button
+                                        size="sm"
+                                        disabled={blockedByOrder || Boolean(emittingTipo)}
+                                        onClick={() =>
+                                          handleEmitPendingHalf(
+                                            att.tipo === 'servico' ? 'servico' : 'produto',
+                                          )
+                                        }
+                                        className={`h-7 px-2 text-[11px] font-bold text-white shadow-2xs ${
+                                          blockedByOrder
+                                            ? 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                                            : att.tipo === 'produto'
+                                              ? 'bg-amber-600 hover:bg-amber-700'
+                                              : 'bg-blue-600 hover:bg-blue-700'
+                                        }`}
+                                        title={
+                                          blockedByOrder
+                                            ? 'A nota de materiais deve ser emitida primeiro'
+                                            : `Emitir ${att.tipoLabel}`
+                                        }
+                                      >
+                                        {emittingTipo ===
+                                        (att.tipo === 'servico' ? 'servico' : 'produto') ? (
+                                          <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                                        ) : (
+                                          <RefreshCw className="h-3 w-3 mr-1" />
+                                        )}
+                                        <span>
+                                          {blockedByOrder
+                                            ? 'Aguardando NF-e'
+                                            : `Emitir ${att.tipo === 'servico' ? 'NFS-e' : 'NF-e'}`}
+                                        </span>
+                                      </Button>
+                                    )
+                                  })()}
 
                                 {/* Botão Abrir PDF */}
                                 <a

@@ -2547,48 +2547,57 @@ export default function InvoicesList() {
                           (inv.status === 'Emitida' && !hasNotasFiscaisVinculadas(inv))) &&
                         hasPermission('financeiro', 'editar') && (
                           <div className="inline-flex items-center gap-1">
-                            {/* Se fatura mista de materiais + serviços, permitir emitir juntas ou separadas, respeitando emissão de cada bloco */}
+                            {/* Se fatura mista de materiais + serviços, respeitar a ORDEM PÚBLICA: Materiais 1º, Serviços 2º */}
                             {(inv.valor_produtos || 0) > 0 && (inv.valor_servicos || 0) > 0 ? (
                               <>
-                                {!inv.numero_nfe && !inv.numero_nfse && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => handleEmitInvoice(inv, 'ambos')}
-                                    disabled={emittingId === inv.id}
-                                    className="h-7 text-[11px] px-2 border-teal-400 text-teal-900 bg-teal-50 hover:bg-teal-100 font-semibold"
-                                    title="Emitir NF-e (Materiais) e NFS-e (Serviços) juntas"
-                                  >
-                                    {emittingId === inv.id ? (
-                                      <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                                    ) : (
-                                      <Receipt className="h-3 w-3 mr-1 text-teal-700" />
-                                    )}
-                                    Emitir NF (Juntas)
-                                  </Button>
-                                )}
+                                {/* 1º Passo: Emitir NF-e de Materiais */}
                                 {!inv.numero_nfe && (
                                   <Button
                                     size="sm"
                                     variant="outline"
                                     onClick={() => handleEmitInvoice(inv, 'produto')}
                                     disabled={emittingId === inv.id}
-                                    className="h-7 text-[10px] px-1.5 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100"
-                                    title="Emitir apenas NF-e de Materiais"
+                                    className="h-7 text-[10px] px-2 border-amber-400 text-amber-950 bg-amber-50 hover:bg-amber-100 font-semibold"
+                                    title="1º Passo: Emitir NF-e de Materiais (deve ser autorizada primeiro)"
                                   >
-                                    Só NF-e Mat
+                                    {emittingId === inv.id ? (
+                                      <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                                    ) : (
+                                      <Receipt className="h-3 w-3 mr-1 text-amber-700" />
+                                    )}
+                                    1º Emitir NF-e (Mat)
                                   </Button>
                                 )}
+                                {/* 2º Passo: Emitir NFS-e de Serviços (somente se NF-e já autorizada) */}
                                 {!inv.numero_nfse && (
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    onClick={() => handleEmitInvoice(inv, 'servico')}
-                                    disabled={emittingId === inv.id}
-                                    className="h-7 text-[10px] px-1.5 border-blue-300 text-blue-900 bg-blue-50 hover:bg-blue-100"
-                                    title="Emitir apenas NFS-e de Serviços"
+                                    onClick={() => {
+                                      if (!inv.numero_nfe) {
+                                        toast({
+                                          title: 'A nota de materiais deve ser emitida primeiro',
+                                          description:
+                                            'Em atendimento à ordem pública, a NF-e de materiais precisa ser autorizada antes da NFS-e de serviços.',
+                                          variant: 'destructive',
+                                        })
+                                        return
+                                      }
+                                      handleEmitInvoice(inv, 'servico')
+                                    }}
+                                    disabled={!inv.numero_nfe || emittingId === inv.id}
+                                    className={`h-7 text-[10px] px-2 font-semibold ${
+                                      inv.numero_nfe
+                                        ? 'border-blue-400 text-blue-950 bg-blue-50 hover:bg-blue-100'
+                                        : 'border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed'
+                                    }`}
+                                    title={
+                                      inv.numero_nfe
+                                        ? '2º Passo: Emitir NFS-e de Serviços'
+                                        : 'A nota de materiais deve ser emitida primeiro'
+                                    }
                                   >
-                                    Só NFS-e Serv
+                                    2º NFS-e Serv
                                   </Button>
                                 )}
                               </>
