@@ -259,6 +259,40 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
           timeout: 25,
         })
 
+        // Atualização de auditoria local: se a consulta retornou status da Focus para fatura da REC-020
+        if (focusData && invoice) {
+          try {
+            const histRaw = invoice.getString('historico_status') || '[]'
+            let hist = []
+            try {
+              hist = JSON.parse(histRaw)
+            } catch (_) {}
+            if (!Array.isArray(hist)) hist = []
+            const statusReport =
+              focusData.status ||
+              (resFocus.statusCode === 404 ? 'nao_encontrado_focus' : 'consultado')
+            const msgSefazFocus =
+              focusData.mensagem_sefaz ||
+              focusData.status_sefaz ||
+              (resFocus.statusCode === 404 ? 'Não indexada na Focus' : '')
+            hist.push({
+              data: new Date().toISOString(),
+              origem: 'consulta_focus_nfe_get',
+              referencia: invoiceNumProvedor,
+              status_focus: statusReport,
+              mensagem: msgSefazFocus,
+              http_code: resFocus.statusCode,
+            })
+            invoice.set('historico_status', JSON.stringify(hist))
+            $app.save(invoice)
+          } catch (errSaveAudit) {
+            console.warn(
+              '[route_nfe_consultar] Erro não bloqueante ao salvar histórico de consulta:',
+              errSaveAudit,
+            )
+          }
+        }
+
         // Redirecionamento da Focus (ex: S3 pré-assinado)
         if (
           (resPdf.statusCode === 301 || resPdf.statusCode === 302 || resPdf.statusCode === 307) &&

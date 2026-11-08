@@ -3203,6 +3203,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       : function () {
           return '100301'
         }
+  const validarOrdemElementosNfseNacional =
+    libNfseSim && typeof libNfseSim.validarOrdemElementosNfseNacional === 'function'
+      ? libNfseSim.validarOrdemElementosNfseNacional
+      : function (p) {
+          return { valido: true, erros: [] }
+        }
   try {
     const invIdParam = e.requestInfo().query.invoice_id
     let invoice = null
@@ -3435,17 +3441,28 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     sanitizarPayloadNfseNacional(samplePayload)
     const debugSimulacao = debugNfseNacionalPayload(samplePayload)
 
-    // Validação prévia na simulação: usa módulo canônico lib_nfse_nacional.js
+    // Validação prévia na simulação: usa módulo canônico lib_nfse_nacional.js (estrutura + ordem XSD)
     const valSimRes = validarEstruturaNfseNacional(samplePayload)
+    const valOrdemRes = validarOrdemElementosNfseNacional(samplePayload)
+
     const errosEstruturaSimulacao =
-      valSimRes && Array.isArray(valSimRes.erros) ? valSimRes.erros : []
+      valSimRes && Array.isArray(valSimRes.erros) ? valSimRes.erros.slice() : []
+
+    if (valOrdemRes && !valOrdemRes.valido && Array.isArray(valOrdemRes.erros)) {
+      for (let vo = 0; vo < valOrdemRes.erros.length; vo++) {
+        if (!errosEstruturaSimulacao.includes(valOrdemRes.erros[vo])) {
+          errosEstruturaSimulacao.push(valOrdemRes.erros[vo])
+        }
+      }
+    }
+
     if (errosEstruturaSimulacao.length > 0) {
       console.error(
-        '[NFSE_NACIONAL][VALIDACAO] Simulação: ESTRUTURA INVÁLIDA: ' +
+        '[NFSE_NACIONAL][VALIDACAO] Simulação: ESTRUTURA/ORDEM INVÁLIDA: ' +
           errosEstruturaSimulacao.join('; '),
       )
     } else {
-      console.log('[NFSE_NACIONAL][VALIDACAO] Simulação: estrutura OK — payload aprovado.')
+      console.log('[NFSE_NACIONAL][VALIDACAO] Simulação: estrutura e ordem OK — payload aprovado.')
     }
 
     return e.json(200, {
@@ -3477,6 +3494,11 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       validacao_estrutura: {
         valido: errosEstruturaSimulacao.length === 0,
         erros: errosEstruturaSimulacao,
+        validacao_ordem: {
+          valido: valOrdemRes ? valOrdemRes.valido : true,
+          audit: valOrdemRes ? valOrdemRes.audit : null,
+          erros: valOrdemRes ? valOrdemRes.erros : [],
+        },
       },
     })
   } catch (err) {

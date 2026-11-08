@@ -16,6 +16,189 @@ function cleanDigitsNfse(v) {
  * Sanitiza o payload da NFS-e Nacional eliminando quaisquer nós raiz ou aninhados proibidos
  * e garantindo campos planos estritos da Reforma Tributária e totTrib.
  */
+// Ordem canônica estrita dos elementos conforme o Schema XSD da NFS-e Nacional (DPS_v1.01.xsd)
+// Regra do schema: serv antes de valores; dentro de valores, vServPrest antes de trib.
+var ORDEM_CANONICA_NFSEN = [
+  // 1. Identificação / DPS / Regime
+  'data_emissao',
+  'data_competencia',
+  'numero_rps',
+  'serie_rps',
+  'numero_dps',
+  'serie_dps',
+  'natureza_operacao',
+  'finalidade_emissao',
+  'consumidor_final',
+  'codigo_opcao_simples_nacional',
+  'optante_simples_nacional',
+  'regime_especial_tributacao',
+  'regime_tributario_simples_nacional',
+  'reg_ap_trib_sn',
+  'incentivador_cultural',
+  'codigo_indicador_operacao',
+
+  // 2. Prestador
+  'codigo_municipio_emissora',
+  'cnpj_prestador',
+  'inscricao_municipal_prestador',
+  'prestador',
+
+  // 3. Tomador
+  'cnpj_tomador',
+  'cpf_tomador',
+  'razao_social_tomador',
+  'codigo_municipio_tomador',
+  'cep_tomador',
+  'logradouro_tomador',
+  'numero_tomador',
+  'complemento_tomador',
+  'bairro_tomador',
+  'telefone_tomador',
+  'email_tomador',
+  'tomador',
+
+  // 4. Serviço (serv no XSD: vem antes de valores)
+  'codigo_municipio_prestacao',
+  'codigo_tributacao_nacional_iss',
+  'item_lista_servico',
+  'codigo_tributacao_municipal_iss',
+  'descricao_servico',
+
+  // 5. Valores (vServPrest no XSD: OBRIGATORIAMENTE antes de trib)
+  'valor_servicos',
+  'aliquota_iss',
+  'valor_iss',
+  'aliquota_simples',
+  'tributacao_iss',
+  'tipo_retencao_iss',
+  'iss_retido',
+
+  // 6. Tributos (trib no XSD: tribMun, tribFed, totTrib — OBRIGATORIAMENTE após vServPrest)
+  'ibs_cbs_classificacao_tributaria',
+  'ibs_cbs_situacao_tributaria',
+  'situacao_tributaria_pis_cofins',
+  'informar_valor_total_tributos',
+  'valor_total_tributos',
+]
+
+/**
+ * Ordena as chaves do payload conforme o schema XSD do padrão nacional
+ * (serv -> valores/vServPrest -> trib)
+ */
+function ordenarPayloadNfseNacional(payload) {
+  if (!payload || typeof payload !== 'object') return payload
+  var ordenado = {}
+  for (var i = 0; i < ORDEM_CANONICA_NFSEN.length; i++) {
+    var k = ORDEM_CANONICA_NFSEN[i]
+    if (Object.prototype.hasOwnProperty.call(payload, k)) {
+      ordenado[k] = payload[k]
+    }
+  }
+  // Preserva eventuais chaves adicionais ao final
+  var chavesRestantes = Object.keys(payload)
+  for (var j = 0; j < chavesRestantes.length; j++) {
+    var rk = chavesRestantes[j]
+    if (!Object.prototype.hasOwnProperty.call(ordenado, rk)) {
+      ordenado[rk] = payload[rk]
+    }
+  }
+  // Reescreve as chaves do payload original na ordem canônica estrita
+  var chavesOriginais = Object.keys(payload)
+  for (var c = 0; c < chavesOriginais.length; c++) {
+    delete payload[chavesOriginais[c]]
+  }
+  var chavesOrdenadas = Object.keys(ordenado)
+  for (var d = 0; d < chavesOrdenadas.length; d++) {
+    payload[chavesOrdenadas[d]] = ordenado[chavesOrdenadas[d]]
+  }
+  return payload
+}
+
+/**
+ * Validação estrita da ORDEM dos elementos no payload conforme o schema XSD nacional.
+ * Exige vServPrest (valor_servicos) antes do bloco de tributos (trib).
+ */
+function validarOrdemElementosNfseNacional(payload) {
+  var erros = []
+  if (!payload || typeof payload !== 'object') {
+    return { valido: false, erros: ['payload vazio para validação de ordem'] }
+  }
+  var chaves = Object.keys(payload)
+  var idxServ = chaves.indexOf('descricao_servico')
+  if (idxServ === -1) idxServ = chaves.indexOf('codigo_municipio_prestacao')
+  var idxVServPrest = chaves.indexOf('valor_servicos')
+
+  var tribKeys = [
+    'ibs_cbs_classificacao_tributaria',
+    'ibs_cbs_situacao_tributaria',
+    'situacao_tributaria_pis_cofins',
+    'informar_valor_total_tributos',
+    'valor_total_tributos',
+  ]
+  var firstTribIdx = -1
+  var firstTribKey = ''
+  for (var t = 0; t < tribKeys.length; t++) {
+    var pos = chaves.indexOf(tribKeys[t])
+    if (pos !== -1) {
+      if (firstTribIdx === -1 || pos < firstTribIdx) {
+        firstTribIdx = pos
+        firstTribKey = tribKeys[t]
+      }
+    }
+  }
+
+  if (idxVServPrest === -1) {
+    erros.push('Elemento valor_servicos (vServPrest) ausente no payload.')
+  }
+
+  if (firstTribIdx === -1) {
+    erros.push('Campos do grupo de tributos (trib) ausentes no payload.')
+  }
+
+  if (idxVServPrest !== -1 && firstTribIdx !== -1 && firstTribIdx < idxVServPrest) {
+    erros.push(
+      'Violação de ordem XSD: campo de tributos "' +
+        firstTribKey +
+        '" (posição ' +
+        firstTribIdx +
+        ') está posicionado ANTES de valor_servicos / vServPrest (posição ' +
+        idxVServPrest +
+        '). O schema XSD da NFS-e Nacional exige vServPrest antes de trib.',
+    )
+  }
+
+  if (idxServ !== -1 && idxVServPrest !== -1 && idxVServPrest < idxServ) {
+    erros.push(
+      'Violação de ordem XSD: valores (vServPrest na posição ' +
+        idxVServPrest +
+        ') está posicionado ANTES de serv (posição ' +
+        idxServ +
+        ').',
+    )
+  }
+
+  var audit = {
+    posicao_serv: idxServ,
+    posicao_vServPrest: idxVServPrest,
+    posicao_primeiro_trib: firstTribIdx,
+    primeiro_trib_campo: firstTribKey,
+    vServPrest_antes_de_trib:
+      idxVServPrest !== -1 && firstTribIdx !== -1 && idxVServPrest < firstTribIdx,
+    chaves_avaliadas: chaves,
+  }
+
+  return {
+    valido: erros.length === 0,
+    erros: erros,
+    audit: audit,
+  }
+}
+
+/**
+ * Sanitiza o payload da NFS-e Nacional eliminando quaisquer nós raiz ou aninhados proibidos,
+ * garantindo campos planos estritos da Reforma Tributária/totTrib e reordenando as chaves
+ * na ordem canônica do Schema XSD (serv -> valores/vServPrest -> trib).
+ */
 function sanitizarPayloadNfseNacional(payload) {
   if (!payload || typeof payload !== 'object') return payload
   // Remoção de nós raiz/aninhados proibidos no schema DPS Nacional (/v2/nfsen)
@@ -60,6 +243,10 @@ function sanitizarPayloadNfseNacional(payload) {
   ) {
     payload.codigo_indicador_operacao = '100301'
   }
+
+  // Reordenação estrita conforme XSD do padrão nacional
+  ordenarPayloadNfseNacional(payload)
+
   return payload
 }
 
@@ -283,17 +470,28 @@ function validarEstruturaNfseNacional(payload) {
     erros.push('valor_servicos obrigatório no padrão nacional')
   }
 
+  // Validação estrita da ORDEM dos elementos XSD (vServPrest antes de trib)
+  const valOrdem = validarOrdemElementosNfseNacional(payload)
+  if (!valOrdem.valido && Array.isArray(valOrdem.erros)) {
+    for (var vo = 0; vo < valOrdem.erros.length; vo++) {
+      erros.push(valOrdem.erros[vo])
+    }
+  }
+
   if (erros.length > 0) {
     console.error('[NFSE_NACIONAL][VALIDACAO] ESTRUTURA INVÁLIDA: ' + erros.join('; '))
-    return { valido: false, erros: erros }
+    return { valido: false, erros: erros, ordem_audit: valOrdem.audit }
   }
   console.log('[NFSE_NACIONAL][VALIDACAO] Estrutura OK — payload aprovado para envio.')
-  return { valido: true, erros: [] }
+  return { valido: true, erros: [], ordem_audit: valOrdem.audit }
 }
 
 // Exportação global para consumo seguro em todos os callbacks dos hooks do PocketBase JSVM
 var __libNfseNacional = {
   cleanDigits: cleanDigitsNfse,
+  ORDEM_CANONICA_NFSEN: ORDEM_CANONICA_NFSEN,
+  ordenarPayloadNfseNacional: ordenarPayloadNfseNacional,
+  validarOrdemElementosNfseNacional: validarOrdemElementosNfseNacional,
   sanitizarPayloadNfseNacional: sanitizarPayloadNfseNacional,
   buildNfseNacionalTributoCampos: buildNfseNacionalTributoCampos,
   resolverCIndOpNfseNacional: resolverCIndOpNfseNacional,

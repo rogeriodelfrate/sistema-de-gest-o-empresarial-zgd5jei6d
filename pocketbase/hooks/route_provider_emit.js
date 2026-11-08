@@ -60,6 +60,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     : function (p) {
         return { valido: true, erros: [] }
       }
+  const validarOrdemElementosNfseNacional = libNfse
+    ? libNfse.validarOrdemElementosNfseNacional
+    : function (p) {
+        return { valido: true, erros: [] }
+      }
   const resolverCIndOpNfseNacional = libNfse
     ? libNfse.resolverCIndOpNfseNacional
     : function () {
@@ -1420,13 +1425,23 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       }
 
       // VALIDAÇÃO PRÉVIA: recusa o envio ANTES de gastar a tentativa de emissão no Focus
-      // se a estrutura essencial do payload estiver errada (erros XSD de 05/11/2026).
+      // se a estrutura essencial ou a ordem dos elementos (XSD) estiver errada.
       try {
         const valNfseNacional = validarEstruturaNfseNacional(payload)
-        if (!valNfseNacional.valido) {
+        const valOrdemNfse = validarOrdemElementosNfseNacional(payload)
+        const todosErrosVal =
+          valNfseNacional && valNfseNacional.erros ? valNfseNacional.erros.slice() : []
+        if (valOrdemNfse && !valOrdemNfse.valido && Array.isArray(valOrdemNfse.erros)) {
+          for (let v = 0; v < valOrdemNfse.erros.length; v++) {
+            if (!todosErrosVal.includes(valOrdemNfse.erros[v])) {
+              todosErrosVal.push(valOrdemNfse.erros[v])
+            }
+          }
+        }
+        if (todosErrosVal.length > 0) {
           throw new Error(
-            'Estrutura do payload NFS-e Nacional inválida (validação prévia local): ' +
-              valNfseNacional.erros.join('; ') +
+            'Estrutura/ordem do payload NFS-e Nacional inválida (validação prévia local): ' +
+              todosErrosVal.join('; ') +
               ' — envio ao Focus NFe RECUSADO localmente.',
           )
         }
