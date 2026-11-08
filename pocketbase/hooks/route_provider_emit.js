@@ -140,12 +140,38 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
   // Funções de validação estrita de itens para NF-e e NFS-e (declaradas internamente no escopo da rota)
   // As consts buildNfseNacionalTributoCampos / debugNfseNacionalPayload acima fazem o
   // dereferenceGlobal do export do módulo (self-scope) e alimentam o payload PLANOS abaixo.
+  // FRETE COMO FRETE (v0.0.516): item de frete/despacho (ex.: SVC-0062 "Frete",
+  // "Frete e Despacho de Materiais", CFOP 5353/6353) NUNCA vira item da NF-e.
+  // Seu valor vai para o campo de frete/transporte da nota (integra o total e incide
+  // ICMS junto ao bloco de materiais) e é excluído da lista de itens — portanto NÃO
+  // exige NCM (frete não tem NCM; vai no campo próprio).
+  function isItemFrete(it) {
+    if (!it) return false
+    const nomeIt = String(it.item || '').toLowerCase()
+    const cfopIt = cleanDigits(it.cfop || '')
+    return cfopIt.startsWith('5353') || cfopIt.startsWith('6353') || nomeIt.indexOf('frete') >= 0
+  }
+
+  // Extrai (mutando a lista) os itens de frete e devolve o valor total deles.
+  function extrairFreteDaLista(lista) {
+    let valorFrete = 0
+    if (!Array.isArray(lista)) return 0
+    for (let i = lista.length - 1; i >= 0; i--) {
+      if (isItemFrete(lista[i])) {
+        valorFrete += Number(lista[i].subtotal) || 0
+        lista.splice(i, 1)
+      }
+    }
+    return Math.round(valorFrete * 100) / 100
+  }
+
   function validarItensNfe(listaProd) {
     if (!Array.isArray(listaProd) || listaProd.length === 0) {
       return { valido: false, erro: 'Nenhum item de produto para emitir NF-e de materiais.' }
     }
     for (let i = 0; i < listaProd.length; i++) {
       const it = listaProd[i]
+      if (isItemFrete(it)) continue
       const ncmClean = cleanDigits(it.ncm)
       if (!ncmClean || ncmClean.length !== 8) {
         return {
@@ -766,8 +792,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       })
     }
 
+    // FRETE COMO FRETE: o item de frete é excluído dos itens-produto antes do total.
+    globalThis.__freteNfeValorEmit = extrairFreteDaLista(itensProdutos)
+    extrairFreteDaLista(itensServicos) // frete NUNCA entra na NFS-e
     const totalProdutos = itensProdutos.reduce((acc, it) => acc + it.subtotal, 0)
     const totalServicos = itensServicos.reduce((acc, it) => acc + it.subtotal, 0)
+    // Total da NF-e de materiais = itens + frete (frete via campo próprio)
+    const totalNfeComFrete =
+      Math.round((totalProdutos + (globalThis.__freteNfeValorEmit || 0)) * 100) / 100
     const hasAmbos = itensProdutos.length > 0 && itensServicos.length > 0
 
     console.log(
@@ -1675,9 +1707,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         municipio_destinatario: cliente ? cliente.getString('cidade') || 'Sao Paulo' : 'Sao Paulo',
         uf_destinatario: tomadorEnvio.endereco.uf,
         cep_destinatario: tomadorEnvio.endereco.cep,
+        // FRETE COMO FRETE (v0.0.516): o valor de frete vai como VALOR DE FRETE da NF-e
+        // (campo próprio da nota — integra o total e incide ICMS no bloco de materiais),
+        // nunca como item com NCM/CFOP próprios. valor_produtos = soma dos itens (sem
+        // frete); valor_total = itens + frete.
+        valor_frete: globalThis.__freteNfeValorEmit || 0,
         valor_total: valorTotalProd,
-        valor_produtos: valorTotalProd,
-        modalidade_frete: 9,
+        valor_produtos: valorTotalProd - (globalThis.__freteNfeValorEmit || 0),
+        modalidade_frete: (globalThis.__freteNfeValorEmit || 0) > 0 ? 0 : 9,
         duplicatas: duplicatasList,
         informacoes_adicionais_contribuinte: infoComplementarCompleta,
         formas_pagamento: [
@@ -1863,6 +1900,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // REGRA DE ORDEM FISCAL: Emitir NF-e PRIMEIRO. Se a NF-e for rejeitada pela SEFAZ
       // (ex: duplicidade de número ou validação cadastral), ABORTAR ANTES de emitir a NFS-e.
       // Desta forma, NUNCA deixa a NFS-e autorizada órfã enquanto a NF-e falha!
+      // FRETE COMO FRETE: já extraído acima (após classificação dos itens). Frete
+      // NUNCA vira item de nota e NUNCA entra na NFS-e de serviços.
+
       // Validação prévia de TODOS os itens antes de disparar qualquer requisição
       const valNfe = validarItensNfe(itensProdutos)
       if (!valNfe.valido) {
@@ -1890,7 +1930,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
       // 1. Emissão da NF-e de Produtos
       try {
-        resNfe = emitirNfeFocus(refNfeProd, totalProdutos, itensProdutos)
+        resNfe = emitirNfeFocus(refNfeProd, totalNfeComFrete, itensProdutos)
       } catch (netErr) {
         const netMsg =
           'Falha de rede ao conectar com a Focus NFe para emissão da NF-e de materiais: ' +
@@ -1947,7 +1987,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           'SEFAZ/Focus NFe recusou a NF-e de materiais (' +
           itensProdutos.length +
           ' itens, R$ ' +
-          totalProdutos.toFixed(2) +
+          totalNfeComFrete.toFixed(2) +
           '): ' +
           errDetail +
           '. A NFS-e de serviços NÃO foi disparada para manter a integridade fiscal (nenhuma nota emitida).'
@@ -2053,7 +2093,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           : 'Emissão Dividida',
         status_anterior: invoice.getString('status') || 'Rascunho',
         novo_status: 'Emitida',
-        motivo: `Emissão dividida com sucesso via Focus NFe (${ambiente}): NF-e de materiais ref "${refNfeProd}" nº ${nfeNumberingInfo.usedNfeNumero} (R$ ${totalProdutos.toFixed(2)}) + NFS-e de serviços ref "${refNfseSrv}" RPS ${nfseNumberingInfo.usedRpsNumero} (R$ ${totalServicos.toFixed(2)}). Total da fatura R$ ${(totalProdutos + totalServicos).toFixed(2)}.${avancoHistSuffix}`,
+        motivo: `Emissão dividida com sucesso via Focus NFe (${ambiente}): NF-e de materiais ref "${refNfeProd}" nº ${nfeNumberingInfo.usedNfeNumero} (R$ ${totalNfeComFrete.toFixed(2)}, incl. frete R$ ${(globalThis.__freteNfeValorEmit || 0).toFixed(2)} via campo próprio) + NFS-e de serviços ref "${refNfseSrv}" RPS ${nfseNumberingInfo.usedRpsNumero} (R$ ${totalServicos.toFixed(2)}). Total da fatura R$ ${(totalNfeComFrete + totalServicos).toFixed(2)}.${avancoHistSuffix}`,
       })
 
       invoice.set('status', 'Emitida')
@@ -2062,7 +2102,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       invoice.set('numero_provedor', `${refNfeProd};${refNfseSrv}`)
       invoice.set('url_provedor', `/backend/v1/fiscal/nfe/${encodeURIComponent(refNfeProd)}/danfe`)
       invoice.set('nota_divisao', 'mae')
-      invoice.set('valor_produtos', totalProdutos)
+      invoice.set('valor_produtos', totalNfeComFrete)
       invoice.set('valor_servicos', totalServicos)
       // Lançamento financeiro automático para a parte de serviço
       invoice.set('lancamento_financeiro_auto', true)
@@ -2074,7 +2114,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       invoice.set(
         'observacoes',
         (invoice.getString('observacoes') || '') +
-          ` | Emissão dividida Focus NFe (${ambiente}): NF-e Materiais ${refNfeProd} (Nº ${nfeNumberingInfo.usedNfeNumero}, R$ ${totalProdutos.toFixed(2)}) e NFS-e Serviços ${refNfseSrv} (RPS ${nfseNumberingInfo.usedRpsNumero}, R$ ${totalServicos.toFixed(2)}) em ${new Date().toISOString()}` +
+          ` | Emissão dividida Focus NFe (${ambiente}): NF-e Materiais ${refNfeProd} (Nº ${nfeNumberingInfo.usedNfeNumero}, R$ ${totalNfeComFrete.toFixed(2)} incl. frete) e NFS-e Serviços ${refNfseSrv} (RPS ${nfseNumberingInfo.usedRpsNumero}, R$ ${totalServicos.toFixed(2)}) em ${new Date().toISOString()}` +
           (avancoInfoMisto ? ` [${avancoInfoMisto}]` : ''),
       )
 
@@ -2122,7 +2162,8 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           numero: nfeNumberingInfo.usedNfeNumero,
           serie: nfeNumberingInfo.usedNfeSerie,
           url_danfe: `/backend/v1/fiscal/nfe/${encodeURIComponent(refNfeProd)}/danfe`,
-          valor: totalProdutos,
+          valor: totalNfeComFrete,
+          valor_frete: globalThis.__freteNfeValorEmit || 0,
           itens: itensProdutos.length,
           status_provedor: respNfeData?.status || 'processando_autorizacao',
         },
@@ -2248,6 +2289,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       })
     }
 
+    // FRETE COMO FRETE (vale também para emissão/reemissão de bloco único): remove o
+    // item de frete da lista do tipo alvo e guarda o valor para o campo de frete da
+    // NF-e. Frete nunca entra como item de produto e nunca entra na NFS-e.
+    if (isServico) {
+      globalThis.__freteNfeValorEmit = 0
+      extrairFreteDaLista(itensPayloadFinal)
+    } else {
+      globalThis.__freteNfeValorEmit = extrairFreteDaLista(itensPayloadFinal)
+    }
+
     // Validação prévia de itens antes de submeter ao Focus NFe (apenas sobre itens do tipo alvo)
     const validacaoIndividual = isServico
       ? validarItensNfse(itensPayloadFinal)
@@ -2263,13 +2314,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     }
 
     const valorCalculadoItens = itensPayloadFinal.reduce((acc, it) => acc + (it.subtotal || 0), 0)
-    const valorNotaFinal = isServico
+    let valorNotaFinal = isServico
       ? valorCalculadoItens > 0
         ? valorCalculadoItens
         : invoice.getFloat('valor_servicos') || invoice.getFloat('valor') || 0
       : valorCalculadoItens > 0
         ? valorCalculadoItens
         : invoice.getFloat('valor_produtos') || invoice.getFloat('valor') || 0
+    // Frete integra o TOTAL da NF-e de materiais (via campo de frete) embora não conste
+    // como item: quando o valor veio da soma dos itens (já filtrados, sem frete),
+    // readiciona o frete ao total. O fallback pelo campo da fatura já contém o frete.
+    if (!isServico && valorNotaFinal === valorCalculadoItens && valorCalculadoItens > 0) {
+      valorNotaFinal =
+        Math.round((valorNotaFinal + (globalThis.__freteNfeValorEmit || 0)) * 100) / 100
+    }
 
     const refFocus = 'REC' + safeInvNum + (isServico ? '_SRV_' : '_PRD_') + Date.now().toString(36)
 
