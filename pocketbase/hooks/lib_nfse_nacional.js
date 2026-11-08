@@ -16,10 +16,43 @@ function cleanDigitsNfse(v) {
  * Sanitiza o payload da NFS-e Nacional eliminando quaisquer nós raiz ou aninhados proibidos
  * e garantindo campos planos estritos da Reforma Tributária e totTrib.
  */
-// Ordem canônica estrita dos elementos conforme o Schema XSD da NFS-e Nacional (DPS_v1.01.xsd)
-// Regra do schema: serv antes de valores; dentro de valores, vServPrest antes de trib.
+// Ordem canônica estrita dos elementos conforme o Schema XSD oficial da NFS-e Nacional:
+// Fontes normativas oficiais:
+// - DPS_v1.01.xsd (elemento raiz DPS -> infDPS com complexType TCInfDPS)
+// - tiposComplexos_v1.01.xsd (complexType TCInfDPS / TCRTCInfoIBSCBS / TCServ / TCValores)
+// Extraído de: repositório de esquemas oficiais da NFS-e Nacional / NT 004 RTC (Reforma Tributária do Consumo).
+//
+// Sequência canônica dos filhos diretos e campos serializados em infDPS:
+// 1. Identificação / DPS / Cabeçalho:
+//    tpAmb, dhEmi, verAplic, serie, nDPS, dCompet, tpEmit, cLocEmi, cMotivoEmisTI, finNFSe, chNFSeRej, subst
+// 2. Prestador (prest):
+//    CNPJ, CPF, NIF, cNaoNIF, CAEPF, IM, xNome, end, fone, email, regTrib (opSimpNac, regApTribSN, regApIBSCBSSN, regEspTrib)
+// 3. Tomador (toma):
+//    CNPJ, CPF, NIF, cNaoNIF, CAEPF, IM, xNome, end, fone, email
+// 4. Intermediário (interm)
+// 5. Serviço (serv):
+//    locPrest (cLocPrestacao, cPaisPrestacao), cServ (cTribNac, cTribMun, cNBS, cAtvSN, cIntContrib, xDescServ),
+//    comExt, obra, atvEvento, infoCompl
+// 6. Grupo Reforma Tributária / Operação (IBSCBS / NT 004) — NO SCHEMA FICA ANTES DE valores/trib:
+//    finNFSe (finalidade_emissao),
+//    indFinal (consumidor_final),
+//    cIndOp (codigo_indicador_operacao),
+//    tpOper (tipo_operacao),
+//    gRefNFSe (chaves_nfse_referenciadas),
+//    tpEnteGov (tipo_ente_governamental),
+//    indDest (indicador_destinatario),
+//    dest, imovel, gReeRepRes
+// 7. Valores (valores -> vServPrest: vReceb, vServ):
+//    valor_servicos, aliquota_iss, valor_iss, aliquota_simples, tributacao_iss, tipo_retencao_iss, iss_retido
+// 8. Tributos (valores -> trib: tribMun, tribFed, totTrib):
+//    ibs_cbs_classificacao_tributaria, ibs_cbs_situacao_tributaria, situacao_tributaria_pis_cofins,
+//    informar_valor_total_tributos, valor_total_tributos
+//
+// REGRA CRÍTICA XSD SEFAZ/FOCUS (rejeição 540 "Element 'trib': this element is not expected"):
+// indFinal / tpOper / gRefNFSe / tpEnteGov / indDest / codigo_indicador_operacao DEVEM vir ANTES de valores/vServPrest,
+// e trib DEVE vir DEPOIS de valores/vServPrest.
 var ORDEM_CANONICA_NFSEN = [
-  // 1. Identificação / DPS / Regime
+  // 1. Identificação / DPS / Cabeçalho
   'data_emissao',
   'data_competencia',
   'numero_rps',
@@ -27,15 +60,12 @@ var ORDEM_CANONICA_NFSEN = [
   'numero_dps',
   'serie_dps',
   'natureza_operacao',
-  'finalidade_emissao',
-  'consumidor_final',
-  'codigo_opcao_simples_nacional',
   'optante_simples_nacional',
+  'codigo_opcao_simples_nacional',
   'regime_especial_tributacao',
   'regime_tributario_simples_nacional',
   'reg_ap_trib_sn',
   'incentivador_cultural',
-  'codigo_indicador_operacao',
 
   // 2. Prestador
   'codigo_municipio_emissora',
@@ -57,14 +87,24 @@ var ORDEM_CANONICA_NFSEN = [
   'email_tomador',
   'tomador',
 
-  // 4. Serviço (serv no XSD: vem antes de valores)
+  // 4. Serviço (serv no XSD: locPrest, cServ, descricao)
   'codigo_municipio_prestacao',
   'codigo_tributacao_nacional_iss',
   'item_lista_servico',
   'codigo_tributacao_municipal_iss',
   'descricao_servico',
 
-  // 5. Valores (vServPrest no XSD: OBRIGATORIAMENTE antes de trib)
+  // 5. Bloco de Operação / IBS-CBS (indFinal, tpOper, gRefNFSe, tpEnteGov, indDest, cIndOp)
+  // Conforme TCInfDPS / TCRTCInfoIBSCBS: estes elementos antecedem valores e trib!
+  'finalidade_emissao',
+  'consumidor_final',
+  'codigo_indicador_operacao',
+  'tipo_operacao',
+  'chaves_nfse_referenciadas',
+  'tipo_ente_governamental',
+  'indicador_destinatario',
+
+  // 6. Valores (vServPrest no XSD: OBRIGATORIAMENTE antes de trib)
   'valor_servicos',
   'aliquota_iss',
   'valor_iss',
@@ -73,7 +113,7 @@ var ORDEM_CANONICA_NFSEN = [
   'tipo_retencao_iss',
   'iss_retido',
 
-  // 6. Tributos (trib no XSD: tribMun, tribFed, totTrib — OBRIGATORIAMENTE após vServPrest)
+  // 7. Tributos (trib no XSD: tribMun, tribFed, totTrib — OBRIGATORIAMENTE após vServPrest)
   'ibs_cbs_classificacao_tributaria',
   'ibs_cbs_situacao_tributaria',
   'situacao_tributaria_pis_cofins',
@@ -177,11 +217,47 @@ function validarOrdemElementosNfseNacional(payload) {
     )
   }
 
+  // Validação estrita da posição dos elementos de operação (indFinal, cIndOp, finalidade_emissao)
+  // Devem OBRIGATORIAMENTE estar ANTES de valor_servicos (vServPrest) e trib, conforme TCInfDPS no XSD oficial
+  var opKeys = [
+    'finalidade_emissao',
+    'consumidor_final',
+    'codigo_indicador_operacao',
+    'tipo_operacao',
+    'chaves_nfse_referenciadas',
+    'tipo_ente_governamental',
+    'indicador_destinatario',
+  ]
+  var lastOpIdx = -1
+  var lastOpKey = ''
+  for (var op = 0; op < opKeys.length; op++) {
+    var pOp = chaves.indexOf(opKeys[op])
+    if (pOp !== -1 && pOp > lastOpIdx) {
+      lastOpIdx = pOp
+      lastOpKey = opKeys[op]
+    }
+  }
+
+  if (lastOpIdx !== -1 && idxVServPrest !== -1 && lastOpIdx > idxVServPrest) {
+    erros.push(
+      'Violação de ordem XSD: elemento de operação "' +
+        lastOpKey +
+        '" (posição ' +
+        lastOpIdx +
+        ') está posicionado DEPOIS de valor_servicos / vServPrest (posição ' +
+        idxVServPrest +
+        '). O schema oficial TCInfDPS exige indFinal/cIndOp/tpOper antes de valores.',
+    )
+  }
+
   var audit = {
     posicao_serv: idxServ,
+    posicao_ultimo_op: lastOpIdx,
+    ultimo_op_campo: lastOpKey,
     posicao_vServPrest: idxVServPrest,
     posicao_primeiro_trib: firstTribIdx,
     primeiro_trib_campo: firstTribKey,
+    op_antes_de_vServPrest: lastOpIdx === -1 || idxVServPrest === -1 || lastOpIdx < idxVServPrest,
     vServPrest_antes_de_trib:
       idxVServPrest !== -1 && firstTribIdx !== -1 && idxVServPrest < firstTribIdx,
     chaves_avaliadas: chaves,
