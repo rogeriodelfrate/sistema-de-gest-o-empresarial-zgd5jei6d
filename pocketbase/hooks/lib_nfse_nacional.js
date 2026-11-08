@@ -1,79 +1,52 @@
 // pocketbase/hooks/lib_nfse_nacional.js
-// Módulo compartilhado canônico para montagem, sanitização e validação de payload da NFS-e Nacional (/v2/nfsen)
-// Padrão Focus NFe / Ambiente Nacional (doc EmissaoDPSXml da Focus NFe):
-// - Campos PLANOS da Reforma Tributária (IBS/CBS/PIS-COFINS)
-// - Elemento <totTrib> OBRIGATÓRIO (informar_valor_total_tributos = 1, valor_total_tributos = '0.00')
-// - NUNCA enviar nós raiz ou aninhados redundantes: servico, valores, trib, tribFed, trib_fed, totTrib, tot_trib, indTotTrib
-// - cIndOp (codigo_indicador_operacao) com 6 dígitos da tabela oficial nacional (010103, 020201, 100301)
+// =============================================================================
+// MÓDULO CANÔNICO NFS-e NACIONAL (PADRÃO DPS / FOCUS NFe /v2/nfsen)
+// =============================================================================
+// A API Focus NFe /v2/nfsen recebe estritamente CAMPOS PLANOS em JSON
+// (conforme documentação oficial https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html)
+// e a própria Focus monta o XML da DPS Nacional.
+// Blocos aninhados como 'prestador', 'tomador', 'servico', 'valores', 'trib', 'tribFed', 'totTrib'
+// são ignorados ou provocam montagem defeituosa do XML na SEFAZ.
+//
+// Este módulo centraliza:
+// 1. Sanitização estrita para campos planos (removendo blocos aninhados);
+// 2. Validação rigorosa de PRESENÇA E FORMATO dos campos obrigatórios planos;
+// 3. Montagem dos campos planos de tributação federal (IBS, CBS, PIS/COFINS, cIndOp, totTrib);
+// 4. Ordenação canônica amigável para debug e inspeção;
+// 5. Guarda pré-transmissão.
+// =============================================================================
 
-function cleanDigitsNfse(v) {
-  return String(v || '')
-    .trim()
-    .replace(/\D/g, '')
+function cleanDigitsNfse(val) {
+  if (!val) return ''
+  return String(val).replace(/\D/g, '')
 }
 
 /**
- * Sanitiza o payload da NFS-e Nacional eliminando quaisquer nós raiz ou aninhados proibidos
- * e garantindo campos planos estritos da Reforma Tributária e totTrib.
+ * Lista canônica de campos planos da NFS-e Nacional para inspeção/ordenação
  */
-// Ordem canônica estrita dos elementos conforme o Schema XSD oficial da NFS-e Nacional:
-// Fontes normativas oficiais:
-// - DPS_v1.01.xsd (elemento raiz DPS -> infDPS com complexType TCInfDPS)
-// - tiposComplexos_v1.01.xsd (complexType TCInfDPS / TCRTCInfoIBSCBS / TCServ / TCValores)
-// Extraído de: repositório de esquemas oficiais da NFS-e Nacional / NT 004 RTC (Reforma Tributária do Consumo).
-//
-// Sequência canônica dos filhos diretos e campos serializados em infDPS:
-// 1. Identificação / DPS / Cabeçalho:
-//    tpAmb, dhEmi, verAplic, serie, nDPS, dCompet, tpEmit, cLocEmi, cMotivoEmisTI, finNFSe, chNFSeRej, subst
-// 2. Prestador (prest):
-//    CNPJ, CPF, NIF, cNaoNIF, CAEPF, IM, xNome, end, fone, email, regTrib (opSimpNac, regApTribSN, regApIBSCBSSN, regEspTrib)
-// 3. Tomador (toma):
-//    CNPJ, CPF, NIF, cNaoNIF, CAEPF, IM, xNome, end, fone, email
-// 4. Intermediário (interm)
-// 5. Serviço (serv):
-//    locPrest (cLocPrestacao, cPaisPrestacao), cServ (cTribNac, cTribMun, cNBS, cAtvSN, cIntContrib, xDescServ),
-//    comExt, obra, atvEvento, infoCompl
-// 6. Grupo Reforma Tributária / Operação (IBSCBS / NT 004) — NO SCHEMA FICA ANTES DE valores/trib:
-//    finNFSe (finalidade_emissao),
-//    indFinal (consumidor_final),
-//    cIndOp (codigo_indicador_operacao),
-//    tpOper (tipo_operacao),
-//    gRefNFSe (chaves_nfse_referenciadas),
-//    tpEnteGov (tipo_ente_governamental),
-//    indDest (indicador_destinatario),
-//    dest, imovel, gReeRepRes
-// 7. Valores (valores -> vServPrest: vReceb, vServ):
-//    valor_servicos, aliquota_iss, valor_iss, aliquota_simples, tributacao_iss, tipo_retencao_iss, iss_retido
-// 8. Tributos (valores -> trib: tribMun, tribFed, totTrib):
-//    ibs_cbs_classificacao_tributaria, ibs_cbs_situacao_tributaria, situacao_tributaria_pis_cofins,
-//    informar_valor_total_tributos, valor_total_tributos
-//
-// REGRA CRÍTICA XSD SEFAZ/FOCUS (rejeição 540 "Element 'trib': this element is not expected"):
-// indFinal / tpOper / gRefNFSe / tpEnteGov / indDest / codigo_indicador_operacao DEVEM vir ANTES de valores/vServPrest,
-// e trib DEVE vir DEPOIS de valores/vServPrest.
-var ORDEM_CANONICA_NFSEN = [
-  // 1. Identificação / DPS / Cabeçalho
+var CAMPOS_PLANOS_NFSEN = [
+  // 1. Identificação / DPS
   'data_emissao',
   'data_competencia',
+  'serie_dps',
+  'numero_dps',
   'numero_rps',
   'serie_rps',
-  'numero_dps',
-  'serie_dps',
+  'emitente_dps',
   'natureza_operacao',
-  'optante_simples_nacional',
   'codigo_opcao_simples_nacional',
+  'optante_simples_nacional',
   'regime_especial_tributacao',
   'regime_tributario_simples_nacional',
   'reg_ap_trib_sn',
   'incentivador_cultural',
 
-  // 2. Prestador
+  // 2. Prestador (Planos)
   'codigo_municipio_emissora',
   'cnpj_prestador',
   'inscricao_municipal_prestador',
-  'prestador',
 
-  // 3. Tomador
+  // 3. Tomador (Planos)
   'cnpj_tomador',
   'cpf_tomador',
   'razao_social_tomador',
@@ -85,26 +58,19 @@ var ORDEM_CANONICA_NFSEN = [
   'bairro_tomador',
   'telefone_tomador',
   'email_tomador',
-  'tomador',
 
-  // 4. Serviço (serv no XSD: locPrest, cServ, descricao)
+  // 4. Serviço e Prestação (Planos)
   'codigo_municipio_prestacao',
   'codigo_tributacao_nacional_iss',
   'item_lista_servico',
   'codigo_tributacao_municipal_iss',
   'descricao_servico',
-
-  // 5. Bloco de Operação / IBS-CBS (indFinal, tpOper, gRefNFSe, tpEnteGov, indDest, cIndOp)
-  // Conforme TCInfDPS / TCRTCInfoIBSCBS: estes elementos antecedem valores e trib!
+  'codigo_indicador_operacao',
   'finalidade_emissao',
   'consumidor_final',
-  'codigo_indicador_operacao',
-  'tipo_operacao',
-  'chaves_nfse_referenciadas',
-  'tipo_ente_governamental',
-  'indicador_destinatario',
 
-  // 6. Valores (vServPrest no XSD: OBRIGATORIAMENTE antes de trib)
+  // 5. Valores e ISS (Planos)
+  'valor_servico',
   'valor_servicos',
   'aliquota_iss',
   'valor_iss',
@@ -113,7 +79,7 @@ var ORDEM_CANONICA_NFSEN = [
   'tipo_retencao_iss',
   'iss_retido',
 
-  // 7. Tributos (trib no XSD: tribMun, tribFed, totTrib — OBRIGATORIAMENTE após vServPrest)
+  // 6. Tributação Federal e Reforma Tributária (Planos)
   'ibs_cbs_classificacao_tributaria',
   'ibs_cbs_situacao_tributaria',
   'situacao_tributaria_pis_cofins',
@@ -122,19 +88,17 @@ var ORDEM_CANONICA_NFSEN = [
 ]
 
 /**
- * Ordena as chaves do payload conforme o schema XSD do padrão nacional
- * (serv -> valores/vServPrest -> trib)
+ * Organiza amigavelmente as chaves do payload plano
  */
 function ordenarPayloadNfseNacional(payload) {
   if (!payload || typeof payload !== 'object') return payload
   var ordenado = {}
-  for (var i = 0; i < ORDEM_CANONICA_NFSEN.length; i++) {
-    var k = ORDEM_CANONICA_NFSEN[i]
+  for (var i = 0; i < CAMPOS_PLANOS_NFSEN.length; i++) {
+    var k = CAMPOS_PLANOS_NFSEN[i]
     if (Object.prototype.hasOwnProperty.call(payload, k)) {
       ordenado[k] = payload[k]
     }
   }
-  // Preserva eventuais chaves adicionais ao final
   var chavesRestantes = Object.keys(payload)
   for (var j = 0; j < chavesRestantes.length; j++) {
     var rk = chavesRestantes[j]
@@ -142,7 +106,6 @@ function ordenarPayloadNfseNacional(payload) {
       ordenado[rk] = payload[rk]
     }
   }
-  // Reescreve as chaves do payload original na ordem canônica estrita
   var chavesOriginais = Object.keys(payload)
   for (var c = 0; c < chavesOriginais.length; c++) {
     delete payload[chavesOriginais[c]]
@@ -155,129 +118,28 @@ function ordenarPayloadNfseNacional(payload) {
 }
 
 /**
- * Validação estrita da ORDEM dos elementos no payload conforme o schema XSD nacional.
- * Exige vServPrest (valor_servicos) antes do bloco de tributos (trib).
+ * Validador de compatibilidade: em JSON plano a ordem física de chaves não afeta o XSD SEFAZ
+ * (a Focus monta o XML). Mantido para não quebrar chamadores legados.
  */
 function validarOrdemElementosNfseNacional(payload) {
-  var erros = []
-  if (!payload || typeof payload !== 'object') {
-    return { valido: false, erros: ['payload vazio para validação de ordem'] }
-  }
-  var chaves = Object.keys(payload)
-  var idxServ = chaves.indexOf('descricao_servico')
-  if (idxServ === -1) idxServ = chaves.indexOf('codigo_municipio_prestacao')
-  var idxVServPrest = chaves.indexOf('valor_servicos')
-
-  var tribKeys = [
-    'ibs_cbs_classificacao_tributaria',
-    'ibs_cbs_situacao_tributaria',
-    'situacao_tributaria_pis_cofins',
-    'informar_valor_total_tributos',
-    'valor_total_tributos',
-  ]
-  var firstTribIdx = -1
-  var firstTribKey = ''
-  for (var t = 0; t < tribKeys.length; t++) {
-    var pos = chaves.indexOf(tribKeys[t])
-    if (pos !== -1) {
-      if (firstTribIdx === -1 || pos < firstTribIdx) {
-        firstTribIdx = pos
-        firstTribKey = tribKeys[t]
-      }
-    }
-  }
-
-  if (idxVServPrest === -1) {
-    erros.push('Elemento valor_servicos (vServPrest) ausente no payload.')
-  }
-
-  if (firstTribIdx === -1) {
-    erros.push('Campos do grupo de tributos (trib) ausentes no payload.')
-  }
-
-  if (idxVServPrest !== -1 && firstTribIdx !== -1 && firstTribIdx < idxVServPrest) {
-    erros.push(
-      'Violação de ordem XSD: campo de tributos "' +
-        firstTribKey +
-        '" (posição ' +
-        firstTribIdx +
-        ') está posicionado ANTES de valor_servicos / vServPrest (posição ' +
-        idxVServPrest +
-        '). O schema XSD da NFS-e Nacional exige vServPrest antes de trib.',
-    )
-  }
-
-  if (idxServ !== -1 && idxVServPrest !== -1 && idxVServPrest < idxServ) {
-    erros.push(
-      'Violação de ordem XSD: valores (vServPrest na posição ' +
-        idxVServPrest +
-        ') está posicionado ANTES de serv (posição ' +
-        idxServ +
-        ').',
-    )
-  }
-
-  // Validação estrita da posição dos elementos de operação (indFinal, cIndOp, finalidade_emissao)
-  // Devem OBRIGATORIAMENTE estar ANTES de valor_servicos (vServPrest) e trib, conforme TCInfDPS no XSD oficial
-  var opKeys = [
-    'finalidade_emissao',
-    'consumidor_final',
-    'codigo_indicador_operacao',
-    'tipo_operacao',
-    'chaves_nfse_referenciadas',
-    'tipo_ente_governamental',
-    'indicador_destinatario',
-  ]
-  var lastOpIdx = -1
-  var lastOpKey = ''
-  for (var op = 0; op < opKeys.length; op++) {
-    var pOp = chaves.indexOf(opKeys[op])
-    if (pOp !== -1 && pOp > lastOpIdx) {
-      lastOpIdx = pOp
-      lastOpKey = opKeys[op]
-    }
-  }
-
-  if (lastOpIdx !== -1 && idxVServPrest !== -1 && lastOpIdx > idxVServPrest) {
-    erros.push(
-      'Violação de ordem XSD: elemento de operação "' +
-        lastOpKey +
-        '" (posição ' +
-        lastOpIdx +
-        ') está posicionado DEPOIS de valor_servicos / vServPrest (posição ' +
-        idxVServPrest +
-        '). O schema oficial TCInfDPS exige indFinal/cIndOp/tpOper antes de valores.',
-    )
-  }
-
-  var audit = {
-    posicao_serv: idxServ,
-    posicao_ultimo_op: lastOpIdx,
-    ultimo_op_campo: lastOpKey,
-    posicao_vServPrest: idxVServPrest,
-    posicao_primeiro_trib: firstTribIdx,
-    primeiro_trib_campo: firstTribKey,
-    op_antes_de_vServPrest: lastOpIdx === -1 || idxVServPrest === -1 || lastOpIdx < idxVServPrest,
-    vServPrest_antes_de_trib:
-      idxVServPrest !== -1 && firstTribIdx !== -1 && idxVServPrest < firstTribIdx,
-    chaves_avaliadas: chaves,
-  }
-
   return {
-    valido: erros.length === 0,
-    erros: erros,
-    audit: audit,
+    valido: true,
+    erros: [],
+    audit: {
+      modo: 'campos_planos_focus',
+      chaves: payload && typeof payload === 'object' ? Object.keys(payload) : [],
+    },
   }
 }
 
 /**
- * Sanitiza o payload da NFS-e Nacional eliminando quaisquer nós raiz ou aninhados proibidos,
- * garantindo campos planos estritos da Reforma Tributária/totTrib e reordenando as chaves
- * na ordem canônica do Schema XSD (serv -> valores/vServPrest -> trib).
+ * Sanitiza o payload garantindo 100% de campos planos e eliminando
+ * blocos aninhados que causam perda de dados ou recusa no Focus NFe.
  */
 function sanitizarPayloadNfseNacional(payload) {
   if (!payload || typeof payload !== 'object') return payload
-  // Remoção de nós raiz/aninhados proibidos no schema DPS Nacional (/v2/nfsen)
+
+  // 1. Elimina todos os blocos aninhados (a Focus exige campos planos para DPS)
   delete payload.servico
   delete payload.valores
   delete payload.trib
@@ -286,12 +148,36 @@ function sanitizarPayloadNfseNacional(payload) {
   delete payload.tot_trib
   delete payload.totTrib
   delete payload.indTotTrib
-  // Campos legados municipais que acionam injeção de <valores> indevido no Focus NFe
-  delete payload.valor_servico
-  delete payload.aliquota_servico
-  delete payload.aliquota
+  delete payload.prestador
+  delete payload.tomador
 
-  // Garantir presença dos campos planos obrigatórios de tributos e totTrib
+  // 2. Sincroniza campos essenciais de valor (valor_servico e valor_servicos)
+  var valNum = 0
+  if (payload.valor_servico !== undefined && payload.valor_servico !== null) {
+    valNum = parseFloat(payload.valor_servico) || 0
+  } else if (payload.valor_servicos !== undefined && payload.valor_servicos !== null) {
+    valNum = parseFloat(payload.valor_servicos) || 0
+  }
+  if (valNum > 0) {
+    payload.valor_servico = parseFloat(valNum.toFixed(2))
+    payload.valor_servicos = parseFloat(valNum.toFixed(2))
+  }
+
+  // 3. Garantir identificação da DPS
+  if (!payload.emitente_dps) {
+    payload.emitente_dps = 1
+  }
+  if (!payload.natureza_operacao) {
+    payload.natureza_operacao = '1'
+  }
+  if (
+    payload.regime_especial_tributacao === undefined ||
+    payload.regime_especial_tributacao === null
+  ) {
+    payload.regime_especial_tributacao = 0
+  }
+
+  // 4. Garantir presença e formato dos campos planos obrigatórios de tributos federais
   if (!payload.informar_valor_total_tributos) {
     payload.informar_valor_total_tributos = 1
   }
@@ -319,21 +205,21 @@ function sanitizarPayloadNfseNacional(payload) {
   ) {
     payload.codigo_indicador_operacao = '100301'
   }
+  if (!payload.tributacao_iss) {
+    payload.tributacao_iss = 1
+  }
 
-  // Reordenação estrita conforme XSD do padrão nacional
   ordenarPayloadNfseNacional(payload)
-
   return payload
 }
 
 /**
  * Monta os campos PLANOS de tributos federais e Reforma Tributária (IBS, CBS, PIS/COFINS)
- * para a NFS-e Nacional conforme a doc oficial EmissaoDPSXml da Focus NFe.
  */
 function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
-  let cClassTrib = ''
-  let cstIbsCbs = ''
-  let cstPisCofins = ''
+  var cClassTrib = ''
+  var cstIbsCbs = ''
+  var cstPisCofins = ''
   try {
     if (fs) {
       cClassTrib =
@@ -357,45 +243,33 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
     }
   } catch (_) {}
 
-  const cClassClean = cleanDigitsNfse(cClassTrib)
-  const cstIbsClean = cleanDigitsNfse(cstIbsCbs)
-  const cstPisClean = cleanDigitsNfse(cstPisCofins)
+  var cClassClean = cleanDigitsNfse(cClassTrib)
+  var cstIbsClean = cleanDigitsNfse(cstIbsCbs)
+  var cstPisClean = cleanDigitsNfse(cstPisCofins)
 
-  const campos = {
+  return {
     ibs_cbs_classificacao_tributaria:
       cClassClean.length >= 6 && cClassClean.length <= 8 ? cClassClean : '62000010',
-    // '000' NÃO existe na tabela oficial do padrão nacional para tributação integral;
-    // valor válido default é '400'.
     ibs_cbs_situacao_tributaria:
       cstIbsClean.length >= 2 && cstIbsClean.length <= 3 && cstIbsClean !== '000'
         ? cstIbsClean
         : '400',
     situacao_tributaria_pis_cofins:
       cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
-    // finNFSe (0 = NFS-e regular) e indFinal (0 = não é consumo pessoal) — campos
-    // OBRIGATÓRIOS do grupo IBS/CBS do layout nacional (NT 004).
     finalidade_emissao: '0',
     consumidor_final: 0,
-    // cIndOp (Código Indicador da Operação) — campo OBRIGATÓRIO do infDPS no layout
-    // nacional: a Focus rejeita '1' (erro de pattern). Exige 6 dígitos da tabela oficial:
-    // Locação bens móveis: 010103 | Serviço sobre imóvel: 020201 | Demais serviços: 100301
     codigo_indicador_operacao: '100301',
+    informar_valor_total_tributos: 1,
+    valor_total_tributos: '0.00',
   }
-
-  // totTrib: o XSD da DPS Nacional EXIGE o elemento <totTrib> dentro de <trib>
-  // (55:0 "Expected is ( totTrib )"). A regra E0712 vale para o VALOR, não para a presença:
-  // optante do Simples (3) não decompõe o total (envia vTotTrib 0.00); não optante (1) informa o total.
-  campos.informar_valor_total_tributos = 1
-  campos.valor_total_tributos = '0.00'
-  return campos
 }
 
 /**
  * Resolução do código de indicador da operação (cIndOp) com 6 dígitos da tabela oficial
  */
 function resolverCIndOpNfseNacional(discriminacao) {
-  let cIndOpServico = '100301'
-  const descrLower = String(discriminacao || '').toLowerCase()
+  var cIndOpServico = '100301'
+  var descrLower = String(discriminacao || '').toLowerCase()
   if (descrLower.includes('locação') || descrLower.includes('locacao')) {
     cIndOpServico = '010103'
   } else if (
@@ -415,23 +289,12 @@ function resolverCIndOpNfseNacional(discriminacao) {
 }
 
 /**
- * Inspetor / debug defensivo de payload da NFS-e Nacional
+ * Inspetor / debug do payload plano da NFS-e Nacional
  */
 function debugNfseNacionalPayload(payload) {
   try {
     if (!payload || typeof payload !== 'object') return null
-    const bloco = {
-      ibs_cbs_classificacao_tributaria: payload.ibs_cbs_classificacao_tributaria,
-      ibs_cbs_situacao_tributaria: payload.ibs_cbs_situacao_tributaria,
-      situacao_tributaria_pis_cofins: payload.situacao_tributaria_pis_cofins,
-      informar_valor_total_tributos: payload.informar_valor_total_tributos,
-      valor_total_tributos: payload.valor_total_tributos,
-      finalidade_emissao: payload.finalidade_emissao,
-      consumidor_final: payload.consumidor_final,
-      codigo_indicador_operacao: payload.codigo_indicador_operacao,
-      codigo_tributacao_municipal_iss: payload.codigo_tributacao_municipal_iss,
-    }
-    const chavesProibidas = [
+    var chavesProibidas = [
       'trib',
       'trib_fed',
       'tribFed',
@@ -440,81 +303,149 @@ function debugNfseNacionalPayload(payload) {
       'indTotTrib',
       'valores',
       'servico',
+      'prestador',
+      'tomador',
     ]
-    const inventados = chavesProibidas.filter((k) =>
-      Object.prototype.hasOwnProperty.call(payload, k),
-    )
-    if (payload.servico && typeof payload.servico === 'object') {
-      chavesProibidas.forEach((k) => {
-        if (Object.prototype.hasOwnProperty.call(payload.servico, k))
-          inventados.push('servico.' + k)
-      })
-    }
+    var inventados = chavesProibidas.filter(function (k) {
+      return Object.prototype.hasOwnProperty.call(payload, k)
+    })
     console.log(
-      '[NFSE_NACIONAL][DEBUG] Bloco tributação federal (campos PLANOS): ' + JSON.stringify(bloco),
+      '[NFSE_NACIONAL][DEBUG] Payload plano: ' +
+        JSON.stringify({
+          data_emissao: payload.data_emissao,
+          serie_dps: payload.serie_dps,
+          numero_dps: payload.numero_dps,
+          valor_servico: payload.valor_servico,
+          codigo_tributacao_nacional_iss: payload.codigo_tributacao_nacional_iss,
+          tributacao_iss: payload.tributacao_iss,
+          cnpj_prestador: payload.cnpj_prestador,
+          cnpj_tomador: payload.cnpj_tomador || payload.cpf_tomador,
+          codigo_municipio_prestacao: payload.codigo_municipio_prestacao,
+        }),
     )
     console.log(
-      '[NFSE_NACIONAL][DEBUG] Chaves aninhadas inventadas: ' +
-        (inventados.length ? JSON.stringify(inventados) : 'NENHUMA — payload limpo'),
+      '[NFSE_NACIONAL][DEBUG] Chaves aninhadas proibidas: ' +
+        (inventados.length ? JSON.stringify(inventados) : 'NENHUMA — payload 100% plano'),
     )
-    return { bloco_tributacao_federal: bloco, chaves_inventadas: inventados }
+    return { chaves_proibidas: inventados, chaves_presentes: Object.keys(payload) }
   } catch (errDebug) {
-    console.warn('[NFSE_NACIONAL][DEBUG] Falha no debug do payload:', errDebug)
+    console.warn('[NFSE_NACIONAL][DEBUG] Falha no debug:', errDebug)
     return null
   }
 }
 
 /**
- * Validação prévia da estrutura do payload da NFS-e Nacional antes do envio
+ * VALIDAÇÃO ESTRITA DE PRESENÇA E FORMATO DOS CAMPOS PLANOS OBRIGATÓRIOS
+ * Conforme https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html
  */
 function validarEstruturaNfseNacional(payload) {
-  const erros = []
+  var erros = []
   if (!payload || typeof payload !== 'object') {
-    return { valido: false, erros: ['payload vazio'] }
+    return { valido: false, erros: ['Payload vazio'] }
   }
 
-  // cIndOp: obrigatório no infDPS e DEVE ter 6 dígitos da tabela oficial do padrão nacional
-  const cIndOpStr = String(payload.codigo_indicador_operacao || '').trim()
-  const validCIndOp = ['010103', '020201', '100301', '030101', '040101']
+  // 1. Identificação / DPS
+  if (!payload.data_emissao) {
+    erros.push('data_emissao obrigatória')
+  }
+  if (!payload.data_competencia) {
+    erros.push('data_competencia obrigatória')
+  }
+  if (!payload.serie_dps && !payload.serie_rps) {
+    erros.push('serie_dps obrigatória')
+  }
+  if (!payload.numero_dps && !payload.numero_rps) {
+    erros.push('numero_dps obrigatória')
+  }
+  if (!payload.codigo_municipio_emissora) {
+    erros.push('codigo_municipio_emissora obrigatório (7 dígitos IBGE)')
+  } else {
+    var cEmi = cleanDigitsNfse(payload.codigo_municipio_emissora)
+    if (cEmi.length !== 7) {
+      erros.push('codigo_municipio_emissora inválido: deve ter 7 dígitos IBGE')
+    }
+  }
+
+  // 2. Prestador
+  var cnpjPrest = cleanDigitsNfse(payload.cnpj_prestador)
+  if (!cnpjPrest || cnpjPrest.length !== 14) {
+    erros.push('cnpj_prestador obrigatório com 14 dígitos numéricos')
+  }
   if (
-    !cIndOpStr ||
-    cIndOpStr.length !== 6 ||
-    (!validCIndOp.includes(cIndOpStr) && !/^\d{6}$/.test(cIndOpStr))
+    payload.codigo_opcao_simples_nacional === undefined ||
+    payload.codigo_opcao_simples_nacional === null
   ) {
     erros.push(
-      'codigo_indicador_operacao (cIndOp) ausente ou inválido ("' +
-        cIndOpStr +
-        '") — obrigatório 6 dígitos da tabela oficial nacional (010103, 020201 ou 100301)',
+      'codigo_opcao_simples_nacional obrigatório (1=Não Optante, 2=Optante MEI, 3=Optante ME/EPP)',
     )
   }
 
-  // Filhos obrigatórios do bloco <trib> (IBS/CBS + PIS/COFINS)
-  if (!payload.ibs_cbs_situacao_tributaria || payload.ibs_cbs_situacao_tributaria === '000') {
-    erros.push('ibs_cbs_situacao_tributaria ausente ou "000" (usar "400")')
-  }
-  if (!payload.ibs_cbs_classificacao_tributaria) {
-    erros.push('ibs_cbs_classificacao_tributaria (cClassTrib) ausente')
-  }
-  if (!payload.situacao_tributaria_pis_cofins) {
-    erros.push('situacao_tributaria_pis_cofins ausente')
-  }
-  if (payload.finalidade_emissao === undefined || payload.finalidade_emissao === null) {
-    erros.push('finalidade_emissao (finNFSe) ausente')
-  }
-  if (payload.consumidor_final === undefined || payload.consumidor_final === null) {
-    erros.push('consumidor_final (indFinal) ausente')
+  // 3. Tomador
+  var cnpjTom = cleanDigitsNfse(payload.cnpj_tomador)
+  var cpfTom = cleanDigitsNfse(payload.cpf_tomador)
+  if (!cnpjTom && !cpfTom) {
+    erros.push('Documento do tomador obrigatório (cnpj_tomador ou cpf_tomador)')
+  } else if (cnpjTom && cnpjTom.length !== 14) {
+    erros.push('cnpj_tomador inválido: deve ter 14 dígitos')
+  } else if (cpfTom && cpfTom.length !== 11) {
+    erros.push('cpf_tomador inválido: deve ter 11 dígitos')
   }
 
-  // totTrib é OBRIGATÓRIO dentro de <trib>
-  if (!payload.informar_valor_total_tributos) {
-    erros.push('informar_valor_total_tributos (totTrib) ausente — o bloco <trib> exige <totTrib>')
-  }
-  if (payload.valor_total_tributos === undefined || payload.valor_total_tributos === null) {
-    erros.push('valor_total_tributos (vTotTrib) ausente')
+  if (!payload.razao_social_tomador || !String(payload.razao_social_tomador).trim()) {
+    erros.push('razao_social_tomador obrigatória')
   }
 
-  // Chaves aninhadas proibidas/redundantes ou legadas municipais que quebram o schema da Focus
-  const chavesProibidas = [
+  var codMunTom = cleanDigitsNfse(payload.codigo_municipio_tomador)
+  if (!codMunTom || codMunTom.length !== 7) {
+    erros.push('codigo_municipio_tomador obrigatório com 7 dígitos IBGE')
+  }
+  var cepTom = cleanDigitsNfse(payload.cep_tomador)
+  if (!cepTom || cepTom.length !== 8) {
+    erros.push('cep_tomador obrigatório com 8 dígitos numéricos')
+  }
+  if (!payload.logradouro_tomador || !String(payload.logradouro_tomador).trim()) {
+    erros.push('logradouro_tomador obrigatório')
+  }
+  if (!payload.numero_tomador || !String(payload.numero_tomador).trim()) {
+    erros.push('numero_tomador obrigatório')
+  }
+  if (!payload.bairro_tomador || !String(payload.bairro_tomador).trim()) {
+    erros.push('bairro_tomador obrigatório')
+  }
+
+  // 4. Serviço e Prestação
+  var codMunPrestacao = cleanDigitsNfse(payload.codigo_municipio_prestacao)
+  if (!codMunPrestacao || codMunPrestacao.length !== 7) {
+    erros.push('codigo_municipio_prestacao obrigatório com 7 dígitos IBGE')
+  }
+  if (!payload.codigo_tributacao_nacional_iss && !payload.item_lista_servico) {
+    erros.push('codigo_tributacao_nacional_iss (ou item_lista_servico) obrigatório')
+  }
+  if (!payload.descricao_servico || !String(payload.descricao_servico).trim()) {
+    erros.push('descricao_servico obrigatória')
+  }
+
+  // 5. Valores
+  var valorNum = parseFloat(payload.valor_servico || payload.valor_servicos || 0)
+  if (!valorNum || valorNum <= 0) {
+    erros.push('valor_servico obrigatório e deve ser maior que zero (R$ 0,00)')
+  }
+  if (payload.tributacao_iss === undefined || payload.tributacao_iss === null) {
+    erros.push('tributacao_iss obrigatória (ex: 1=Tributável no município, 2=Tributável fora)')
+  }
+
+  // 6. Indicador da operação (cIndOp)
+  var cIndOpStr = String(payload.codigo_indicador_operacao || '').trim()
+  if (!cIndOpStr || cIndOpStr.length !== 6 || !/^\d{6}$/.test(cIndOpStr)) {
+    erros.push(
+      'codigo_indicador_operacao (cIndOp) ausente ou inválido ("' +
+        cIndOpStr +
+        '") — obrigatório 6 dígitos numéricos da tabela oficial',
+    )
+  }
+
+  // 7. Chaves aninhadas proibidas (devem ter sido removidas na sanitização)
+  var chavesProibidas = [
     'trib',
     'trib_fed',
     'tribFed',
@@ -523,49 +454,31 @@ function validarEstruturaNfseNacional(payload) {
     'indTotTrib',
     'valores',
     'servico',
-    'valor_servico',
-    'aliquota_servico',
+    'prestador',
+    'tomador',
   ]
-  const inventadas = chavesProibidas.filter((k) => Object.prototype.hasOwnProperty.call(payload, k))
-  if (payload.servico && typeof payload.servico === 'object') {
-    chavesProibidas.forEach((k) => {
-      if (Object.prototype.hasOwnProperty.call(payload.servico, k)) inventadas.push('servico.' + k)
-    })
-  }
-  if (payload.valores && typeof payload.valores === 'object') {
-    inventadas.push('valores')
-  }
-  if (inventadas.length > 0) {
+  var presentesProibidas = chavesProibidas.filter(function (k) {
+    return Object.prototype.hasOwnProperty.call(payload, k)
+  })
+  if (presentesProibidas.length > 0) {
     erros.push(
-      'Chaves aninhadas ou conflitantes proibidas no padrão nacional: ' + inventadas.join(', '),
+      'Payload contém blocos aninhados proibidos na Focus DPS: ' + presentesProibidas.join(', '),
     )
   }
 
-  // Garantir que valor_servicos está presente
-  if (payload.valor_servicos === undefined || payload.valor_servicos === null) {
-    erros.push('valor_servicos obrigatório no padrão nacional')
-  }
-
-  // Validação estrita da ORDEM dos elementos XSD (vServPrest antes de trib)
-  const valOrdem = validarOrdemElementosNfseNacional(payload)
-  if (!valOrdem.valido && Array.isArray(valOrdem.erros)) {
-    for (var vo = 0; vo < valOrdem.erros.length; vo++) {
-      erros.push(valOrdem.erros[vo])
-    }
-  }
-
   if (erros.length > 0) {
-    console.error('[NFSE_NACIONAL][VALIDACAO] ESTRUTURA INVÁLIDA: ' + erros.join('; '))
-    return { valido: false, erros: erros, ordem_audit: valOrdem.audit }
+    console.error('[NFSE_NACIONAL][VALIDACAO] CAMPOS PLANOS INVÁLIDOS: ' + erros.join('; '))
+    return { valido: false, erros: erros }
   }
-  console.log('[NFSE_NACIONAL][VALIDACAO] Estrutura OK — payload aprovado para envio.')
-  return { valido: true, erros: [], ordem_audit: valOrdem.audit }
+
+  console.log('[NFSE_NACIONAL][VALIDACAO] Campos planos aprovados com sucesso.')
+  return { valido: true, erros: [] }
 }
 
-// Exportação global para consumo seguro em todos os callbacks dos hooks do PocketBase JSVM
 var __libNfseNacional = {
   cleanDigits: cleanDigitsNfse,
-  ORDEM_CANONICA_NFSEN: ORDEM_CANONICA_NFSEN,
+  CAMPOS_PLANOS_NFSEN: CAMPOS_PLANOS_NFSEN,
+  ORDEM_CANONICA_NFSEN: CAMPOS_PLANOS_NFSEN,
   ordenarPayloadNfseNacional: ordenarPayloadNfseNacional,
   validarOrdemElementosNfseNacional: validarOrdemElementosNfseNacional,
   sanitizarPayloadNfseNacional: sanitizarPayloadNfseNacional,

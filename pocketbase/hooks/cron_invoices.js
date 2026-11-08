@@ -1844,9 +1844,15 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
 
         const isoEmissao = getIsoDateTimeSp()
         const valorServicoNum = invoice.getFloat('valor')
+        // PAYLOAD PLANO OFICIAL FOCUS NFE (/v2/nfsen)
         const payload = {
           data_emissao: isoEmissao,
           data_competencia: isoEmissao.slice(0, 10),
+          serie_dps: String(usedRpsSerie),
+          numero_dps: String(usedRpsNum),
+          numero_rps: String(usedRpsNum),
+          serie_rps: String(usedRpsSerie),
+          emitente_dps: 1,
           natureza_operacao: '1',
           codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
           optante_simples_nacional: opSimpNacEnum,
@@ -1854,18 +1860,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           regime_tributario_simples_nacional: regApTribSNNum,
           reg_ap_trib_sn: regApTribSNNum,
           incentivador_cultural: false,
+
           codigo_municipio_emissora: 3550308,
           cnpj_prestador: cnpjEmitente,
           inscricao_municipal_prestador: imEmitente,
-          prestador: {
-            cnpj: cnpjEmitente,
-            inscricao_municipal: imEmitente,
-            codigo_municipio: '3550308',
-            op_simp_nac: opSimpNacEnum,
-            codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
-            regime_tributario_simples_nacional: regApTribSNNum,
-            reg_ap_trib_sn: regApTribSNNum,
-          },
+
           razao_social_tomador: tomadorPayload.razao_social,
           codigo_municipio_tomador: parseInt(codMunTomador, 10) || 3550308,
           cep_tomador: tomadorPayload.endereco.cep,
@@ -1875,11 +1874,11 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           bairro_tomador: tomadorPayload.endereco.bairro,
           telefone_tomador: tomadorPayload.telefone || '',
           email_tomador: tomadorPayload.email || '',
-          tomador: tomadorPayload,
-          // Campos PLANOS do serviço conforme EmissaoDPSXml da Focus NFe (sem objeto aninhado 'servico')
+
           codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
           codigo_tributacao_nacional_iss: codTribNacionalIss,
           descricao_servico: discriminacao.substring(0, 2000),
+          valor_servico: valorServicoNum,
           valor_servicos: valorServicoNum,
           aliquota_iss: 2.0,
           valor_iss: parseFloat(((valorServicoNum * 2.0) / 100).toFixed(2)),
@@ -1888,16 +1887,15 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           iss_retido: false,
           item_lista_servico: itemListaServicoEnvio,
           codigo_indicador_operacao: '100301',
-
-          numero_rps: String(usedRpsNum),
-          serie_rps: String(usedRpsSerie),
-          numero_dps: String(usedRpsNum),
-          serie_dps: String(usedRpsSerie),
         }
 
-        // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS com
-        // os NOMES EXATOS da doc oficial da Focus (EmissaoDPSXml):
-        // Copiado com loop Object.keys para compatibilidade com JSVM PocketBase (sem helpers __spreadValues)
+        if (isCnpjTomador) {
+          payload.cnpj_tomador = docCliente
+        } else if (docCliente.length === 11) {
+          payload.cpf_tomador = docCliente
+        }
+
+        // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS
         const tributoCamposCron = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum)
         const tribKeysCron = Object.keys(tributoCamposCron)
         for (let tk = 0; tk < tribKeysCron.length; tk++) {
@@ -1908,39 +1906,21 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
         }
 
-        // Garantia defensiva absoluta: neutralizar quaisquer chaves aninhadas redundantes via módulo canônico
+        // Garantia defensiva absoluta: neutralizar quaisquer chaves aninhadas redundantes
         sanitizarPayloadNfseNacional(payload)
-
-        if (isCnpjTomador) {
-          payload.cnpj_tomador = docCliente
-        } else if (docCliente.length === 11) {
-          payload.cpf_tomador = docCliente
-        }
-
-        // Ordenar payload IMEDIATAMENTE antes do envio (valores/vServPrest antes de trib)
         ordenarPayloadNfseNacional(payload)
 
-        // Debug DEPOIS de montar o payload completo (cnpj/cpf do tomador incluídos e ordenados),
-        // para o log de prova mostrar exatamente o JSON que vai para o Focus.
         debugNfseNacionalPayload(payload)
 
-        // VALIDAÇÃO PRÉVIA E GUARDA PRÉ-TRANSMISSÃO: estrutura e ordem canônica (XSD)
+        // VALIDAÇÃO PRÉVIA E GUARDA PRÉ-TRANSMISSÃO: presença e formato dos campos planos
         const valCronRes = validarEstruturaNfseNacional(payload)
-        const valOrdemCron = validarOrdemElementosNfseNacional(payload)
         const errosEstruturaCron =
           valCronRes && Array.isArray(valCronRes.erros) ? valCronRes.erros.slice() : []
-        if (valOrdemCron && !valOrdemCron.valido && Array.isArray(valOrdemCron.erros)) {
-          for (let voc = 0; voc < valOrdemCron.erros.length; voc++) {
-            if (!errosEstruturaCron.includes(valOrdemCron.erros[voc])) {
-              errosEstruturaCron.push(valOrdemCron.erros[voc])
-            }
-          }
-        }
         if (errosEstruturaCron.length > 0) {
           const msgValCron =
-            'Envio bloqueado pela validação prévia local (estrutura/ordem inválida): ' +
+            'Envio bloqueado pela validação prévia local (campos planos obrigatórios ausentes ou inválidos): ' +
             errosEstruturaCron.join('; ')
-          console.error('[NFSE_NACIONAL][VALIDACAO] ESTRUTURA/ORDEM INVÁLIDA: ' + msgValCron)
+          console.error('[NFSE_NACIONAL][VALIDACAO] CAMPOS PLANOS INVÁLIDOS: ' + msgValCron)
           return { ok: false, error: msgValCron }
         }
 
@@ -3602,23 +3582,83 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     // (cClassTrib + CST IBS/CBS + CST PIS/COFINS) — mesma fonte da emissão real.
     const tributoCampos = buildNfseNacionalTributoCampos(freshFs, cs, opSimpNacEnum)
 
+    // Resolução dos dados do tomador e do emitente para a simulação com dados reais da fatura
+    let simCnpjEmitente = '41748281000100'
+    let simImEmitente = '554433'
+    let simCodMunEmitente = 3550308
+    if (cs) {
+      simCnpjEmitente = (cs.getString('cnpj') || simCnpjEmitente).replace(/\D/g, '')
+      simImEmitente = cs.getString('inscricao_municipal') || simImEmitente
+      const cm = (cs.getString('codigo_municipio') || '').replace(/\D/g, '')
+      if (cm.length === 7) simCodMunEmitente = parseInt(cm, 10)
+    }
+
+    let simClienteRecord = null
+    const clienteIdSim = invoice.getString('cliente')
+    if (clienteIdSim) {
+      try {
+        simClienteRecord = $app.findRecordById('customers', clienteIdSim)
+      } catch (_) {}
+    }
+    const simDocCliente = simClienteRecord
+      ? (simClienteRecord.getString('cpf_cnpj') || '').replace(/\D/g, '')
+      : '00000000000191'
+    const simRazaoCliente = simClienteRecord
+      ? (simClienteRecord.getString('nome_razao_social') || 'Cliente Simulação').trim()
+      : 'Cliente Simulação'
+    const simCepCliente = simClienteRecord
+      ? (simClienteRecord.getString('cep') || '01310100').replace(/\D/g, '')
+      : '01310100'
+    const simLogrCliente = simClienteRecord
+      ? (simClienteRecord.getString('logradouro') || 'Avenida Paulista').trim()
+      : 'Avenida Paulista'
+    const simNumCliente = simClienteRecord
+      ? (simClienteRecord.getString('numero') || '1000').trim()
+      : '1000'
+    const simBairroCliente = simClienteRecord
+      ? (simClienteRecord.getString('bairro') || 'Bela Vista').trim()
+      : 'Bela Vista'
+    let simCodMunCliente = 3550308
+    if (simClienteRecord) {
+      const cmc = (simClienteRecord.getString('codigo_municipio') || '').replace(/\D/g, '')
+      if (cmc.length === 7) simCodMunCliente = parseInt(cmc, 10)
+    }
+
     const samplePayload = {
       data_emissao: new Date().toISOString().replace(/\.\d{3}Z$/, '-03:00'),
       data_competencia: new Date().toISOString().slice(0, 10),
+      serie_dps: '1',
+      numero_dps: '1',
+      numero_rps: '1',
+      serie_rps: '1',
+      emitente_dps: 1,
       natureza_operacao: '1',
       codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
       optante_simples_nacional: opSimpNacEnum,
+      regime_especial_tributacao: 0,
       regime_tributario_simples_nacional: regApTribSNNum,
       reg_ap_trib_sn: regApTribSNNum,
-      prestador: {
-        op_simp_nac: opSimpNacEnum,
-        codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
-        regime_tributario_simples_nacional: regApTribSNNum,
-        reg_ap_trib_sn: regApTribSNNum,
-      },
-      // Campos planos do serviço (sem objeto aninhado 'servico' nem 'valores'/'trib')
+      incentivador_cultural: false,
+
+      codigo_municipio_emissora: simCodMunEmitente,
+      cnpj_prestador: simCnpjEmitente,
+      inscricao_municipal_prestador: simImEmitente,
+
+      razao_social_tomador: simRazaoCliente,
+      codigo_municipio_tomador: simCodMunCliente,
+      cep_tomador: simCepCliente,
+      logradouro_tomador: simLogrCliente,
+      numero_tomador: simNumCliente,
+      complemento_tomador: '',
+      bairro_tomador: simBairroCliente,
+      telefone_tomador: '',
+      email_tomador: '',
+
+      codigo_municipio_prestacao: simCodMunCliente,
+      codigo_tributacao_nacional_iss: '100301',
       item_lista_servico: codMunItem,
       descricao_servico: discriminacaoReal.substring(0, 2000),
+      valor_servico: parseFloat(valorServicosCalculado.toFixed(2)),
       valor_servicos: parseFloat(valorServicosCalculado.toFixed(2)),
       aliquota_iss: 2.0,
       valor_iss: parseFloat(((valorServicosCalculado * 2.0) / 100).toFixed(2)),
@@ -3626,6 +3666,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       tipo_retencao_iss: 1,
       iss_retido: false,
       codigo_indicador_operacao: resolverCIndOpNfseNacional(discriminacaoReal),
+    }
+
+    if (simDocCliente.length === 14) {
+      samplePayload.cnpj_tomador = simDocCliente
+    } else {
+      samplePayload.cpf_tomador = simDocCliente.length === 11 ? simDocCliente : '00000000000'
     }
 
     const tribKeysSample = Object.keys(tributoCampos)
@@ -3637,33 +3683,25 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       samplePayload.codigo_tributacao_municipal_iss = cTribMun3Digitos
     }
 
-    // Sanitização e defesa estrutural idêntica à emissão real
+    // Sanitização e defesa estrutural idêntica à emissão real (garante campos 100% planos)
     sanitizarPayloadNfseNacional(samplePayload)
     ordenarPayloadNfseNacional(samplePayload)
     const debugSimulacao = debugNfseNacionalPayload(samplePayload)
 
-    // Validação prévia na simulação: usa módulo canônico lib_nfse_nacional.js (estrutura + ordem XSD)
+    // Validação prévia na simulação: valida presença e formato dos campos planos
     const valSimRes = validarEstruturaNfseNacional(samplePayload)
     const valOrdemRes = validarOrdemElementosNfseNacional(samplePayload)
 
     const errosEstruturaSimulacao =
       valSimRes && Array.isArray(valSimRes.erros) ? valSimRes.erros.slice() : []
 
-    if (valOrdemRes && !valOrdemRes.valido && Array.isArray(valOrdemRes.erros)) {
-      for (let vo = 0; vo < valOrdemRes.erros.length; vo++) {
-        if (!errosEstruturaSimulacao.includes(valOrdemRes.erros[vo])) {
-          errosEstruturaSimulacao.push(valOrdemRes.erros[vo])
-        }
-      }
-    }
-
     if (errosEstruturaSimulacao.length > 0) {
       console.error(
-        '[NFSE_NACIONAL][VALIDACAO] Simulação: ESTRUTURA/ORDEM INVÁLIDA: ' +
+        '[NFSE_NACIONAL][VALIDACAO] Simulação: CAMPOS PLANOS INVÁLIDOS: ' +
           errosEstruturaSimulacao.join('; '),
       )
     } else {
-      console.log('[NFSE_NACIONAL][VALIDACAO] Simulação: estrutura e ordem OK — payload aprovado.')
+      console.log('[NFSE_NACIONAL][VALIDACAO] Simulação: campos planos OK — payload aprovado.')
     }
 
     // Rateio canônico de frete da simulação (NT 2013/005)

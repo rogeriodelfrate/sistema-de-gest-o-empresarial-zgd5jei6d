@@ -1408,34 +1408,32 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         cIndOpServico = '020201'
       }
 
+      // PAYLOAD PLANO OFICIAL FOCUS NFE (/v2/nfsen)
+      // Conforme https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html
+      // A Focus monta o XML da DPS a partir de campos estritamente planos.
+      // Blocos aninhados (prestador, tomador, servico, valores, trib) são proibidos.
       const payload = {
         data_emissao: isoEmissao,
         data_competencia: dataCompetencia,
-        codigo_municipio_emissora: parseInt(codigoMunPrestador, 10) || 3550308,
-        cnpj_prestador: cnpjEmitente,
-        inscricao_municipal_prestador: imEmitente || '554433',
-        // Situação perante Simples Nacional:
-        // Focus NFe mapeia para opSimpNac ('1' | '2' | '3')
+        serie_dps: String(nfseNumberingInfo.usedRpsSerie || '1'),
+        numero_dps: String(nfseNumberingInfo.usedRpsNumero),
+        numero_rps: String(nfseNumberingInfo.usedRpsNumero),
+        serie_rps: String(nfseNumberingInfo.usedRpsSerie || '1'),
+        emitente_dps: 1,
+        natureza_operacao: '1',
         codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
         optante_simples_nacional: opSimpNacEnum,
         regime_especial_tributacao: 0,
         regime_tributario_simples_nacional: regApTribSNNum,
         reg_ap_trib_sn: regApTribSNNum,
         incentivador_cultural: false,
-        natureza_operacao: '1',
 
-        // Prestador estruturado (compatibilidade com schemas Focus)
-        prestador: {
-          cnpj: cnpjEmitente,
-          inscricao_municipal: imEmitente,
-          codigo_municipio: codigoMunPrestador,
-          op_simp_nac: opSimpNacEnum,
-          codigo_opcao_simples_nacional: codigoOpcaoSimplesNum,
-          regime_tributario_simples_nacional: regApTribSNNum,
-          reg_ap_trib_sn: regApTribSNNum,
-        },
+        // Prestador (planos)
+        codigo_municipio_emissora: parseInt(codigoMunPrestador, 10) || 3550308,
+        cnpj_prestador: cnpjEmitente,
+        inscricao_municipal_prestador: imEmitente || '554433',
 
-        // Tomador no padrão nacional e estruturado
+        // Tomador (planos)
         razao_social_tomador: tomadorEnvio.razao_social,
         codigo_municipio_tomador: parseInt(codMunTomador, 10) || 3550308,
         cep_tomador: tomadorEnvio.endereco.cep,
@@ -1445,31 +1443,30 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         bairro_tomador: tomadorEnvio.endereco.bairro,
         telefone_tomador: tomadorEnvio.telefone || '',
         email_tomador: tomadorEnvio.email || '',
-        tomador: tomadorEnvio,
 
-        // Serviço no padrão nacional — campos PLANOS da doc EmissaoDPSXml da Focus NFe
-        // (NÃO enviar objeto aninhado 'servico' nem 'valores'/'trib', nem campos municipais redundantes)
+        // Serviço e prestação (planos)
         codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
         codigo_tributacao_nacional_iss: codTribNacionalIss,
         descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
+        valor_servico: valorTotalSrv,
         valor_servicos: valorTotalSrv,
-        // REGRA 4: Alíquota Simples Anexo III calculada via RBT12 Contabilidade
         aliquota_iss: aliquotaIssEfetiva,
         valor_iss: parseFloat(((valorTotalSrv * (aliquotaIssEfetiva || 2.0)) / 100).toFixed(2)),
         aliquota_simples: aliquotaSimplesTotal,
         tributacao_iss: deveReterIss ? 2 : 1,
         tipo_retencao_iss: deveReterIss ? 2 : 1,
-        // REGRA 2: iss_retido = false (sem retenção por padrão para fora do município)
         iss_retido: deveReterIss,
         item_lista_servico: itemListaServicoEnvio,
-
-        // REGRA 2: cIndOp (Código Indicador da Operação) SEMPRE com 6 dígitos da tabela oficial
         codigo_indicador_operacao: cIndOpServico,
       }
 
-      // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS com
-      // os NOMES EXATOS da doc oficial da Focus (EmissaoDPSXml):
-      // Copiado com loop Object.keys para compatibilidade com JSVM PocketBase (sem helpers __spreadValues)
+      if (isCnpjTomador) {
+        payload.cnpj_tomador = docCliente
+      } else if (docCliente.length === 11) {
+        payload.cpf_tomador = docCliente
+      }
+
+      // Tributos federais / Reforma Tributária (IBS, CBS, PIS/COFINS) — campos PLANOS
       const tributoCamposRpe = buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum)
       const tribKeysRpe = Object.keys(tributoCamposRpe)
       for (let tk = 0; tk < tribKeysRpe.length; tk++) {
@@ -1480,61 +1477,30 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         payload.codigo_tributacao_municipal_iss = cTribMun3Digitos
       }
 
-      // Garantia defensiva absoluta: neutralizar quaisquer chaves aninhadas redundantes via módulo canônico
+      // Garantia defensiva absoluta: neutralizar quaisquer chaves aninhadas redundantes
       sanitizarPayloadNfseNacional(payload)
-
-      if (isCnpjTomador) {
-        payload.cnpj_tomador = docCliente
-      } else if (docCliente.length === 11) {
-        payload.cpf_tomador = docCliente
-      }
-
-      if (nfseNumberingInfo.usedRpsNumero) {
-        payload.numero_rps = String(nfseNumberingInfo.usedRpsNumero)
-        payload.serie_rps = String(nfseNumberingInfo.usedRpsSerie || '1')
-        payload.numero_dps = String(nfseNumberingInfo.usedRpsNumero)
-        payload.serie_dps = String(nfseNumberingInfo.usedRpsSerie || '1')
-      }
-
-      // APLICAÇÃO OBRIGATÓRIA DA ORDEM CANÔNICA (XSD: valores/vServPrest ANTES de trib):
-      // Chamada IMEDIATAMENTE após todas as injeções de campos (tomador CPF/CNPJ, RPS/DPS)
       ordenarPayloadNfseNacional(payload)
 
-      // Prova de auditoria nos logs de hooks: bloco de tributação PLANOS preenchido e
-      // nenhuma chave aninhada inventada (trib/tribFed/totTrib) sobrevivendo no payload.
       try {
         if (typeof debugNfseNacionalPayload === 'function') {
           debugNfseNacionalPayload(payload)
-        } else {
-          console.warn(
-            '[route_provider_emit] debugNfseNacionalPayload indisponível — sem prova de payload.',
-          )
         }
       } catch (errDebugNfse) {
         console.warn('[route_provider_emit] debugNfseNacionalPayload falhou:', errDebugNfse)
       }
 
-      // VALIDAÇÃO PRÉVIA E GUARDA PRÉ-TRANSMISSÃO:
-      // Recusa o envio ANTES de gastar a tentativa de emissão no Focus se a estrutura essencial
-      // ou a ordem canônica dos elementos (XSD: vServPrest antes de trib) estiver errada.
-      // Em caso de falha de ordem, registra o motivo no histórico da fatura e bloqueia a transmissão.
+      // GUARDA PRÉ-TRANSMISSÃO: validação de presença e formato dos campos planos
       try {
         const valNfseNacional = validarEstruturaNfseNacional(payload)
-        const valOrdemNfse = validarOrdemElementosNfseNacional(payload)
-        const todosErrosVal =
-          valNfseNacional && valNfseNacional.erros ? valNfseNacional.erros.slice() : []
-        if (valOrdemNfse && !valOrdemNfse.valido && Array.isArray(valOrdemNfse.erros)) {
-          for (let v = 0; v < valOrdemNfse.erros.length; v++) {
-            if (!todosErrosVal.includes(valOrdemNfse.erros[v])) {
-              todosErrosVal.push(valOrdemNfse.erros[v])
-            }
-          }
-        }
-        if (todosErrosVal.length > 0) {
+        if (
+          !valNfseNacional.valido &&
+          Array.isArray(valNfseNacional.erros) &&
+          valNfseNacional.erros.length > 0
+        ) {
           throw new Error(
-            'Estrutura/ordem do payload NFS-e Nacional inválida (validação prévia local): ' +
-              todosErrosVal.join('; ') +
-              ' — envio ao Focus NFe RECUSADO localmente.',
+            'Campos obrigatórios do payload plano NFS-e Nacional ausentes ou inválidos: ' +
+              valNfseNacional.erros.join('; ') +
+              ' — envio ao Focus NFe BLOQUEADO localmente.',
           )
         }
       } catch (errValidacaoEstrutura) {
