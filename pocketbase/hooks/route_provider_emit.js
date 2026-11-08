@@ -1457,7 +1457,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           Accept: 'application/json',
           'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NFS-e Nacional /v2/nfsen)',
         },
-        timeout: 30,
+        timeout: 120,
       })
       return res
     }
@@ -1741,7 +1741,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           Accept: 'application/json',
           'User-Agent': 'RD-Gestao-ERP/1.0 (FocusNFe NF-e Emit)',
         },
-        timeout: 30,
+        timeout: 120,
       })
       return res
     }
@@ -1811,7 +1811,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               Accept: 'application/json',
               'User-Agent': 'RD-Gestao-ERP/1.0 (Blindagem Check)',
             },
-            timeout: 10,
+            timeout: 15,
           })
           if (r.statusCode === 200) {
             let j = null
@@ -1825,13 +1825,55 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
               status: j?.status || '',
               numero: j?.numero || j?.numero_nfe || j?.numero_nfse || j?.numero_dps || '',
               raw: j,
+              httpStatus: r.statusCode,
             }
+          }
+          if (r.statusCode === 404) {
+            return { ref: refStr, status: 'nao_encontrado', numero: '', raw: null, httpStatus: 404 }
           }
         } catch (errCheck) {
           console.warn('[route_provider_emit] Erro ao consultar ref Focus:', refStr, errCheck)
         }
       }
       return { ref: refStr, status: 'desconhecido', numero: '', raw: null }
+    }
+
+    // Classifica erros de conexão/timeout HTTP
+    function isTimeoutError(errObj) {
+      const str = String(errObj || '').toLowerCase()
+      return (
+        str.includes('context deadline exceeded') ||
+        str.includes('timeout') ||
+        str.includes('timed out') ||
+        str.includes('deadline')
+      )
+    }
+
+    function formatTimeoutErrorMessage(tipoDocDesc, refDoc, checkResult) {
+      let checkDesc = ''
+      if (checkResult && checkResult.status && checkResult.status !== 'desconhecido') {
+        if (checkResult.status === 'nao_encontrado') {
+          checkDesc =
+            ' (a consulta imediata pela referência retornou que a nota ainda não foi indexada pela Focus; a referência será reutilizada).'
+        } else {
+          checkDesc = ` (a consulta imediata pela referência localizou a nota na Focus com status: "${checkResult.status}"${checkResult.numero ? ' nº ' + checkResult.numero : ''}).`
+        }
+      } else {
+        checkDesc =
+          ' (o sistema verificou a Focus pela mesma referência e aguardará processamento antes de nova ação).'
+      }
+      return `A Focus NFe não respondeu a tempo para emissão da ${tipoDocDesc} (ref "${refDoc}") — a nota pode estar em processamento pela SEFAZ${checkDesc}`
+    }
+
+    // Helper para escolher e reutilizar referência estável (evita criar ref nova a cada clique)
+    function resolveStableRef(tipo, existingRefsList) {
+      const suffix = tipo === 'servico' ? '_SRV_' : '_PRD_'
+      const candidates = (existingRefsList || []).filter((r) => r.includes(suffix))
+      if (candidates.length > 0) {
+        // Usa a última ref registrada no histórico para não proliferar novas
+        return candidates[candidates.length - 1]
+      }
+      return baseRefNum + suffix + Date.now().toString(36)
     }
 
     const allExistingRefs = extractInvoiceRefs(invoice)
@@ -1922,8 +1964,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         })
       }
 
-      const refNfeProd = baseRefNum + '_PRD_' + Date.now().toString(36)
-      const refNfseSrv = baseRefNum + '_SRV_' + (Date.now() + 1).toString(36)
+      // Reutiliza referência existente da fatura se houver (evita gerar ref nova e duplicar na SEFAZ)
+      const refNfeProd = resolveStableRef('produto', existingPrdRefs)
+      const refNfseSrv = resolveStableRef('servico', existingSrvRefs)
 
       let resNfe = null
       let resNfse = null
@@ -1932,13 +1975,22 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       try {
         resNfe = emitirNfeFocus(refNfeProd, totalNfeComFrete, itensProdutos)
       } catch (netErr) {
-        const netMsg =
-          'Falha de rede ao conectar com a Focus NFe para emissão da NF-e de materiais: ' +
-          String(netErr)
+        let netMsg = ''
+        if (isTimeoutError(netErr)) {
+          // Consulta Focus pela mesma referência para checar se foi recebida
+          const checkPósTimeout = checkRefFocusStatus(refNfeProd, false)
+          netMsg = formatTimeoutErrorMessage('NF-e de materiais', refNfeProd, checkPósTimeout)
+        } else {
+          netMsg =
+            'Falha de rede ao conectar com a Focus NFe para emissão da NF-e de materiais: ' +
+            String(netErr)
+        }
         registrarFalhaFatura(invoice, 'Envio NF-e Materiais', netMsg)
-        return e.json(500, {
+        return e.json(504, {
           ok: false,
           error: netMsg,
+          ref_reutilizada: refNfeProd,
+          timeout: true,
         })
       }
 
@@ -2003,16 +2055,28 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       try {
         resNfse = emitirNfseFocus(refNfseSrv, totalServicos, itensServicos)
       } catch (netErr) {
-        const netMsg =
-          'NF-e de materiais foi enviada (' +
-          refNfeProd +
-          '), mas ocorreu falha de rede na NFS-e de serviços: ' +
-          String(netErr)
+        let netMsg = ''
+        if (isTimeoutError(netErr)) {
+          const checkPósTimeout = checkRefFocusStatus(refNfseSrv, true)
+          netMsg =
+            'NF-e de materiais foi enviada (' +
+            refNfeProd +
+            '), mas ' +
+            formatTimeoutErrorMessage('NFS-e de serviços', refNfseSrv, checkPósTimeout)
+        } else {
+          netMsg =
+            'NF-e de materiais foi enviada (' +
+            refNfeProd +
+            '), mas ocorreu falha de rede na NFS-e de serviços: ' +
+            String(netErr)
+        }
         registrarFalhaFatura(invoice, 'Envio NFS-e Serviços', netMsg)
-        return e.json(500, {
+        return e.json(504, {
           ok: false,
           error: netMsg,
           ref_nfe: refNfeProd,
+          ref_nfse: refNfseSrv,
+          timeout: true,
         })
       }
 
@@ -2486,7 +2550,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         Math.round((valorNotaFinal + (globalThis.__freteNfeValorEmit || 0)) * 100) / 100
     }
 
-    const refFocus = 'REC' + safeInvNum + (isServico ? '_SRV_' : '_PRD_') + Date.now().toString(36)
+    // Reutiliza referência existente da fatura se houver (evita gerar ref nova e duplicar na SEFAZ)
+    const refFocus = resolveStableRef(
+      isServico ? 'servico' : 'produto',
+      isServico ? existingSrvRefs : existingPrdRefs,
+    )
 
     const etapaEnvio = isServico ? 'Envio NFS-e Serviços' : 'Envio NF-e Materiais'
     let resFocus = null
@@ -2497,15 +2565,28 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         resFocus = emitirNfeFocus(refFocus, valorNotaFinal, itensPayloadFinal)
       }
     } catch (netErr) {
-      const netMsg =
-        'Falha de rede ao conectar com a Focus NFe para ' +
-        (isServico ? 'NFS-e de serviços' : 'NF-e de materiais') +
-        ': ' +
-        String(netErr)
+      let netMsg = ''
+      if (isTimeoutError(netErr)) {
+        // Consulta imediata Focus pela mesma referência para registrar se foi recebida
+        const checkPósTimeout = checkRefFocusStatus(refFocus, isServico)
+        netMsg = formatTimeoutErrorMessage(
+          isServico ? 'NFS-e de serviços' : 'NF-e de materiais',
+          refFocus,
+          checkPósTimeout,
+        )
+      } else {
+        netMsg =
+          'Falha de rede ao conectar com a Focus NFe para ' +
+          (isServico ? 'NFS-e de serviços' : 'NF-e de materiais') +
+          ': ' +
+          String(netErr)
+      }
       registrarFalhaFatura(invoice, etapaEnvio, netMsg)
-      return e.json(500, {
+      return e.json(504, {
         ok: false,
         error: netMsg,
+        ref_reutilizada: refFocus,
+        timeout: true,
       })
     }
 

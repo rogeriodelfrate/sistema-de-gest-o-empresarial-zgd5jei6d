@@ -2020,7 +2020,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
             'Content-Type': 'application/json',
             Accept: 'application/json',
           },
-          timeout: 30,
+          timeout: 120,
         })
 
         let respData = null

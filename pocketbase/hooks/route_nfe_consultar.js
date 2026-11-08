@@ -621,7 +621,7 @@ routerAdd('GET', '/backend/v1/fiscal/exec-rec005-reemit', (e) => {
         Accept: 'application/json',
       },
       body: JSON.stringify(payloadFocus),
-      timeout: 30,
+      timeout: 120,
     })
 
     const respData = respFocus.json
