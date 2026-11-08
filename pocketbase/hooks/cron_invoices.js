@@ -63,6 +63,82 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         : function () {
             return '100301'
           }
+    const validarOrdemElementosNfseNacional =
+      libNfseCron && typeof libNfseCron.validarOrdemElementosNfseNacional === 'function'
+        ? libNfseCron.validarOrdemElementosNfseNacional
+        : function (p) {
+            return { valido: true, erros: [] }
+          }
+    const ordenarPayloadNfseNacional =
+      libNfseCron && typeof libNfseCron.ordenarPayloadNfseNacional === 'function'
+        ? libNfseCron.ordenarPayloadNfseNacional
+        : function (p) {
+            if (!p || typeof p !== 'object') return p
+            var ordem = [
+              'data_emissao',
+              'data_competencia',
+              'numero_rps',
+              'serie_rps',
+              'numero_dps',
+              'serie_dps',
+              'natureza_operacao',
+              'finalidade_emissao',
+              'consumidor_final',
+              'codigo_opcao_simples_nacional',
+              'optante_simples_nacional',
+              'regime_especial_tributacao',
+              'regime_tributario_simples_nacional',
+              'reg_ap_trib_sn',
+              'incentivador_cultural',
+              'codigo_indicador_operacao',
+              'codigo_municipio_emissora',
+              'cnpj_prestador',
+              'inscricao_municipal_prestador',
+              'prestador',
+              'cnpj_tomador',
+              'cpf_tomador',
+              'razao_social_tomador',
+              'codigo_municipio_tomador',
+              'cep_tomador',
+              'logradouro_tomador',
+              'numero_tomador',
+              'complemento_tomador',
+              'bairro_tomador',
+              'telefone_tomador',
+              'email_tomador',
+              'tomador',
+              'codigo_municipio_prestacao',
+              'codigo_tributacao_nacional_iss',
+              'item_lista_servico',
+              'codigo_tributacao_municipal_iss',
+              'descricao_servico',
+              'valor_servicos',
+              'aliquota_iss',
+              'valor_iss',
+              'aliquota_simples',
+              'tributacao_iss',
+              'tipo_retencao_iss',
+              'iss_retido',
+              'ibs_cbs_classificacao_tributaria',
+              'ibs_cbs_situacao_tributaria',
+              'situacao_tributaria_pis_cofins',
+              'informar_valor_total_tributos',
+              'valor_total_tributos',
+            ]
+            var ord = {}
+            for (var i = 0; i < ordem.length; i++) {
+              if (Object.prototype.hasOwnProperty.call(p, ordem[i])) ord[ordem[i]] = p[ordem[i]]
+            }
+            var rest = Object.keys(p)
+            for (var j = 0; j < rest.length; j++) {
+              if (!Object.prototype.hasOwnProperty.call(ord, rest[j])) ord[rest[j]] = p[rest[j]]
+            }
+            var orig = Object.keys(p)
+            for (var c = 0; c < orig.length; c++) delete p[orig[c]]
+            var ordK = Object.keys(ord)
+            for (var d = 0; d < ordK.length; d++) p[ordK[d]] = ord[ordK[d]]
+            return p
+          }
 
     const sanitizeCleanDigits = function (str) {
       if (!str) return ''
@@ -1837,19 +1913,30 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
           payload.cpf_tomador = docCliente
         }
 
-        // Debug DEPOIS de montar o payload completo (cnpj/cpf do tomador incluídos),
+        // Ordenar payload IMEDIATAMENTE antes do envio (valores/vServPrest antes de trib)
+        ordenarPayloadNfseNacional(payload)
+
+        // Debug DEPOIS de montar o payload completo (cnpj/cpf do tomador incluídos e ordenados),
         // para o log de prova mostrar exatamente o JSON que vai para o Focus.
         debugNfseNacionalPayload(payload)
 
-        // VALIDAÇÃO PRÉVIA de estrutura via módulo canônico lib_nfse_nacional.js
+        // VALIDAÇÃO PRÉVIA E GUARDA PRÉ-TRANSMISSÃO: estrutura e ordem canônica (XSD)
         const valCronRes = validarEstruturaNfseNacional(payload)
+        const valOrdemCron = validarOrdemElementosNfseNacional(payload)
         const errosEstruturaCron =
-          valCronRes && Array.isArray(valCronRes.erros) ? valCronRes.erros : []
+          valCronRes && Array.isArray(valCronRes.erros) ? valCronRes.erros.slice() : []
+        if (valOrdemCron && !valOrdemCron.valido && Array.isArray(valOrdemCron.erros)) {
+          for (let voc = 0; voc < valOrdemCron.erros.length; voc++) {
+            if (!errosEstruturaCron.includes(valOrdemCron.erros[voc])) {
+              errosEstruturaCron.push(valOrdemCron.erros[voc])
+            }
+          }
+        }
         if (errosEstruturaCron.length > 0) {
           const msgValCron =
-            'Envio bloqueado pela validação prévia local (estrutura inválida): ' +
+            'Envio bloqueado pela validação prévia local (estrutura/ordem inválida): ' +
             errosEstruturaCron.join('; ')
-          console.error('[NFSE_NACIONAL][VALIDACAO] ESTRUTURA INVÁLIDA: ' + msgValCron)
+          console.error('[NFSE_NACIONAL][VALIDACAO] ESTRUTURA/ORDEM INVÁLIDA: ' + msgValCron)
           return { ok: false, error: msgValCron }
         }
 
@@ -3548,6 +3635,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
 
     // Sanitização e defesa estrutural idêntica à emissão real
     sanitizarPayloadNfseNacional(samplePayload)
+    ordenarPayloadNfseNacional(samplePayload)
     const debugSimulacao = debugNfseNacionalPayload(samplePayload)
 
     // Validação prévia na simulação: usa módulo canônico lib_nfse_nacional.js (estrutura + ordem XSD)

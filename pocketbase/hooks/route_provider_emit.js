@@ -70,6 +70,85 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     : function () {
         return '100301'
       }
+  const ordenarPayloadNfseNacional = libNfse
+    ? libNfse.ordenarPayloadNfseNacional
+    : function (payload) {
+        if (!payload || typeof payload !== 'object') return payload
+        var ordemCanonica = [
+          'data_emissao',
+          'data_competencia',
+          'numero_rps',
+          'serie_rps',
+          'numero_dps',
+          'serie_dps',
+          'natureza_operacao',
+          'finalidade_emissao',
+          'consumidor_final',
+          'codigo_opcao_simples_nacional',
+          'optante_simples_nacional',
+          'regime_especial_tributacao',
+          'regime_tributario_simples_nacional',
+          'reg_ap_trib_sn',
+          'incentivador_cultural',
+          'codigo_indicador_operacao',
+          'codigo_municipio_emissora',
+          'cnpj_prestador',
+          'inscricao_municipal_prestador',
+          'prestador',
+          'cnpj_tomador',
+          'cpf_tomador',
+          'razao_social_tomador',
+          'codigo_municipio_tomador',
+          'cep_tomador',
+          'logradouro_tomador',
+          'numero_tomador',
+          'complemento_tomador',
+          'bairro_tomador',
+          'telefone_tomador',
+          'email_tomador',
+          'tomador',
+          'codigo_municipio_prestacao',
+          'codigo_tributacao_nacional_iss',
+          'item_lista_servico',
+          'codigo_tributacao_municipal_iss',
+          'descricao_servico',
+          'valor_servicos',
+          'aliquota_iss',
+          'valor_iss',
+          'aliquota_simples',
+          'tributacao_iss',
+          'tipo_retencao_iss',
+          'iss_retido',
+          'ibs_cbs_classificacao_tributaria',
+          'ibs_cbs_situacao_tributaria',
+          'situacao_tributaria_pis_cofins',
+          'informar_valor_total_tributos',
+          'valor_total_tributos',
+        ]
+        var ordenado = {}
+        for (var i = 0; i < ordemCanonica.length; i++) {
+          var k = ordemCanonica[i]
+          if (Object.prototype.hasOwnProperty.call(payload, k)) {
+            ordenado[k] = payload[k]
+          }
+        }
+        var chavesRestantes = Object.keys(payload)
+        for (var j = 0; j < chavesRestantes.length; j++) {
+          var rk = chavesRestantes[j]
+          if (!Object.prototype.hasOwnProperty.call(ordenado, rk)) {
+            ordenado[rk] = payload[rk]
+          }
+        }
+        var chavesOriginais = Object.keys(payload)
+        for (var c = 0; c < chavesOriginais.length; c++) {
+          delete payload[chavesOriginais[c]]
+        }
+        var chavesOrdenadas = Object.keys(ordenado)
+        for (var d = 0; d < chavesOrdenadas.length; d++) {
+          payload[chavesOrdenadas[d]] = ordenado[chavesOrdenadas[d]]
+        }
+        return payload
+      }
 
   function _legacyBuildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
     let cClassTrib = ''
@@ -1417,6 +1496,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         payload.serie_dps = String(nfseNumberingInfo.usedRpsSerie || '1')
       }
 
+      // APLICAÇÃO OBRIGATÓRIA DA ORDEM CANÔNICA (XSD: valores/vServPrest ANTES de trib):
+      // Chamada IMEDIATAMENTE após todas as injeções de campos (tomador CPF/CNPJ, RPS/DPS)
+      ordenarPayloadNfseNacional(payload)
+
       // Prova de auditoria nos logs de hooks: bloco de tributação PLANOS preenchido e
       // nenhuma chave aninhada inventada (trib/tribFed/totTrib) sobrevivendo no payload.
       try {
@@ -1431,8 +1514,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         console.warn('[route_provider_emit] debugNfseNacionalPayload falhou:', errDebugNfse)
       }
 
-      // VALIDAÇÃO PRÉVIA: recusa o envio ANTES de gastar a tentativa de emissão no Focus
-      // se a estrutura essencial ou a ordem dos elementos (XSD) estiver errada.
+      // VALIDAÇÃO PRÉVIA E GUARDA PRÉ-TRANSMISSÃO:
+      // Recusa o envio ANTES de gastar a tentativa de emissão no Focus se a estrutura essencial
+      // ou a ordem canônica dos elementos (XSD: vServPrest antes de trib) estiver errada.
+      // Em caso de falha de ordem, registra o motivo no histórico da fatura e bloqueia a transmissão.
       try {
         const valNfseNacional = validarEstruturaNfseNacional(payload)
         const valOrdemNfse = validarOrdemElementosNfseNacional(payload)
