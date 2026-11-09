@@ -80,6 +80,11 @@ var CAMPOS_PLANOS_NFSEN = [
   'tributacao_iss',
   'tipo_retencao_iss',
   'iss_retido',
+  // Retenção de ISS (aplicação MANUAL por nota — decisão do usuário):
+  // iss_retido: 1 = Não Retido (padrão/atual), 2 = Retido pelo Tomador
+  'aliquota_iss_retida',
+  'base_calculo_iss_retida',
+  'valor_iss_retido',
 
   // 6. Tributação Federal e Reforma Tributária (Planos)
   'ibs_cbs_classificacao_tributaria',
