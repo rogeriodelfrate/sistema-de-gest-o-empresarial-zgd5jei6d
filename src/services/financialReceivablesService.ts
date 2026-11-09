@@ -285,10 +285,35 @@ export async function generateInstallmentsAfterEmission(params: {
     }
   }
 
-  // Idempotência: verificar se já existem recebíveis deste componente para esta fatura-mãe
+  // Idempotência e Reuso Estrutural:
+  // 1. Verificar se já existem recebíveis vinculados a esta fatura-mãe (fatura_pai = invoiceId)
   const existingReceivables = await pb.collection('invoices').getFullList({
     filter: `fatura_pai = "${invoiceId}" && tipo_documento_financeiro = "recebivel"`,
   })
+
+  // 2. Se a fatura-mãe possui link_proposta, checar se já existem recebíveis da mesma proposta
+  // evitando que reemissões ou chamadas repetidas criem duplicatas de recebíveis (ex: REC-023)
+  let proposalReceivables: any[] = []
+  if (invoice.link_proposta) {
+    try {
+      proposalReceivables = await pb.collection('invoices').getFullList({
+        filter: `link_proposta = "${invoice.link_proposta}" && tipo_documento_financeiro = "recebivel"`,
+      })
+    } catch {
+      /* intentionally ignored */
+    }
+  }
+
+  // Se existirem recebíveis da proposta sem fatura_pai vinculada, reusar e vincular à fatura_pai
+  for (const pr of proposalReceivables) {
+    if (!pr.fatura_pai) {
+      await pb
+        .collection('invoices')
+        .update(pr.id, { fatura_pai: invoice.id })
+        .catch(() => {})
+      existingReceivables.push(pr)
+    }
+  }
 
   const hasReceivablesProd = existingReceivables.some((r) => r.tipo === 'produto')
   const hasReceivablesServ = existingReceivables.some((r) => r.tipo === 'servico')

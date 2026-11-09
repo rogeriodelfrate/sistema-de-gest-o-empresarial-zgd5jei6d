@@ -482,9 +482,25 @@ export default function InvoicesList() {
           const avancoNotice = res.numeracao_avancada_info
             ? ` (${res.numeracao_avancada_info})`
             : ''
+          const rawNfeNum =
+            res.nfe?.numero_provedor ||
+            res.ref_nfe ||
+            res.numero_nfe ||
+            (res.numero_provedor ? String(res.numero_provedor).split(';')[0]?.trim() : '') ||
+            inv.numero_nfe_oficial ||
+            'NF-e gerada'
+          const rawNfeVal = Number(res.nfe?.valor || inv.valor_produtos || 0).toFixed(2)
+          const rawNfseNum =
+            res.nfse?.numero_provedor ||
+            res.ref_nfse ||
+            res.numero_nfse ||
+            (res.numero_provedor ? String(res.numero_provedor).split(';')[1]?.trim() : '') ||
+            inv.numero_rps ||
+            'NFS-e gerada'
+          const rawNfseVal = Number(res.nfse?.valor || inv.valor_servicos || 0).toFixed(2)
           toast({
             title: 'Fatura Desdobrada e Emitida com Sucesso!',
-            description: `Geradas 2 notas separadas: NF-e Materiais (${res.nfe?.numero_provedor} - R$ ${res.nfe?.valor?.toFixed(2)}) e NFS-e Serviços (${res.nfse?.numero_provedor} - R$ ${res.nfse?.valor?.toFixed(2)}).${avancoNotice}`,
+            description: `Geradas 2 notas separadas: NF-e Materiais (${rawNfeNum} - R$ ${rawNfeVal}) e NFS-e Serviços (${rawNfseNum} - R$ ${rawNfseVal}).${avancoNotice}`,
           })
         } else {
           const avancoNotice = res.numeracao_avancada_info
@@ -1477,8 +1493,11 @@ export default function InvoicesList() {
 
   // Evidência de notas vinculadas independentemente de como o vínculo foi gravado:
   // provedor externo, referência no provedor, nº oficial/RPS, URL do provedor ou
-  // histórico de emissão gravado pelo sistema fiscal (ex.: REC-0012, provedor 'manual')
+  // histórico de emissão gravado pelo sistema fiscal (ex.: REC-0012, provedor 'manual').
+  // Recebíveis manuais sem emissão externa (ex: REC-022) NÃO têm notas vinculadas.
   const hasNotasFiscaisVinculadas = (inv: InvoiceModel): boolean => {
+    if (inv.tipo_documento_financeiro === 'recebivel' && !inv.numero_provedor) return false
+    if (inv.provedor === 'manual' && !inv.numero_provedor) return false
     if (inv.provedor && inv.provedor !== 'manual') return true
     if (inv.numero_provedor || (inv as any).url_provedor) return true
     if ((inv as any).numero_rps || (inv as any).numero_nfe_oficial) return true
@@ -1487,9 +1506,7 @@ export default function InvoicesList() {
         (h: any) =>
           h?.tem_erro === true ||
           (typeof h?.motivo === 'string' &&
-            /Sistema Fiscal|Focus NFe|autorizad|reemitid|Falha na Emiss|NF-e|NFS-e/i.test(
-              h.motivo,
-            )),
+            /Sistema Fiscal|Focus NFe|autorizad|reemitid|Falha na Emiss/i.test(h.motivo)),
       )
     }
     return false
@@ -2162,17 +2179,71 @@ export default function InvoicesList() {
                                   {rawRefs.map((r, rIndex) => {
                                     const isProd = r.includes('_PRD_')
                                     const sInfo = subNotesStatus[r]
-                                    const isRejeitada =
-                                      sInfo?.rejeitada ||
-                                      sInfo?.status === 'erro_autorizacao' ||
-                                      sInfo?.status_sefaz === 'erro_autorizacao'
-                                    const isCancelada =
-                                      sInfo?.cancelada || sInfo?.status === 'cancelado'
+
+                                    // Priorizar a entrada mais recente do historico_status para não exibir badge desatualizado de rejeição
+                                    const latestHist =
+                                      Array.isArray(inv.historico_status) &&
+                                      inv.historico_status.length > 0
+                                        ? (inv.historico_status[0] as any)
+                                        : null
+                                    const latestHistRef = Array.isArray(inv.historico_status)
+                                      ? (inv.historico_status.find(
+                                          (h: any) =>
+                                            typeof h?.motivo === 'string' && h.motivo.includes(r),
+                                        ) as any)
+                                      : null
+                                    const effectiveHist = latestHistRef || latestHist
+                                    const histSit = String(
+                                      effectiveHist?.situacao_provedor ||
+                                        effectiveHist?.status_provedor ||
+                                        effectiveHist?.novo_status ||
+                                        '',
+                                    ).toLowerCase()
+
+                                    const isProcessando =
+                                      sInfo?.status === 'processando_autorizacao' ||
+                                      sInfo?.status === 'processando' ||
+                                      histSit === 'processando_autorizacao' ||
+                                      histSit === 'processando' ||
+                                      (!isProd &&
+                                        (inv.status_servico === 'Pendente' ||
+                                          inv.status_servico === 'processando_autorizacao') &&
+                                        sInfo?.status !== 'autorizado' &&
+                                        sInfo?.status !== 'erro_autorizacao')
+
                                     const isAutorizada =
-                                      sInfo?.autorizada ||
-                                      (!isRejeitada &&
-                                        !isCancelada &&
-                                        sInfo?.status === 'autorizado')
+                                      !isProcessando &&
+                                      (sInfo?.autorizada ||
+                                        sInfo?.status === 'autorizado' ||
+                                        histSit === 'autorizado' ||
+                                        histSit === 'autorizada' ||
+                                        (isProd &&
+                                          (inv.status_produto === 'Autorizada' ||
+                                            inv.status_produto === 'autorizada' ||
+                                            Boolean(inv.numero_nfe_oficial))) ||
+                                        (!isProd &&
+                                          (inv.status_servico === 'Autorizada' ||
+                                            inv.status_servico === 'autorizada' ||
+                                            Boolean(inv.numero_nfse))))
+
+                                    const isCancelada =
+                                      !isProcessando &&
+                                      !isAutorizada &&
+                                      (sInfo?.cancelada ||
+                                        sInfo?.status === 'cancelado' ||
+                                        histSit === 'cancelado')
+
+                                    // Rejeitada apenas se for realmente o estado MAIS RECENTE (e não estiver processando ou autorizada)
+                                    const isRejeitada =
+                                      !isProcessando &&
+                                      !isAutorizada &&
+                                      !isCancelada &&
+                                      (sInfo?.rejeitada ||
+                                        sInfo?.status === 'erro_autorizacao' ||
+                                        sInfo?.status_sefaz === 'erro_autorizacao' ||
+                                        histSit === 'erro_autorizacao' ||
+                                        histSit === 'rejeitado' ||
+                                        histSit === 'denegado')
 
                                     const danfeHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(r)}/danfe`
                                     const xmlHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(r)}/xml`
@@ -2198,7 +2269,15 @@ export default function InvoicesList() {
                                         </span>
 
                                         {/* Status visual da parte */}
-                                        {isRejeitada ? (
+                                        {isProcessando ? (
+                                          <span
+                                            className="text-[10px] text-sky-800 bg-sky-100 font-semibold px-1.5 py-0.5 rounded border border-sky-300 flex items-center gap-1"
+                                            title="Aguardando retorno da autorização na SEFAZ/Prefeitura"
+                                          >
+                                            <Loader2 className="h-2.5 w-2.5 animate-spin text-sky-700" />
+                                            Processando
+                                          </span>
+                                        ) : isRejeitada ? (
                                           <span
                                             className="text-[10px] text-rose-700 bg-rose-100 font-bold px-1.5 py-0.5 rounded border border-rose-300"
                                             title={
@@ -2218,7 +2297,7 @@ export default function InvoicesList() {
                                           </span>
                                         ) : (
                                           <span className="text-[10px] text-slate-500 bg-white px-1 py-0.5 rounded border border-slate-200">
-                                            {sInfo?.status || 'Processando'}
+                                            {sInfo?.status || 'Pendente'}
                                           </span>
                                         )}
 
@@ -2577,100 +2656,101 @@ export default function InvoicesList() {
                                   </Button>
                                 )}
                                 {/* 2º Passo: Emitir NFS-e de Serviços (somente se NF-e já autorizada) */}
-                                {!inv.numero_nfse && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => {
-                                      const hasPrdChildAut = invoices.some(
-                                        (c) =>
-                                          c.fatura_pai === inv.id &&
-                                          (c.nota_divisao === 'desdobrada_produto' ||
-                                            c.tipo === 'produto') &&
-                                          (c.status_produto === 'Autorizada' ||
-                                            c.status_produto === 'autorizada' ||
-                                            Boolean(c.numero_nfe_oficial) ||
-                                            Boolean(c.numero_nfe) ||
-                                            c.status === 'Emitida'),
-                                      )
-                                      const isNfeAutorizada =
-                                        Boolean(inv.numero_nfe) ||
-                                        Boolean(inv.numero_nfe_oficial) ||
-                                        inv.status_produto === 'Autorizada' ||
-                                        inv.status_produto === 'autorizada' ||
-                                        hasPrdChildAut
-                                      if (!isNfeAutorizada) {
-                                        toast({
-                                          title: 'A nota de materiais deve ser emitida primeiro',
-                                          description:
-                                            'Em atendimento à ordem pública, a NF-e de materiais precisa ser autorizada antes da NFS-e de serviços.',
-                                          variant: 'destructive',
-                                        })
-                                        return
-                                      }
-                                      handleEmitInvoice(inv, 'servico')
-                                    }}
-                                    disabled={
-                                      !(
-                                        Boolean(inv.numero_nfe) ||
-                                        Boolean(inv.numero_nfe_oficial) ||
-                                        inv.status_produto === 'Autorizada' ||
-                                        inv.status_produto === 'autorizada' ||
-                                        invoices.some(
-                                          (c) =>
-                                            c.fatura_pai === inv.id &&
-                                            (c.nota_divisao === 'desdobrada_produto' ||
-                                              c.tipo === 'produto') &&
-                                            (c.status_produto === 'Autorizada' ||
-                                              c.status_produto === 'autorizada' ||
-                                              Boolean(c.numero_nfe_oficial) ||
-                                              Boolean(c.numero_nfe) ||
-                                              c.status === 'Emitida'),
-                                        )
-                                      ) || emittingId === inv.id
-                                    }
-                                    className={`h-7 text-[10px] px-2 font-semibold ${
+                                {!inv.numero_nfse &&
+                                  (() => {
+                                    const hasPrdChildAut = invoices.some(
+                                      (c) =>
+                                        c.fatura_pai === inv.id &&
+                                        (c.nota_divisao === 'desdobrada_produto' ||
+                                          c.tipo === 'produto') &&
+                                        (c.status_produto === 'Autorizada' ||
+                                          c.status_produto === 'autorizada' ||
+                                          Boolean(c.numero_nfe_oficial) ||
+                                          Boolean(c.numero_nfe) ||
+                                          c.status === 'Emitida'),
+                                    )
+                                    const isNfeAutorizada =
                                       Boolean(inv.numero_nfe) ||
                                       Boolean(inv.numero_nfe_oficial) ||
                                       inv.status_produto === 'Autorizada' ||
                                       inv.status_produto === 'autorizada' ||
-                                      invoices.some(
-                                        (c) =>
-                                          c.fatura_pai === inv.id &&
-                                          (c.nota_divisao === 'desdobrada_produto' ||
-                                            c.tipo === 'produto') &&
-                                          (c.status_produto === 'Autorizada' ||
-                                            c.status_produto === 'autorizada' ||
-                                            Boolean(c.numero_nfe_oficial) ||
-                                            Boolean(c.numero_nfe) ||
-                                            c.status === 'Emitida'),
-                                      )
-                                        ? 'border-blue-400 text-blue-950 bg-blue-50 hover:bg-blue-100'
-                                        : 'border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed'
-                                    }`}
-                                    title={
-                                      Boolean(inv.numero_nfe) ||
-                                      Boolean(inv.numero_nfe_oficial) ||
-                                      inv.status_produto === 'Autorizada' ||
-                                      inv.status_produto === 'autorizada' ||
-                                      invoices.some(
-                                        (c) =>
-                                          c.fatura_pai === inv.id &&
-                                          (c.nota_divisao === 'desdobrada_produto' ||
-                                            c.tipo === 'produto') &&
-                                          (c.status_produto === 'Autorizada' ||
-                                            c.status_produto === 'autorizada' ||
-                                            Boolean(c.numero_nfe_oficial) ||
-                                            Boolean(c.numero_nfe) ||
-                                            c.status === 'Emitida'),
-                                      )
-                                        ? '2º Passo: Emitir NFS-e de Serviços'
-                                        : 'A nota de materiais deve ser emitida primeiro'
-                                    }
-                                  >
-                                    2º NFS-e Serv
-                                  </Button>
-                                )}
+                                      hasPrdChildAut
+
+                                    // Trava anti-duplicação: desabilitar enquanto estiver processando autorização na Focus
+                                    const rawRefs = (inv.numero_provedor || '')
+                                      .split(';')
+                                      .map((x) => x.trim())
+                                    const srvRef = rawRefs.find((x) => x.includes('_SRV_'))
+                                    const srvInfo = srvRef ? subNotesStatus[srvRef] : null
+                                    const isSrvProcessando =
+                                      inv.status_servico === 'processando_autorizacao' ||
+                                      srvInfo?.status === 'processando_autorizacao' ||
+                                      (Array.isArray(inv.historico_status) &&
+                                        inv.historico_status.length > 0 &&
+                                        (inv.historico_status[0] as any)?.situacao_provedor ===
+                                          'processando_autorizacao')
+
+                                    return (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                          if (!isNfeAutorizada) {
+                                            toast({
+                                              title:
+                                                'A nota de materiais deve ser emitida primeiro',
+                                              description:
+                                                'Em atendimento à ordem pública, a NF-e de materiais precisa ser autorizada antes da NFS-e de serviços.',
+                                              variant: 'destructive',
+                                            })
+                                            return
+                                          }
+                                          if (isSrvProcessando) {
+                                            toast({
+                                              title: 'Emissão em andamento',
+                                              description:
+                                                'A NFS-e já está em processamento na prefeitura/SEFAZ. Aguarde a conclusão ou consulte a situação.',
+                                            })
+                                            return
+                                          }
+                                          handleEmitInvoice(inv, 'servico')
+                                        }}
+                                        disabled={
+                                          !isNfeAutorizada ||
+                                          emittingId === inv.id ||
+                                          isSrvProcessando
+                                        }
+                                        className={`h-7 text-[10px] px-2 font-semibold ${
+                                          isSrvProcessando
+                                            ? 'border-blue-300 text-blue-700 bg-blue-50/70 cursor-not-allowed'
+                                            : isNfeAutorizada
+                                              ? 'border-blue-400 text-blue-950 bg-blue-50 hover:bg-blue-100'
+                                              : 'border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed'
+                                        }`}
+                                        title={
+                                          isSrvProcessando
+                                            ? 'A NFS-e está sendo processada pela SEFAZ/Prefeitura. Aguarde autorização.'
+                                            : isNfeAutorizada
+                                              ? '2º Passo: Emitir NFS-e de Serviços'
+                                              : 'A nota de materiais deve ser emitida primeiro'
+                                        }
+                                      >
+                                        {isSrvProcessando ? (
+                                          <>
+                                            <Loader2 className="h-3 w-3 animate-spin mr-1 text-blue-700" />
+                                            Aguardando autorização...
+                                          </>
+                                        ) : emittingId === inv.id ? (
+                                          <>
+                                            <Loader2 className="h-3 w-3 animate-spin mr-1 text-blue-700" />
+                                            Emitindo...
+                                          </>
+                                        ) : (
+                                          '2º NFS-e Serv'
+                                        )}
+                                      </Button>
+                                    )
+                                  })()}
                               </>
                             ) : (
                               <Button
@@ -2800,17 +2880,23 @@ export default function InvoicesList() {
                       )}
 
                       {/* Botão de Reverter Status Geral (quando não for Paga ou precisar alterar para outro status como Cancelada) */}
-                      {inv.status !== 'Paga' && hasPermission('financeiro', 'alterar_status') && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleOpenRevert(inv)}
-                          title="Alterar status do faturamento"
-                          className="h-7 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
-                        >
-                          <RotateCcw className="h-3 w-3 mr-1" /> Status
-                        </Button>
-                      )}
+                      {/* Ocultar para recebíveis manuais sem emissão na Focus (ex: REC-022) para evitar consultas indevidas e cliques redundantes */}
+                      {inv.status !== 'Paga' &&
+                        hasPermission('financeiro', 'alterar_status') &&
+                        !(
+                          inv.tipo_documento_financeiro === 'recebivel' &&
+                          (!inv.numero_provedor || inv.provedor === 'manual')
+                        ) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleOpenRevert(inv)}
+                            title="Alterar status do faturamento"
+                            className="h-7 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
+                          >
+                            <RotateCcw className="h-3 w-3 mr-1" /> Status
+                          </Button>
+                        )}
                       {hasPermission('financeiro', 'editar') && (
                         <Link to={`/financeiro/faturas/${inv.id}/editar`}>
                           <Button

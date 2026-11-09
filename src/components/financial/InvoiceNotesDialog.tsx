@@ -1008,33 +1008,55 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                           NFS-e Autorizada
                         </span>
                       ) : (
-                        <Button
-                          size="sm"
-                          disabled={!hasAutPrd || Boolean(emittingTipo)}
-                          onClick={() => handleEmitPendingHalf('servico')}
-                          className={`font-bold h-7 px-2.5 text-xs shadow-xs ${
-                            hasAutPrd
-                              ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                              : 'bg-slate-300 text-slate-500 cursor-not-allowed'
-                          }`}
-                          title={
-                            hasAutPrd
-                              ? 'Emitir NFS-e de Serviços'
-                              : 'A nota de materiais deve ser emitida primeiro'
-                          }
-                        >
-                          {emittingTipo === 'servico' ? (
-                            <>
-                              <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                              Emitindo...
-                            </>
-                          ) : (
-                            <>
-                              <FileText className="h-3 w-3 mr-1" />
-                              Emitir NFS-e (2º Passo)
-                            </>
-                          )}
-                        </Button>
+                        (() => {
+                          const isSrvProcessandoModal =
+                            invoice.status_servico === 'processando_autorizacao' ||
+                            (Array.isArray(invoice.historico_status) &&
+                              invoice.historico_status.length > 0 &&
+                              (invoice.historico_status[0] as any)?.situacao_provedor ===
+                                'processando_autorizacao')
+
+                          return (
+                            <Button
+                              size="sm"
+                              disabled={
+                                !hasAutPrd || Boolean(emittingTipo) || isSrvProcessandoModal
+                              }
+                              onClick={() => handleEmitPendingHalf('servico')}
+                              className={`font-bold h-7 px-2.5 text-xs shadow-xs ${
+                                isSrvProcessandoModal
+                                  ? 'bg-sky-200 text-sky-800 border-sky-300 cursor-not-allowed'
+                                  : hasAutPrd
+                                    ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                                    : 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                              }`}
+                              title={
+                                isSrvProcessandoModal
+                                  ? 'A NFS-e está sendo processada na SEFAZ/Prefeitura. Aguarde autorização.'
+                                  : hasAutPrd
+                                    ? 'Emitir NFS-e de Serviços'
+                                    : 'A nota de materiais deve ser emitida primeiro'
+                              }
+                            >
+                              {emittingTipo === 'servico' ? (
+                                <>
+                                  <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                                  Emitindo...
+                                </>
+                              ) : isSrvProcessandoModal ? (
+                                <>
+                                  <Loader2 className="h-3 w-3 animate-spin mr-1 text-sky-700" />
+                                  Aguardando autorização...
+                                </>
+                              ) : (
+                                <>
+                                  <FileText className="h-3 w-3 mr-1" />
+                                  Emitir NFS-e (2º Passo)
+                                </>
+                              )}
+                            </Button>
+                          )
+                        })()
                       )}
                     </div>
                   </div>

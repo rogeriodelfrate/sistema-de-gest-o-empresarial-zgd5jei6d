@@ -72,7 +72,7 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
     }
   }
 
-  // Checar se existem recebíveis vinculados à mesma proposta criados manualmente pelo usuário
+  // Checar se existem recebíveis vinculados à mesma proposta (inclusive manuais ou já gerados)
   const propostaId = mother.getString('link_proposta')
   if (propostaId) {
     let existingProposalReceivables = []
@@ -86,8 +86,8 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
       )
     } catch (_) {}
 
-    if (existingProposalReceivables && existingProposalReceivables.length >= 3) {
-      // Se já existem 3 ou mais parcelas lançadas para a proposta deste tipo, vincular à fatura_pai se faltar
+    if (existingProposalReceivables && existingProposalReceivables.length > 0) {
+      // Reusar recebíveis existentes da proposta: amarrar à fatura_pai se ainda não estiver vinculado
       for (let ep = 0; ep < existingProposalReceivables.length; ep++) {
         const er = existingProposalReceivables[ep]
         if (!er.getString('fatura_pai')) {
@@ -100,7 +100,7 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
       return {
         count: 0,
         total: 0,
-        message: `Parcelas manuais de ${isProd ? 'materiais' : 'serviços'} da proposta já identificadas e vinculadas à fatura-mãe.`,
+        message: `Recebíveis de ${isProd ? 'materiais' : 'serviços'} da proposta já identificados e vinculados à fatura-mãe ${numLimpo} (reuso estrutural).`,
         ja_existia: true,
       }
     }
