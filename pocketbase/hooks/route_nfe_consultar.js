@@ -1048,32 +1048,57 @@ routerAdd(
               focusData.status === 'rejeitado' ||
               focusData.status === 'erro'
             ) {
-              // Se a fatura já possui status canônico 'Autorizada' gravado no banco ou número oficial emitido,
-              // NUNCA sobrepor com mensagem de rejeição obsoleta
-              const statusProdGravado = (invoice.getString('status_produto') || '').toLowerCase()
-              const statusServGravado = (invoice.getString('status_servico') || '').toLowerCase()
-              const jaAutorizada = isServico
-                ? statusServGravado === 'autorizada' || Boolean(invoice.getString('numero_rps'))
-                : statusProdGravado === 'autorizada' ||
-                  Boolean(invoice.getString('numero_nfe_oficial'))
+              // Se a Focus devolve erro_autorizacao/rejeicao/erro, NUNCA mascarar com mensagem de autorizada.
+              // O numero_rps existe mesmo quando o lote/RPS é rejeitado.
+              // Extrair detalhe completo do erro/rejeição retornado pela Focus
+              let detalheErros = ''
+              if (Array.isArray(focusData.erros) && focusData.erros.length > 0) {
+                detalheErros = focusData.erros
+                  .map(function (errItem) {
+                    if (!errItem) return ''
+                    if (typeof errItem === 'string') return errItem
+                    const cod = errItem.codigo ? `[${errItem.codigo}] ` : ''
+                    const msg = errItem.mensagem || errItem.message || JSON.stringify(errItem)
+                    const corr = errItem.correcao ? ` (Correção: ${errItem.correcao})` : ''
+                    return cod + msg + corr
+                  })
+                  .filter(Boolean)
+                  .join(' | ')
+              }
 
-              if (jaAutorizada) {
-                consultaMensagem =
-                  'Nota autorizada e ativa na SEFAZ/Prefeitura via Focus NFe (' +
-                  (isProducao ? 'Produção' : 'Homologação') +
-                  ').'
+              const codSefaz = focusData.codigo_sefaz || focusData.codigo_status || ''
+              const msgSefaz = focusData.mensagem_sefaz || focusData.mensagem || ''
+              const corrSefaz = focusData.correcao ? ` Sugestão: ${focusData.correcao}` : ''
+
+              const motivoCompleto =
+                detalheErros ||
+                msgSefaz ||
+                (typeof focusData.erros === 'string' ? focusData.erros : '') ||
+                'Erro retornado pela Focus NFe / SEFAZ.'
+
+              consultaMensagem =
+                'Rejeição na SEFAZ/Ambiente Nacional' +
+                (codSefaz ? ` [Código ${codSefaz}]` : '') +
+                ': ' +
+                motivoCompleto +
+                corrSefaz
+
+              console.log(
+                '[route_nfe_consultar] Erro/Rejeição real da Focus NFe na fatura ' +
+                  invoice.getString('numero') +
+                  ' (ref ' +
+                  invoiceNumProvedor +
+                  '): ' +
+                  consultaMensagem +
+                  ' | RAW: ' +
+                  JSON.stringify(focusData.erros || focusData),
+              )
+
+              // Atualiza o status_servico ou status_produto para refletir a rejeição
+              if (isServico) {
+                invoice.set('status_servico', 'rejeitada')
               } else {
-                const codSefaz = focusData.codigo_sefaz || focusData.codigo_status || ''
-                const msgSefaz = focusData.mensagem_sefaz || focusData.mensagem || ''
-                const corrSefaz = focusData.correcao ? ` Sugestão: ${focusData.correcao}` : ''
-                consultaMensagem =
-                  'Rejeição na SEFAZ/Ambiente Nacional' +
-                  (codSefaz ? ` [Código ${codSefaz}]` : '') +
-                  ': ' +
-                  (msgSefaz ||
-                    JSON.stringify(focusData.erros || '') ||
-                    'Erro de validação fiscal.') +
-                  corrSefaz
+                invoice.set('status_produto', 'rejeitada')
               }
             } else {
               consultaMensagem = 'Situação na Focus: ' + (focusData.status || 'Registrada')

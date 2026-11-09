@@ -187,7 +187,10 @@ function sanitizarPayloadNfseNacional(payload) {
 
   // 4. Garantir presença e formato dos campos planos obrigatórios de tributos federais
   if (payload.indicador_destinatario === undefined || payload.indicador_destinatario === null) {
-    payload.indicador_destinatario = 1
+    // indDest: 0 = O destinatário é o próprio tomador/adquirente (tomador=adquirente=destinatário).
+    // Se indDest=1 for enviado sem um grupo separado de destinatário (<Destinatario>), a SEFAZ rejeita com E0910:
+    // "É obrigatório informar o destinatário quando o indicador do destinatário for igual a um (indDest = 1)".
+    payload.indicador_destinatario = 0
   }
   // Campos oficiais da Focus para totTrib (vTotTribFed, vTotTribEst, vTotTribMun)
   if (
@@ -319,7 +322,7 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
       cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
     finalidade_emissao: '0',
     consumidor_final: 0,
-    indicador_destinatario: 1,
+    indicador_destinatario: 0,
     codigo_indicador_operacao: '100301',
     // Campos PLANOS oficiais da Focus NFe para gerar a tag <totTrib> no XML da DPS Nacional:
     // https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html
@@ -505,6 +508,15 @@ function validarEstruturaNfseNacional(payload) {
   // 4.1 Indicador do Destinatário (indDest)
   if (payload.indicador_destinatario === undefined || payload.indicador_destinatario === null) {
     erros.push('indicador_destinatario obrigatório no padrão nacional (indDest)')
+  } else if (payload.indicador_destinatario !== 0 && payload.indicador_destinatario !== '0') {
+    // Alerta / guarda pré-transmissão E0910: se indicador_destinatario === 1 sem cnpj_destinatario/cpf_destinatario
+    var hasDestinatarioProprio =
+      Boolean(payload.cnpj_destinatario) || Boolean(payload.cpf_destinatario)
+    if (!hasDestinatarioProprio) {
+      erros.push(
+        'indicador_destinatario inválido: se indDest=1, é obrigatório informar cnpj_destinatario ou cpf_destinatario (SEFAZ E0910). Para operações onde o tomador é o próprio destinatário, utilize indicador_destinatario = 0.',
+      )
+    }
   }
 
   // 5. Valores

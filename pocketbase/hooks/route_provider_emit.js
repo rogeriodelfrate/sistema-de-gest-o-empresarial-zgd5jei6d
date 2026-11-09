@@ -31,7 +31,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           situacao_tributaria_pis_cofins: '01',
           finalidade_emissao: '0',
           consumidor_final: 0,
-          indicador_destinatario: 1,
+          indicador_destinatario: 0,
           codigo_indicador_operacao: '100301',
           valor_total_tributos_federais: 0.0,
           valor_total_tributos_estaduais: 0.0,
@@ -214,7 +214,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
       finalidade_emissao: '0',
       consumidor_final: 0,
-      indicador_destinatario: 1,
+      indicador_destinatario: 0,
       codigo_indicador_operacao: '100301',
       // Campos PLANOS oficiais da Focus para totTrib
       valor_total_tributos_federais: 0.0,
@@ -1484,7 +1484,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         iss_retido: deveReterIss,
         item_lista_servico: itemListaServicoEnvio,
         codigo_indicador_operacao: cIndOpServico,
-        indicador_destinatario: 1,
+        indicador_destinatario: 0,
       }
 
       if (isCnpjTomador) {
