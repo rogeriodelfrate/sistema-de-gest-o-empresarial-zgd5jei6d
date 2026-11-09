@@ -73,6 +73,12 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
   const [canceling, setCanceling] = useState(false)
   const [emittingTipo, setEmittingTipo] = useState<'produto' | 'servico' | null>(null)
 
+  // Estados de retenção manual de ISS (decisão manual por nota para NFS-e)
+  const [tipoRetencaoManual, setTipoRetencaoManual] = useState<'1' | '2' | '3'>('1')
+  const [aliquotaRetencaoManual, setAliquotaRetencaoManual] = useState<number>(2.0)
+  const [baseCalculoRetencaoManual, setBaseCalculoRetencaoManual] = useState<number>(0)
+  const [showRetencaoSection, setShowRetencaoSection] = useState<boolean>(false)
+
   // Estados de reenvio de e-mail
   const [resendingRef, setResendingRef] = useState<string | null>(null)
   const [customEmail, setCustomEmail] = useState('')
@@ -117,6 +123,11 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
       setChildrenInvoices([])
       return
     }
+
+    // Inicializar base de cálculo com o valor de serviços da fatura
+    const baseServicos =
+      Number(invoice.valor_servicos || (invoice.tipo === 'servico' ? invoice.valor : 0)) || 0
+    setBaseCalculoRetencaoManual(baseServicos)
 
     const loadRelated = async () => {
       try {
@@ -414,12 +425,30 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
 
     setEmittingTipo(tipo)
     try {
+      const bodyEnvio: any = {
+        invoice_id: invoice.id,
+        target_tipo: tipo,
+      }
+
+      if (tipo === 'servico' && tipoRetencaoManual !== '1') {
+        const baseCalc =
+          baseCalculoRetencaoManual > 0
+            ? baseCalculoRetencaoManual
+            : Number(invoice.valor_servicos || invoice.valor || 0)
+        const aliq = aliquotaRetencaoManual > 0 ? aliquotaRetencaoManual : 2.0
+        const valorRet = parseFloat(((baseCalc * aliq) / 100).toFixed(2))
+
+        bodyEnvio.retencao_iss = {
+          tipo_retencao_iss: tipoRetencaoManual,
+          aliquota: aliq,
+          base_calculo: baseCalc,
+          valor_retido: valorRet,
+        }
+      }
+
       const res = await pb.send('/backend/v1/fiscal/emit', {
         method: 'POST',
-        body: {
-          invoice_id: invoice.id,
-          target_tipo: tipo,
-        },
+        body: bodyEnvio,
       })
 
       if (res && res.ok) {
@@ -1001,7 +1030,71 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                       </p>
                     </div>
 
-                    <div className="pt-1 flex items-center justify-end">
+                    <div className="pt-1 flex flex-col items-end gap-2">
+                      {!hasAutSrv && hasAutPrd && (
+                        <div className="w-full bg-slate-50 border border-slate-200 rounded p-2 text-left space-y-1.5 mt-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-slate-700">
+                              Retenção de ISS (Decisão Manual):
+                            </span>
+                            <select
+                              value={tipoRetencaoManual}
+                              onChange={(e) => setTipoRetencaoManual(e.target.value as any)}
+                              className="text-[11px] h-6 px-1 border border-slate-300 rounded bg-white"
+                            >
+                              <option value="1">1 - Não Retido (Pelo Prestador)</option>
+                              <option value="2">2 - Retido pelo Tomador</option>
+                              <option value="3">3 - Retido pelo Intermediário</option>
+                            </select>
+                          </div>
+                          {tipoRetencaoManual !== '1' && (
+                            <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-200">
+                              <div>
+                                <label className="text-[10px] text-slate-500 block">
+                                  Alíquota (%)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={aliquotaRetencaoManual}
+                                  onChange={(e) =>
+                                    setAliquotaRetencaoManual(parseFloat(e.target.value) || 0)
+                                  }
+                                  className="w-full text-[11px] h-6 px-1 border border-slate-300 rounded bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-slate-500 block">
+                                  Base Cálculo (R$)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={baseCalculoRetencaoManual}
+                                  onChange={(e) =>
+                                    setBaseCalculoRetencaoManual(parseFloat(e.target.value) || 0)
+                                  }
+                                  className="w-full text-[11px] h-6 px-1 border border-slate-300 rounded bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-slate-500 block">
+                                  Valor Retido (R$)
+                                </label>
+                                <div className="text-[11px] h-6 px-1 font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded flex items-center">
+                                  R${' '}
+                                  {(
+                                    ((baseCalculoRetencaoManual || 0) *
+                                      (aliquotaRetencaoManual || 0)) /
+                                    100
+                                  ).toFixed(2)}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {hasAutSrv ? (
                         <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />

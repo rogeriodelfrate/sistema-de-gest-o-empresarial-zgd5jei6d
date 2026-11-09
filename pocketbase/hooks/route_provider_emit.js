@@ -553,6 +553,19 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     // target_tipo opcional: 'produto', 'servico' ou 'ambos' / 'auto'
     const targetTipo = (body.target_tipo || 'auto').trim().toLowerCase()
 
+    // Extração segura do override manual de retenção de ISS (decisão manual por nota)
+    const retencaoManualBody =
+      body.retencao_iss ||
+      body.retencao ||
+      (body.tipo_retencao_iss !== undefined
+        ? {
+            tipo_retencao_iss: body.tipo_retencao_iss,
+            aliquota: body.aliquota_iss_retida ?? body.aliquota,
+            base_calculo: body.base_calculo_iss_retida ?? body.base_calculo,
+            valor_retido: body.valor_iss_retido ?? body.valor_retido,
+          }
+        : null)
+
     if (!invoiceId) {
       return e.json(400, { ok: false, error: 'ID da fatura é obrigatório.' })
     }
@@ -1384,16 +1397,62 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         (regimeTomadorCliente === 'orgao_publico' || clienteClassificacao === 'Órgão Público')
 
       // REGRA FIXA DO PROJETO: prestação fora do município = sem retenção por padrão (iss_retido = false).
-      // Prestador optante do Simples Nacional recolhe pelo DAS.
-      const deveReterIss = isOrgaoPublicoComRetencao ? true : false
+      // OVERRIDE MANUAL POR NOTA (decisão do usuário): se o corpo da requisição trouxer retencao_manual,
+      // seus valores prevalecem sobre a derivação estática.
+      let tipoRetencaoCalculado = isOrgaoPublicoComRetencao ? 2 : 1
+      let deveReterIss = isOrgaoPublicoComRetencao ? true : false
+      let aliquotaRetidaCalculada = null
+      let baseCalculoRetidaCalculada = null
+      let valorRetidoCalculado = null
+
+      if (retencaoManualBody && retencaoManualBody.tipo_retencao_iss !== undefined) {
+        const rawTipo = String(retencaoManualBody.tipo_retencao_iss).trim()
+        if (rawTipo === '2' || rawTipo === 'Tomador' || rawTipo === 'retido_tomador') {
+          tipoRetencaoCalculado = 2
+          deveReterIss = true
+        } else if (
+          rawTipo === '3' ||
+          rawTipo === 'Intermediario' ||
+          rawTipo === 'retido_intermediario'
+        ) {
+          tipoRetencaoCalculado = 3
+          deveReterIss = true
+        } else {
+          tipoRetencaoCalculado = 1
+          deveReterIss = false
+        }
+
+        if (deveReterIss) {
+          const rawAliq = parseFloat(
+            retencaoManualBody.aliquota || retencaoManualBody.aliquota_iss_retida || 2.0,
+          )
+          aliquotaRetidaCalculada = isNaN(rawAliq) ? 2.0 : rawAliq
+
+          const rawBase = parseFloat(
+            retencaoManualBody.base_calculo ||
+              retencaoManualBody.base_calculo_iss_retida ||
+              valorTotalSrv,
+          )
+          baseCalculoRetidaCalculada = isNaN(rawBase) ? valorTotalSrv : rawBase
+
+          const rawValRet = parseFloat(
+            retencaoManualBody.valor_retido || retencaoManualBody.valor_iss_retido,
+          )
+          valorRetidoCalculado =
+            !isNaN(rawValRet) && rawValRet > 0
+              ? rawValRet
+              : parseFloat(
+                  ((baseCalculoRetidaCalculada * aliquotaRetidaCalculada) / 100).toFixed(2),
+                )
+        }
+      }
 
       let avisoRetencao = ''
-      if (isOrgaoPublicoSemRetencao) {
+      if (deveReterIss) {
+        avisoRetencao = `\n\n[RETENÇÃO ISS RETIDO NA FONTE] ISS retido pelo ${tipoRetencaoCalculado === 3 ? 'Intermediário' : 'Tomador'} à alíquota de ${(aliquotaRetidaCalculada || 2.0).toFixed(2)}% (Base: R$ ${(baseCalculoRetidaCalculada || valorTotalSrv).toFixed(2)} - Valor Retido: R$ ${(valorRetidoCalculado || 0).toFixed(2)}).`
+      } else if (isOrgaoPublicoSemRetencao) {
         avisoRetencao =
           '\n\n[ISENÇÃO TRIBUTÁRIA] Tomador enquadrado como Órgão Público sem Retenção (Simples Nacional - Anexo III). Emitida Carta de Isenção anexa conforme legislação.'
-      } else if (isOrgaoPublicoComRetencao) {
-        avisoRetencao =
-          '\n\n[RETENÇÃO TRIBUTÁRIA] Tomador enquadrado como Órgão Público: retenção de ISS na fonte aplicável conforme legislação municipal.'
       } else if (isForaMunicipioEmitente) {
         avisoRetencao = `\n\n[LOCAL DE PRESTAÇÃO LC 157/2016] Prestação realizada no município do tomador (IBGE ${codMunTomador}). ISS recolhido pelo prestador via DAS (Simples Nacional - Anexo III), sem retenção na fonte.`
       }
@@ -1480,11 +1539,22 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         valor_iss: parseFloat(((valorTotalSrv * (aliquotaIssEfetiva || 2.0)) / 100).toFixed(2)),
         aliquota_simples: aliquotaSimplesTotal,
         tributacao_iss: deveReterIss ? 2 : 1,
-        tipo_retencao_iss: deveReterIss ? 2 : 1,
+        tipo_retencao_iss: tipoRetencaoCalculado,
         iss_retido: deveReterIss,
         item_lista_servico: itemListaServicoEnvio,
         codigo_indicador_operacao: cIndOpServico,
         indicador_destinatario: 0,
+      }
+
+      // Adiciona campos de retenção específicos se houver retenção ativa
+      if (deveReterIss) {
+        payload.aliquota_iss_retida = aliquotaRetidaCalculada || 2.0
+        payload.base_calculo_iss_retida = baseCalculoRetidaCalculada || valorTotalSrv
+        payload.valor_iss_retido =
+          valorRetidoCalculado ||
+          parseFloat(
+            ((payload.base_calculo_iss_retida * payload.aliquota_iss_retida) / 100).toFixed(2),
+          )
       }
 
       if (isCnpjTomador) {
