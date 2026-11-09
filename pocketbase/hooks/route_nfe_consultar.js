@@ -269,19 +269,18 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
             } catch (_) {}
             if (!Array.isArray(hist)) hist = []
             const statusReport =
-              focusData.status ||
-              (resFocus.statusCode === 404 ? 'nao_encontrado_focus' : 'consultado')
+              focusData.status || (lastHttpCode === 404 ? 'nao_encontrado_focus' : 'consultado')
             const msgSefazFocus =
               focusData.mensagem_sefaz ||
               focusData.status_sefaz ||
-              (resFocus.statusCode === 404 ? 'Não indexada na Focus' : '')
+              (lastHttpCode === 404 ? 'Não indexada na Focus' : '')
             hist.push({
               data: new Date().toISOString(),
               origem: 'consulta_focus_nfe_get',
               referencia: invoiceNumProvedor,
               status_focus: statusReport,
               mensagem: msgSefazFocus,
-              http_code: resFocus.statusCode,
+              http_code: lastHttpCode,
             })
             invoice.set('historico_status', JSON.stringify(hist))
             $app.save(invoice)
