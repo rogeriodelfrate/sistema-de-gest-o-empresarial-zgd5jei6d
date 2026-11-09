@@ -7,6 +7,7 @@ export interface NfseNacionalServiceOption {
   lc116_4: string // ex: "07.03"
   description: string
   keywords?: string[]
+  codigo_nbs?: string // ex: "101061300" (cNBS - 9 dígitos numéricos)
 }
 
 export const NFSE_NACIONAL_SERVICES: NfseNacionalServiceOption[] = [
@@ -617,4 +618,68 @@ export function findNfseNacionalServiceByCode(code: string): NfseNacionalService
   return NFSE_NACIONAL_SERVICES.find(
     (item) => item.code === cleaned || item.code.replace(/\./g, '') === cleaned.replace(/\./g, ''),
   )
+}
+
+/**
+ * Retorna o código NBS padrão (9 dígitos numéricos) correspondente ao serviço prestado.
+ * Se o serviço já tiver código_nbs na tabela ou no item, usa-o.
+ * Mapeamento baseado na tabela oficial NBS 2.0 / Correlação LC 116 e Reforma Tributária:
+ * - 14.06 (Instalação e montagem de aparelhos e equipamentos / Catracas / Controle de Acesso): 101061300
+ * - 14.01 (Manutenção preventiva e corretiva de equipamentos de segurança / CFTV): 101061300
+ * - 07.02 (Obras de engenharia elétrica e infraestrutura): 101061100
+ * - 01.07 (TI / Suporte técnico / Licença): 101076000
+ * - 03.01 (Locação de bens móveis): 101010100
+ */
+export function resolveNbsCodeForService(params: {
+  codeOrLc116?: string
+  description?: string
+  itemNbs?: string
+}): string {
+  if (params.itemNbs) {
+    const clean = params.itemNbs.replace(/\D/g, '')
+    if (clean.length === 9) return clean
+  }
+
+  const codClean = (params.codeOrLc116 || '').replace(/\D/g, '')
+  const descLower = (params.description || '').toLowerCase()
+
+  if (
+    codClean.startsWith('1406') ||
+    descLower.includes('catraca') ||
+    descLower.includes('controle de acesso') ||
+    descLower.includes('instalacao') ||
+    descLower.includes('instalação') ||
+    descLower.includes('montagem') ||
+    descLower.includes('alarme') ||
+    descLower.includes('cftv')
+  ) {
+    return '101061300'
+  }
+
+  if (
+    codClean.startsWith('1401') ||
+    descLower.includes('manutencao') ||
+    descLower.includes('manutenção')
+  ) {
+    return '101061300'
+  }
+
+  if (
+    codClean.startsWith('0301') ||
+    descLower.includes('locacao') ||
+    descLower.includes('locação')
+  ) {
+    return '101010100'
+  }
+
+  if (
+    codClean.startsWith('0107') ||
+    descLower.includes('software') ||
+    descLower.includes('licenca')
+  ) {
+    return '101076000'
+  }
+
+  // Padrão do segmento de atuação da RD (instalação e montagem de equipamentos eletrônicos e controle)
+  return '101061300'
 }

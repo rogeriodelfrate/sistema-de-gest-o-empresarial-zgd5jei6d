@@ -2665,6 +2665,12 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       : function () {
           return '100301'
         }
+  const resolverCodigoNbsNfseNacional =
+    libNfseVal && typeof libNfseVal.resolverCodigoNbsNfseNacional === 'function'
+      ? libNfseVal.resolverCodigoNbsNfseNacional
+      : function () {
+          return '101061300'
+        }
   try {
     const sanitizeCleanDigits = function (str) {
       if (!str) return ''
@@ -3667,6 +3673,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
 
       codigo_municipio_prestacao: simCodMunCliente,
       codigo_tributacao_nacional_iss: '100301',
+      codigo_nbs: resolverCodigoNbsNfseNacional(item0, discriminacaoReal, '100301'),
       item_lista_servico: codMunItem,
       descricao_servico: discriminacaoReal.substring(0, 2000),
       valor_servico: parseFloat(valorServicosCalculado.toFixed(2)),

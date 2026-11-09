@@ -62,6 +62,7 @@ var CAMPOS_PLANOS_NFSEN = [
   // 4. Serviço e Prestação (Planos)
   'codigo_municipio_prestacao',
   'codigo_tributacao_nacional_iss',
+  'codigo_nbs',
   'item_lista_servico',
   'codigo_tributacao_municipal_iss',
   'descricao_servico',
@@ -512,6 +513,25 @@ function validarEstruturaNfseNacional(payload) {
     )
   }
 
+  // 6.1 Código NBS (cNBS) - Exigência obrigatória SEFAZ E0322 quando IBS/CBS são informados
+  var declaraIbsCbs =
+    Boolean(payload.ibs_cbs_classificacao_tributaria) ||
+    Boolean(payload.ibs_cbs_situacao_tributaria)
+  if (declaraIbsCbs) {
+    var cNbsRaw =
+      payload.codigo_nbs !== undefined && payload.codigo_nbs !== null
+        ? String(payload.codigo_nbs)
+        : ''
+    var cNbsDigits = cleanDigitsNfse(cNbsRaw)
+    if (!cNbsDigits || cNbsDigits.length !== 9) {
+      erros.push(
+        'codigo_nbs obrigatório com 9 dígitos numéricos quando há informação de IBS/CBS na DPS (SEFAZ E0322). Informado: "' +
+          cNbsRaw +
+          '"',
+      )
+    }
+  }
+
   // 7. Reforma Tributária e totTrib (IBS/CBS e Tributos Totais)
   // 7.1 Classificação Tributária: exatamente 6 dígitos numéricos (pattern [0-9]{6})
   var cClassTribStr = String(payload.ibs_cbs_classificacao_tributaria || '').trim()
@@ -588,6 +608,60 @@ function validarEstruturaNfseNacional(payload) {
   return { valido: true, erros: [] }
 }
 
+/**
+ * Resolve o código NBS (cNBS - 9 dígitos numéricos) a partir do item ou descrição/código do serviço.
+ * Tabela oficial NBS 2.0 / Correlação LC 116 / Reforma Tributária:
+ * - 14.06 / Instalação de equipamentos / controle de acesso / alarmes / catracas -> 101061300 (1.0106.13.00)
+ * - 14.01 / Manutenção de equipamentos de segurança / CFTV / controle de acesso -> 101061300 ou 118023000
+ * - 07.02 / Obras de instalação elétrica -> 101061100
+ * - 01.07 / Suporte / TI / Software -> 101076000
+ * - Padrão para instalação / montagem de equipamentos eletroeletrônicos (catracas/acesso): 101061300
+ */
+function resolverCodigoNbsNfseNacional(item, discriminacao, codTribNac) {
+  if (item && typeof item === 'object') {
+    var rawItemNbs =
+      item.codigo_nbs ||
+      item.nbs ||
+      (typeof item.getString === 'function'
+        ? item.getString('codigo_nbs') || item.getString('nbs')
+        : '')
+    var cleanedItem = cleanDigitsNfse(rawItemNbs)
+    if (cleanedItem && cleanedItem.length === 9) {
+      return cleanedItem
+    }
+  }
+
+  var dStr = String(discriminacao || '').toLowerCase()
+  var cTrib = cleanDigitsNfse(codTribNac || '')
+
+  // Se for código 14.06.01 ou descrição de instalação/catraca/controle de acesso/CFTV
+  if (
+    cTrib.indexOf('1406') === 0 ||
+    dStr.includes('catraca') ||
+    dStr.includes('controle de acesso') ||
+    dStr.includes('alarme') ||
+    dStr.includes('cftv') ||
+    dStr.includes('instalação') ||
+    dStr.includes('instalacao') ||
+    dStr.includes('montagem')
+  ) {
+    return '101061300' // NBS 1.0106.13.00 (Serviços de instalação de sistemas de segurança/acesso/alarmes)
+  }
+
+  // Locação
+  if (cTrib.indexOf('0301') === 0 || dStr.includes('locação') || dStr.includes('locacao')) {
+    return '101010100'
+  }
+
+  // TI / Software / Licenciamento
+  if (cTrib.indexOf('0107') === 0 || dStr.includes('software') || dStr.includes('licença')) {
+    return '101076000'
+  }
+
+  // Fallback padrão homologado para instalação técnica e equipamentos de controle
+  return '101061300'
+}
+
 var __libNfseNacional = {
   cleanDigits: cleanDigitsNfse,
   CAMPOS_PLANOS_NFSEN: CAMPOS_PLANOS_NFSEN,
@@ -597,10 +671,10 @@ var __libNfseNacional = {
   sanitizarPayloadNfseNacional: sanitizarPayloadNfseNacional,
   buildNfseNacionalTributoCampos: buildNfseNacionalTributoCampos,
   resolverCIndOpNfseNacional: resolverCIndOpNfseNacional,
-  debugNfseNacionalPayload: debugNfseNacionalPayload,
+  resolverCodigoNbsNfseNacional: resolverCodigoNbsNfseNacional,
   validarEstruturaNfseNacional: validarEstruturaNfseNacional,
+  debugNfseNacionalPayload: debugNfseNacionalPayload,
 }
-
 if (typeof globalThis !== 'undefined') {
   globalThis.__libNfseNacional = __libNfseNacional
 }

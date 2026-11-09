@@ -1250,6 +1250,24 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         }
       }
 
+      // Resolver código NBS (cNBS - 9 dígitos numéricos obrigatório na DPS com IBS/CBS)
+      const itemServicoPrimeiro = listaSrv[0] || null
+      const discriminacaoBruta =
+        listaSrv
+          .map((it) => `${it.quantidade}x ${it.item} (R$ ${it.subtotal.toFixed(2)})`)
+          .join(' | ') ||
+        invoice.getString('observacoes') ||
+        ''
+      const codigoNbsFinal =
+        typeof resolverCodigoNbsNfseNacional === 'function'
+          ? resolverCodigoNbsNfseNacional(
+              itemServicoPrimeiro,
+              discriminacaoBruta,
+              codTribNacionalIss,
+            )
+          : (itemServicoPrimeiro && (itemServicoPrimeiro.codigo_nbs || itemServicoPrimeiro.nbs)) ||
+            '101061300'
+
       // Situação perante Simples Nacional no padrão nacional:
       // opSimpNac: '1' | '2' | '3' (1 = Não Optante; 2 = Optante Simples Nacional / MEI; 3 = Optante ME/EPP)
       // Padrão da empresa: LTDA optante do Simples Nacional -> opSimpNac = '3' (ME/EPP), regApTribSN = 1 (apuração normal)
@@ -1449,6 +1467,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         // Serviço e prestação (planos)
         codigo_municipio_prestacao: parseInt(codMunTomador, 10) || 3550308,
         codigo_tributacao_nacional_iss: codTribNacionalIss,
+        codigo_nbs: codigoNbsFinal,
         descricao_servico: (discriminacao + avisoRetencao).substring(0, 2000),
         valor_servico: valorTotalSrv,
         valor_servicos: valorTotalSrv,
