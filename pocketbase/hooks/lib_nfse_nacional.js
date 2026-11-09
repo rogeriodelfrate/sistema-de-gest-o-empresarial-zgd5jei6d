@@ -235,8 +235,15 @@ function sanitizarPayloadNfseNacional(payload) {
     payload.ibs_cbs_classificacao_tributaria = cClassAtual
   }
 
-  if (!payload.ibs_cbs_situacao_tributaria || payload.ibs_cbs_situacao_tributaria === '000') {
-    payload.ibs_cbs_situacao_tributaria = '400'
+  if (!payload.ibs_cbs_situacao_tributaria) {
+    // Para cClassTrib='000001' (tributação integral IBS/CBS), o CST correspondente é '000'.
+    // A regra da LC 214 / SEFAZ E0959 exige que os 3 primeiros dígitos do cClassTrib sejam iguais ao CST.
+    var cClass3 = String(payload.ibs_cbs_classificacao_tributaria || '').substring(0, 3)
+    payload.ibs_cbs_situacao_tributaria = cClass3 && cClass3.length === 3 ? cClass3 : '000'
+  } else {
+    payload.ibs_cbs_situacao_tributaria = cleanDigitsNfse(payload.ibs_cbs_situacao_tributaria)
+      .padStart(3, '0')
+      .slice(-3)
   }
   if (!payload.situacao_tributaria_pis_cofins) {
     payload.situacao_tributaria_pis_cofins = '01'
@@ -296,12 +303,18 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
     cClassFinal = cClassClean
   }
 
+  var cstIbsFinal = '000'
+  if (cstIbsClean.length >= 1 && cstIbsClean.length <= 3) {
+    cstIbsFinal = cstIbsClean.padStart(3, '0')
+  } else {
+    // Se cClassFinal inicia com '000' (ex: '000001'), o CST padrão é '000'
+    var cClassPref = cClassFinal.substring(0, 3)
+    cstIbsFinal = cClassPref.length === 3 ? cClassPref : '000'
+  }
+
   var camposTrib = {
     ibs_cbs_classificacao_tributaria: cClassFinal,
-    ibs_cbs_situacao_tributaria:
-      cstIbsClean.length >= 2 && cstIbsClean.length <= 3 && cstIbsClean !== '000'
-        ? cstIbsClean
-        : '400',
+    ibs_cbs_situacao_tributaria: cstIbsFinal,
     situacao_tributaria_pis_cofins:
       cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
     finalidade_emissao: '0',
@@ -545,6 +558,31 @@ function validarEstruturaNfseNacional(payload) {
     erros.push(
       'ibs_cbs_classificacao_tributaria não pode ser 62000010 (código legado de 8 dígitos rejeitado pela SEFAZ)',
     )
+  }
+
+  // 7.1.1 GUARDA PRÉ-TRANSMISSÃO E0959:
+  // "cClassTrib não pertence ao grupo CST indicado" (Reforma Tributária / LC 214)
+  // Os 3 PRIMEIROS dígitos do cClassTrib DEVEM ser estritamente iguais ao CST do IBS/CBS (ibs_cbs_situacao_tributaria).
+  if (
+    payload.ibs_cbs_classificacao_tributaria &&
+    payload.ibs_cbs_situacao_tributaria !== undefined &&
+    payload.ibs_cbs_situacao_tributaria !== null
+  ) {
+    var cClassGrupo = cleanDigitsNfse(payload.ibs_cbs_classificacao_tributaria).substring(0, 3)
+    var cstIbsNorm = cleanDigitsNfse(payload.ibs_cbs_situacao_tributaria).padStart(3, '0').slice(-3)
+    if (cClassGrupo && cstIbsNorm && cClassGrupo !== cstIbsNorm) {
+      erros.push(
+        'cClassTrib não pertence ao grupo CST indicado (E0959): cClassTrib=' +
+          payload.ibs_cbs_classificacao_tributaria +
+          ', CST=' +
+          payload.ibs_cbs_situacao_tributaria +
+          ' (grupo esperado: ' +
+          cClassGrupo +
+          ', grupo informado: ' +
+          cstIbsNorm +
+          ')',
+      )
+    }
   }
 
   // 7.2 Campos oficiais de totTrib da Focus NFe

@@ -27,7 +27,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     : function (fs, cs, opSimpNacEnum) {
         return {
           ibs_cbs_classificacao_tributaria: '000001',
-          ibs_cbs_situacao_tributaria: '400',
+          ibs_cbs_situacao_tributaria: '000',
           situacao_tributaria_pis_cofins: '01',
           finalidade_emissao: '0',
           consumidor_final: 0,
@@ -199,12 +199,17 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         ? cClassClean
         : '000001'
 
+    let cstIbsFinal = '000'
+    if (cstIbsClean.length >= 1 && cstIbsClean.length <= 3) {
+      cstIbsFinal = cstIbsClean.padStart(3, '0')
+    } else {
+      const cClassPref = cClassFinal.substring(0, 3)
+      cstIbsFinal = cClassPref.length === 3 ? cClassPref : '000'
+    }
+
     const campos = {
       ibs_cbs_classificacao_tributaria: cClassFinal,
-      ibs_cbs_situacao_tributaria:
-        cstIbsClean.length >= 2 && cstIbsClean.length <= 3 && cstIbsClean !== '000'
-          ? cstIbsClean
-          : '400',
+      ibs_cbs_situacao_tributaria: cstIbsFinal,
       situacao_tributaria_pis_cofins:
         cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
       finalidade_emissao: '0',

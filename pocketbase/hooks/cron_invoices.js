@@ -30,7 +30,7 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         : function (fs, cs, opSimpNacEnum) {
             return {
               ibs_cbs_classificacao_tributaria: '000001',
-              ibs_cbs_situacao_tributaria: '400',
+              ibs_cbs_situacao_tributaria: '000',
               situacao_tributaria_pis_cofins: '01',
               finalidade_emissao: '0',
               consumidor_final: 0,
@@ -1025,7 +1025,7 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       : function (fs, cs, opSimpNacEnum) {
           return {
             ibs_cbs_classificacao_tributaria: '000001',
-            ibs_cbs_situacao_tributaria: '400',
+            ibs_cbs_situacao_tributaria: '000',
             situacao_tributaria_pis_cofins: '01',
             finalidade_emissao: '0',
             consumidor_final: 0,
@@ -2630,7 +2630,7 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       : function (fs, cs, opSimpNacEnum) {
           return {
             ibs_cbs_classificacao_tributaria: '000001',
-            ibs_cbs_situacao_tributaria: '400',
+            ibs_cbs_situacao_tributaria: '000',
             situacao_tributaria_pis_cofins: '01',
             finalidade_emissao: '0',
             consumidor_final: 0,
@@ -3365,7 +3365,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       : function (fs, cs, opSimpNacEnum) {
           return {
             ibs_cbs_classificacao_tributaria: '000001',
-            ibs_cbs_situacao_tributaria: '400',
+            ibs_cbs_situacao_tributaria: '000',
             situacao_tributaria_pis_cofins: '01',
             finalidade_emissao: '0',
             consumidor_final: 0,
