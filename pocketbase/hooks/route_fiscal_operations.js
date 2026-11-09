@@ -121,55 +121,95 @@ routerAdd(
       const authHeader = 'Basic ' + basicCredentials
 
       // Endpoint Focus:
-      // NF-e: DELETE /v2/nfe/{ref} com body { justificativa }
-      // NFS-e: DELETE /v2/nfse/{ref} com body { justificativa }
-      const endpoint = isServico
-        ? '/v2/nfse/' + encodeURIComponent(targetCancelRef)
-        : '/v2/nfe/' + encodeURIComponent(targetCancelRef)
+      // NF-e:               DELETE /v2/nfe/{ref}   com body { justificativa }
+      // NFS-e (NACIONAL):   DELETE /v2/nfsen/{ref} com body { justificativa }  <- padrão NFS-e Nacional (DPS)
+      // NFS-e (municipal):  DELETE /v2/nfse/{ref}  com body { justificativa }  <- legado
+      // A emissão nacional usa /v2/nfsen (route_provider_emit.js). O cancelamento de uma
+      // NFS-e Nacional DEVE ir para /v2/nfsen — o endpoint municipal /v2/nfse não conhece
+      // a nota e recusa ("nota não encontrada"). Mantemos fallback: tentamos primeiro o
+      // endpoint nacional; se o provedor não conhecer a ref lá (nota municipal legada,
+      // geralmente 404/422 "não encontrada"), tentamos o municipal.
+      const endpointCandidatosCancel = isServico
+        ? [
+            '/v2/nfsen/' + encodeURIComponent(targetCancelRef),
+            '/v2/nfse/' + encodeURIComponent(targetCancelRef),
+          ]
+        : ['/v2/nfe/' + encodeURIComponent(targetCancelRef)]
 
       const cancelPayload = { justificativa: justificativa }
 
       console.log(
         '[route_fiscal_operations] Cancelando nota:',
-        baseUrl + endpoint,
+        baseUrl + endpointCandidatosCancel[0],
         'Motivo:',
         justificativa,
       )
       let resFocus = null
-      try {
-        resFocus = $http.send({
-          url: baseUrl + endpoint,
-          method: 'DELETE',
-          body: JSON.stringify(cancelPayload),
-          headers: {
-            Authorization: authHeader,
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'User-Agent': 'RD-Gestao-ERP/1.0 (Cancel NFe)',
-          },
-          timeout: 30,
-        })
-      } catch (netErr) {
+      let respData = null
+      let statusCode = 0
+      let ultimoErroRede = null
+      for (let candIdx = 0; candIdx < endpointCandidatosCancel.length; candIdx++) {
+        const endpoint = endpointCandidatosCancel[candIdx]
+        try {
+          resFocus = $http.send({
+            url: baseUrl + endpoint,
+            method: 'DELETE',
+            body: JSON.stringify(cancelPayload),
+            headers: {
+              Authorization: authHeader,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              'User-Agent': 'RD-Gestao-ERP/1.0 (Cancel NFe/NFSeN)',
+            },
+            timeout: 30,
+          })
+        } catch (netErr) {
+          ultimoErroRede = netErr
+          break
+        }
+
+        statusCode = resFocus.statusCode
+        try {
+          respData = JSON.parse(resFocus.raw)
+        } catch (_) {
+          respData = resFocus.json || {}
+        }
+        console.log(
+          '[route_fiscal_operations] Cancel response HTTP (' + endpoint + '):',
+          statusCode,
+          'Raw:',
+          String(resFocus.raw).substring(0, 400),
+        )
+
+        if (statusCode === 200 || statusCode === 202) {
+          break // cancelado neste endpoint
+        }
+        // Se o endpoint não conhece a ref (nota emitida pelo outro padrão), tentar o próximo
+        const msgBruta = String(resFocus.raw || '').toLowerCase()
+        const refDesconhecida =
+          statusCode === 404 ||
+          msgBruta.indexOf('não encontrad') >= 0 ||
+          msgBruta.indexOf('nao encontrad') >= 0 ||
+          msgBruta.indexOf('not found') >= 0
+        if (refDesconhecida && candIdx < endpointCandidatosCancel.length - 1) {
+          console.log(
+            '[route_fiscal_operations] Ref não encontrada em ' +
+              endpoint +
+              ' — tentando próximo endpoint de cancelamento.',
+          )
+          continue
+        }
+        break // erro real do provedor/SEFAZ: reportar
+      }
+
+      if (ultimoErroRede) {
         return e.json(500, {
           ok: false,
-          error: 'Falha de rede ao conectar com a Focus NFe para cancelamento: ' + String(netErr),
+          error:
+            'Falha de rede ao conectar com a Focus NFe para cancelamento: ' +
+            String(ultimoErroRede),
         })
       }
-
-      let respData = null
-      try {
-        respData = JSON.parse(resFocus.raw)
-      } catch (_) {
-        respData = resFocus.json || {}
-      }
-
-      const statusCode = resFocus.statusCode
-      console.log(
-        '[route_fiscal_operations] Cancel response HTTP:',
-        statusCode,
-        'Raw:',
-        String(resFocus.raw).substring(0, 400),
-      )
 
       // Sucesso na Focus para cancelamento: HTTP 200 ou 202
       const isSuccess = statusCode === 200 || statusCode === 202
