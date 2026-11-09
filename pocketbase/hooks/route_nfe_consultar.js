@@ -1064,17 +1064,37 @@ routerAdd(
                   })
                   .filter(Boolean)
                   .join(' | ')
+              } else if (typeof focusData.erros === 'string') {
+                detalheErros = focusData.erros
+              } else if (focusData.erros && typeof focusData.erros === 'object') {
+                try {
+                  detalheErros = JSON.stringify(focusData.erros)
+                } catch (_) {
+                  detalheErros = String(focusData.erros)
+                }
               }
 
               const codSefaz = focusData.codigo_sefaz || focusData.codigo_status || ''
-              const msgSefaz = focusData.mensagem_sefaz || focusData.mensagem || ''
-              const corrSefaz = focusData.correcao ? ` Sugestão: ${focusData.correcao}` : ''
+              let msgSefaz = ''
+              if (typeof focusData.mensagem_sefaz === 'string') {
+                msgSefaz = focusData.mensagem_sefaz
+              } else if (typeof focusData.mensagem === 'string') {
+                msgSefaz = focusData.mensagem
+              } else if (focusData.mensagem_sefaz || focusData.mensagem) {
+                try {
+                  msgSefaz = JSON.stringify(focusData.mensagem_sefaz || focusData.mensagem)
+                } catch (_) {
+                  msgSefaz = String(focusData.mensagem_sefaz || focusData.mensagem)
+                }
+              }
+
+              const corrSefaz =
+                typeof focusData.correcao === 'string' && focusData.correcao
+                  ? ` Sugestão: ${focusData.correcao}`
+                  : ''
 
               const motivoCompleto =
-                detalheErros ||
-                msgSefaz ||
-                (typeof focusData.erros === 'string' ? focusData.erros : '') ||
-                'Erro retornado pela Focus NFe / SEFAZ.'
+                detalheErros || msgSefaz || 'Erro retornado pela Focus NFe / SEFAZ.'
 
               consultaMensagem =
                 'Rejeição na SEFAZ/Ambiente Nacional' +
@@ -1089,16 +1109,22 @@ routerAdd(
                   ' (ref ' +
                   invoiceNumProvedor +
                   '): ' +
-                  consultaMensagem +
-                  ' | RAW: ' +
-                  JSON.stringify(focusData.erros || focusData),
+                  consultaMensagem,
               )
 
-              // Atualiza o status_servico ou status_produto para refletir a rejeição
-              if (isServico) {
-                invoice.set('status_servico', 'rejeitada')
-              } else {
-                invoice.set('status_produto', 'rejeitada')
+              // Atualiza o status_servico ou status_produto para 'Erro' (valor válido no schema)
+              // Nunca usar 'rejeitada' pois viola a validação de opções do select no PocketBase
+              try {
+                if (isServico) {
+                  invoice.set('status_servico', 'Erro')
+                } else {
+                  invoice.set('status_produto', 'Erro')
+                }
+              } catch (errSt) {
+                console.warn(
+                  '[route_nfe_consultar] Não foi possível atualizar status_servico/status_produto:',
+                  errSt,
+                )
               }
             } else {
               consultaMensagem = 'Situação na Focus: ' + (focusData.status || 'Registrada')
@@ -1135,36 +1161,44 @@ routerAdd(
       }
 
       // 4. Registrar histórico da consulta na fatura
-      let existingHistory = []
+      // Protegido por try/catch para que qualquer falha de gravação local NUNCA derrube a consulta com HTTP 500
       try {
-        const rawHistory = invoice.getString('historico_status')
-        if (rawHistory) {
-          existingHistory = JSON.parse(rawHistory)
+        let existingHistory = []
+        try {
+          const rawHistory = invoice.getString('historico_status')
+          if (rawHistory) {
+            existingHistory = JSON.parse(rawHistory)
+          }
+        } catch (_) {}
+
+        if (!Array.isArray(existingHistory)) {
+          existingHistory = []
         }
-      } catch (_) {}
 
-      if (!Array.isArray(existingHistory)) {
-        existingHistory = []
+        existingHistory.unshift({
+          data: new Date().toISOString(),
+          usuario: e.auth ? e.auth.id : 'sistema',
+          usuario_nome: e.auth
+            ? e.auth.getString('name') || e.auth.getString('email')
+            : 'Consulta Fiscal',
+          status_anterior: invoice.getString('status') || 'Emitida',
+          novo_status: invoice.getString('status') || 'Emitida',
+          situacao_provedor: focusData?.status || 'desconhecido',
+          motivo:
+            'Consulta de situação fiscal (' +
+            invoiceProvedor +
+            '): ' +
+            (consultaMensagem || 'Verificação concluída.'),
+        })
+
+        invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
+        $app.save(invoice)
+      } catch (saveHistErr) {
+        console.warn(
+          '[route_nfe_consultar] Aviso não bloqueante ao salvar histórico na fatura:',
+          saveHistErr,
+        )
       }
-
-      existingHistory.unshift({
-        data: new Date().toISOString(),
-        usuario: e.auth ? e.auth.id : 'sistema',
-        usuario_nome: e.auth
-          ? e.auth.getString('name') || e.auth.getString('email')
-          : 'Consulta Fiscal',
-        status_anterior: invoice.getString('status') || 'Emitida',
-        novo_status: invoice.getString('status') || 'Emitida',
-        situacao_provedor: focusData?.status || 'desconhecido',
-        motivo:
-          'Consulta de situação fiscal (' +
-          invoiceProvedor +
-          '): ' +
-          (consultaMensagem || 'Verificação concluída.'),
-      })
-
-      invoice.set('historico_status', JSON.stringify(existingHistory.slice(0, 30)))
-      $app.save(invoice)
 
       return e.json(200, {
         ok: true,
