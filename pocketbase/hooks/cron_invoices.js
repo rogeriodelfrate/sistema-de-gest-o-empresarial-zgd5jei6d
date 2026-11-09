@@ -29,14 +29,16 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
         ? libNfseCron.buildNfseNacionalTributoCampos
         : function (fs, cs, opSimpNacEnum) {
             return {
-              ibs_cbs_classificacao_tributaria: '62000010',
+              ibs_cbs_classificacao_tributaria: '000001',
               ibs_cbs_situacao_tributaria: '400',
               situacao_tributaria_pis_cofins: '01',
               finalidade_emissao: '0',
               consumidor_final: 0,
+              indicador_destinatario: 1,
               codigo_indicador_operacao: '100301',
-              informar_valor_total_tributos: 1,
-              valor_total_tributos: '0.00',
+              valor_total_tributos_federais: 0.0,
+              valor_total_tributos_estaduais: 0.0,
+              valor_total_tributos_municipais: 0.0,
             }
           }
     const debugNfseNacionalPayload =
@@ -126,8 +128,11 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
               'ibs_cbs_classificacao_tributaria',
               'ibs_cbs_situacao_tributaria',
               'situacao_tributaria_pis_cofins',
-              'informar_valor_total_tributos',
-              'valor_total_tributos',
+              'valor_total_tributos_federais',
+              'valor_total_tributos_estaduais',
+              'valor_total_tributos_municipais',
+              'percentual_total_tributos_federais',
+              'percentual_total_tributos_simples_nacional',
             ]
             var ord = {}
             for (var i = 0; i < ordem.length; i++) {
@@ -1019,14 +1024,16 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
       ? libNfseRoutine.buildNfseNacionalTributoCampos
       : function (fs, cs, opSimpNacEnum) {
           return {
-            ibs_cbs_classificacao_tributaria: '62000010',
+            ibs_cbs_classificacao_tributaria: '000001',
             ibs_cbs_situacao_tributaria: '400',
             situacao_tributaria_pis_cofins: '01',
             finalidade_emissao: '0',
             consumidor_final: 0,
+            indicador_destinatario: 1,
             codigo_indicador_operacao: '100301',
-            informar_valor_total_tributos: 1,
-            valor_total_tributos: '0.00',
+            valor_total_tributos_federais: 0.0,
+            valor_total_tributos_estaduais: 0.0,
+            valor_total_tributos_municipais: 0.0,
           }
         }
   const debugNfseNacionalPayload =
@@ -2622,14 +2629,16 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
       ? libNfseVal.buildNfseNacionalTributoCampos
       : function (fs, cs, opSimpNacEnum) {
           return {
-            ibs_cbs_classificacao_tributaria: '62000010',
+            ibs_cbs_classificacao_tributaria: '000001',
             ibs_cbs_situacao_tributaria: '400',
             situacao_tributaria_pis_cofins: '01',
             finalidade_emissao: '0',
             consumidor_final: 0,
+            indicador_destinatario: 1,
             codigo_indicador_operacao: '100301',
-            informar_valor_total_tributos: 1,
-            valor_total_tributos: '0.00',
+            valor_total_tributos_federais: 0.0,
+            valor_total_tributos_estaduais: 0.0,
+            valor_total_tributos_municipais: 0.0,
           }
         }
   const debugNfseNacionalPayload =
@@ -3349,14 +3358,16 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       ? libNfseSim.buildNfseNacionalTributoCampos
       : function (fs, cs, opSimpNacEnum) {
           return {
-            ibs_cbs_classificacao_tributaria: '62000010',
+            ibs_cbs_classificacao_tributaria: '000001',
             ibs_cbs_situacao_tributaria: '400',
             situacao_tributaria_pis_cofins: '01',
             finalidade_emissao: '0',
             consumidor_final: 0,
+            indicador_destinatario: 1,
             codigo_indicador_operacao: '100301',
-            informar_valor_total_tributos: 1,
-            valor_total_tributos: '0.00',
+            valor_total_tributos_federais: 0.0,
+            valor_total_tributos_estaduais: 0.0,
+            valor_total_tributos_municipais: 0.0,
           }
         }
   const debugNfseNacionalPayload =

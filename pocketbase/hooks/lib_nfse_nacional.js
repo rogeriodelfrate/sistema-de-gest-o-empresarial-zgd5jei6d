@@ -84,9 +84,11 @@ var CAMPOS_PLANOS_NFSEN = [
   'ibs_cbs_classificacao_tributaria',
   'ibs_cbs_situacao_tributaria',
   'situacao_tributaria_pis_cofins',
-  'indicador_total_tributos',
-  'informar_valor_total_tributos',
-  'valor_total_tributos',
+  'valor_total_tributos_federais',
+  'valor_total_tributos_estaduais',
+  'valor_total_tributos_municipais',
+  'percentual_total_tributos_federais',
+  'percentual_total_tributos_simples_nacional',
 ]
 
 /**
@@ -150,6 +152,9 @@ function sanitizarPayloadNfseNacional(payload) {
   delete payload.tot_trib
   delete payload.totTrib
   delete payload.indTotTrib
+  delete payload.informar_valor_total_tributos
+  delete payload.valor_total_tributos
+  delete payload.indicador_total_tributos
   delete payload.prestador
   delete payload.tomador
 
@@ -183,24 +188,52 @@ function sanitizarPayloadNfseNacional(payload) {
   if (payload.indicador_destinatario === undefined || payload.indicador_destinatario === null) {
     payload.indicador_destinatario = 1
   }
-  if (payload.indicador_total_tributos === undefined || payload.indicador_total_tributos === null) {
-    payload.indicador_total_tributos = 0
+  // Campos oficiais da Focus para totTrib (vTotTribFed, vTotTribEst, vTotTribMun)
+  if (
+    payload.valor_total_tributos_federais === undefined ||
+    payload.valor_total_tributos_federais === null
+  ) {
+    payload.valor_total_tributos_federais = 0.0
+  } else {
+    payload.valor_total_tributos_federais = parseFloat(
+      Number(payload.valor_total_tributos_federais).toFixed(2),
+    )
   }
-  if (!payload.informar_valor_total_tributos) {
-    payload.informar_valor_total_tributos = 1
+  if (
+    payload.valor_total_tributos_estaduais === undefined ||
+    payload.valor_total_tributos_estaduais === null
+  ) {
+    payload.valor_total_tributos_estaduais = 0.0
+  } else {
+    payload.valor_total_tributos_estaduais = parseFloat(
+      Number(payload.valor_total_tributos_estaduais).toFixed(2),
+    )
   }
-  if (payload.valor_total_tributos === undefined || payload.valor_total_tributos === null) {
-    payload.valor_total_tributos = '0.00'
+  if (
+    payload.valor_total_tributos_municipais === undefined ||
+    payload.valor_total_tributos_municipais === null
+  ) {
+    payload.valor_total_tributos_municipais = 0.0
+  } else {
+    payload.valor_total_tributos_municipais = parseFloat(
+      Number(payload.valor_total_tributos_municipais).toFixed(2),
+    )
   }
+
   if (!payload.finalidade_emissao) {
     payload.finalidade_emissao = '0'
   }
   if (payload.consumidor_final === undefined || payload.consumidor_final === null) {
     payload.consumidor_final = 0
   }
-  if (!payload.ibs_cbs_classificacao_tributaria) {
-    payload.ibs_cbs_classificacao_tributaria = '62000010'
+  // cClassTrib: exatamente 6 dígitos numéricos. '000001' = Tributação integral IBS/CBS.
+  var cClassAtual = cleanDigitsNfse(payload.ibs_cbs_classificacao_tributaria)
+  if (cClassAtual.length !== 6 || cClassAtual === '62000010' || cClassAtual === '620000') {
+    payload.ibs_cbs_classificacao_tributaria = '000001'
+  } else {
+    payload.ibs_cbs_classificacao_tributaria = cClassAtual
   }
+
   if (!payload.ibs_cbs_situacao_tributaria || payload.ibs_cbs_situacao_tributaria === '000') {
     payload.ibs_cbs_situacao_tributaria = '400'
   }
@@ -255,9 +288,15 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
   var cstIbsClean = cleanDigitsNfse(cstIbsCbs)
   var cstPisClean = cleanDigitsNfse(cstPisCofins)
 
-  return {
-    ibs_cbs_classificacao_tributaria:
-      cClassClean.length >= 6 && cClassClean.length <= 8 ? cClassClean : '62000010',
+  // cClassTrib: exatamente 6 dígitos no padrão [0-9]{6}.
+  // Se o valor legado for '62000010' ou tiver tamanho != 6, o padrão oficial é '000001'.
+  var cClassFinal = '000001'
+  if (cClassClean.length === 6 && cClassClean !== '62000010' && cClassClean !== '620000') {
+    cClassFinal = cClassClean
+  }
+
+  var camposTrib = {
+    ibs_cbs_classificacao_tributaria: cClassFinal,
     ibs_cbs_situacao_tributaria:
       cstIbsClean.length >= 2 && cstIbsClean.length <= 3 && cstIbsClean !== '000'
         ? cstIbsClean
@@ -268,10 +307,21 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
     consumidor_final: 0,
     indicador_destinatario: 1,
     codigo_indicador_operacao: '100301',
-    indicador_total_tributos: 0,
-    informar_valor_total_tributos: 1,
-    valor_total_tributos: '0.00',
+    // Campos PLANOS oficiais da Focus NFe para gerar a tag <totTrib> no XML da DPS Nacional:
+    // https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html
+    valor_total_tributos_federais: 0.0,
+    valor_total_tributos_estaduais: 0.0,
+    valor_total_tributos_municipais: 0.0,
   }
+
+  // Se optante do Simples Nacional (opSimpNacEnum !== '1'), pode informar percentual estimado se desejado,
+  // mantendo os valores monetários estimados como 0.00 para não rejeitar com E0712/E0713.
+  if (String(opSimpNacEnum) !== '1') {
+    // Para optantes pelo Simples Nacional
+    camposTrib.percentual_total_tributos_simples_nacional = 0.0
+  }
+
+  return camposTrib
 }
 
 /**
@@ -315,6 +365,9 @@ function debugNfseNacionalPayload(payload) {
       'servico',
       'prestador',
       'tomador',
+      'informar_valor_total_tributos',
+      'valor_total_tributos',
+      'indicador_total_tributos',
     ]
     var inventados = chavesProibidas.filter(function (k) {
       return Object.prototype.hasOwnProperty.call(payload, k)
@@ -459,7 +512,49 @@ function validarEstruturaNfseNacional(payload) {
     )
   }
 
-  // 7. Chaves aninhadas proibidas (devem ter sido removidas na sanitização)
+  // 7. Reforma Tributária e totTrib (IBS/CBS e Tributos Totais)
+  // 7.1 Classificação Tributária: exatamente 6 dígitos numéricos (pattern [0-9]{6})
+  var cClassTribStr = String(payload.ibs_cbs_classificacao_tributaria || '').trim()
+  if (!cClassTribStr || !/^[0-9]{6}$/.test(cClassTribStr)) {
+    erros.push(
+      'ibs_cbs_classificacao_tributaria inválida ("' +
+        cClassTribStr +
+        '") — obrigatório exatamente 6 dígitos numéricos (pattern [0-9]{6}, ex: "000001")',
+    )
+  } else if (cClassTribStr === '62000010') {
+    erros.push(
+      'ibs_cbs_classificacao_tributaria não pode ser 62000010 (código legado de 8 dígitos rejeitado pela SEFAZ)',
+    )
+  }
+
+  // 7.2 Campos oficiais de totTrib da Focus NFe
+  if (
+    payload.valor_total_tributos_federais === undefined ||
+    payload.valor_total_tributos_federais === null ||
+    isNaN(Number(payload.valor_total_tributos_federais))
+  ) {
+    erros.push('valor_total_tributos_federais obrigatório para geração do grupo totTrib (ex: 0.00)')
+  }
+  if (
+    payload.valor_total_tributos_estaduais === undefined ||
+    payload.valor_total_tributos_estaduais === null ||
+    isNaN(Number(payload.valor_total_tributos_estaduais))
+  ) {
+    erros.push(
+      'valor_total_tributos_estaduais obrigatório para geração do grupo totTrib (ex: 0.00)',
+    )
+  }
+  if (
+    payload.valor_total_tributos_municipais === undefined ||
+    payload.valor_total_tributos_municipais === null ||
+    isNaN(Number(payload.valor_total_tributos_municipais))
+  ) {
+    erros.push(
+      'valor_total_tributos_municipais obrigatório para geração do grupo totTrib (ex: 0.00)',
+    )
+  }
+
+  // 8. Chaves proibidas (aninhadas ou nomes legados não mapeados pela Focus)
   var chavesProibidas = [
     'trib',
     'trib_fed',
@@ -471,6 +566,9 @@ function validarEstruturaNfseNacional(payload) {
     'servico',
     'prestador',
     'tomador',
+    'informar_valor_total_tributos',
+    'valor_total_tributos',
+    'indicador_total_tributos',
   ]
   var presentesProibidas = chavesProibidas.filter(function (k) {
     return Object.prototype.hasOwnProperty.call(payload, k)

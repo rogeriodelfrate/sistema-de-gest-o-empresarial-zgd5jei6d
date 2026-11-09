@@ -26,16 +26,16 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     ? libNfse.buildNfseNacionalTributoCampos
     : function (fs, cs, opSimpNacEnum) {
         return {
-          ibs_cbs_classificacao_tributaria: '62000010',
+          ibs_cbs_classificacao_tributaria: '000001',
           ibs_cbs_situacao_tributaria: '400',
           situacao_tributaria_pis_cofins: '01',
           finalidade_emissao: '0',
           consumidor_final: 0,
           indicador_destinatario: 1,
           codigo_indicador_operacao: '100301',
-          indicador_total_tributos: 0,
-          informar_valor_total_tributos: 1,
-          valor_total_tributos: '0.00',
+          valor_total_tributos_federais: 0.0,
+          valor_total_tributos_estaduais: 0.0,
+          valor_total_tributos_municipais: 0.0,
         }
       }
   const sanitizarPayloadNfseNacional = libNfse
@@ -50,6 +50,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         delete p.tot_trib
         delete p.totTrib
         delete p.indTotTrib
+        delete p.informar_valor_total_tributos
+        delete p.valor_total_tributos
+        delete p.indicador_total_tributos
         return p
       }
   const debugNfseNacionalPayload = libNfse
@@ -125,9 +128,11 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           'ibs_cbs_classificacao_tributaria',
           'ibs_cbs_situacao_tributaria',
           'situacao_tributaria_pis_cofins',
-          'indicador_total_tributos',
-          'informar_valor_total_tributos',
-          'valor_total_tributos',
+          'valor_total_tributos_federais',
+          'valor_total_tributos_estaduais',
+          'valor_total_tributos_municipais',
+          'percentual_total_tributos_federais',
+          'percentual_total_tributos_simples_nacional',
         ]
         var ordenado = {}
         for (var i = 0; i < ordemCanonica.length; i++) {
@@ -189,37 +194,31 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     const cstIbsClean = cleanDigits(cstIbsCbs)
     const cstPisClean = cleanDigits(cstPisCofins)
 
+    const cClassFinal =
+      cClassClean.length === 6 && cClassClean !== '62000010' && cClassClean !== '620000'
+        ? cClassClean
+        : '000001'
+
     const campos = {
-      ibs_cbs_classificacao_tributaria:
-        cClassClean.length >= 6 && cClassClean.length <= 8 ? cClassClean : '62000010',
-      // '000' NÃO existe na tabela oficial do padrão nacional para tributação integral;
-      // valor válido default é '400'. Rejeição SEFAZ das 06:50 (REC-0021) veio do '000'.
+      ibs_cbs_classificacao_tributaria: cClassFinal,
       ibs_cbs_situacao_tributaria:
         cstIbsClean.length >= 2 && cstIbsClean.length <= 3 && cstIbsClean !== '000'
           ? cstIbsClean
           : '400',
       situacao_tributaria_pis_cofins:
         cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
-      // finNFSe (0 = NFS-e regular) e indFinal (0 = não é consumo pessoal) — campos
-      // OBRIGATÓRIOS do grupo IBS/CBS do layout nacional (NT 004). Sem eles o <trib>
-      // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
       finalidade_emissao: '0',
       consumidor_final: 0,
       indicador_destinatario: 1,
-      // cIndOp (Código Indicador da Operação) — campo OBRIGATÓRIO do infDPS no layout
-      // nacional: a Focus rejeita '1' (erro de pattern). Exige 6 dígitos da tabela oficial:
-      // Locação bens móveis: 010103 | Serviço sobre imóvel: 020201 | Demais serviços: 100301
       codigo_indicador_operacao: '100301',
+      // Campos PLANOS oficiais da Focus para totTrib
+      valor_total_tributos_federais: 0.0,
+      valor_total_tributos_estaduais: 0.0,
+      valor_total_tributos_municipais: 0.0,
     }
 
-    // totTrib: o XSD da DPS Nacional EXIGE o elemento <totTrib> dentro de <trib>
-    campos.indicador_total_tributos = 0
-    campos.informar_valor_total_tributos = 1
-    campos.valor_total_tributos = '0.00'
     if (String(opSimpNacEnum) !== '1') {
-      console.log(
-        '[NFSE_NACIONAL][TOTTRIB] opSimpNac != 1 (Simples): <totTrib> enviado com vTotTrib 0.00 (E0712 — valor não informado).',
-      )
+      campos.percentual_total_tributos_simples_nacional = 0.0
     }
     return campos
   }
