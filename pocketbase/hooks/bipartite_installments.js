@@ -120,8 +120,30 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
     }
   }
 
-  // 3. Determinar as datas de vencimento 0/30/60
-  // REGRA DE PAREAMENTO: se o outro bloco já gerou parcelas, USAR AS MESMAS DATAS para parear perfeitamente
+  // 3. Determinar o plano de parcelamento e datas a partir da PROPOSTA vinculada (parcelas_json)
+  // REGRA ESTRUTURAL DO PROJETO:
+  // a) O parcelamento vem SEMPRE do documento gerador (proposal.parcelas_json > OS > contrato > fatura avulsa).
+  // b) Se "à vista", regra geral: à vista = 7 dias da emissão (nunca 0 dias).
+  // c) Pareamento: se o outro bloco já gerou parcelas, usar as MESMAS datas para parear perfeitamente.
+  let proposalRecord = null
+  let parcelasJsonArr = []
+  if (propostaId) {
+    try {
+      proposalRecord = app.findRecordById('proposals', propostaId)
+      if (proposalRecord) {
+        const rawPj = proposalRecord.getString('parcelas_json')
+        if (rawPj) {
+          try {
+            const parsed = JSON.parse(rawPj)
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              parcelasJsonArr = parsed
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
   const outroBloco = isProd ? 'servico' : 'produto'
   let datasPareadas = []
   try {
@@ -129,10 +151,10 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
       'invoices',
       `fatura_pai = "${mother.id}" && tipo = "${outroBloco}" && (tipo_documento_financeiro = "recebivel" || parcela_numero > 0)`,
       'parcela_numero',
-      10,
+      20,
       0,
     )
-    if (irmaosRecebiveis && irmaosRecebiveis.length >= 3) {
+    if (irmaosRecebiveis && irmaosRecebiveis.length > 0) {
       for (let ir = 0; ir < irmaosRecebiveis.length; ir++) {
         const dtV = irmaosRecebiveis[ir].getString('data_vencimento')
         if (dtV) datasPareadas.push(dtV.slice(0, 10))
@@ -148,20 +170,57 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
     return nd.toISOString().slice(0, 10)
   }
 
-  const dueDates = [
-    datasPareadas[0] || baseDate.toISOString().slice(0, 10),
-    datasPareadas[1] || addDays(baseDate, 30),
-    datasPareadas[2] || addDays(baseDate, 60),
-  ]
+  let dueDates = []
+  let parcelValues = []
+  let numParcelas = 3
 
-  // 4. Calcular valores das 3 parcelas com centavo ajustado na última
-  // Exemplo: 57.898,93 -> 19.299,64 / 19.299,64 / 19.299,65
-  // Exemplo: 7.220,00  -> 2.406,67 / 2.406,67 / 2.406,66
-  const partBase = Math.round((valorBloco / 3) * 100) / 100
-  const p1 = partBase
-  const p2 = partBase
-  const p3 = Math.round((valorBloco - p1 - p2) * 100) / 100
-  const parcelValues = [p1, p2, p3]
+  if (parcelasJsonArr.length > 0) {
+    numParcelas = parcelasJsonArr.length
+    for (let pj = 0; pj < parcelasJsonArr.length; pj++) {
+      const pItem = parcelasJsonArr[pj]
+      const dtP =
+        datasPareadas[pj] ||
+        pItem.data_vencimento ||
+        (pItem.dias ? addDays(baseDate, pItem.dias) : addDays(baseDate, pj === 0 ? 7 : pj * 30))
+      dueDates.push(dtP)
+
+      // Se a parcela do JSON já traz valor_materiais ou valor_servicos específico, usar
+      let vPart = 0
+      if (isProd && typeof pItem.valor_materiais === 'number' && pItem.valor_materiais > 0) {
+        vPart = pItem.valor_materiais
+      } else if (!isProd && typeof pItem.valor_servicos === 'number' && pItem.valor_servicos > 0) {
+        vPart = pItem.valor_servicos
+      }
+      parcelValues.push(vPart)
+    }
+
+    // Se os valores não vieram específicos no parcelas_json, ratear valorBloco proporcionalmente
+    const sumVal = parcelValues.reduce((a, b) => a + b, 0)
+    if (Math.abs(sumVal - valorBloco) > 0.05) {
+      const partBase = Math.round((valorBloco / numParcelas) * 100) / 100
+      let accP = 0
+      parcelValues = []
+      for (let k = 0; k < numParcelas; k++) {
+        const isL = k === numParcelas - 1
+        const valK = isL ? Math.round((valorBloco - accP) * 100) / 100 : partBase
+        accP += valK
+        parcelValues.push(valK)
+      }
+    }
+  } else {
+    // Sem parcelas_json: padrão 3 parcelas (7 dias / 30 dias / 60 dias)
+    numParcelas = 3
+    dueDates = [
+      datasPareadas[0] || addDays(baseDate, 7), // À vista = 7 dias da emissão
+      datasPareadas[1] || addDays(baseDate, 30),
+      datasPareadas[2] || addDays(baseDate, 60),
+    ]
+    const partBase = Math.round((valorBloco / 3) * 100) / 100
+    const p1 = partBase
+    const p2 = partBase
+    const p3 = Math.round((valorBloco - p1 - p2) * 100) / 100
+    parcelValues = [p1, p2, p3]
+  }
 
   // 5. Próximo sequencial de fatura REC-XXXX
   let nextSeqNum = 1
@@ -183,11 +242,24 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
   let createdCount = 0
   let createdTotal = 0
 
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < numParcelas; i++) {
     const pVal = parcelValues[i]
     const pDue = dueDates[i]
     const pNum = i + 1
     const pSeq = 'REC-' + String(nextSeqNum++).padStart(4, '0')
+
+    // IDEMPOTÊNCIA POR PARCELA: checar se já existe parcela com mesma fatura_pai, parcela_numero e tipo
+    let existingSingle = null
+    try {
+      existingSingle = app.findFirstRecordByFilter(
+        'invoices',
+        `fatura_pai = "${mother.id}" && tipo = "${bloco}" && tipo_documento_financeiro = "recebivel" && parcela_numero = ${pNum}`,
+      )
+    } catch (_) {}
+
+    if (existingSingle) {
+      continue
+    }
 
     const rec = new Record(colInvoices)
     rec.set('numero', pSeq)
@@ -210,10 +282,10 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
     rec.set('fatura_pai', mother.id)
     rec.set('tipo_documento_financeiro', 'recebivel')
     rec.set('parcela_numero', pNum)
-    rec.set('parcelas_total', 3)
+    rec.set('parcelas_total', numParcelas)
     rec.set(
       'observacoes',
-      `Contas a Receber — ${compLabel} — Parcela ${pNum}/3 (${pDue}) — Origem: Fatura ${mother.getString('numero')}`,
+      `Contas a Receber — ${compLabel} — Parcela ${pNum}/${numParcelas} (${pDue}) — Origem: Fatura ${mother.getString('numero')}`,
     )
     rec.set(
       'historico_status',
@@ -222,7 +294,7 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
           data: nowIso,
           status_anterior: '',
           novo_status: 'Emitida',
-          motivo: `Parcela ${pNum}/3 (${pDue}) gerada automaticamente após autorização da nota fiscal de ${compLabel}`,
+          motivo: `Parcela ${pNum}/${numParcelas} (${pDue}) gerada automaticamente após autorização da nota fiscal de ${compLabel}`,
         },
       ]),
     )

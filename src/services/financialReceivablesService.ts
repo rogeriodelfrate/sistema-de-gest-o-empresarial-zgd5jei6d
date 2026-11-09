@@ -454,13 +454,49 @@ export async function generateInstallmentsAfterEmission(params: {
         value: compValor,
         label: `Faturado para ${dias} dias da emissão`,
       })
+    } else if (
+      proposal?.parcelas_json &&
+      Array.isArray(proposal.parcelas_json) &&
+      proposal.parcelas_json.length > 0
+    ) {
+      // REGRA ESTRUTURAL: Sempre priorizar parcelas_json estruturado da proposta
+      const n = proposal.parcelas_json.length
+      const part = Math.round((compValor / n) * 100) / 100
+      let acc = 0
+      proposal.parcelas_json.forEach((pj: any, idx: number) => {
+        const isLast = idx === n - 1
+        let v = isLast ? Math.round((compValor - acc) * 100) / 100 : part
+        if (
+          comp === 'produto' &&
+          typeof pj.valor_materiais === 'number' &&
+          pj.valor_materiais > 0
+        ) {
+          v = pj.valor_materiais
+        } else if (
+          comp === 'servico' &&
+          typeof pj.valor_servicos === 'number' &&
+          pj.valor_servicos > 0
+        ) {
+          v = pj.valor_servicos
+        }
+        acc += v
+        const due =
+          pj.data_vencimento ||
+          (pj.dias ? addDays(today, pj.dias) : addDays(today, idx === 0 ? 7 : idx * 30))
+        plans.push({
+          dueDate: due,
+          value: v,
+          label: pj.descricao || `Parcela ${idx + 1}/${n}`,
+        })
+      })
     } else if (faturaBipartida || formaTipo.startsWith('Parcelas') || formaTipo === 'parcelado') {
-      // Regra 1 e 3 do usuário para propostas bipartidas (ou parcelado):
-      // Vencimentos 0/30/60 dias a partir da autorização; 3 parcelas com centavo ajustado na última.
+      // Regra estrutural para propostas bipartidas (ou parcelado):
+      // Vencimentos 7/30/60 dias a partir da autorização; 3 parcelas com centavo ajustado na última.
+      // Regra do projeto: à vista = 7 dias da emissão (nunca 0 dias).
       const n = faturaBipartida ? 3 : parseN(formaDetalhe, 3)
       const part = Math.round((compValor / n) * 100) / 100
       let acc = 0
-      const dates = [today.toISOString().slice(0, 10), addDays(today, 30), addDays(today, 60)]
+      const dates = [addDays(today, 7), addDays(today, 30), addDays(today, 60)]
       for (let i = 1; i <= n; i++) {
         const isLast = i === n
         const v = isLast ? Math.round((compValor - acc) * 100) / 100 : part
@@ -498,6 +534,16 @@ export async function generateInstallmentsAfterEmission(params: {
     const totalInst = plans.length
     for (let pi = 0; pi < totalInst; pi++) {
       const pl = plans[pi]
+      const pNum = pi + 1
+
+      // Idempotência por parcela: verificar se já existe recebível desta parcela e componente
+      const alreadyExists = existingReceivables.some(
+        (r) => r.tipo === comp && Number(r.parcela_numero) === pNum,
+      )
+      if (alreadyExists) {
+        continue
+      }
+
       const seq = await getNextSequence('invoices', 'REC')
       const compLabel = comp === 'produto' ? 'Materiais (NF-e)' : 'Serviços (NFS-e)'
 
