@@ -68,6 +68,7 @@ var CAMPOS_PLANOS_NFSEN = [
   'codigo_indicador_operacao',
   'finalidade_emissao',
   'consumidor_final',
+  'indicador_destinatario',
 
   // 5. Valores e ISS (Planos)
   'valor_servico',
@@ -83,6 +84,7 @@ var CAMPOS_PLANOS_NFSEN = [
   'ibs_cbs_classificacao_tributaria',
   'ibs_cbs_situacao_tributaria',
   'situacao_tributaria_pis_cofins',
+  'indicador_total_tributos',
   'informar_valor_total_tributos',
   'valor_total_tributos',
 ]
@@ -178,6 +180,12 @@ function sanitizarPayloadNfseNacional(payload) {
   }
 
   // 4. Garantir presença e formato dos campos planos obrigatórios de tributos federais
+  if (payload.indicador_destinatario === undefined || payload.indicador_destinatario === null) {
+    payload.indicador_destinatario = 1
+  }
+  if (payload.indicador_total_tributos === undefined || payload.indicador_total_tributos === null) {
+    payload.indicador_total_tributos = 0
+  }
   if (!payload.informar_valor_total_tributos) {
     payload.informar_valor_total_tributos = 1
   }
@@ -258,7 +266,9 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
       cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
     finalidade_emissao: '0',
     consumidor_final: 0,
+    indicador_destinatario: 1,
     codigo_indicador_operacao: '100301',
+    indicador_total_tributos: 0,
     informar_valor_total_tributos: 1,
     valor_total_tributos: '0.00',
   }
@@ -423,6 +433,11 @@ function validarEstruturaNfseNacional(payload) {
   }
   if (!payload.descricao_servico || !String(payload.descricao_servico).trim()) {
     erros.push('descricao_servico obrigatória')
+  }
+
+  // 4.1 Indicador do Destinatário (indDest)
+  if (payload.indicador_destinatario === undefined || payload.indicador_destinatario === null) {
+    erros.push('indicador_destinatario obrigatório no padrão nacional (indDest)')
   }
 
   // 5. Valores

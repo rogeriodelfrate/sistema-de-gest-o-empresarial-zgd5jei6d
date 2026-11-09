@@ -31,7 +31,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           situacao_tributaria_pis_cofins: '01',
           finalidade_emissao: '0',
           consumidor_final: 0,
+          indicador_destinatario: 1,
           codigo_indicador_operacao: '100301',
+          indicador_total_tributos: 0,
           informar_valor_total_tributos: 1,
           valor_total_tributos: '0.00',
         }
@@ -112,6 +114,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           'item_lista_servico',
           'codigo_tributacao_municipal_iss',
           'descricao_servico',
+          'indicador_destinatario',
           'valor_servicos',
           'aliquota_iss',
           'valor_iss',
@@ -122,6 +125,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           'ibs_cbs_classificacao_tributaria',
           'ibs_cbs_situacao_tributaria',
           'situacao_tributaria_pis_cofins',
+          'indicador_total_tributos',
           'informar_valor_total_tributos',
           'valor_total_tributos',
         ]
@@ -201,6 +205,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       // nasce sem filho ("Missing child element(s). Expected is tribFed/totTrib").
       finalidade_emissao: '0',
       consumidor_final: 0,
+      indicador_destinatario: 1,
       // cIndOp (Código Indicador da Operação) — campo OBRIGATÓRIO do infDPS no layout
       // nacional: a Focus rejeita '1' (erro de pattern). Exige 6 dígitos da tabela oficial:
       // Locação bens móveis: 010103 | Serviço sobre imóvel: 020201 | Demais serviços: 100301
@@ -208,9 +213,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     }
 
     // totTrib: o XSD da DPS Nacional EXIGE o elemento <totTrib> dentro de <trib>
-    // (55:0 "Expected is ( totTrib )" — REC-0022, 05/11/2026). A regra E0712 vale para o
-    // VALOR, não para a presença do elemento: optante do Simples (3) não decompõe o total
-    // (envia vTotTrib 0.00); não optante (1) informa o total — 0.00 até existir cálculo próprio.
+    campos.indicador_total_tributos = 0
     campos.informar_valor_total_tributos = 1
     campos.valor_total_tributos = '0.00'
     if (String(opSimpNacEnum) !== '1') {
@@ -1458,6 +1461,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         iss_retido: deveReterIss,
         item_lista_servico: itemListaServicoEnvio,
         codigo_indicador_operacao: cIndOpServico,
+        indicador_destinatario: 1,
       }
 
       if (isCnpjTomador) {
