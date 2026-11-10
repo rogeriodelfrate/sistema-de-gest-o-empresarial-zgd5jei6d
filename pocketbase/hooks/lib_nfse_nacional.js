@@ -95,6 +95,9 @@ var CAMPOS_PLANOS_NFSEN = [
   'valor_total_tributos_municipais',
   'percentual_total_tributos_federais',
   'percentual_total_tributos_simples_nacional',
+  // totTrib (XSD: CHOICE com EXATAMENTE UM filho) — campo plano da Focus para indTotTrib:
+  // 0 = emitente NÃO informa valores estimados de tributos (Decreto 8.264/2014, permitido)
+  'indicador_total_tributacao',
 ]
 
 /**
@@ -316,7 +319,10 @@ function sanitizarPayloadNfseNacional(payload) {
  * O emitente do sistema é Simples Nacional (opSimpNac=3); a Focus monta totTribSN
  * a partir destes campos planos e o XSD oficial rejeita com erro 7220.
  * Retorna a lista de chaves proibidas que estavam presentes ANTES da limpeza
- * (para assert/abort no ponto de montagem).
+ * (para assert/abort no ponto de montagem). Ao final GARANTE totTrib = { indTotTrib: 0 }
+ * (campo plano indicador_total_tributacao = 0): o XSD exige o grupo totTrib PRESENTE
+ * com EXATAMENTE UM filho — sem ele o portal rejeita com erro XSD 5103
+ * "Element 'trib': Missing child element(s). Expected is ( totTrib )".
  */
 function removerGrupoTotTribIbsCbsNfseNacional(payload) {
   if (!payload || typeof payload !== 'object') return []
@@ -346,6 +352,10 @@ function removerGrupoTotTribIbsCbsNfseNacional(payload) {
       delete payload[proibidas7220[i]]
     }
   }
+  // GUARDA 5103 (v0.0.569): totTrib NUNCA pode ficar ausente ou vazio — o XSD exige o
+  // grupo com EXATAMENTE UM filho. Garante totTrib = { indTotTrib: 0 } (campo plano
+  // indicador_total_tributacao = 0, número zero) após a limpeza.
+  payload.indicador_total_tributacao = 0
   return presentes
 }
 
@@ -369,6 +379,10 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
     consumidor_final: 0,
     indicador_destinatario: 0,
     codigo_indicador_operacao: '100301',
+    // GUARDA 5103 (v0.0.569): totTrib é OBRIGATÓRIO no XSD (DPS/infDPS/valores/trib) e é
+    // CHOICE — exatamente UM filho. Como o emitente não estima tributos, SEMPRE
+    // indTotTrib = 0 (campo plano indicador_total_tributacao = 0, número zero).
+    indicador_total_tributacao: 0,
     // GUARDA 7220 INCONDICIONAL (v0.0.566): os campos planos valor_total_tributos_*
     // (vTotTribFed/Est/Mun -> <totTrib>/IBSTot no XML) NÃO são mais incluídos AQUI
     // para emitente Simples — o emitente do sistema é Simples Nacional (opSimpNac=3)
@@ -427,12 +441,10 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
 
     camposTrib.ibs_cbs_classificacao_tributaria = cClassFinal
     camposTrib.ibs_cbs_situacao_tributaria = cstIbsFinal
-    // Campos PLANOS oficiais da Focus NFe para gerar a tag <totTrib> no XML da DPS Nacional
-    // — somente para NÃO optantes do Simples (a exigência de NBS acompanha o IBS/CBS):
-    // https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html
-    camposTrib.valor_total_tributos_federais = 0.0
-    camposTrib.valor_total_tributos_estaduais = 0.0
-    camposTrib.valor_total_tributos_municipais = 0.0
+    // GUARDA 5103 (v0.0.569): NENHUM outro filho de totTrib é montado aqui —
+    // valor_total_tributos_* / percentual_total_tributos_* são descartados pelo sanitize
+    // incondicional (totTrib só aceita indTotTrib). O totTrib = { indTotTrib: 0 } é
+    // garantido pelo campo indicador_total_tributacao no objeto base acima.
     camposTrib.codigo_nbs = resolverCodigoNbsNfseNacional('', '', '100301')
   }
 
@@ -440,37 +452,56 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
 }
 
 /**
- * GUARDA 55:0 (v0.0.568): detecta um grupo totTrib VAZIO no payload plano.
- * A Focus NFe monta <totTrib> no XML a partir dos campos planos do grupo; quando nenhum
- * filho tem valor (nem IBSTot, nem totTribSN), o XML sai com <totTrib> sem filhos e o
- * XSD do Ambiente Nacional rejeita com erro 55:0 "Missing child element(s). Expected is
- * ( totTrib )". Um totTrib VAZIO NUNCA pode ser transmitido.
- * Retorna a lista de motivos encontrados (vazia = payload ok).
+ * GUARDA 55:0/5103 (v0.0.569): valida o grupo totTrib no payload plano.
+ * O XSD oficial (leiaute ADN gov.br, NFS-e Nacional v1.01) exige dentro de
+ * DPS/infDPS/valores/trib o grupo totTrib OBRIGATÓRIO, CHOICE com EXATAMENTE UM filho
+ * entre: vTotTrib, pTotTrib, indTotTrib, pTotTribSN. Para emitente que não informa
+ * valores estimados de tributos (Decreto 8.264/2014, permitido), o correto é
+ * indTotTrib = 0. No payload plano da Focus o campo é indicador_total_tributacao.
+ * Retorna a lista de problemas encontrados (vazia = payload ok).
  */
 function detectarTotTribVazioNfseNacional(payload) {
   var problemas = []
   if (!payload || typeof payload !== 'object') return problemas
-  var chaves = Object.keys(payload)
-  for (var i = 0; i < chaves.length; i++) {
-    var k = String(chaves[i])
-    if (!/^(totTrib|tot_trib)$/i.test(k)) continue
-    var v = payload[k]
-    if (v === undefined || v === null || v === '') {
-      problemas.push(k + ' vazio (' + JSON.stringify(v) + ')')
-      continue
+  // 1. totTrib deve existir com o filho único indTotTrib = 0 (número zero)
+  var ind = payload.indicador_total_tributacao
+  if (ind === undefined || ind === null || ind === '') {
+    problemas.push(
+      'totTrib ausente: indicador_total_tributacao (indTotTrib) não informado — o XSD exige totTrib com exatamente um filho (erro 5103)',
+    )
+  } else if (Number(ind) !== 0) {
+    problemas.push(
+      'totTrib inválido: indicador_total_tributacao (indTotTrib) deve ser 0 (número), recebido: ' +
+        JSON.stringify(ind),
+    )
+  }
+  // 2. NENHUM outro filho do grupo totTrib pode existir (CHOICE: exatamente UM filho)
+  var outrosFilhos = [
+    'totTrib',
+    'tot_trib',
+    'totTribSN',
+    'tot_trib_sn',
+    'IBSTot',
+    'ibsTot',
+    'valor_total_tributos',
+    'valor_total_tributos_federais',
+    'valor_total_tributos_estaduais',
+    'valor_total_tributos_municipais',
+    'percentual_total_tributos_federais',
+    'percentual_total_tributos_estaduais',
+    'percentual_total_tributos_municipais',
+    'percentual_total_tributos_simples_nacional',
+    'informar_valor_total_tributos',
+    'indicador_total_tributos',
+  ]
+  for (var i = 0; i < outrosFilhos.length; i++) {
+    if (Object.prototype.hasOwnProperty.call(payload, outrosFilhos[i])) {
+      problemas.push(
+        'totTrib com filho extra proibido: ' +
+          outrosFilhos[i] +
+          ' (a CHOICE do XSD aceita somente indTotTrib)',
+      )
     }
-    if (typeof v !== 'object') continue
-    // Objeto: considera preenchido somente se tiver ALGUM filho não-nulo/não-vazio
-    var temFilho = false
-    var filhos = Object.keys(v)
-    for (var f = 0; f < filhos.length; f++) {
-      var fv = v[filhos[f]]
-      if (fv !== undefined && fv !== null && fv !== '' && fv !== 0 && fv !== '0' && fv !== false) {
-        temFilho = true
-        break
-      }
-    }
-    if (!temFilho) problemas.push(k + ' é objeto sem nenhum filho preenchido')
   }
   return problemas
 }
@@ -786,7 +817,7 @@ function validarEstruturaNfseNacional(payload) {
   // dentro de totTrib (erro 55:0 "Missing child element(s)").
   var problemasTotTrib = detectarTotTribVazioNfseNacional(payload)
   for (var pIdx = 0; pIdx < problemasTotTrib.length; pIdx++) {
-    erros.push('totTrib vazio (GUARDA 55:0): ' + problemasTotTrib[pIdx])
+    erros.push('GUARDA totTrib (55:0/5103): ' + problemasTotTrib[pIdx])
   }
 
   if (erros.length > 0) {
