@@ -125,11 +125,12 @@ routerAdd('GET', '/backend/v1/fiscal/nfe/{numero_provedor}/danfe', (e) => {
     let focusData = null
     let lastHttpCode = 0
     let lastErrorDetail = ''
+    let resFocus = null
 
     for (let c = 0; c < endpointCandidates.length; c++) {
       const ep = endpointCandidates[c]
       try {
-        const resFocus = $http.send({
+        resFocus = $http.send({
           url: baseUrl + ep,
           method: 'GET',
           headers: {
@@ -888,10 +889,11 @@ routerAdd(
             ]
 
         let lastStatusCode = 0
+        let resFocus = null
         try {
           for (let k = 0; k < consultCandidates.length; k++) {
             const endpointPath = consultCandidates[k]
-            const resFocus = $http.send({
+            resFocus = $http.send({
               url: baseUrl + endpointPath,
               method: 'GET',
               headers: {
