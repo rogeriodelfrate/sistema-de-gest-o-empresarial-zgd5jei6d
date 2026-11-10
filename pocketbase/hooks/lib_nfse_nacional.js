@@ -94,9 +94,10 @@ var CAMPOS_PLANOS_NFSEN = [
   'valor_total_tributos_estaduais',
   'valor_total_tributos_municipais',
   'percentual_total_tributos_federais',
-  'percentual_total_tributos_simples_nacional',
-  // totTrib (XSD: CHOICE com EXATAMENTE UM filho) — campo plano da Focus para indTotTrib:
-  // 0 = emitente NÃO informa valores estimados de tributos (Decreto 8.264/2014, permitido)
+  // totTrib (XSD: CHOICE com EXATAMENTE UM filho). Para ME/EPP do Simples Nacional o
+  // filho OBRIGATÓRIO é pTotTribSN (campo plano percentual_total_tributos_simples_nacional,
+  // percentual único da alíquota do Simples). indTotTrib NUNCA pode ser informado
+  // para ME/EPP (rejeição E0712 do Ambiente Nacional).
   'indicador_total_tributacao',
 ]
 
@@ -146,13 +147,27 @@ function validarOrdemElementosNfseNacional(payload) {
 }
 
 /**
+ * Fonte única da estrutura do grupo totTrib (E0712, v0.0.572):
+ * totTrib PRESENTE com filho ÚNICO pTotTribSN = percentual da alíquota efetiva do
+ * Simples Nacional (campo plano percentual_total_tributos_simples_nacional).
+ * indTotTrib NUNCA é informado para ME/EPP (rejeição E0712: "Para ME/EPP o indicador
+ * de informação de valor total de tributos não pode ser informado").
+ * Fontes: TOTVS 38323511043223, NDD rejeicao-e0712, Tecnospeed 43191199309591.
+ */
+function aplicarTotTribPctSimplesNfseNacional(payload, aliquotaSimplesPct) {
+  var pct = Number(aliquotaSimplesPct)
+  if (payload && typeof payload === 'object' && !isNaN(pct) && pct > 0) {
+    payload.percentual_total_tributos_simples_nacional = Math.round(pct * 100) / 100
+  }
+  return payload
+}
+
+/**
  * Sanitiza o payload garantindo 100% de campos planos e eliminando
  * blocos aninhados que causam perda de dados ou recusa no Focus NFe.
  */
 function sanitizarPayloadNfseNacional(payload) {
   if (!payload || typeof payload !== 'object') return payload
-
-  // 1. Elimina todos os blocos aninhados (a Focus exige campos planos para DPS)
   delete payload.servico
   delete payload.valores
   delete payload.trib
