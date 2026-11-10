@@ -3440,9 +3440,8 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     libNfseSim && typeof libNfseSim.buildNfseNacionalTributoCampos === 'function'
       ? libNfseSim.buildNfseNacionalTributoCampos
       : function (fs, cs, opSimpNacEnum) {
-          return {
-            ibs_cbs_classificacao_tributaria: '000001',
-            ibs_cbs_situacao_tributaria: '000',
+          const isOptanteSimples = String(opSimpNacEnum) !== '1'
+          const campos = {
             situacao_tributaria_pis_cofins: '01',
             finalidade_emissao: '0',
             consumidor_final: 0,
@@ -3452,6 +3451,13 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
             valor_total_tributos_estaduais: 0.0,
             valor_total_tributos_municipais: 0.0,
           }
+          if (isOptanteSimples) {
+            campos.percentual_total_tributos_simples_nacional = 0.0
+          } else {
+            campos.ibs_cbs_classificacao_tributaria = '000001'
+            campos.ibs_cbs_situacao_tributaria = '000'
+          }
+          return campos
         }
   const debugNfseNacionalPayload =
     libNfseSim && typeof libNfseSim.debugNfseNacionalPayload === 'function'

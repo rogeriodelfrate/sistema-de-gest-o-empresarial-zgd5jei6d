@@ -235,23 +235,43 @@ function sanitizarPayloadNfseNacional(payload) {
   if (payload.consumidor_final === undefined || payload.consumidor_final === null) {
     payload.consumidor_final = 0
   }
-  // cClassTrib: exatamente 6 dígitos numéricos. '000001' = Tributação integral IBS/CBS.
-  var cClassAtual = cleanDigitsNfse(payload.ibs_cbs_classificacao_tributaria)
-  if (cClassAtual.length !== 6 || cClassAtual === '62000010' || cClassAtual === '620000') {
-    payload.ibs_cbs_classificacao_tributaria = '000001'
-  } else {
-    payload.ibs_cbs_classificacao_tributaria = cClassAtual
-  }
+  // 4.1 Simples Nacional e Reforma Tributária (IBS/CBS):
+  // Para optantes pelo Simples Nacional (opSimpNac !== '1'), o grupo IBS/CBS é opcional no regime de transição.
+  // Declarar qualquer informação de IBS/CBS exige código NBS válido na DPS (SEFAZ E0322).
+  // Quando o emitente é Simples Nacional, os campos de IBS/CBS NÃO são declarados no payload,
+  // evitando a exigência de NBS e a rejeição E0322.
+  var isOptanteSimples =
+    payload.optante_simples_nacional === '2' ||
+    payload.optante_simples_nacional === '3' ||
+    payload.optante_simples_nacional === 2 ||
+    payload.optante_simples_nacional === 3 ||
+    payload.codigo_opcao_simples_nacional === 2 ||
+    payload.codigo_opcao_simples_nacional === 3 ||
+    payload.reg_ap_trib_sn === 1 ||
+    payload.regime_tributario_simples_nacional === 1
 
-  if (!payload.ibs_cbs_situacao_tributaria) {
-    // Para cClassTrib='000001' (tributação integral IBS/CBS), o CST correspondente é '000'.
-    // A regra da LC 214 / SEFAZ E0959 exige que os 3 primeiros dígitos do cClassTrib sejam iguais ao CST.
-    var cClass3 = String(payload.ibs_cbs_classificacao_tributaria || '').substring(0, 3)
-    payload.ibs_cbs_situacao_tributaria = cClass3 && cClass3.length === 3 ? cClass3 : '000'
-  } else {
-    payload.ibs_cbs_situacao_tributaria = cleanDigitsNfse(payload.ibs_cbs_situacao_tributaria)
-      .padStart(3, '0')
-      .slice(-3)
+  if (isOptanteSimples) {
+    delete payload.ibs_cbs_classificacao_tributaria
+    delete payload.ibs_cbs_situacao_tributaria
+  } else if (payload.ibs_cbs_classificacao_tributaria) {
+    // Apenas para não optantes do Simples Nacional (Lucro Real / Presumido)
+    var cClassAtual = cleanDigitsNfse(payload.ibs_cbs_classificacao_tributaria)
+    if (cClassAtual.length !== 6 || cClassAtual === '62000010' || cClassAtual === '620000') {
+      payload.ibs_cbs_classificacao_tributaria = '000001'
+    } else {
+      payload.ibs_cbs_classificacao_tributaria = cClassAtual
+    }
+
+    if (!payload.ibs_cbs_situacao_tributaria) {
+      // Para cClassTrib='000001' (tributação integral IBS/CBS), o CST correspondente é '000'.
+      // A regra da LC 214 / SEFAZ E0959 exige que os 3 primeiros dígitos do cClassTrib sejam iguais ao CST.
+      var cClass3 = String(payload.ibs_cbs_classificacao_tributaria || '').substring(0, 3)
+      payload.ibs_cbs_situacao_tributaria = cClass3 && cClass3.length === 3 ? cClass3 : '000'
+    } else {
+      payload.ibs_cbs_situacao_tributaria = cleanDigitsNfse(payload.ibs_cbs_situacao_tributaria)
+        .padStart(3, '0')
+        .slice(-3)
+    }
   }
   if (!payload.situacao_tributaria_pis_cofins) {
     payload.situacao_tributaria_pis_cofins = '01'
@@ -274,55 +294,16 @@ function sanitizarPayloadNfseNacional(payload) {
  * Monta os campos PLANOS de tributos federais e Reforma Tributária (IBS, CBS, PIS/COFINS)
  */
 function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
-  var cClassTrib = ''
-  var cstIbsCbs = ''
+  var isOptanteSimples = String(opSimpNacEnum) !== '1'
   var cstPisCofins = ''
   try {
-    if (fs) {
-      cClassTrib =
-        fs.getString('c_class_trib_nf') ||
-        fs.getString('codigo_classificacao_tributaria_federal') ||
-        ''
-      cstIbsCbs = fs.getString('ibs_cbs_situacao_tributaria') || ''
-      cstPisCofins = fs.getString('situacao_tributaria_pis_cofins') || ''
-    }
-  } catch (_) {}
-  try {
-    if (cs) {
-      if (!cClassTrib) {
-        cClassTrib =
-          cs.getString('c_class_trib_nf') ||
-          cs.getString('codigo_classificacao_tributaria_federal') ||
-          ''
-      }
-      if (!cstIbsCbs) cstIbsCbs = cs.getString('ibs_cbs_situacao_tributaria') || ''
-      if (!cstPisCofins) cstPisCofins = cs.getString('situacao_tributaria_pis_cofins') || ''
-    }
+    if (fs) cstPisCofins = fs.getString('situacao_tributaria_pis_cofins') || ''
+    if (cs && !cstPisCofins) cstPisCofins = cs.getString('situacao_tributaria_pis_cofins') || ''
   } catch (_) {}
 
-  var cClassClean = cleanDigitsNfse(cClassTrib)
-  var cstIbsClean = cleanDigitsNfse(cstIbsCbs)
   var cstPisClean = cleanDigitsNfse(cstPisCofins)
 
-  // cClassTrib: exatamente 6 dígitos no padrão [0-9]{6}.
-  // Se o valor legado for '62000010' ou tiver tamanho != 6, o padrão oficial é '000001'.
-  var cClassFinal = '000001'
-  if (cClassClean.length === 6 && cClassClean !== '62000010' && cClassClean !== '620000') {
-    cClassFinal = cClassClean
-  }
-
-  var cstIbsFinal = '000'
-  if (cstIbsClean.length >= 1 && cstIbsClean.length <= 3) {
-    cstIbsFinal = cstIbsClean.padStart(3, '0')
-  } else {
-    // Se cClassFinal inicia com '000' (ex: '000001'), o CST padrão é '000'
-    var cClassPref = cClassFinal.substring(0, 3)
-    cstIbsFinal = cClassPref.length === 3 ? cClassPref : '000'
-  }
-
   var camposTrib = {
-    ibs_cbs_classificacao_tributaria: cClassFinal,
-    ibs_cbs_situacao_tributaria: cstIbsFinal,
     situacao_tributaria_pis_cofins:
       cstPisClean.length >= 2 && cstPisClean.length <= 3 ? cstPisClean : '01',
     finalidade_emissao: '0',
@@ -336,11 +317,54 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
     valor_total_tributos_municipais: 0.0,
   }
 
-  // Se optante do Simples Nacional (opSimpNacEnum !== '1'), pode informar percentual estimado se desejado,
-  // mantendo os valores monetários estimados como 0.00 para não rejeitar com E0712/E0713.
-  if (String(opSimpNacEnum) !== '1') {
-    // Para optantes pelo Simples Nacional
+  if (isOptanteSimples) {
+    // Para optantes do Simples Nacional (RD Engenharia e Segurança):
+    // O bloco IBS/CBS é OPCIONAL. NÃO declarar IBS/CBS remove a obrigatoriedade
+    // do código NBS na DPS (rejeição SEFAZ E0322).
     camposTrib.percentual_total_tributos_simples_nacional = 0.0
+  } else {
+    // Apenas para NÃO optantes (Lucro Presumido / Lucro Real):
+    var cClassTrib = ''
+    var cstIbsCbs = ''
+    try {
+      if (fs) {
+        cClassTrib =
+          fs.getString('c_class_trib_nf') ||
+          fs.getString('codigo_classificacao_tributaria_federal') ||
+          ''
+        cstIbsCbs = fs.getString('ibs_cbs_situacao_tributaria') || ''
+      }
+    } catch (_) {}
+    try {
+      if (cs) {
+        if (!cClassTrib) {
+          cClassTrib =
+            cs.getString('c_class_trib_nf') ||
+            cs.getString('codigo_classificacao_tributaria_federal') ||
+            ''
+        }
+        if (!cstIbsCbs) cstIbsCbs = cs.getString('ibs_cbs_situacao_tributaria') || ''
+      }
+    } catch (_) {}
+
+    var cClassClean = cleanDigitsNfse(cClassTrib)
+    var cstIbsClean = cleanDigitsNfse(cstIbsCbs)
+
+    var cClassFinal = '000001'
+    if (cClassClean.length === 6 && cClassClean !== '62000010' && cClassClean !== '620000') {
+      cClassFinal = cClassClean
+    }
+
+    var cstIbsFinal = '000'
+    if (cstIbsClean.length >= 1 && cstIbsClean.length <= 3) {
+      cstIbsFinal = cstIbsClean.padStart(3, '0')
+    } else {
+      var cClassPref = cClassFinal.substring(0, 3)
+      cstIbsFinal = cClassPref.length === 3 ? cClassPref : '000'
+    }
+
+    camposTrib.ibs_cbs_classificacao_tributaria = cClassFinal
+    camposTrib.ibs_cbs_situacao_tributaria = cstIbsFinal
   }
 
   return camposTrib
@@ -563,42 +587,46 @@ function validarEstruturaNfseNacional(payload) {
   }
 
   // 7. Reforma Tributária e totTrib (IBS/CBS e Tributos Totais)
-  // 7.1 Classificação Tributária: exatamente 6 dígitos numéricos (pattern [0-9]{6})
-  var cClassTribStr = String(payload.ibs_cbs_classificacao_tributaria || '').trim()
-  if (!cClassTribStr || !/^[0-9]{6}$/.test(cClassTribStr)) {
-    erros.push(
-      'ibs_cbs_classificacao_tributaria inválida ("' +
-        cClassTribStr +
-        '") — obrigatório exatamente 6 dígitos numéricos (pattern [0-9]{6}, ex: "000001")',
-    )
-  } else if (cClassTribStr === '62000010') {
-    erros.push(
-      'ibs_cbs_classificacao_tributaria não pode ser 62000010 (código legado de 8 dígitos rejeitado pela SEFAZ)',
-    )
-  }
-
-  // 7.1.1 GUARDA PRÉ-TRANSMISSÃO E0959:
-  // "cClassTrib não pertence ao grupo CST indicado" (Reforma Tributária / LC 214)
-  // Os 3 PRIMEIROS dígitos do cClassTrib DEVEM ser estritamente iguais ao CST do IBS/CBS (ibs_cbs_situacao_tributaria).
-  if (
-    payload.ibs_cbs_classificacao_tributaria &&
-    payload.ibs_cbs_situacao_tributaria !== undefined &&
-    payload.ibs_cbs_situacao_tributaria !== null
-  ) {
-    var cClassGrupo = cleanDigitsNfse(payload.ibs_cbs_classificacao_tributaria).substring(0, 3)
-    var cstIbsNorm = cleanDigitsNfse(payload.ibs_cbs_situacao_tributaria).padStart(3, '0').slice(-3)
-    if (cClassGrupo && cstIbsNorm && cClassGrupo !== cstIbsNorm) {
+  // 7.1 Classificação Tributária: só valida se IBS/CBS tiver sido declarado (opcional para Simples Nacional)
+  if (declaraIbsCbs) {
+    var cClassTribStr = String(payload.ibs_cbs_classificacao_tributaria || '').trim()
+    if (!cClassTribStr || !/^[0-9]{6}$/.test(cClassTribStr)) {
       erros.push(
-        'cClassTrib não pertence ao grupo CST indicado (E0959): cClassTrib=' +
-          payload.ibs_cbs_classificacao_tributaria +
-          ', CST=' +
-          payload.ibs_cbs_situacao_tributaria +
-          ' (grupo esperado: ' +
-          cClassGrupo +
-          ', grupo informado: ' +
-          cstIbsNorm +
-          ')',
+        'ibs_cbs_classificacao_tributaria inválida ("' +
+          cClassTribStr +
+          '") — obrigatório exatamente 6 dígitos numéricos (pattern [0-9]{6}, ex: "000001")',
       )
+    } else if (cClassTribStr === '62000010') {
+      erros.push(
+        'ibs_cbs_classificacao_tributaria não pode ser 62000010 (código legado de 8 dígitos rejeitado pela SEFAZ)',
+      )
+    }
+
+    // 7.1.1 GUARDA PRÉ-TRANSMISSÃO E0959:
+    // "cClassTrib não pertence ao grupo CST indicado" (Reforma Tributária / LC 214)
+    // Os 3 PRIMEIROS dígitos do cClassTrib DEVEM ser estritamente iguais ao CST do IBS/CBS (ibs_cbs_situacao_tributaria).
+    if (
+      payload.ibs_cbs_classificacao_tributaria &&
+      payload.ibs_cbs_situacao_tributaria !== undefined &&
+      payload.ibs_cbs_situacao_tributaria !== null
+    ) {
+      var cClassGrupo = cleanDigitsNfse(payload.ibs_cbs_classificacao_tributaria).substring(0, 3)
+      var cstIbsNorm = cleanDigitsNfse(payload.ibs_cbs_situacao_tributaria)
+        .padStart(3, '0')
+        .slice(-3)
+      if (cClassGrupo && cstIbsNorm && cClassGrupo !== cstIbsNorm) {
+        erros.push(
+          'cClassTrib não pertence ao grupo CST indicado (E0959): cClassTrib=' +
+            payload.ibs_cbs_classificacao_tributaria +
+            ', CST=' +
+            payload.ibs_cbs_situacao_tributaria +
+            ' (grupo esperado: ' +
+            cClassGrupo +
+            ', grupo informado: ' +
+            cstIbsNorm +
+            ')',
+        )
+      }
     }
   }
 
