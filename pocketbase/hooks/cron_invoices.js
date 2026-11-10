@@ -3895,6 +3895,54 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     ordenarPayloadNfseNacional(samplePayload)
     const debugSimulacao = debugNfseNacionalPayload(samplePayload)
 
+    // PROVA 7220/E0322 (v0.0.565): auditoria explícita da guarda totTrib/IBSTot/IBS-CBS
+    // para emitente Simples — a resposta da simulação traz `prova_7220` com o resultado,
+    // e o log [PROVA_7220] registra a evidência no backend implantado.
+    const chavesProibidas7220 = [
+      'totTrib',
+      'tot_trib',
+      'totTribSN',
+      'percentual_total_tributos_simples_nacional',
+      'percentual_total_tributos_federais',
+      'valor_total_tributos_federais',
+      'valor_total_tributos_estaduais',
+      'valor_total_tributos_municipais',
+      'ibs_cbs_classificacao_tributaria',
+      'ibs_cbs_situacao_tributaria',
+      'codigo_nbs',
+    ]
+    const chavesProibidasNaoSimples = []
+    const auditProibidas7220 =
+      String(opSimpNacEnum) !== '1' ? chavesProibidas7220 : chavesProibidasNaoSimples
+    const presentes7220 = auditProibidas7220.filter(function (k) {
+      return Object.prototype.hasOwnProperty.call(samplePayload, k)
+    })
+    const prova7220 = {
+      emitente_simples: String(opSimpNacEnum) !== '1',
+      opSimpNac: opSimpNacEnum,
+      ausente_tot_trib_ibs: presentes7220.length === 0,
+      chaves_proibidas_presentes: presentes7220,
+      chaves_auditadas: auditProibidas7220,
+    }
+    if (presentes7220.length > 0) {
+      console.error(
+        '[PROVA_7220] FALHA: payload da simulação (' +
+          invoice.getString('numero') +
+          ') ainda contém chaves do grupo totTrib/IBSTot/IBS-CBS: ' +
+          presentes7220.join(', '),
+      )
+    } else {
+      console.log(
+        '[PROVA_7220] OK — fatura ' +
+          invoice.getString('numero') +
+          ' (opSimpNac=' +
+          opSimpNacEnum +
+          '): NENHUMA chave do grupo totTrib/IBSTot/IBS-CBS no payload (' +
+          JSON.stringify(samplePayload) +
+          ')',
+      )
+    }
+
     // Validação prévia na simulação: valida presença e formato dos campos planos
     const valSimRes = validarEstruturaNfseNacional(samplePayload)
     const valOrdemRes = validarOrdemElementosNfseNacional(samplePayload)
@@ -3999,8 +4047,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       lc116: codLc116Item,
       sample_payload: samplePayload,
       debug_payload: debugSimulacao,
+      prova_7220: prova7220,
       validacao_estrutura: {
-        valido: errosEstruturaSimulacao.length === 0 && coerenciaRateioSim.valido,
+        valido:
+          errosEstruturaSimulacao.length === 0 &&
+          coerenciaRateioSim.valido &&
+          prova7220.ausente_tot_trib_ibs,
         erros: errosEstruturaSimulacao,
         validacao_ordem: {
           valido: valOrdemRes ? valOrdemRes.valido : true,

@@ -264,6 +264,9 @@ function sanitizarPayloadNfseNacional(payload) {
     delete payload.valor_total_tributos_federais
     delete payload.valor_total_tributos_estaduais
     delete payload.valor_total_tributos_municipais
+    // cNBS só existe para declarar item NBS de IBS/CBS (E0322) — sem IBS/CBS não há
+    // o que informar: o campo é removido também (nada de NBS na DPS de optante Simples).
+    delete payload.codigo_nbs
   } else if (payload.ibs_cbs_classificacao_tributaria) {
     // Apenas para não optantes do Simples Nacional (Lucro Real / Presumido)
     var cClassAtual = cleanDigitsNfse(payload.ibs_cbs_classificacao_tributaria)
