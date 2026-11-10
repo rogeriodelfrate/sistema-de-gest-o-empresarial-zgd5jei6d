@@ -3506,6 +3506,12 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
       : function () {
           return '100301'
         }
+  const resolverCodigoNbsNfseNacional =
+    libNfseSim && typeof libNfseSim.resolverCodigoNbsNfseNacional === 'function'
+      ? libNfseSim.resolverCodigoNbsNfseNacional
+      : function () {
+          return '101061300'
+        }
   const validarOrdemElementosNfseNacional =
     libNfseSim && typeof libNfseSim.validarOrdemElementosNfseNacional === 'function'
       ? libNfseSim.validarOrdemElementosNfseNacional
