@@ -36,9 +36,10 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           valor_total_tributos_estaduais: 0.0,
           valor_total_tributos_municipais: 0.0,
         }
-        if (isOptanteSimples) {
-          campos.percentual_total_tributos_simples_nacional = 0.0
-        } else {
+        // GUARDA 7220 (v0.0.563): emitente Simples NÃO envia NENHUM campo do grupo
+        // totTrib/IBSTot (percentual_total_tributos_simples_nacional -> totTribSN rejeitado
+        // pelo XSD com erro 7220) nem IBS/CBS.
+        if (!isOptanteSimples) {
           campos.ibs_cbs_classificacao_tributaria = '000001'
           campos.ibs_cbs_situacao_tributaria = '000'
         }
@@ -228,9 +229,9 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       valor_total_tributos_municipais: 0.0,
     }
 
-    if (String(opSimpNacEnum) !== '1') {
-      campos.percentual_total_tributos_simples_nacional = 0.0
-    }
+    // GUARDA 7220 (v0.0.563): emitente Simples NÃO envia NENHUM campo do grupo
+    // totTrib/IBSTot (percentual_total_tributos_simples_nacional -> totTribSN rejeitado
+    // pelo XSD com erro 7220) — campo removido do caminho do Simples.
     return campos
   }
 

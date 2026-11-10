@@ -238,8 +238,12 @@ function sanitizarPayloadNfseNacional(payload) {
   // 4.1 Simples Nacional e Reforma Tributária (IBS/CBS):
   // Para optantes pelo Simples Nacional (opSimpNac !== '1'), o grupo IBS/CBS é opcional no regime de transição.
   // Declarar qualquer informação de IBS/CBS exige código NBS válido na DPS (SEFAZ E0322).
-  // Quando o emitente é Simples Nacional, os campos de IBS/CBS NÃO são declarados no payload,
-  // evitando a exigência de NBS e a rejeição E0322.
+  // Quando o emitente é Simples Nacional, NENHUMA tag do grupo IBS/CBS pode permanecer no XML
+  // (nem vazia, nem zerada): a Focus monta totTrib/IBSTot/totTribSN a partir de
+  // percentual_total_tributos_simples_nacional (pTotTribSN), e o XSD oficial rejeita o elemento
+  // totTribSN com o erro 7220 (error_validacao_schema) "Element totTribSN: This element is not
+  // expected" — v0.0.563. Por isso o grupo inteiro totTrib/IBSTot é removido (campos
+  // percentual_total_tributos_* também são excluídos: sem IBS/CBS o grupo totTrib é opcional).
   var isOptanteSimples =
     payload.optante_simples_nacional === '2' ||
     payload.optante_simples_nacional === '3' ||
@@ -253,6 +257,13 @@ function sanitizarPayloadNfseNacional(payload) {
   if (isOptanteSimples) {
     delete payload.ibs_cbs_classificacao_tributaria
     delete payload.ibs_cbs_situacao_tributaria
+    // GUARDA 7220: nenhum elemento do grupo totTrib/IBSTot pode permanecer para
+    // emitente Simples — a Focus monta totTribSN a partir destes campos planos.
+    delete payload.percentual_total_tributos_simples_nacional
+    delete payload.percentual_total_tributos_federais
+    delete payload.valor_total_tributos_federais
+    delete payload.valor_total_tributos_estaduais
+    delete payload.valor_total_tributos_municipais
   } else if (payload.ibs_cbs_classificacao_tributaria) {
     // Apenas para não optantes do Simples Nacional (Lucro Real / Presumido)
     var cClassAtual = cleanDigitsNfse(payload.ibs_cbs_classificacao_tributaria)
@@ -321,7 +332,10 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
     // Para optantes do Simples Nacional (RD Engenharia e Segurança):
     // O bloco IBS/CBS é OPCIONAL. NÃO declarar IBS/CBS remove a obrigatoriedade
     // do código NBS na DPS (rejeição SEFAZ E0322).
-    camposTrib.percentual_total_tributos_simples_nacional = 0.0
+    // GUARDA 7220 (v0.0.563): também NÃO declarar NENHUM campo do grupo totTrib/IBSTot
+    // (nem percentual_total_tributos_simples_nacional -> pTotTribSN, que a Focus monta como
+    // totTrib/IBSTot/totTribSN e o XSD rejeita com "Element totTribSN: This element is not
+    // expected"). Sem IBS/CBS o grupo totTrib inteiro é opcional — nada deve ser enviado.
   } else {
     // Apenas para NÃO optantes (Lucro Presumido / Lucro Real):
     var cClassTrib = ''
@@ -631,30 +645,24 @@ function validarEstruturaNfseNacional(payload) {
   }
 
   // 7.2 Campos oficiais de totTrib da Focus NFe
-  if (
-    payload.valor_total_tributos_federais === undefined ||
-    payload.valor_total_tributos_federais === null ||
-    isNaN(Number(payload.valor_total_tributos_federais))
-  ) {
-    erros.push('valor_total_tributos_federais obrigatório para geração do grupo totTrib (ex: 0.00)')
-  }
-  if (
-    payload.valor_total_tributos_estaduais === undefined ||
-    payload.valor_total_tributos_estaduais === null ||
-    isNaN(Number(payload.valor_total_tributos_estaduais))
-  ) {
-    erros.push(
-      'valor_total_tributos_estaduais obrigatório para geração do grupo totTrib (ex: 0.00)',
-    )
-  }
-  if (
-    payload.valor_total_tributos_municipais === undefined ||
-    payload.valor_total_tributos_municipais === null ||
-    isNaN(Number(payload.valor_total_tributos_municipais))
-  ) {
-    erros.push(
-      'valor_total_tributos_municipais obrigatório para geração do grupo totTrib (ex: 0.00)',
-    )
+  // GUARDA 7220 (v0.0.563): para emitente Simples NENHUM campo do grupo totTrib/IBSTot
+  // pode ser enviado (a Focus monta totTribSN -> rejeição 7220 do XSD). Para não optantes,
+  // os três campos de valor são aceitos mas nunca obrigatórios (grupo totTrib opcional sem
+  // informação de IBS/CBS declarada pelo contribuinte).
+  if (declaraIbsCbs) {
+    var camposTotTribNum = [
+      'valor_total_tributos_federais',
+      'valor_total_tributos_estaduais',
+      'valor_total_tributos_municipais',
+    ]
+    for (var tIdx = 0; tIdx < camposTotTribNum.length; tIdx++) {
+      var vTot = payload[camposTotTribNum[tIdx]]
+      if (vTot !== undefined && vTot !== null && isNaN(Number(vTot))) {
+        erros.push(
+          camposTotTribNum[tIdx] + ' inválido: deve ser numérico quando informado (grupo totTrib)',
+        )
+      }
+    }
   }
 
   // 8. Chaves proibidas (aninhadas ou nomes legados não mapeados pela Focus)

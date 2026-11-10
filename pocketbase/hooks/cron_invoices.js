@@ -1023,6 +1023,17 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     libNfseRoutine && typeof libNfseRoutine.buildNfseNacionalTributoCampos === 'function'
       ? libNfseRoutine.buildNfseNacionalTributoCampos
       : function (fs, cs, opSimpNacEnum) {
+          // GUARDA 7220 (v0.0.563): fallback espelha a lib — emitente Simples NÃO envia
+          // NENHUM campo do grupo totTrib/IBSTot nem IBS/CBS (totTribSN rejeitado pelo XSD).
+          if (String(opSimpNacEnum) !== '1') {
+            return {
+              situacao_tributaria_pis_cofins: '01',
+              finalidade_emissao: '0',
+              consumidor_final: 0,
+              indicador_destinatario: 0,
+              codigo_indicador_operacao: '100301',
+            }
+          }
           return {
             ibs_cbs_classificacao_tributaria: '000001',
             ibs_cbs_situacao_tributaria: '000',
@@ -2705,6 +2716,17 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
     libNfseVal && typeof libNfseVal.buildNfseNacionalTributoCampos === 'function'
       ? libNfseVal.buildNfseNacionalTributoCampos
       : function (fs, cs, opSimpNacEnum) {
+          // GUARDA 7220 (v0.0.563): fallback espelha a lib — emitente Simples NÃO envia
+          // NENHUM campo do grupo totTrib/IBSTot nem IBS/CBS (totTribSN rejeitado pelo XSD).
+          if (String(opSimpNacEnum) !== '1') {
+            return {
+              situacao_tributaria_pis_cofins: '01',
+              finalidade_emissao: '0',
+              consumidor_final: 0,
+              indicador_destinatario: 0,
+              codigo_indicador_operacao: '100301',
+            }
+          }
           return {
             ibs_cbs_classificacao_tributaria: '000001',
             ibs_cbs_situacao_tributaria: '000',
@@ -3451,9 +3473,10 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
             valor_total_tributos_estaduais: 0.0,
             valor_total_tributos_municipais: 0.0,
           }
-          if (isOptanteSimples) {
-            campos.percentual_total_tributos_simples_nacional = 0.0
-          } else {
+          // GUARDA 7220 (v0.0.563): emitente Simples NÃO envia NENHUM campo do grupo
+          // totTrib/IBSTot (percentual_total_tributos_simples_nacional -> totTribSN rejeitado
+          // pelo XSD com erro 7220) nem IBS/CBS.
+          if (!isOptanteSimples) {
             campos.ibs_cbs_classificacao_tributaria = '000001'
             campos.ibs_cbs_situacao_tributaria = '000'
           }
