@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-10T11:25:20.489Z",
+  "generatedAt": "2026-11-10T12:48:25.070Z",
   "collections": [
     {
       "name": "users",
@@ -3257,6 +3257,12 @@
         {
           "name": "codigo_classificacao_tributaria_federal",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ultimo_numero_nfse_oficial",
+          "type": "number",
           "required": false,
           "system": false
         }

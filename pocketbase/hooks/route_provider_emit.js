@@ -1177,8 +1177,14 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     )
 
     // Helper para atualizar fiscal_settings após autorização de nota
+    // REGRA ESTRUTURAL APROVADA: Contador só avança com autorização comprovada da SEFAZ/Prefeitura.
     // Recarrega fiscal_settings fresco do banco para evitar race conditions ou sobrescrita
-    function updateFiscalSettingsAfterSuccess(tipoNota, numeroAutorizado, serieUsada) {
+    function updateFiscalSettingsAfterSuccess(
+      tipoNota,
+      numeroAutorizado,
+      serieUsada,
+      numeroOficialNacional,
+    ) {
       if (!numeroAutorizado || isNaN(numeroAutorizado)) return
       try {
         const numInt = parseInt(numeroAutorizado, 10)
@@ -1194,6 +1200,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
 
         let updated = false
         if (tipoNota === 'servico') {
+          // No padrão NFS-e Nacional, numeroAutorizado é o DPS (RPS)
           const currentUltimo = freshFs.getInt('ultimo_numero_nfse_autorizado') || 0
           if (numInt > currentUltimo) {
             freshFs.set('ultimo_numero_nfse_autorizado', numInt)
@@ -1210,6 +1217,15 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           ) {
             freshFs.set('serie_nfse', serieUsada)
             updated = true
+          }
+          // Atualiza também o número oficial nacional da nota caso informado
+          if (numeroOficialNacional && !isNaN(numeroOficialNacional)) {
+            const numOficialInt = parseInt(numeroOficialNacional, 10)
+            const curOficial = freshFs.getInt('ultimo_numero_nfse_oficial') || 0
+            if (numOficialInt > curOficial) {
+              freshFs.set('ultimo_numero_nfse_oficial', numOficialInt)
+              updated = true
+            }
           }
         } else if (tipoNota === 'produto') {
           const currentUltimo = freshFs.getInt('ultimo_numero_nfe_autorizado') || 0
@@ -1235,7 +1251,7 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
           // Sincroniza a instância fs em memória também
           fs = freshFs
           console.log(
-            `[route_provider_emit] Numeração atualizada com sucesso no banco: ${tipoNota} usado=${numInt}, prox_nfe=${freshFs.getInt('proximo_numero_nfe')}, prox_nfse=${freshFs.getInt('proximo_numero_nfse')}`,
+            `[route_provider_emit] Numeração atualizada com sucesso no banco (nota AUTORIZADA): ${tipoNota} usado=${numInt}, prox_nfe=${freshFs.getInt('proximo_numero_nfe')}, prox_nfse=${freshFs.getInt('proximo_numero_nfse')}`,
           )
         }
       } catch (errUpd) {
@@ -2469,17 +2485,41 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
         invoice.set('numeracao_avancada_info', avancoInfoMisto)
       }
 
-      // Atualiza próximo número e último autorizado em fiscal_settings
-      updateFiscalSettingsAfterSuccess(
-        'servico',
-        nfseNumberingInfo.usedRpsNumero,
-        nfseNumberingInfo.usedRpsSerie,
-      )
-      updateFiscalSettingsAfterSuccess(
-        'produto',
-        nfeNumberingInfo.usedNfeNumero,
-        nfeNumberingInfo.usedNfeSerie,
-      )
+      // REGRA ESTRUTURAL: Contador só avança se a nota foi efetivamente AUTORIZADA pelo provedor.
+      // Se retornar apenas em processamento assíncrono, a consulta posterior (route_nfe_consultar)
+      // avança o contador quando a nota atingir status 'autorizado' / 'emitido'.
+      const stNfseDirect = respNfseData?.status
+      const isNfseAutorizadaDirect =
+        stNfseDirect === 'autorizado' || stNfseDirect === 'emitido' || stNfseDirect === 'aprovado'
+      if (isNfseAutorizadaDirect) {
+        const numNfseOficial =
+          respNfseData?.numero || respNfseData?.numero_nfse || respNfseData?.numero_dps || ''
+        updateFiscalSettingsAfterSuccess(
+          'servico',
+          nfseNumberingInfo.usedRpsNumero,
+          nfseNumberingInfo.usedRpsSerie,
+          numNfseOficial,
+        )
+      } else {
+        console.log(
+          `[route_provider_emit] NFS-e enviada (status: ${stNfseDirect || 'processando'}). O contador de DPS só avançará na autorização confirmada.`,
+        )
+      }
+
+      const stNfeDirect = respNfeData?.status
+      const isNfeAutorizadaDirect =
+        stNfeDirect === 'autorizado' || stNfeDirect === 'emitido' || stNfeDirect === 'aprovado'
+      if (isNfeAutorizadaDirect) {
+        updateFiscalSettingsAfterSuccess(
+          'produto',
+          nfeNumberingInfo.usedNfeNumero,
+          nfeNumberingInfo.usedNfeSerie,
+        )
+      } else {
+        console.log(
+          `[route_provider_emit] NF-e enviada (status: ${stNfeDirect || 'processando'}). O contador de NF-e só avançará na autorização confirmada.`,
+        )
+      }
 
       // Atualizar a fatura principal como 'mae' e registrar referências
       let existingHistory = []
@@ -3070,12 +3110,28 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       invoice.set('numeracao_avancada_info', newAvanco)
     }
 
-    // Persiste próximo número e último autorizado em fiscal_settings
-    updateFiscalSettingsAfterSuccess(
-      isServico ? 'servico' : 'produto',
-      activeNumUsado,
-      activeSerieUsada,
-    )
+    // REGRA ESTRUTURAL: Contador só avança se a nota foi efetivamente AUTORIZADA pelo provedor.
+    // Emissão síncrona com resposta "autorizado" / "emitido" / "aprovado" avança o contador.
+    // Se a nota ficou pendente em "processando_autorizacao", ela NÃO consome numeração agora;
+    // o avanço acontecerá na consulta (route_nfe_consultar) assim que a SEFAZ/Prefeitura autorizar.
+    const isNotaAutorizadaDirect =
+      statusProvedor === 'autorizado' ||
+      statusProvedor === 'emitido' ||
+      statusProvedor === 'aprovado'
+
+    if (isNotaAutorizadaDirect) {
+      const numNfseOficial = respData?.numero || respData?.numero_nfse || respData?.numero_dps || ''
+      updateFiscalSettingsAfterSuccess(
+        isServico ? 'servico' : 'produto',
+        activeNumUsado,
+        activeSerieUsada,
+        isServico ? numNfseOficial : undefined,
+      )
+    } else {
+      console.log(
+        `[route_provider_emit] ${docTipoDesc} enviada (status: "${statusProvedor}"). O contador fiscal permanecerá preservado até a confirmação de autorização.`,
+      )
+    }
 
     const avancoSingleSuffix = activeMsgAvanco ? ` [AVANÇO NUMERAÇÃO: ${activeMsgAvanco}]` : ''
     existingHistory.unshift({

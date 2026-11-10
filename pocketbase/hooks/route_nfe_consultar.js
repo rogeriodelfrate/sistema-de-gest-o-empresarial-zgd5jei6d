@@ -964,6 +964,13 @@ routerAdd(
                 if (focusData.numero) {
                   invoice.set('numero_rps', String(focusData.numero))
                 }
+                // No Padrão Nacional, o número oficial da nota pode vir em numero_nfse ou numero
+                const numOficialNfse = focusData.numero_nfse || focusData.numero || ''
+                if (numOficialNfse && !invoice.getString('numero_nfse_oficial')) {
+                  try {
+                    invoice.set('numero_nfse_oficial', String(numOficialNfse))
+                  } catch (_) {}
+                }
               } else {
                 invoice.set('status_produto', 'Autorizada')
                 if (focusData.numero) {
@@ -972,6 +979,72 @@ routerAdd(
                 if (focusData.serie) {
                   invoice.set('serie_nfe_oficial', String(focusData.serie))
                 }
+              }
+
+              // REGRA ESTRUTURAL APROVADA: Contador de numeração fiscal em fiscal_settings só avança com autorização comprovada
+              try {
+                const fsRecord = $app.findFirstRecordByData(
+                  'fiscal_settings',
+                  'singleton_key',
+                  'only',
+                )
+                if (fsRecord) {
+                  let fsUpdated = false
+                  if (isServico) {
+                    const numDpsUsado = parseInt(
+                      focusData.numero_dps || focusData.numero || invoice.getString('numero_rps'),
+                      10,
+                    )
+                    if (numDpsUsado && numDpsUsado > 0) {
+                      const curUltDps = fsRecord.getInt('ultimo_numero_nfse_autorizado') || 0
+                      if (numDpsUsado > curUltDps) {
+                        fsRecord.set('ultimo_numero_nfse_autorizado', numDpsUsado)
+                        fsUpdated = true
+                      }
+                      const curProx = fsRecord.getInt('proximo_numero_nfse') || 1
+                      if (numDpsUsado >= curProx) {
+                        fsRecord.set('proximo_numero_nfse', numDpsUsado + 1)
+                        fsUpdated = true
+                      }
+                    }
+                    const numNfseOficial = parseInt(focusData.numero_nfse || focusData.numero, 10)
+                    if (numNfseOficial && numNfseOficial > 0) {
+                      const curOficial = fsRecord.getInt('ultimo_numero_nfse_oficial') || 0
+                      if (numNfseOficial > curOficial) {
+                        fsRecord.set('ultimo_numero_nfse_oficial', numNfseOficial)
+                        fsUpdated = true
+                      }
+                    }
+                  } else {
+                    const numNfeUsado = parseInt(
+                      focusData.numero || invoice.getString('numero_nfe_oficial'),
+                      10,
+                    )
+                    if (numNfeUsado && numNfeUsado > 0) {
+                      const curUltNfe = fsRecord.getInt('ultimo_numero_nfe_autorizado') || 0
+                      if (numNfeUsado > curUltNfe) {
+                        fsRecord.set('ultimo_numero_nfe_autorizado', numNfeUsado)
+                        fsUpdated = true
+                      }
+                      const curProxNfe = fsRecord.getInt('proximo_numero_nfe') || 1
+                      if (numNfeUsado >= curProxNfe) {
+                        fsRecord.set('proximo_numero_nfe', numNfeUsado + 1)
+                        fsUpdated = true
+                      }
+                    }
+                  }
+                  if (fsUpdated) {
+                    $app.save(fsRecord)
+                    console.log(
+                      `[route_nfe_consultar] Contador fiscal atualizado via consulta autorizada: ${isServico ? 'NFS-e DPS/Oficial' : 'NF-e'}`,
+                    )
+                  }
+                }
+              } catch (fsSyncErr) {
+                console.warn(
+                  '[route_nfe_consultar] Falha ao sincronizar fiscal_settings na consulta:',
+                  fsSyncErr,
+                )
               }
 
               // Se for fatura filha desdobrada ou mãe, sincronizar na correspondente
