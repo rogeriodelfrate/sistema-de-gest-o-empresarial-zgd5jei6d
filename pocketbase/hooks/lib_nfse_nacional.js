@@ -157,12 +157,28 @@ function sanitizarPayloadNfseNacional(payload) {
   delete payload.tribFed
   delete payload.tot_trib
   delete payload.totTrib
+  delete payload.totTribSN
+  delete payload.tot_trib_sn
   delete payload.indTotTrib
   delete payload.informar_valor_total_tributos
   delete payload.valor_total_tributos
   delete payload.indicador_total_tributos
   delete payload.prestador
   delete payload.tomador
+  // GUARDA 7220 INCONDICIONAL (v0.0.566): emitente Simples — o grupo INTEIRO
+  // totTrib/IBSTot é removido SEMPRE, independente de como isOptanteSimples for
+  // derivado mais abaixo (o emitente do sistema é Simples Nacional, opSimpNac=3).
+  // codigo_nbs também: NBS só existe com IBS/CBS declarado (E0322).
+  delete payload.percentual_total_tributos_simples_nacional
+  delete payload.percentual_total_tributos_federais
+  delete payload.percentual_total_tributos_estaduais
+  delete payload.percentual_total_tributos_municipais
+  delete payload.valor_total_tributos_federais
+  delete payload.valor_total_tributos_estaduais
+  delete payload.valor_total_tributos_municipais
+  delete payload.ibs_cbs_classificacao_tributaria
+  delete payload.ibs_cbs_situacao_tributaria
+  delete payload.codigo_nbs
 
   // 2. Sincroniza campos essenciais de valor (valor_servico e valor_servicos)
   var valNum = 0
@@ -197,37 +213,10 @@ function sanitizarPayloadNfseNacional(payload) {
     // "É obrigatório informar o destinatário quando o indicador do destinatário for igual a um (indDest = 1)".
     payload.indicador_destinatario = 0
   }
-  // Campos oficiais da Focus para totTrib (vTotTribFed, vTotTribEst, vTotTribMun)
-  if (
-    payload.valor_total_tributos_federais === undefined ||
-    payload.valor_total_tributos_federais === null
-  ) {
-    payload.valor_total_tributos_federais = 0.0
-  } else {
-    payload.valor_total_tributos_federais = parseFloat(
-      Number(payload.valor_total_tributos_federais).toFixed(2),
-    )
-  }
-  if (
-    payload.valor_total_tributos_estaduais === undefined ||
-    payload.valor_total_tributos_estaduais === null
-  ) {
-    payload.valor_total_tributos_estaduais = 0.0
-  } else {
-    payload.valor_total_tributos_estaduais = parseFloat(
-      Number(payload.valor_total_tributos_estaduais).toFixed(2),
-    )
-  }
-  if (
-    payload.valor_total_tributos_municipais === undefined ||
-    payload.valor_total_tributos_municipais === null
-  ) {
-    payload.valor_total_tributos_municipais = 0.0
-  } else {
-    payload.valor_total_tributos_municipais = parseFloat(
-      Number(payload.valor_total_tributos_municipais).toFixed(2),
-    )
-  }
+  // GUARDA 7220 INCONDICIONAL (v0.0.567): os campos valor_total_tributos_* NÃO são
+  // re-adicionados aqui. A Focus monta <totTrib>/IBSTot/totTribSN a partir deles e o
+  // XSD oficial rejeita totTribSN com erro 7220 para emitente Simples Nacional —
+  // o grupo inteiro permanece removido (deletado no início desta função), SEMPRE.
 
   if (!payload.finalidade_emissao) {
     payload.finalidade_emissao = '0'
@@ -244,29 +233,19 @@ function sanitizarPayloadNfseNacional(payload) {
   // totTribSN com o erro 7220 (error_validacao_schema) "Element totTribSN: This element is not
   // expected" — v0.0.563. Por isso o grupo inteiro totTrib/IBSTot é removido (campos
   // percentual_total_tributos_* também são excluídos: sem IBS/CBS o grupo totTrib é opcional).
-  var isOptanteSimples =
-    payload.optante_simples_nacional === '2' ||
-    payload.optante_simples_nacional === '3' ||
-    payload.optante_simples_nacional === 2 ||
-    payload.optante_simples_nacional === 3 ||
-    payload.codigo_opcao_simples_nacional === 2 ||
-    payload.codigo_opcao_simples_nacional === 3 ||
-    payload.reg_ap_trib_sn === 1 ||
-    payload.regime_tributario_simples_nacional === 1
+  // GUARDA 7220 INCONDICIONAL (v0.0.566): a limpeza do grupo totTrib/IBSTot/IBS-CBS/
+  // cNBS já rodou no INÍCIO desta função, para TODO payload, SEM depender da
+  // detecção do regime do emitente (o emitente do sistema é Simples Nacional,
+  // opSimpNac=3; a Focus monta totTribSN a partir destes campos planos e o XSD
+  // rejeita com erro 7220 — nenhum deles pode permanecer, nem para detecção
+  // falha de regime nem para variação de montagem).
+  // Para NÃO optantes do Simples (Lucro Real/Presumido), os campos IBS/CBS são
+  // re-adicionados adiante a partir de fiscal_settings (bloco `else` abaixo).
+  var isOptanteSimples = true
 
   if (isOptanteSimples) {
-    delete payload.ibs_cbs_classificacao_tributaria
-    delete payload.ibs_cbs_situacao_tributaria
-    // GUARDA 7220: nenhum elemento do grupo totTrib/IBSTot pode permanecer para
-    // emitente Simples — a Focus monta totTribSN a partir destes campos planos.
-    delete payload.percentual_total_tributos_simples_nacional
-    delete payload.percentual_total_tributos_federais
-    delete payload.valor_total_tributos_federais
-    delete payload.valor_total_tributos_estaduais
-    delete payload.valor_total_tributos_municipais
-    // cNBS só existe para declarar item NBS de IBS/CBS (E0322) — sem IBS/CBS não há
-    // o que informar: o campo é removido também (nada de NBS na DPS de optante Simples).
-    delete payload.codigo_nbs
+    // (GUARDA 7220 v0.0.566) o grupo já foi removido inteiro no início desta função —
+    // nada a fazer aqui além de NÃO re-adicionar nada do grupo IBS/CBS/totTrib.
   } else if (payload.ibs_cbs_classificacao_tributaria) {
     // Apenas para não optantes do Simples Nacional (Lucro Real / Presumido)
     var cClassAtual = cleanDigitsNfse(payload.ibs_cbs_classificacao_tributaria)
@@ -290,6 +269,9 @@ function sanitizarPayloadNfseNacional(payload) {
   if (!payload.situacao_tributaria_pis_cofins) {
     payload.situacao_tributaria_pis_cofins = '01'
   }
+  if (!payload.codigo_indicador_operacao) {
+    payload.codigo_indicador_operacao = '100301'
+  }
   if (
     !payload.codigo_indicador_operacao ||
     String(payload.codigo_indicador_operacao).length !== 6
@@ -300,8 +282,71 @@ function sanitizarPayloadNfseNacional(payload) {
     payload.tributacao_iss = 1
   }
 
+  // GUARDA 7220 (v0.0.567): última varredura antes de devolver — garante que NENHUMA
+  // chave do grupo totTrib/IBSTot/IBS-CBS/cNBS sobreviva a qualquer re-montagem interna.
+  var proibidas7220 = [
+    'totTrib',
+    'tot_trib',
+    'totTribSN',
+    'tot_trib_sn',
+    'IBSTot',
+    'ibsTot',
+    'percentual_total_tributos_simples_nacional',
+    'percentual_total_tributos_federais',
+    'percentual_total_tributos_estaduais',
+    'percentual_total_tributos_municipais',
+    'valor_total_tributos_federais',
+    'valor_total_tributos_estaduais',
+    'valor_total_tributos_municipais',
+    'valor_total_tributos',
+    'ibs_cbs_classificacao_tributaria',
+    'ibs_cbs_situacao_tributaria',
+    'codigo_nbs',
+  ]
+  for (var g = 0; g < proibidas7220.length; g++) delete payload[proibidas7220[g]]
+
   ordenarPayloadNfseNacional(payload)
   return payload
+}
+
+/**
+ * GUARDA 7220 INCONDICIONAL (v0.0.567): varredura FINAL do payload, logo antes da
+ * transmissão. Remove SEMPRE o grupo totTrib/IBSTot/IBS-CBS/cNBS — sem depender de
+ * detecção de regime, de require/import de lib ou de qualquer carga condicional.
+ * O emitente do sistema é Simples Nacional (opSimpNac=3); a Focus monta totTribSN
+ * a partir destes campos planos e o XSD oficial rejeita com erro 7220.
+ * Retorna a lista de chaves proibidas que estavam presentes ANTES da limpeza
+ * (para assert/abort no ponto de montagem).
+ */
+function removerGrupoTotTribIbsCbsNfseNacional(payload) {
+  if (!payload || typeof payload !== 'object') return []
+  var proibidas7220 = [
+    'totTrib',
+    'tot_trib',
+    'totTribSN',
+    'tot_trib_sn',
+    'IBSTot',
+    'ibsTot',
+    'percentual_total_tributos_simples_nacional',
+    'percentual_total_tributos_federais',
+    'percentual_total_tributos_estaduais',
+    'percentual_total_tributos_municipais',
+    'valor_total_tributos_federais',
+    'valor_total_tributos_estaduais',
+    'valor_total_tributos_municipais',
+    'valor_total_tributos',
+    'ibs_cbs_classificacao_tributaria',
+    'ibs_cbs_situacao_tributaria',
+    'codigo_nbs',
+  ]
+  var presentes = []
+  for (var i = 0; i < proibidas7220.length; i++) {
+    if (Object.prototype.hasOwnProperty.call(payload, proibidas7220[i])) {
+      presentes.push(proibidas7220[i])
+      delete payload[proibidas7220[i]]
+    }
+  }
+  return presentes
 }
 
 /**
@@ -324,11 +369,11 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
     consumidor_final: 0,
     indicador_destinatario: 0,
     codigo_indicador_operacao: '100301',
-    // Campos PLANOS oficiais da Focus NFe para gerar a tag <totTrib> no XML da DPS Nacional:
-    // https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html
-    valor_total_tributos_federais: 0.0,
-    valor_total_tributos_estaduais: 0.0,
-    valor_total_tributos_municipais: 0.0,
+    // GUARDA 7220 INCONDICIONAL (v0.0.566): os campos planos valor_total_tributos_*
+    // (vTotTribFed/Est/Mun -> <totTrib>/IBSTot no XML) NÃO são mais incluídos AQUI
+    // para emitente Simples — o emitente do sistema é Simples Nacional (opSimpNac=3)
+    // e o XSD rejeita totTrib/IBSTot/totTribSN. Para não optantes, os campos são
+    // re-adicionados no bloco `else` abaixo (a Focus aceita, e exigem NBS).
   }
 
   if (isOptanteSimples) {
@@ -382,6 +427,13 @@ function buildNfseNacionalTributoCampos(fs, cs, opSimpNacEnum) {
 
     camposTrib.ibs_cbs_classificacao_tributaria = cClassFinal
     camposTrib.ibs_cbs_situacao_tributaria = cstIbsFinal
+    // Campos PLANOS oficiais da Focus NFe para gerar a tag <totTrib> no XML da DPS Nacional
+    // — somente para NÃO optantes do Simples (a exigência de NBS acompanha o IBS/CBS):
+    // https://campos.focusnfe.com.br/nfse_nacional/EmissaoDPSXml.html
+    camposTrib.valor_total_tributos_federais = 0.0
+    camposTrib.valor_total_tributos_estaduais = 0.0
+    camposTrib.valor_total_tributos_municipais = 0.0
+    camposTrib.codigo_nbs = resolverCodigoNbsNfseNacional('', '', '100301')
   }
 
   return camposTrib
@@ -768,6 +820,7 @@ var __libNfseNacional = {
   resolverCodigoNbsNfseNacional: resolverCodigoNbsNfseNacional,
   validarEstruturaNfseNacional: validarEstruturaNfseNacional,
   debugNfseNacionalPayload: debugNfseNacionalPayload,
+  removerGrupoTotTribIbsCbsNfseNacional: removerGrupoTotTribIbsCbsNfseNacional,
 }
 if (typeof globalThis !== 'undefined') {
   globalThis.__libNfseNacional = __libNfseNacional

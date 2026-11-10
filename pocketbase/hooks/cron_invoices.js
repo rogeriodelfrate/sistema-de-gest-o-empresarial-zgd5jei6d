@@ -28,17 +28,15 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       libNfseCron && typeof libNfseCron.buildNfseNacionalTributoCampos === 'function'
         ? libNfseCron.buildNfseNacionalTributoCampos
         : function (fs, cs, opSimpNacEnum) {
+            // GUARDA 7220 INCONDICIONAL (v0.0.567): o fallback NUNCA inclui os campos
+            // valor_total_tributos_* (montam totTrib/IBSTot/totTribSN — rejeição 7220
+            // para emitente Simples) nem inventa NBS/IBS-CBS. Grupo opcional p/ não optantes.
             return {
-              ibs_cbs_classificacao_tributaria: '000001',
-              ibs_cbs_situacao_tributaria: '000',
               situacao_tributaria_pis_cofins: '01',
               finalidade_emissao: '0',
               consumidor_final: 0,
               indicador_destinatario: 0,
               codigo_indicador_operacao: '100301',
-              valor_total_tributos_federais: 0.0,
-              valor_total_tributos_estaduais: 0.0,
-              valor_total_tributos_municipais: 0.0,
             }
           }
     const debugNfseNacionalPayload =
@@ -57,6 +55,29 @@ cronAdd('contract_recurring_invoices', '@hourly', () => {
       libNfseCron && typeof libNfseCron.sanitizarPayloadNfseNacional === 'function'
         ? libNfseCron.sanitizarPayloadNfseNacional
         : function (p) {
+            // GUARDA 7220 INCONDICIONAL (v0.0.566): fallback NUNCA é no-op — a limpeza
+            // do grupo totTrib/IBSTot/IBS-CBS/cNBS é inline, sem depender de lib.
+            if (!p || typeof p !== 'object') return p
+            var proibidas7220 = [
+              'totTrib',
+              'tot_trib',
+              'totTribSN',
+              'tot_trib_sn',
+              'IBSTot',
+              'ibsTot',
+              'percentual_total_tributos_simples_nacional',
+              'percentual_total_tributos_federais',
+              'percentual_total_tributos_estaduais',
+              'percentual_total_tributos_municipais',
+              'valor_total_tributos_federais',
+              'valor_total_tributos_estaduais',
+              'valor_total_tributos_municipais',
+              'valor_total_tributos',
+              'ibs_cbs_classificacao_tributaria',
+              'ibs_cbs_situacao_tributaria',
+              'codigo_nbs',
+            ]
+            for (var i = 0; i < proibidas7220.length; i++) delete p[proibidas7220[i]]
             return p
           }
     const resolverCIndOpNfseNacional =
@@ -1063,8 +1084,114 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
     libNfseRoutine && typeof libNfseRoutine.sanitizarPayloadNfseNacional === 'function'
       ? libNfseRoutine.sanitizarPayloadNfseNacional
       : function (p) {
+          // GUARDA 7220 INCONDICIONAL (v0.0.567): fallback NUNCA é no-op — a limpeza do
+          // grupo totTrib/IBSTot/IBS-CBS/cNBS é inline, sem depender de lib carregada.
+          if (!p || typeof p !== 'object') return p
+          var proibidas7220 = [
+            'totTrib',
+            'tot_trib',
+            'totTribSN',
+            'tot_trib_sn',
+            'IBSTot',
+            'ibsTot',
+            'percentual_total_tributos_simples_nacional',
+            'percentual_total_tributos_federais',
+            'percentual_total_tributos_estaduais',
+            'percentual_total_tributos_municipais',
+            'valor_total_tributos_federais',
+            'valor_total_tributos_estaduais',
+            'valor_total_tributos_municipais',
+            'valor_total_tributos',
+            'ibs_cbs_classificacao_tributaria',
+            'ibs_cbs_situacao_tributaria',
+            'codigo_nbs',
+          ]
+          for (var i = 0; i < proibidas7220.length; i++) delete p[proibidas7220[i]]
           return p
         }
+  // GUARDA 7220 INCONDICIONAL (v0.0.567): varredura FINAL inline (não depende de lib).
+  const removerGrupoTotTribIbsCbsNfseNacional =
+    libNfseRoutine && typeof libNfseRoutine.removerGrupoTotTribIbsCbsNfseNacional === 'function'
+      ? libNfseRoutine.removerGrupoTotTribIbsCbsNfseNacional
+      : function (p) {
+          if (!p || typeof p !== 'object') return []
+          var proibidas7220 = [
+            'totTrib',
+            'tot_trib',
+            'totTribSN',
+            'tot_trib_sn',
+            'IBSTot',
+            'ibsTot',
+            'percentual_total_tributos_simples_nacional',
+            'percentual_total_tributos_federais',
+            'percentual_total_tributos_estaduais',
+            'percentual_total_tributos_municipais',
+            'valor_total_tributos_federais',
+            'valor_total_tributos_estaduais',
+            'valor_total_tributos_municipais',
+            'valor_total_tributos',
+            'ibs_cbs_classificacao_tributaria',
+            'ibs_cbs_situacao_tributaria',
+            'codigo_nbs',
+          ]
+          var presentes = []
+          for (var i = 0; i < proibidas7220.length; i++) {
+            if (Object.prototype.hasOwnProperty.call(p, proibidas7220[i])) {
+              presentes.push(proibidas7220[i])
+              delete p[proibidas7220[i]]
+            }
+          }
+          return presentes
+        }
+  // GUARDA 7220 INCONDICIONAL (v0.0.567): assert final — se alguma chave proibida do
+  // grupo totTrib/IBSTot/IBS-CBS sobreviver à limpeza, aborta com erro claro no
+  // histórico da fatura (payload sujo NUNCA vai ao portal).
+  function assertPayloadLimpoNfseNacionalRotina(payload, invoice, contexto) {
+    var sobras = []
+    if (payload && typeof payload === 'object') {
+      var chaves = Object.keys(payload)
+      for (var i = 0; i < chaves.length; i++) {
+        var k = String(chaves[i])
+        if (
+          /^(totTrib|tot_trib|IBSTot|ibsTot)/.test(k) ||
+          k === 'totTribSN' ||
+          k === 'tot_trib_sn' ||
+          k === 'codigo_nbs' ||
+          k === 'valor_total_tributos' ||
+          /^percentual_total_tributos_/.test(k) ||
+          /^valor_total_tributos_(federais|estaduais|municipais)$/.test(k) ||
+          /^ibs_cbs_(classificacao|situacao)_tributaria$/.test(k)
+        ) {
+          sobras.push(k)
+        }
+      }
+    }
+    if (sobras.length > 0) {
+      var msgAssert =
+        'GUARDA 7220: payload NFS-e Nacional bloqueado — chaves do grupo totTrib/IBSTot/' +
+        'IBS-CBS sobreviveram à limpeza incondicional (' +
+        sobras.join(', ') +
+        '). Transmissão ao Focus NFe NÃO realizada.'
+      console.error('[PROVA_7220][ASSERT] ' + msgAssert)
+      try {
+        var histAssert = []
+        try {
+          histAssert = JSON.parse(invoice.getString('historico_status') || '[]')
+        } catch (_) {}
+        if (!Array.isArray(histAssert)) histAssert = []
+        histAssert.unshift({
+          data: new Date().toISOString(),
+          status_anterior: invoice.getString('status') || '',
+          novo_status: invoice.getString('status') || '',
+          motivo: msgAssert + ' — contexto: ' + String(contexto || 'rotina'),
+        })
+        invoice.set('historico_status', JSON.stringify(histAssert.slice(0, 20)))
+        $app.save(invoice)
+      } catch (_) {}
+      return false
+    }
+    return true
+  }
   const resolverCIndOpNfseNacional =
     libNfseRoutine && typeof libNfseRoutine.resolverCIndOpNfseNacional === 'function'
       ? libNfseRoutine.resolverCIndOpNfseNacional
@@ -2005,6 +2132,24 @@ routerAdd('POST', '/backend/v1/contracts/run-routine', (e) => {
         sanitizarPayloadNfseNacional(payload)
         ordenarPayloadNfseNacional(payload)
 
+        // GUARDA 7220 INCONDICIONAL (v0.0.567): remoção FINAL do grupo totTrib/IBSTot/
+        // IBS-CBS/cNBS logo antes da guarda pré-transmissão — inline, independente de
+        // lib carregada; o assert garante que NADA sobrou (bloqueia envio se sobrar).
+        const chavesRemovidas7220Cron = removerGrupoTotTribIbsCbsNfseNacional(payload)
+        if (chavesRemovidas7220Cron.length > 0) {
+          console.log(
+            '[PROVA_7220] GUARDA (run-routine): removidas do payload antes da transmissão: ' +
+              chavesRemovidas7220Cron.join(', '),
+          )
+        }
+        if (!assertPayloadLimpoNfseNacionalRotina(payload, invoice, 'run-routine /v2/nfsen')) {
+          return {
+            ok: false,
+            error:
+              'GUARDA 7220: payload com chaves proibidas do grupo totTrib/IBSTot/IBS-CBS — transmissão abortada.',
+          }
+        }
+
         debugNfseNacionalPayload(payload)
 
         // VALIDAÇÃO PRÉVIA E GUARDA PRÉ-TRANSMISSÃO: presença e formato dos campos planos
@@ -2735,9 +2880,6 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
             consumidor_final: 0,
             indicador_destinatario: 0,
             codigo_indicador_operacao: '100301',
-            valor_total_tributos_federais: 0.0,
-            valor_total_tributos_estaduais: 0.0,
-            valor_total_tributos_municipais: 0.0,
           }
         }
   const debugNfseNacionalPayload =
@@ -2756,6 +2898,29 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
     libNfseVal && typeof libNfseVal.sanitizarPayloadNfseNacional === 'function'
       ? libNfseVal.sanitizarPayloadNfseNacional
       : function (p) {
+          // GUARDA 7220 INCONDICIONAL (v0.0.567): fallback NUNCA é no-op — limpeza
+          // inline do grupo totTrib/IBSTot/IBS-CBS/cNBS sem depender de lib carregada.
+          if (!p || typeof p !== 'object') return p
+          var proibidas7220 = [
+            'totTrib',
+            'tot_trib',
+            'totTribSN',
+            'tot_trib_sn',
+            'IBSTot',
+            'ibsTot',
+            'percentual_total_tributos_simples_nacional',
+            'percentual_total_tributos_federais',
+            'percentual_total_tributos_estaduais',
+            'percentual_total_tributos_municipais',
+            'valor_total_tributos_federais',
+            'valor_total_tributos_estaduais',
+            'valor_total_tributos_municipais',
+            'valor_total_tributos',
+            'ibs_cbs_classificacao_tributaria',
+            'ibs_cbs_situacao_tributaria',
+            'codigo_nbs',
+          ]
+          for (var i = 0; i < proibidas7220.length; i++) delete p[proibidas7220[i]]
           return p
         }
   const resolverCIndOpNfseNacional =
@@ -2768,7 +2933,9 @@ routerAdd('POST', '/backend/v1/contracts/validate-routine', (e) => {
     libNfseVal && typeof libNfseVal.resolverCodigoNbsNfseNacional === 'function'
       ? libNfseVal.resolverCodigoNbsNfseNacional
       : function () {
-          return '101061300'
+          // GUARDA 7220/E0322 INCONDICIONAL (v0.0.567): fallback NUNCA inventa NBS —
+          // NBS só existe com IBS/CBS declarado; emitente Simples não declara IBS/CBS.
+          return ''
         }
   try {
     const sanitizeCleanDigits = function (str) {
@@ -3462,6 +3629,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     libNfseSim && typeof libNfseSim.buildNfseNacionalTributoCampos === 'function'
       ? libNfseSim.buildNfseNacionalTributoCampos
       : function (fs, cs, opSimpNacEnum) {
+          // GUARDA 7220 INCONDICIONAL (v0.0.567): o fallback NUNCA inclui os campos
+          // valor_total_tributos_* (montam totTrib/IBSTot/totTribSN no XML — rejeição 7220
+          // para emitente Simples). Para NÃO optantes o grupo é opcional: não re-adicionar.
           const isOptanteSimples = String(opSimpNacEnum) !== '1'
           const campos = {
             situacao_tributaria_pis_cofins: '01',
@@ -3469,13 +3639,7 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
             consumidor_final: 0,
             indicador_destinatario: 0,
             codigo_indicador_operacao: '100301',
-            valor_total_tributos_federais: 0.0,
-            valor_total_tributos_estaduais: 0.0,
-            valor_total_tributos_municipais: 0.0,
           }
-          // GUARDA 7220 (v0.0.563): emitente Simples NÃO envia NENHUM campo do grupo
-          // totTrib/IBSTot (percentual_total_tributos_simples_nacional -> totTribSN rejeitado
-          // pelo XSD com erro 7220) nem IBS/CBS.
           if (!isOptanteSimples) {
             campos.ibs_cbs_classificacao_tributaria = '000001'
             campos.ibs_cbs_situacao_tributaria = '000'
@@ -3498,6 +3662,29 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     libNfseSim && typeof libNfseSim.sanitizarPayloadNfseNacional === 'function'
       ? libNfseSim.sanitizarPayloadNfseNacional
       : function (p) {
+          // GUARDA 7220 INCONDICIONAL (v0.0.567): fallback NUNCA é no-op — limpeza
+          // inline do grupo totTrib/IBSTot/IBS-CBS/cNBS sem depender de lib carregada.
+          if (!p || typeof p !== 'object') return p
+          var proibidas7220 = [
+            'totTrib',
+            'tot_trib',
+            'totTribSN',
+            'tot_trib_sn',
+            'IBSTot',
+            'ibsTot',
+            'percentual_total_tributos_simples_nacional',
+            'percentual_total_tributos_federais',
+            'percentual_total_tributos_estaduais',
+            'percentual_total_tributos_municipais',
+            'valor_total_tributos_federais',
+            'valor_total_tributos_estaduais',
+            'valor_total_tributos_municipais',
+            'valor_total_tributos',
+            'ibs_cbs_classificacao_tributaria',
+            'ibs_cbs_situacao_tributaria',
+            'codigo_nbs',
+          ]
+          for (var i = 0; i < proibidas7220.length; i++) delete p[proibidas7220[i]]
           return p
         }
   const resolverCIndOpNfseNacional =
@@ -3510,7 +3697,9 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     libNfseSim && typeof libNfseSim.resolverCodigoNbsNfseNacional === 'function'
       ? libNfseSim.resolverCodigoNbsNfseNacional
       : function () {
-          return '101061300'
+          // GUARDA 7220/E0322 INCONDICIONAL (v0.0.567): fallback NUNCA inventa NBS —
+          // NBS só existe com IBS/CBS declarado; emitente Simples não declara IBS/CBS.
+          return ''
         }
   const validarOrdemElementosNfseNacional =
     libNfseSim && typeof libNfseSim.validarOrdemElementosNfseNacional === 'function'
@@ -3862,7 +4051,6 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
 
       codigo_municipio_prestacao: simCodMunCliente,
       codigo_tributacao_nacional_iss: '100301',
-      codigo_nbs: resolverCodigoNbsNfseNacional(item0, discriminacaoReal, '100301'),
       item_lista_servico: codMunItem,
       descricao_servico: discriminacaoReal.substring(0, 2000),
       valor_servico: parseFloat(valorServicosCalculado.toFixed(2)),
@@ -3893,6 +4081,15 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     // Sanitização e defesa estrutural idêntica à emissão real (garante campos 100% planos)
     sanitizarPayloadNfseNacional(samplePayload)
     ordenarPayloadNfseNacional(samplePayload)
+    // GUARDA 7220 INCONDICIONAL (v0.0.567): remoção FINAL do grupo proibido na simulação,
+    // idêntica ao ponto de transmissão da emissão real (inline, independente de lib).
+    const chavesRemovidas7220Sim = removerGrupoTotTribIbsCbsNfseNacional(samplePayload)
+    if (chavesRemovidas7220Sim.length > 0) {
+      console.log(
+        '[PROVA_7220] GUARDA (simulate): removidas do payload: ' +
+          chavesRemovidas7220Sim.join(', '),
+      )
+    }
     const debugSimulacao = debugNfseNacionalPayload(samplePayload)
 
     // PROVA 7220/E0322 (v0.0.565): auditoria explícita da guarda totTrib/IBSTot/IBS-CBS
@@ -3901,9 +4098,15 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
     const chavesProibidas7220 = [
       'totTrib',
       'tot_trib',
+      'tot_trib_sn',
       'totTribSN',
+      'IBSTot',
+      'ibsTot',
       'percentual_total_tributos_simples_nacional',
       'percentual_total_tributos_federais',
+      'percentual_total_tributos_estaduais',
+      'percentual_total_tributos_municipais',
+      'valor_total_tributos',
       'valor_total_tributos_federais',
       'valor_total_tributos_estaduais',
       'valor_total_tributos_municipais',
