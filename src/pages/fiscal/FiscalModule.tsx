@@ -751,7 +751,7 @@ export default function FiscalModule() {
                       className="text-[11px] font-semibold text-slate-500"
                       title="Último RPS/DPS interno autorizado no emissor local"
                     >
-                      Último DPS Autorizado
+                      Último DPS autorizado
                     </Label>
                     <div
                       className="h-8 px-2.5 flex items-center rounded border border-slate-200 bg-white/80 font-mono text-xs font-semibold text-slate-700"
@@ -792,7 +792,7 @@ export default function FiscalModule() {
                     Nota Oficial:{' '}
                     <strong>
                       {formData.ultimo_numero_nfse_oficial > 0
-                        ? `NFS-e Nº ${formData.ultimo_numero_nfse_oficial}`
+                        ? `Última Nota Oficial: ${formData.ultimo_numero_nfse_oficial}`
                         : 'Ainda não chancelada'}
                     </strong>
                   </span>
