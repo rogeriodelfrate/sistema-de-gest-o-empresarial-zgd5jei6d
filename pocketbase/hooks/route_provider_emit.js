@@ -2130,12 +2130,20 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
     }
 
     // Helper para escolher e reutilizar referência estável (evita criar ref nova a cada clique)
+    // Se a última ref existente já estiver cancelada na Focus, gera nova ref estável para permitir reemissão
     function resolveStableRef(tipo, existingRefsList) {
       const suffix = tipo === 'servico' ? '_SRV_' : '_PRD_'
       const candidates = (existingRefsList || []).filter((r) => r.includes(suffix))
       if (candidates.length > 0) {
-        // Usa a última ref registrada no histórico para não proliferar novas
-        return candidates[candidates.length - 1]
+        const lastCandidate = candidates[candidates.length - 1]
+        const stCheck = checkRefFocusStatus(lastCandidate, tipo === 'servico')
+        if (stCheck && stCheck.status === 'cancelado') {
+          console.log(
+            `[route_provider_emit] Ref ${lastCandidate} está cancelada na Focus. Gerando nova ref para reemissão.`,
+          )
+          return baseRefNum + suffix + Date.now().toString(36)
+        }
+        return lastCandidate
       }
       return baseRefNum + suffix + Date.now().toString(36)
     }
