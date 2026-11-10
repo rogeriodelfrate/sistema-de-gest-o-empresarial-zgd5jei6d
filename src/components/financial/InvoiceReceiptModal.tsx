@@ -1,4 +1,4 @@
-import React, { useRef } from 'react'
+import React, { useRef, useState, useEffect } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -7,10 +7,12 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Printer, CheckCircle, Receipt, Building2 } from 'lucide-react'
-import { InvoiceModel, CompanySettingsModel } from '@/types/erp'
+import { Printer, CheckCircle, Receipt, Building2, Phone, Mail } from 'lucide-react'
+import { InvoiceModel, CompanySettingsModel, ServiceOrderModel } from '@/types/erp'
 import { formatCurrency, formatDate } from '@/lib/formatters'
 import { resolveCompanyLogoUrl, handleCompanyLogoError } from '@/lib/companyLogo'
+import { rdAssinaturaUrl } from '@/assets/assinatura'
+import pb from '@/lib/pocketbase/client'
 
 interface InvoiceReceiptModalProps {
   open: boolean
@@ -34,6 +36,34 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
   companySettings,
 }) => {
   const printRef = useRef<HTMLDivElement>(null)
+  const [loadedOs, setLoadedOs] = useState<ServiceOrderModel | null>(null)
+
+  // Carregar dados da OS vinculada caso exista link_os
+  useEffect(() => {
+    if (!open || !invoice) {
+      setLoadedOs(null)
+      return
+    }
+
+    const osId = invoice.link_os || parentInvoice?.link_os
+    // Se o expand já trouxe a OS completa com numero e descricao
+    const expandOs = (invoice.expand?.link_os || parentInvoice?.expand?.link_os) as any
+    if (expandOs && expandOs.numero && (expandOs.descricao || expandOs.relatorio_atividade)) {
+      setLoadedOs(expandOs)
+      return
+    }
+
+    if (osId) {
+      pb.collection('service_orders')
+        .getOne<ServiceOrderModel>(osId)
+        .then((rec) => setLoadedOs(rec))
+        .catch((err) => {
+          console.warn('Falha ao carregar OS vinculada para recibo:', err)
+        })
+    } else {
+      setLoadedOs(null)
+    }
+  }, [open, invoice, parentInvoice])
 
   if (!invoice) return null
 
@@ -75,7 +105,7 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
   const parcelaNum = (invoice as any).parcela_numero || 1
   const parcelasTotal = (invoice as any).parcelas_total || 1
 
-  // Proposta ou OS
+  // Proposta resolvida com número real
   const resolvedProposal =
     proposalNumber ||
     invoice.expand?.link_proposta?.numero ||
@@ -84,13 +114,50 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
     parentInvoice?.observacoes?.match(/Proposta\s*([0-9/]+)/i)?.[1] ||
     ''
 
-  const resolvedOs =
-    osNumber ||
-    (invoice.link_os ? 'OS vinculada' : '') ||
-    (parentInvoice?.link_os ? 'OS vinculada' : '') ||
-    invoice.observacoes?.match(/OS-?([0-9]+)/i)?.[0] ||
-    parentInvoice?.observacoes?.match(/OS-?([0-9]+)/i)?.[0] ||
-    ''
+  // Resolução rigorosa da Ordem de Serviço (Item 2a: número e título reais da OS)
+  const extractOsFromText = (text?: string) => {
+    if (!text) return null
+    // Captura "OS-027 — Troca painel de automação" ou "OS-027"
+    const mLong = text.match(/(OS-?[0-9]+)\s*[-—–]\s*([^\n\r,.;()]+)/i)
+    if (mLong) {
+      return `${mLong[1]} — ${mLong[2].trim()}`
+    }
+    const mShort = text.match(/(OS-?[0-9]+)/i)
+    if (mShort) {
+      return mShort[1]
+    }
+    return null
+  }
+
+  let resolvedOsDisplay = ''
+  if (osNumber) {
+    resolvedOsDisplay = osNumber
+  } else if (loadedOs) {
+    const num = loadedOs.numero || 'OS'
+    const titulo = loadedOs.descricao || loadedOs.relatorio_atividade || ''
+    resolvedOsDisplay = titulo ? `${num} — ${titulo}` : num
+  } else if (invoice.expand?.link_os) {
+    const exp = invoice.expand.link_os as any
+    const num = exp.numero || 'OS'
+    const titulo = exp.descricao || exp.relatorio_atividade || ''
+    resolvedOsDisplay = titulo ? `${num} — ${titulo}` : num
+  } else if (parentInvoice?.expand?.link_os) {
+    const exp = parentInvoice.expand.link_os as any
+    const num = exp.numero || 'OS'
+    const titulo = exp.descricao || exp.relatorio_atividade || ''
+    resolvedOsDisplay = titulo ? `${num} — ${titulo}` : num
+  } else {
+    // Tenta extrair das observações da própria fatura ou da fatura mãe
+    const fromInvObs = extractOsFromText(invoice.observacoes)
+    const fromParentObs = extractOsFromText(parentInvoice?.observacoes)
+    if (fromInvObs) {
+      resolvedOsDisplay = fromInvObs
+    } else if (fromParentObs) {
+      resolvedOsDisplay = fromParentObs
+    } else if (invoice.link_os || parentInvoice?.link_os) {
+      resolvedOsDisplay = 'OS vinculada'
+    }
+  }
 
   const clienteNome = invoice.expand?.cliente?.nome_razao || 'Cliente não identificado'
   const clienteDoc = invoice.expand?.cliente?.documento || ''
@@ -105,16 +172,26 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
     .filter(Boolean)
     .join(', ')
 
-  const companyName = companySettings?.nome || 'RD ENGENHARIA E AUTOMAÇÃO'
-  const companyCnpj = companySettings?.cnpj || '00.000.000/0001-00'
-  const companyPhone = companySettings?.telefone || ''
-  const companyEmail = companySettings?.email_contato || ''
-  const companyAddress = companySettings?.endereco || 'São Paulo - SP'
+  const companyName = companySettings?.nome?.trim() || 'RD ENGENHARIA E SEGURANÇA LTDA'
+  const companyFantasia = 'RD Engenharia e Automação'
+  const companyCnpj = companySettings?.cnpj?.trim() || '34.324.237/0001-40'
+  const companyPhone = companySettings?.telefone?.trim() || '(11) 98765-4321'
+  const companyEmail = companySettings?.email_contato?.trim() || 'contato@rdengseg.com'
+  const companyAddress = companySettings?.endereco?.trim() || 'São Paulo - SP'
   const logoUrl = resolveCompanyLogoUrl(companySettings?.logo_url)
+  const assinaturaOficial =
+    companySettings?.assinatura_url?.trim() === 'none'
+      ? ''
+      : companySettings?.assinatura_url?.trim() || rdAssinaturaUrl
+  const responsavelNome = companySettings?.responsavel_tecnico || 'Rogério Del Frate'
+  const responsavelCrea = companySettings?.crea_responsavel || 'CREASP - 5061347568'
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto p-0 print:p-0 print:border-0 print:shadow-none print:max-w-none print:w-full">
+      <DialogContent
+        data-print-container="true"
+        className="max-w-2xl max-h-[92vh] overflow-y-auto p-0 print:p-0 print:border-0 print:shadow-none print:max-w-none print:w-full print:h-auto print:max-h-none print:bg-white"
+      >
         <DialogHeader className="p-4 bg-slate-50 border-b border-slate-200 print:hidden flex flex-row items-center justify-between">
           <DialogTitle className="flex items-center gap-2 text-slate-900 text-sm font-bold">
             <Receipt className="h-5 w-5 text-teal-700" />
@@ -133,69 +210,68 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
         {/* ÁREA DO RECIBO IMPRESSO */}
         <div
           ref={printRef}
-          className="p-6 sm:p-8 space-y-6 bg-white text-slate-800 text-xs font-sans print:p-6 print:m-0"
+          className="p-6 sm:p-8 space-y-5 bg-white text-slate-800 text-xs font-sans print:p-6 print:m-0"
+          style={{
+            breakInside: 'avoid',
+            pageBreakInside: 'avoid',
+          }}
         >
-          {/* CABEÇALHO */}
+          {/* CABEÇALHO PADRÃO DOCUMENTOS RD */}
           <div className="flex items-center justify-between border-b-2 border-teal-800 pb-4">
-            <div className="flex items-center gap-3">
-              {logoUrl ? (
-                <img
-                  src={logoUrl}
-                  alt={companyName}
-                  onError={handleCompanyLogoError}
-                  className="h-12 w-auto max-w-[140px] object-contain"
-                />
-              ) : (
-                <div className="h-10 w-10 bg-teal-800 text-white flex items-center justify-center rounded">
-                  <Building2 className="h-6 w-6" />
-                </div>
-              )}
+            <div className="flex items-center gap-3.5">
+              <img
+                src={logoUrl}
+                alt={companyName}
+                onError={handleCompanyLogoError}
+                className="h-14 w-auto max-w-[150px] object-contain select-none"
+              />
               <div>
                 <div className="font-extrabold text-sm text-teal-950 uppercase tracking-wide">
                   {companyName}
                 </div>
+                <div className="text-[11px] text-teal-800 font-semibold">{companyFantasia}</div>
                 <div className="text-[11px] text-slate-500">
-                  CNPJ: {companyCnpj} {companyPhone ? `• Tel: ${companyPhone}` : ''}
+                  CNPJ: <span className="font-mono">{companyCnpj}</span>
+                  {companyPhone ? ` • Tel: ${companyPhone}` : ''}
                 </div>
-                <div className="text-[10px] text-slate-400">{companyAddress}</div>
               </div>
             </div>
 
             <div className="text-right">
-              <span className="inline-block bg-teal-50 border border-teal-200 text-teal-900 font-mono font-bold text-sm px-2.5 py-1 rounded">
+              <span className="inline-block bg-teal-50 border border-teal-300 text-teal-950 font-mono font-black text-sm px-3 py-1 rounded shadow-2xs">
                 RECIBO Nº {invoice.numero.replace('REC-', '')}
               </span>
               <div className="text-[11px] text-slate-500 mt-1">
-                Data: <strong>{formatDate(resolvedPaymentDate)}</strong>
+                Data de Emissão: <strong>{formatDate(resolvedPaymentDate)}</strong>
               </div>
             </div>
           </div>
 
           {/* DESTAQUE DO VALOR */}
-          <div className="bg-emerald-50/80 border border-emerald-200 rounded-lg p-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-5 w-5 text-emerald-700" />
+          <div className="bg-emerald-50/90 border border-emerald-300 rounded-lg p-4 flex items-center justify-between shadow-2xs">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle className="h-6 w-6 text-emerald-700 shrink-0" />
               <div>
-                <div className="text-[11px] text-emerald-800 font-semibold uppercase tracking-wider">
+                <div className="text-[11px] text-emerald-900 font-bold uppercase tracking-wider">
                   Recebimento Efetivado
                 </div>
-                <div className="text-xs text-emerald-900">
-                  Comprovante de quitação e validação de pagamento
+                <div className="text-xs text-emerald-800">
+                  Comprovante de quitação e liquidação financeira
                 </div>
               </div>
             </div>
             <div className="text-right">
               <div className="text-[11px] text-slate-500 font-semibold">Valor Recebido</div>
-              <div className="font-mono text-2xl font-black text-emerald-900">
+              <div className="font-mono text-2xl font-black text-emerald-950">
                 {formatCurrency(invoice.valor || 0)}
               </div>
             </div>
           </div>
 
-          {/* DADOS DO CLIENTE / PAGADOR */}
-          <div className="border border-slate-200 rounded-lg p-3.5 space-y-1.5 bg-slate-50/50">
+          {/* DADOS DO CLIENTE / TOMADOR */}
+          <div className="border border-slate-200 rounded-lg p-3.5 space-y-1 bg-slate-50/60">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Recebemos de (Cliente / Tomador):
+              Recebemos de (Tomador / Cliente):
             </div>
             <div className="font-bold text-slate-900 text-sm">{clienteNome}</div>
             {clienteDoc && (
@@ -208,9 +284,9 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
             )}
           </div>
 
-          {/* DETALHAMENTO DA OPERAÇÃO (EXIGIDO NO ITEM 2) */}
+          {/* DISCRIMINAÇÃO DO RECEBIMENTO */}
           <div className="border border-slate-200 rounded-lg overflow-hidden">
-            <div className="bg-slate-100 px-3.5 py-2 font-bold text-slate-800 text-[11px] uppercase tracking-wider border-b border-slate-200">
+            <div className="bg-slate-100/90 px-3.5 py-2 font-bold text-slate-800 text-[11px] uppercase tracking-wider border-b border-slate-200">
               Discriminação do Recebimento
             </div>
             <div className="p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -250,12 +326,15 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
                 </span>
               </div>
 
-              <div>
+              <div className="sm:col-span-2">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">
                   Ordem de Serviço (OS)
                 </span>
-                <span className="font-bold text-slate-900 text-xs font-mono">
-                  {resolvedOs || 'Não aplicável'}
+                <span
+                  className="font-bold text-slate-900 text-xs font-mono break-words block"
+                  title={resolvedOsDisplay || 'Não aplicável'}
+                >
+                  {resolvedOsDisplay || 'Não aplicável'}
                 </span>
               </div>
 
@@ -273,13 +352,13 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
             </div>
           </div>
 
-          {/* OBSERVAÇÕES OU DECLARAÇÃO */}
+          {/* TERMO DE QUITAÇÃO */}
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-600 text-[11px] leading-relaxed">
             <p>
               Declaramos para os devidos fins que recebemos do tomador acima qualificado a
               importância descrita neste recibo, referente aos serviços e/ou materiais acordados na
-              proposta comercial, dando plena e rasa quitação exclusivamente para a parcela aqui
-              discriminada.
+              proposta comercial ou ordem de serviço, dando plena e rasa quitação exclusivamente
+              para a parcela aqui discriminada.
             </p>
             {invoice.observacoes && (
               <p className="mt-2 pt-2 border-t border-slate-200 text-slate-500 italic">
@@ -288,11 +367,79 @@ export const InvoiceReceiptModal: React.FC<InvoiceReceiptModalProps> = ({
             )}
           </div>
 
-          {/* ASSINATURA E RODAPÉ */}
-          <div className="pt-6 border-t border-slate-200 flex flex-col items-center justify-center text-center">
-            <div className="w-64 border-b border-slate-400 pb-1 mb-1"></div>
-            <div className="font-bold text-slate-900 text-xs">{companyName}</div>
-            <div className="text-[10px] text-slate-500">Departamento Financeiro</div>
+          {/* ASSINATURA DIGITAL CORPORATIVA RD (MESMA DAS PROPOSTAS) */}
+          <div
+            className="pt-4 border-t border-slate-200 flex flex-col items-center justify-center text-center"
+            style={{
+              breakInside: 'avoid',
+              pageBreakInside: 'avoid',
+            }}
+          >
+            <div className="relative w-64 h-20 flex flex-col justify-end">
+              {assinaturaOficial ? (
+                <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none pb-1">
+                  <img
+                    src={assinaturaOficial}
+                    alt="Assinatura Corporativa RD"
+                    className="max-w-[200px] max-h-[75px] object-contain select-none transform -rotate-1 drop-shadow-2xs"
+                    onError={(e) => {
+                      ;(e.currentTarget as HTMLImageElement).src = rdAssinaturaUrl
+                    }}
+                  />
+                </div>
+              ) : null}
+              <div className="border-b-2 border-slate-400 w-full relative z-10" />
+            </div>
+            <div className="font-extrabold text-teal-950 text-xs uppercase tracking-tight pt-1">
+              {companyName}
+            </div>
+            <div className="font-semibold text-slate-800 text-[11px]">{responsavelNome}</div>
+            <div className="text-[10px] text-slate-500 font-mono">{responsavelCrea}</div>
+          </div>
+
+          {/* RODAPÉ INSTITUCIONAL CORPORATIVO RD (MESMO PADRÃO DAS PROPOSTAS) */}
+          <div
+            data-page-footer="true"
+            className="document-page-footer mt-4 pt-2.5 border-t border-slate-300 text-slate-600 text-[9px] leading-tight select-none"
+            style={{
+              breakInside: 'avoid',
+              pageBreakInside: 'avoid',
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+              <div className="flex items-center flex-wrap gap-x-1.5 text-slate-700">
+                <span className="font-bold text-slate-800 uppercase tracking-tight">
+                  {companyName}
+                </span>
+                <span className="text-slate-400">•</span>
+                <span className="font-medium text-slate-600">
+                  CNPJ: <span className="font-mono">{companyCnpj}</span>
+                </span>
+              </div>
+
+              <div className="flex items-center flex-wrap gap-x-2 text-slate-600">
+                <span className="inline-flex items-center gap-1">
+                  <Phone className="h-2.5 w-2.5 text-slate-500 shrink-0" />
+                  <span>{companyPhone}</span>
+                </span>
+                {companyEmail && (
+                  <>
+                    <span className="text-slate-400">•</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Mail className="h-2.5 w-2.5 text-slate-500 shrink-0" />
+                      <span>{companyEmail}</span>
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-slate-500 border-t border-slate-100 pt-1">
+              <span className="text-[8.5px]">{companyAddress}</span>
+              <span className="text-[8.5px] font-mono text-slate-400">
+                Documento emitido eletronicamente via Sistema ERP RD
+              </span>
+            </div>
           </div>
         </div>
 

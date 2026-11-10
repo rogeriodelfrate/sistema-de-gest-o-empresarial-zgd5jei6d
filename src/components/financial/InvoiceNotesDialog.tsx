@@ -718,7 +718,7 @@ export const InvoiceNotesDialog: React.FC<InvoiceNotesDialogProps> = ({
                       <XCircle className="h-4 w-4 text-rose-600 shrink-0" />
                       <span>Falha na emissão fiscal ({etapa}):</span>
                     </div>
-                    {invoice.status === 'Rascunho' && (
+                    {!jaAutorizada && (
                       <Button
                         size="sm"
                         disabled={Boolean(emittingTipo)}

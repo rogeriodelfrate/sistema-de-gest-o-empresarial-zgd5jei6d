@@ -1413,10 +1413,71 @@ export default function InvoicesList() {
     return matchesSearch && matchesStatus && matchesMin && matchesMax
   })
 
-  // Agrupa e ordena para garantir que a fatura bipartida mãe apareça primeiro e suas filhas logo abaixo
+  // Estado para expandir/colapsar os desdobramentos de faturas-mãe bipartidas
+  const [expandedBipartiteIds, setExpandedBipartiteIds] = useState<Set<string>>(new Set())
+
+  const toggleBipartiteExpansion = (maeId: string) => {
+    setExpandedBipartiteIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(maeId)) {
+        next.delete(maeId)
+      } else {
+        next.add(maeId)
+      }
+      return next
+    })
+  }
+
+  // Agrupa e colapsa faturas filhas (-PRD / -SRV) sob a fatura-mãe
+  // As filhas são exibidas aninhadas logo abaixo da mãe apenas quando a mãe estiver expandida
   const displayInvoices = useMemo(() => {
-    return filtered
-  }, [filtered])
+    const isSearchOrFilterActive = Boolean(
+      search.trim() || statusFilter !== 'all' || minValueFilter || maxValueFilter,
+    )
+
+    // Se houver busca ativa, mostramos todas as que batem com o filtro para facilitar a localização
+    if (isSearchOrFilterActive) {
+      return filtered
+    }
+
+    const result: InvoiceModel[] = []
+    const processedChildIds = new Set<string>()
+
+    // Localiza todas as faturas mãe presentes na listagem
+    const maeIds = new Set(
+      filtered.filter((i) => isBipartidaMae(i) && !isBipartidaFilha(i)).map((i) => i.id),
+    )
+
+    // Mapeamento de filhas por ID da fatura-mãe
+    const childrenByMaeId = new Map<string, InvoiceModel[]>()
+    filtered.forEach((inv) => {
+      if (inv.fatura_pai && maeIds.has(inv.fatura_pai)) {
+        const list = childrenByMaeId.get(inv.fatura_pai) || []
+        list.push(inv)
+        childrenByMaeId.set(inv.fatura_pai, list)
+      }
+    })
+
+    filtered.forEach((inv) => {
+      // Se for filha de uma mãe já presente, pulamos aqui pois será inserida logo após a mãe se expandida
+      if (inv.fatura_pai && maeIds.has(inv.fatura_pai)) {
+        return
+      }
+
+      result.push(inv)
+
+      // Se for mãe e estiver expandida, injeta as filhas logo abaixo
+      if (maeIds.has(inv.id) && expandedBipartiteIds.has(inv.id)) {
+        const children = childrenByMaeId.get(inv.id) || []
+        children.forEach((child) => {
+          result.push(child)
+          processedChildIds.add(child.id)
+        })
+      }
+    })
+
+    return result
+  }, [filtered, expandedBipartiteIds, search, statusFilter, minValueFilter, maxValueFilter])
 
   // KPIs — Cálculo com suporte a faturas bipartidas (sem duplicar valores)
   const kpis = useMemo(() => {
@@ -1824,1069 +1885,1124 @@ export default function InvoicesList() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="px-2 sm:px-4 py-3.5">
-                      {(() => {
-                        const blockReason = isBulkDeleteBlocked(inv)
-                        const isSelected = selectedInvoiceIds.has(inv.id)
-                        if (blockReason) {
-                          return (
-                            <span
-                              className="inline-flex items-center justify-center h-6 w-6 rounded-full border border-slate-200 bg-slate-100 text-slate-300"
-                              title={`Seleção indisponível: ${blockReason}`}
-                            >
-                              <XSquare className="h-3 w-3" />
-                            </span>
-                          )
-                        }
-                        return (
-                          <input
-                            type="checkbox"
-                            aria-label={`Selecionar fatura ${inv.numero} para exclusão em massa`}
-                            className="h-4 w-4 cursor-pointer accent-rose-600 rounded border-slate-300"
-                            checked={isSelected}
-                            onChange={() => toggleInvoiceSelection(inv)}
-                          />
-                        )
-                      })()}
-                    </td>
-                    <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
-                      <div className="flex flex-col gap-1 items-start">
-                        <div className="flex items-center gap-1.5">
-                          {isBipartidaFilha(inv) && (
-                            <span
-                              className="text-slate-400 font-normal text-xs"
-                              title="Filha desdobrada da fatura-mãe"
-                            >
-                              ↳
-                            </span>
-                          )}
-                          <span>{inv.numero}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenObsModal(inv)}
-                            className={`p-1 rounded transition-colors ${
-                              inv.observacoes
-                                ? 'text-teal-700 hover:text-teal-900 bg-teal-50 hover:bg-teal-100'
-                                : 'text-slate-300 hover:text-slate-600 hover:bg-slate-100'
-                            }`}
-                            title={
-                              inv.observacoes
-                                ? `Observação: ${inv.observacoes} (clique para editar)`
-                                : 'Adicionar observação nesta REC'
-                            }
-                          >
-                            <MessageSquare className="h-3 w-3" />
-                          </button>
-                        </div>
+                {displayInvoices.map((inv) => {
+                  const isMae = isBipartidaMae(inv) && !isBipartidaFilha(inv)
+                  const isFilha = isBipartidaFilha(inv)
+                  const hasChildrenInList = invoices.some((c) => c.fatura_pai === inv.id)
+                  const isExpanded = expandedBipartiteIds.has(inv.id)
 
-                        {/* Indicação de Proposta ou OS de origem (Item 3) */}
+                  return (
+                    <tr
+                      key={inv.id}
+                      className={`transition-colors ${
+                        isFilha
+                          ? 'bg-slate-50/70 hover:bg-slate-100/70 border-l-4 border-l-teal-400 pl-2'
+                          : 'hover:bg-slate-50/80'
+                      }`}
+                    >
+                      <td className="px-2 sm:px-4 py-3.5">
                         {(() => {
-                          const origin = getInvoiceOriginRef(inv)
-                          if (!origin) return null
+                          const blockReason = isBulkDeleteBlocked(inv)
+                          const isSelected = selectedInvoiceIds.has(inv.id)
+                          if (blockReason) {
+                            return (
+                              <span
+                                className="inline-flex items-center justify-center h-6 w-6 rounded-full border border-slate-200 bg-slate-100 text-slate-300"
+                                title={`Seleção indisponível: ${blockReason}`}
+                              >
+                                <XSquare className="h-3 w-3" />
+                              </span>
+                            )
+                          }
                           return (
-                            <span
-                              className="inline-flex items-center gap-1 font-sans text-[10px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200"
-                              title={`Origem: ${origin.label}`}
-                            >
-                              <FileText className="h-2.5 w-2.5 text-slate-500" />
-                              {origin.label}
-                            </span>
+                            <input
+                              type="checkbox"
+                              aria-label={`Selecionar fatura ${inv.numero} para exclusão em massa`}
+                              className="h-4 w-4 cursor-pointer accent-rose-600 rounded border-slate-300"
+                              checked={isSelected}
+                              onChange={() => toggleInvoiceSelection(inv)}
+                            />
                           )
                         })()}
-
-                        {(inv as any).tipo_documento_financeiro === 'recebivel' ? (
-                          <Badge className="bg-indigo-100 text-indigo-900 text-[10px] font-bold border border-indigo-300">
-                            Contas a Receber{' '}
-                            {(inv as any).parcela_numero
-                              ? `(${(inv as any).parcela_numero}/${(inv as any).parcelas_total || '?'})`
-                              : ''}
-                          </Badge>
-                        ) : (inv as any).tipo_documento_financeiro === 'nota_fiscal' ? (
-                          <Badge className="bg-emerald-100 text-emerald-900 text-[10px] font-bold border border-emerald-300">
-                            Nota Fiscal (Valor Integral)
-                          </Badge>
-                        ) : null}
-                        {inv.nota_divisao === 'desdobrada_produto' && (
-                          <Badge className="bg-amber-100 text-amber-800 text-[10px] font-semibold border border-amber-300">
-                            NF-e Materiais
-                          </Badge>
-                        )}
-                        {inv.nota_divisao === 'desdobrada_servico' && (
-                          <Badge className="bg-blue-100 text-blue-800 text-[10px] font-semibold border border-blue-300">
-                            NFS-e Serviços
-                          </Badge>
-                        )}
-                        {inv.nota_divisao === 'mae' && (
-                          <Badge className="bg-purple-100 text-purple-800 text-[10px] font-semibold border border-purple-300">
-                            Fatura Bipartida (Mãe)
-                          </Badge>
-                        )}
-
-                        {inv.observacoes && (
-                          <div
-                            onClick={() => handleOpenObsModal(inv)}
-                            className="mt-0.5 text-[11px] text-slate-600 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded px-1.5 py-0.5 max-w-[280px] sm:max-w-[340px] truncate cursor-pointer transition-colors"
-                            title={`Observação da REC: ${inv.observacoes} (clique para editar)`}
-                          >
-                            <span className="font-semibold text-slate-700 mr-1">Obs:</span>
-                            <span>{inv.observacoes}</span>
-                          </div>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5 font-medium text-slate-800">
-                      {inv.expand?.cliente?.nome_razao || '-'}
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-500">
-                      <div>{formatDate(inv.data_emissao)}</div>
-                      {isBipartidaMae(inv) ? (
-                        <div className="text-[10px] space-y-0.5 mt-0.5">
-                          {(() => {
-                            const pInf = getSplitBlockStatus(inv, 'produto')
-                            const sInf = getSplitBlockStatus(inv, 'servico')
-                            return (
-                              <>
-                                <div
-                                  className={
-                                    pInf.status === 'Vencido'
-                                      ? 'text-rose-600 font-bold'
-                                      : 'text-amber-800'
-                                  }
-                                >
-                                  Venc. Mat: {formatDate(pInf.dataVencimento)}
-                                </div>
-                                <div
-                                  className={
-                                    sInf.status === 'Vencido'
-                                      ? 'text-rose-600 font-bold'
-                                      : 'text-blue-800'
-                                  }
-                                >
-                                  Venc. Serv: {formatDate(sInf.dataVencimento)}
-                                </div>
-                              </>
-                            )
-                          })()}
-                        </div>
-                      ) : (
-                        <div className="text-[10px] text-slate-400">
-                          Venc: {formatDate(inv.data_vencimento)}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3.5 text-right font-bold text-slate-900 font-mono">
-                      <div>{formatCurrency(inv.valor)}</div>
-                      {inv.nota_divisao === 'mae' &&
-                        Boolean(inv.valor_produtos && inv.valor_servicos) && (
-                          <div className="text-[10px] font-normal text-slate-500 mt-0.5 space-y-0.5">
-                            <div className="text-amber-700">
-                              Mat: {formatCurrency(inv.valor_produtos || 0)}
-                            </div>
-                            <div className="text-blue-700">
-                              Serv: {formatCurrency(inv.valor_servicos || 0)}
-                            </div>
-                          </div>
-                        )}
-                    </td>
-                    <td className="px-4 py-3.5 text-center">
-                      <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
-                        {formatPercent(inv.margem || 0)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3.5 text-center">
-                      {isBipartidaMae(inv) ? (
-                        <div className="flex flex-col gap-0.5 text-[10px]">
-                          <span className="text-amber-800" title="Carteira Materiais">
-                            Mat:{' '}
-                            {inv.expand?.carteira_produto?.nome ||
-                              inv.expand?.carteira?.nome ||
-                              wallets.find(
-                                (w) => w.id === inv.carteira_produto || w.id === inv.carteira,
-                              )?.nome ||
-                              '-'}
-                          </span>
-                          <span className="text-blue-800" title="Carteira Serviços">
-                            Serv:{' '}
-                            {inv.expand?.carteira_servico?.nome ||
-                              inv.expand?.carteira?.nome ||
-                              wallets.find(
-                                (w) => w.id === inv.carteira_servico || w.id === inv.carteira,
-                              )?.nome ||
-                              '-'}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-slate-700 font-medium">
-                          {inv.expand?.carteira?.nome ||
-                            wallets.find((w) => w.id === inv.carteira)?.nome ||
-                            '-'}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3.5 text-center">
-                      {inv.numero_provedor ? (
-                        <div className="flex flex-col items-center gap-1">
-                          {inv.numero_provedor.includes(';') ? (
-                            <div className="flex flex-col gap-1">
-                              {inv.numero_provedor.split(';').map((refItem, rIdx) => {
-                                const isPrd = refItem.includes('_PRD_')
-                                const isSrv = refItem.includes('_SRV_')
-                                return (
-                                  <span
-                                    key={rIdx}
-                                    className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                                      isPrd
-                                        ? 'text-amber-900 bg-amber-50 border-amber-200'
-                                        : isSrv
-                                          ? 'text-blue-900 bg-blue-50 border-blue-200'
-                                          : 'text-teal-900 bg-teal-50 border-teal-200'
-                                    }`}
-                                    title={
-                                      isPrd
-                                        ? 'NF-e Materiais'
-                                        : isSrv
-                                          ? 'NFS-e Serviços'
-                                          : 'Documento Fiscal'
-                                    }
-                                  >
-                                    {isPrd ? 'NF-e: ' : isSrv ? 'NFS-e: ' : ''}
-                                    {refItem}
-                                  </span>
-                                )
-                              })}
-                            </div>
-                          ) : (
-                            <span className="font-mono text-[11px] font-bold text-teal-900 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
-                              {inv.numero_provedor}
-                            </span>
-                          )}
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-slate-400 uppercase font-medium">
-                              {inv.provedor || 'Focus NFe'}
-                            </span>
-                            {fiscalSettings?.ambiente && (
-                              <span
-                                className={`text-[9px] px-1 py-0.2 rounded font-bold uppercase ${
-                                  fiscalSettings.ambiente === 'producao'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
-                              >
-                                {fiscalSettings.ambiente === 'producao' ? 'Prod' : 'Homolog'}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="text-slate-400 text-[11px]">Manual / Rascunho</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3.5 text-center">
-                      <div className="flex flex-col items-center justify-center gap-1">
-                        <div className="flex items-center justify-center gap-1.5">
-                          {getStatusBadge(inv.status, inv)}
-                          {Array.isArray(inv.historico_status) &&
-                            inv.historico_status.length > 0 && (
+                      </td>
+                      <td className="px-4 py-3.5 font-mono font-semibold text-teal-900">
+                        <div className="flex flex-col gap-1 items-start">
+                          <div className="flex items-center gap-1.5">
+                            {/* Indicador interativo para expandir/colapsar os desdobramentos da fatura-mãe */}
+                            {isMae && hasChildrenInList && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setSelectedInvoiceForHistory(inv)
-                                  setHistoryModalOpen(true)
-                                }}
-                                title="Ver histórico de alterações de status"
-                                className="text-slate-400 hover:text-teal-700 p-0.5 rounded"
+                                onClick={() => toggleBipartiteExpansion(inv.id)}
+                                className="inline-flex items-center justify-center h-5 px-1.5 rounded bg-teal-100/80 hover:bg-teal-200 text-teal-900 text-[11px] font-sans font-bold transition-colors cursor-pointer mr-0.5 shadow-2xs"
+                                title={
+                                  isExpanded
+                                    ? 'Colapsar desdobramentos de materiais e serviços'
+                                    : 'Expandir desdobramentos (-PRD / -SRV)'
+                                }
                               >
-                                <History className="h-3.5 w-3.5" />
+                                <span className="mr-1">{isExpanded ? '▼' : '▶'}</span>
+                                <span className="text-[10px]">
+                                  {isExpanded ? 'Recolher' : 'Desdobramentos (2)'}
+                                </span>
                               </button>
                             )}
-                        </div>
-                        {inv.lancamento_financeiro_auto && (
-                          <div className="mt-0.5">
-                            <Badge
-                              className="bg-emerald-50 text-emerald-800 border border-emerald-300 text-[10px] gap-1 font-semibold hover:bg-emerald-100"
+                            {isFilha && (
+                              <span
+                                className="text-teal-700 font-bold text-sm select-none"
+                                title="Filha desdobrada da fatura-mãe"
+                              >
+                                ↳
+                              </span>
+                            )}
+                            <span>{inv.numero}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenObsModal(inv)}
+                              className={`p-1 rounded transition-colors ${
+                                inv.observacoes
+                                  ? 'text-teal-700 hover:text-teal-900 bg-teal-50 hover:bg-teal-100'
+                                  : 'text-slate-300 hover:text-slate-600 hover:bg-slate-100'
+                              }`}
                               title={
-                                inv.financeiro_status_detalhe ||
-                                'Receita lançada automaticamente no Financeiro pela autorização da NFS-e'
+                                inv.observacoes
+                                  ? `Observação: ${inv.observacoes} (clique para editar)`
+                                  : 'Adicionar observação nesta REC'
                               }
                             >
-                              <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
-                              Financeiro: lançado automaticamente
-                            </Badge>
+                              <MessageSquare className="h-3 w-3" />
+                            </button>
                           </div>
-                        )}
-                        {isBipartidaMae(inv) && (
-                          <div className="flex flex-col gap-0.5 items-center mt-1">
+
+                          {/* Indicação de Proposta ou OS de origem (Item 3) */}
+                          {(() => {
+                            const origin = getInvoiceOriginRef(inv)
+                            if (!origin) return null
+                            return (
+                              <span
+                                className="inline-flex items-center gap-1 font-sans text-[10px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200"
+                                title={`Origem: ${origin.label}`}
+                              >
+                                <FileText className="h-2.5 w-2.5 text-slate-500" />
+                                {origin.label}
+                              </span>
+                            )
+                          })()}
+
+                          {(inv as any).tipo_documento_financeiro === 'recebivel' ? (
+                            <Badge className="bg-indigo-100 text-indigo-900 text-[10px] font-bold border border-indigo-300">
+                              Contas a Receber{' '}
+                              {(inv as any).parcela_numero
+                                ? `(${(inv as any).parcela_numero}/${(inv as any).parcelas_total || '?'})`
+                                : ''}
+                            </Badge>
+                          ) : (inv as any).tipo_documento_financeiro === 'nota_fiscal' ? (
+                            <Badge className="bg-emerald-100 text-emerald-900 text-[10px] font-bold border border-emerald-300">
+                              Nota Fiscal (Valor Integral)
+                            </Badge>
+                          ) : null}
+                          {inv.nota_divisao === 'desdobrada_produto' && (
+                            <Badge className="bg-amber-100 text-amber-800 text-[10px] font-semibold border border-amber-300">
+                              NF-e Materiais
+                            </Badge>
+                          )}
+                          {inv.nota_divisao === 'desdobrada_servico' && (
+                            <Badge className="bg-blue-100 text-blue-800 text-[10px] font-semibold border border-blue-300">
+                              NFS-e Serviços
+                            </Badge>
+                          )}
+                          {inv.nota_divisao === 'mae' && (
+                            <Badge className="bg-purple-100 text-purple-800 text-[10px] font-semibold border border-purple-300">
+                              Fatura Bipartida (Mãe)
+                            </Badge>
+                          )}
+
+                          {inv.observacoes && (
+                            <div
+                              onClick={() => handleOpenObsModal(inv)}
+                              className="mt-0.5 text-[11px] text-slate-600 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded px-1.5 py-0.5 max-w-[280px] sm:max-w-[340px] truncate cursor-pointer transition-colors"
+                              title={`Observação da REC: ${inv.observacoes} (clique para editar)`}
+                            >
+                              <span className="font-semibold text-slate-700 mr-1">Obs:</span>
+                              <span>{inv.observacoes}</span>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 font-medium text-slate-800">
+                        {inv.expand?.cliente?.nome_razao || '-'}
+                      </td>
+                      <td className="px-4 py-3.5 text-slate-500">
+                        <div>{formatDate(inv.data_emissao)}</div>
+                        {isBipartidaMae(inv) ? (
+                          <div className="text-[10px] space-y-0.5 mt-0.5">
                             {(() => {
                               const pInf = getSplitBlockStatus(inv, 'produto')
                               const sInf = getSplitBlockStatus(inv, 'servico')
                               return (
-                                <div className="flex items-center gap-1 text-[10px]">
-                                  <span
-                                    className={`px-1 rounded font-semibold ${
-                                      pInf.isPago
-                                        ? 'bg-emerald-100 text-emerald-800'
-                                        : pInf.status === 'Vencido'
-                                          ? 'bg-rose-100 text-rose-800 font-bold'
-                                          : 'bg-amber-100 text-amber-800'
-                                    }`}
-                                    title={`Materiais: ${pInf.status}${pInf.dataPagamento ? ` em ${formatDate(pInf.dataPagamento)}` : ''}`}
+                                <>
+                                  <div
+                                    className={
+                                      pInf.status === 'Vencido'
+                                        ? 'text-rose-600 font-bold'
+                                        : 'text-amber-800'
+                                    }
                                   >
-                                    Mat: {pInf.status}
-                                  </span>
-                                  <span
-                                    className={`px-1 rounded font-semibold ${
-                                      sInf.isPago
-                                        ? 'bg-emerald-100 text-emerald-800'
-                                        : sInf.status === 'Vencido'
-                                          ? 'bg-rose-100 text-rose-800 font-bold'
-                                          : 'bg-blue-100 text-blue-800'
-                                    }`}
-                                    title={`Serviços: ${sInf.status}${sInf.dataPagamento ? ` em ${formatDate(sInf.dataPagamento)}` : ''}`}
+                                    Venc. Mat: {formatDate(pInf.dataVencimento)}
+                                  </div>
+                                  <div
+                                    className={
+                                      sInf.status === 'Vencido'
+                                        ? 'text-rose-600 font-bold'
+                                        : 'text-blue-800'
+                                    }
                                   >
-                                    Serv: {sInf.status}
-                                  </span>
-                                </div>
+                                    Venc. Serv: {formatDate(sInf.dataVencimento)}
+                                  </div>
+                                </>
                               )
                             })()}
                           </div>
+                        ) : (
+                          <div className="text-[10px] text-slate-400">
+                            Venc: {formatDate(inv.data_vencimento)}
+                          </div>
                         )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5 text-right space-x-1">
-                      {/* GRUPO DE OPERAÇÕES FISCAIS: sempre que houver evidência de notas vinculadas */}
-                      {hasNotasFiscaisVinculadas(inv) && (
-                        <>
-                          {/* OPERAÇÕES FISCAIS BIPARTIDAS (Par de notas independentes: NF-e Materiais e NFS-e Serviços) */}
-                          {(() => {
-                            const backendBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(
-                              /\/$/,
-                              '',
-                            )
-                            const rawRefs = (inv.numero_provedor || inv.numero || '')
-                              .split(';')
-                              .map((r) => r.trim())
-                              .filter(Boolean)
-                            const isMista =
-                              rawRefs.length > 1 ||
-                              inv.nota_divisao === 'mae' ||
-                              rawRefs.some((r) => r.includes('_PRD_') || r.includes('_SRV_'))
-
-                            if (isMista && rawRefs.length > 0) {
-                              return (
-                                <div className="inline-flex flex-col gap-1.5 items-end bg-slate-50 p-1.5 rounded border border-slate-200 shadow-2xs text-[11px]">
-                                  {rawRefs.map((r, rIndex) => {
-                                    const isProd = r.includes('_PRD_')
-                                    const sInfo = subNotesStatus[r]
-
-                                    // Priorizar a entrada mais recente do historico_status para não exibir badge desatualizado de rejeição
-                                    const latestHist =
-                                      Array.isArray(inv.historico_status) &&
-                                      inv.historico_status.length > 0
-                                        ? (inv.historico_status[0] as any)
-                                        : null
-                                    const latestHistRef = Array.isArray(inv.historico_status)
-                                      ? (inv.historico_status.find(
-                                          (h: any) =>
-                                            typeof h?.motivo === 'string' && h.motivo.includes(r),
-                                        ) as any)
-                                      : null
-                                    const effectiveHist = latestHistRef || latestHist
-                                    const histSit = String(
-                                      effectiveHist?.situacao_provedor ||
-                                        effectiveHist?.status_provedor ||
-                                        effectiveHist?.novo_status ||
-                                        '',
-                                    ).toLowerCase()
-
-                                    const isProcessando =
-                                      sInfo?.status === 'processando_autorizacao' ||
-                                      sInfo?.status === 'processando' ||
-                                      histSit === 'processando_autorizacao' ||
-                                      histSit === 'processando' ||
-                                      (!isProd &&
-                                        (inv.status_servico === 'Pendente' ||
-                                          inv.status_servico === 'processando_autorizacao') &&
-                                        sInfo?.status !== 'autorizado' &&
-                                        sInfo?.status !== 'erro_autorizacao')
-
-                                    const isAutorizada =
-                                      !isProcessando &&
-                                      (sInfo?.autorizada ||
-                                        sInfo?.status === 'autorizado' ||
-                                        histSit === 'autorizado' ||
-                                        histSit === 'autorizada' ||
-                                        (isProd &&
-                                          (inv.status_produto === 'Autorizada' ||
-                                            inv.status_produto === 'autorizada' ||
-                                            Boolean(inv.numero_nfe_oficial))) ||
-                                        (!isProd &&
-                                          (inv.status_servico === 'Autorizada' ||
-                                            inv.status_servico === 'autorizada' ||
-                                            Boolean(inv.numero_nfse))))
-
-                                    const isCancelada =
-                                      !isProcessando &&
-                                      !isAutorizada &&
-                                      (sInfo?.cancelada ||
-                                        sInfo?.status === 'cancelado' ||
-                                        histSit === 'cancelado')
-
-                                    // Rejeitada apenas se for realmente o estado MAIS RECENTE (e não estiver processando ou autorizada)
-                                    const isRejeitada =
-                                      !isProcessando &&
-                                      !isAutorizada &&
-                                      !isCancelada &&
-                                      (sInfo?.rejeitada ||
-                                        sInfo?.status === 'erro_autorizacao' ||
-                                        sInfo?.status_sefaz === 'erro_autorizacao' ||
-                                        histSit === 'erro_autorizacao' ||
-                                        histSit === 'rejeitado' ||
-                                        histSit === 'denegado')
-
-                                    const danfeHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(r)}/danfe`
-                                    const xmlHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(r)}/xml`
-
-                                    return (
-                                      <div
-                                        key={rIndex}
-                                        className={`flex flex-wrap items-center gap-1 justify-end px-1.5 py-0.5 rounded border ${
-                                          isProd
-                                            ? 'bg-amber-50/70 border-amber-200'
-                                            : 'bg-blue-50/70 border-blue-200'
-                                        }`}
-                                      >
-                                        <span
-                                          className={`font-semibold text-[10px] px-1 py-0.2 rounded ${
-                                            isProd
-                                              ? 'bg-amber-200 text-amber-900'
-                                              : 'bg-blue-200 text-blue-900'
-                                          }`}
-                                          title={r}
-                                        >
-                                          {isProd ? 'NF-e MATERIAIS' : 'NFS-e SERVIÇOS'}
-                                        </span>
-
-                                        {/* Status visual da parte */}
-                                        {isProcessando ? (
-                                          <span
-                                            className="text-[10px] text-sky-800 bg-sky-100 font-semibold px-1.5 py-0.5 rounded border border-sky-300 flex items-center gap-1"
-                                            title="Aguardando retorno da autorização na SEFAZ/Prefeitura"
-                                          >
-                                            <Loader2 className="h-2.5 w-2.5 animate-spin text-sky-700" />
-                                            Processando
-                                          </span>
-                                        ) : isRejeitada ? (
-                                          <span
-                                            className="text-[10px] text-rose-700 bg-rose-100 font-bold px-1.5 py-0.5 rounded border border-rose-300"
-                                            title={
-                                              sInfo?.mensagem_sefaz || 'Nota rejeitada pela SEFAZ'
-                                            }
-                                          >
-                                            Rejeitada SEFAZ
-                                          </span>
-                                        ) : isCancelada ? (
-                                          <span className="text-[10px] text-slate-600 bg-slate-200 font-semibold px-1.5 py-0.5 rounded border border-slate-300">
-                                            Cancelada
-                                          </span>
-                                        ) : isAutorizada ? (
-                                          <span className="text-[10px] text-emerald-800 bg-emerald-100 font-semibold px-1.5 py-0.5 rounded border border-emerald-300 flex items-center gap-0.5">
-                                            <CheckCircle className="h-2.5 w-2.5 text-emerald-600" />
-                                            Autorizada
-                                          </span>
-                                        ) : (
-                                          <span className="text-[10px] text-slate-500 bg-white px-1 py-0.5 rounded border border-slate-200">
-                                            {sInfo?.status || 'Pendente'}
-                                          </span>
-                                        )}
-
-                                        {/* Ações da parte: DANFE/PDF apenas se autorizada (não exibir DANFE para rejeitada) */}
-                                        {isAutorizada && (
-                                          <>
-                                            <a
-                                              href={danfeHref}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="inline-flex items-center gap-0.5 h-5 px-1.5 text-[10px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-300 transition-colors"
-                                              title={`Ver DANFE (${r})`}
-                                            >
-                                              <ExternalLink className="h-2.5 w-2.5" />
-                                              <span>{isProd ? 'DANFE' : 'PDF'}</span>
-                                            </a>
-                                            <a
-                                              href={xmlHref}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="inline-flex items-center gap-0.5 h-5 px-1 text-[10px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300"
-                                              title="Baixar XML"
-                                            >
-                                              <FileCode2 className="h-2.5 w-2.5" />
-                                            </a>
-                                          </>
-                                        )}
-
-                                        {/* Consultar parte individual */}
-                                        <button
-                                          type="button"
-                                          onClick={() => handleConsultarSituacao(inv, r)}
-                                          disabled={consultingId === inv.id}
-                                          className="h-5 px-1 text-[10px] font-medium text-sky-800 bg-sky-50 hover:bg-sky-100 rounded border border-sky-300 flex items-center gap-0.5"
-                                          title="Consultar situação desta nota"
-                                        >
-                                          <RefreshCw
-                                            className={`h-2.5 w-2.5 ${consultingId === inv.id ? 'animate-spin' : ''}`}
-                                          />
-                                        </button>
-
-                                        {/* Reemitir somente esta metade (se rejeitada ou cancelada) */}
-                                        {(isRejeitada || isCancelada) &&
-                                          hasPermission('financeiro', 'editar') && (
-                                            <Button
-                                              size="sm"
-                                              variant="outline"
-                                              onClick={() =>
-                                                handleEmitInvoice(
-                                                  inv,
-                                                  isProd ? 'produto' : 'servico',
-                                                )
-                                              }
-                                              disabled={emittingId === inv.id}
-                                              className={`h-5 px-1.5 text-[10px] font-bold ${
-                                                isProd
-                                                  ? 'border-amber-400 text-amber-900 bg-amber-100 hover:bg-amber-200'
-                                                  : 'border-blue-400 text-blue-900 bg-blue-100 hover:bg-blue-200'
-                                              }`}
-                                              title={`Reemitir apenas ${isProd ? 'NF-e Materiais' : 'NFS-e Serviços'} com dados atualizados`}
-                                            >
-                                              {emittingId === inv.id ? (
-                                                <Loader2 className="h-2.5 w-2.5 animate-spin mr-1" />
-                                              ) : (
-                                                <RotateCcw className="h-2.5 w-2.5 mr-0.5" />
-                                              )}
-                                              Reemitir {isProd ? 'NF-e' : 'NFS-e'}
-                                            </Button>
-                                          )}
-
-                                        {/* Cancelar somente esta metade (se autorizada) */}
-                                        {isAutorizada &&
-                                          hasPermission('financeiro', 'alterar_status') && (
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                handleOpenCancelModal(
-                                                  inv,
-                                                  r,
-                                                  isProd ? 'produto' : 'servico',
-                                                )
-                                              }
-                                              className="h-5 px-1.5 text-[10px] font-semibold text-rose-800 bg-rose-50 hover:bg-rose-100 rounded border border-rose-300 flex items-center gap-0.5"
-                                              title={`Cancelar apenas ${isProd ? 'NF-e Materiais' : 'NFS-e Serviços'}`}
-                                            >
-                                              <Ban className="h-2.5 w-2.5" />
-                                              Cancelar {isProd ? 'NF-e' : 'NFS-e'}
-                                            </button>
-                                          )}
-                                      </div>
-                                    )
-                                  })}
-                                </div>
-                              )
-                            }
-
-                            // FLUXO NORMAL (NOTA ÚNICA NÃO BIPARTIDA)
-                            const identRef = rawRefs[0] || inv.numero
-                            // Sem referência real no provedor: não renderizar DANFE/PDF/Portal
-                            // (o botão "Notas da Fatura", fora deste bloco, continua disponível)
-                            if (!rawRefs[0]) return null
-                            const danfeProxyHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(identRef)}/danfe`
-                            const hasPrefeituraUrl =
-                              inv.url_provedor && inv.url_provedor.startsWith('http')
-                            const isProduto = inv.tipo === 'produto' || identRef.includes('_PRD_')
-                            return (
-                              <span className="inline-flex items-center gap-1">
-                                <a
-                                  href={danfeProxyHref}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 h-7 px-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-300 transition-colors shadow-2xs"
-                                  title={
-                                    isProduto
-                                      ? 'Baixar DANFE / PDF oficial da NF-e via proxy'
-                                      : 'Abrir PDF oficial da NFS-e (DANFSe via proxy oficial)'
-                                  }
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-bold text-slate-900 font-mono">
+                        <div>{formatCurrency(inv.valor)}</div>
+                        {inv.nota_divisao === 'mae' &&
+                          Boolean(inv.valor_produtos && inv.valor_servicos) && (
+                            <div className="text-[10px] font-normal text-slate-500 mt-0.5 space-y-0.5">
+                              <div className="text-amber-700">
+                                Mat: {formatCurrency(inv.valor_produtos || 0)}
+                              </div>
+                              <div className="text-blue-700">
+                                Serv: {formatCurrency(inv.valor_servicos || 0)}
+                              </div>
+                            </div>
+                          )}
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
+                          {formatPercent(inv.margem || 0)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        {isBipartidaMae(inv) ? (
+                          <div className="flex flex-col gap-0.5 text-[10px]">
+                            <span className="text-amber-800" title="Carteira Materiais">
+                              Mat:{' '}
+                              {inv.expand?.carteira_produto?.nome ||
+                                inv.expand?.carteira?.nome ||
+                                wallets.find(
+                                  (w) => w.id === inv.carteira_produto || w.id === inv.carteira,
+                                )?.nome ||
+                                '-'}
+                            </span>
+                            <span className="text-blue-800" title="Carteira Serviços">
+                              Serv:{' '}
+                              {inv.expand?.carteira_servico?.nome ||
+                                inv.expand?.carteira?.nome ||
+                                wallets.find(
+                                  (w) => w.id === inv.carteira_servico || w.id === inv.carteira,
+                                )?.nome ||
+                                '-'}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-700 font-medium">
+                            {inv.expand?.carteira?.nome ||
+                              wallets.find((w) => w.id === inv.carteira)?.nome ||
+                              '-'}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        {inv.numero_provedor ? (
+                          <div className="flex flex-col items-center gap-1">
+                            {inv.numero_provedor.includes(';') ? (
+                              <div className="flex flex-col gap-1">
+                                {inv.numero_provedor.split(';').map((refItem, rIdx) => {
+                                  const isPrd = refItem.includes('_PRD_')
+                                  const isSrv = refItem.includes('_SRV_')
+                                  return (
+                                    <span
+                                      key={rIdx}
+                                      className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                                        isPrd
+                                          ? 'text-amber-900 bg-amber-50 border-amber-200'
+                                          : isSrv
+                                            ? 'text-blue-900 bg-blue-50 border-blue-200'
+                                            : 'text-teal-900 bg-teal-50 border-teal-200'
+                                      }`}
+                                      title={
+                                        isPrd
+                                          ? 'NF-e Materiais'
+                                          : isSrv
+                                            ? 'NFS-e Serviços'
+                                            : 'Documento Fiscal'
+                                      }
+                                    >
+                                      {isPrd ? 'NF-e: ' : isSrv ? 'NFS-e: ' : ''}
+                                      {refItem}
+                                    </span>
+                                  )
+                                })}
+                              </div>
+                            ) : (
+                              <span className="font-mono text-[11px] font-bold text-teal-900 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
+                                {inv.numero_provedor}
+                              </span>
+                            )}
+                            <div className="flex items-center gap-1">
+                              <span className="text-[10px] text-slate-400 uppercase font-medium">
+                                {inv.provedor || 'Focus NFe'}
+                              </span>
+                              {fiscalSettings?.ambiente && (
+                                <span
+                                  className={`text-[9px] px-1 py-0.2 rounded font-bold uppercase ${
+                                    fiscalSettings.ambiente === 'producao'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
                                 >
-                                  <ExternalLink className="h-3 w-3 text-emerald-700" />
-                                  <span>{isProduto ? 'DANFE' : 'Ver PDF Oficial'}</span>
-                                </a>
-                                {hasPrefeituraUrl && !isProduto && (
+                                  {fiscalSettings.ambiente === 'producao' ? 'Prod' : 'Homolog'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">Manual / Rascunho</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        <div className="flex flex-col items-center justify-center gap-1">
+                          <div className="flex items-center justify-center gap-1.5">
+                            {getStatusBadge(inv.status, inv)}
+                            {Array.isArray(inv.historico_status) &&
+                              inv.historico_status.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedInvoiceForHistory(inv)
+                                    setHistoryModalOpen(true)
+                                  }}
+                                  title="Ver histórico de alterações de status"
+                                  className="text-slate-400 hover:text-teal-700 p-0.5 rounded"
+                                >
+                                  <History className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                          </div>
+                          {inv.lancamento_financeiro_auto && (
+                            <div className="mt-0.5">
+                              <Badge
+                                className="bg-emerald-50 text-emerald-800 border border-emerald-300 text-[10px] gap-1 font-semibold hover:bg-emerald-100"
+                                title={
+                                  inv.financeiro_status_detalhe ||
+                                  'Receita lançada automaticamente no Financeiro pela autorização da NFS-e'
+                                }
+                              >
+                                <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+                                Financeiro: lançado automaticamente
+                              </Badge>
+                            </div>
+                          )}
+                          {isBipartidaMae(inv) && (
+                            <div className="flex flex-col gap-0.5 items-center mt-1">
+                              {(() => {
+                                const pInf = getSplitBlockStatus(inv, 'produto')
+                                const sInf = getSplitBlockStatus(inv, 'servico')
+                                return (
+                                  <div className="flex items-center gap-1 text-[10px]">
+                                    <span
+                                      className={`px-1 rounded font-semibold ${
+                                        pInf.isPago
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : pInf.status === 'Vencido'
+                                            ? 'bg-rose-100 text-rose-800 font-bold'
+                                            : 'bg-amber-100 text-amber-800'
+                                      }`}
+                                      title={`Materiais: ${pInf.status}${pInf.dataPagamento ? ` em ${formatDate(pInf.dataPagamento)}` : ''}`}
+                                    >
+                                      Mat: {pInf.status}
+                                    </span>
+                                    <span
+                                      className={`px-1 rounded font-semibold ${
+                                        sInf.isPago
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : sInf.status === 'Vencido'
+                                            ? 'bg-rose-100 text-rose-800 font-bold'
+                                            : 'bg-blue-100 text-blue-800'
+                                      }`}
+                                      title={`Serviços: ${sInf.status}${sInf.dataPagamento ? ` em ${formatDate(sInf.dataPagamento)}` : ''}`}
+                                    >
+                                      Serv: {sInf.status}
+                                    </span>
+                                  </div>
+                                )
+                              })()}
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-right space-x-1">
+                        {/* GRUPO DE OPERAÇÕES FISCAIS: sempre que houver evidência de notas vinculadas */}
+                        {hasNotasFiscaisVinculadas(inv) && (
+                          <>
+                            {/* OPERAÇÕES FISCAIS BIPARTIDAS (Par de notas independentes: NF-e Materiais e NFS-e Serviços) */}
+                            {(() => {
+                              const backendBase = (
+                                import.meta.env.VITE_POCKETBASE_URL || ''
+                              ).replace(/\/$/, '')
+                              const rawRefs = (inv.numero_provedor || inv.numero || '')
+                                .split(';')
+                                .map((r) => r.trim())
+                                .filter(Boolean)
+                              const isMista =
+                                rawRefs.length > 1 ||
+                                inv.nota_divisao === 'mae' ||
+                                rawRefs.some((r) => r.includes('_PRD_') || r.includes('_SRV_'))
+
+                              if (isMista && rawRefs.length > 0) {
+                                return (
+                                  <div className="inline-flex flex-col gap-1.5 items-end bg-slate-50 p-1.5 rounded border border-slate-200 shadow-2xs text-[11px]">
+                                    {rawRefs.map((r, rIndex) => {
+                                      const isProd = r.includes('_PRD_')
+                                      const sInfo = subNotesStatus[r]
+
+                                      // Priorizar a entrada mais recente do historico_status para não exibir badge desatualizado de rejeição
+                                      const latestHist =
+                                        Array.isArray(inv.historico_status) &&
+                                        inv.historico_status.length > 0
+                                          ? (inv.historico_status[0] as any)
+                                          : null
+                                      const latestHistRef = Array.isArray(inv.historico_status)
+                                        ? (inv.historico_status.find(
+                                            (h: any) =>
+                                              typeof h?.motivo === 'string' && h.motivo.includes(r),
+                                          ) as any)
+                                        : null
+                                      const effectiveHist = latestHistRef || latestHist
+                                      const histSit = String(
+                                        effectiveHist?.situacao_provedor ||
+                                          effectiveHist?.status_provedor ||
+                                          effectiveHist?.novo_status ||
+                                          '',
+                                      ).toLowerCase()
+
+                                      const isProcessando =
+                                        sInfo?.status === 'processando_autorizacao' ||
+                                        sInfo?.status === 'processando' ||
+                                        histSit === 'processando_autorizacao' ||
+                                        histSit === 'processando' ||
+                                        (!isProd &&
+                                          (inv.status_servico === 'Pendente' ||
+                                            inv.status_servico === 'processando_autorizacao') &&
+                                          sInfo?.status !== 'autorizado' &&
+                                          sInfo?.status !== 'erro_autorizacao')
+
+                                      const isAutorizada =
+                                        !isProcessando &&
+                                        (sInfo?.autorizada ||
+                                          sInfo?.status === 'autorizado' ||
+                                          histSit === 'autorizado' ||
+                                          histSit === 'autorizada' ||
+                                          (isProd &&
+                                            (inv.status_produto === 'Autorizada' ||
+                                              inv.status_produto === 'autorizada' ||
+                                              Boolean(inv.numero_nfe_oficial))) ||
+                                          (!isProd &&
+                                            (inv.status_servico === 'Autorizada' ||
+                                              inv.status_servico === 'autorizada' ||
+                                              Boolean(inv.numero_nfse))))
+
+                                      const isCancelada =
+                                        !isProcessando &&
+                                        !isAutorizada &&
+                                        (sInfo?.cancelada ||
+                                          sInfo?.status === 'cancelado' ||
+                                          histSit === 'cancelado')
+
+                                      // Rejeitada apenas se for realmente o estado MAIS RECENTE (e não estiver processando ou autorizada)
+                                      const isRejeitada =
+                                        !isProcessando &&
+                                        !isAutorizada &&
+                                        !isCancelada &&
+                                        (sInfo?.rejeitada ||
+                                          sInfo?.status === 'erro_autorizacao' ||
+                                          sInfo?.status_sefaz === 'erro_autorizacao' ||
+                                          histSit === 'erro_autorizacao' ||
+                                          histSit === 'rejeitado' ||
+                                          histSit === 'denegado')
+
+                                      const danfeHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(r)}/danfe`
+                                      const xmlHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(r)}/xml`
+
+                                      return (
+                                        <div
+                                          key={rIndex}
+                                          className={`flex flex-wrap items-center gap-1 justify-end px-1.5 py-0.5 rounded border ${
+                                            isProd
+                                              ? 'bg-amber-50/70 border-amber-200'
+                                              : 'bg-blue-50/70 border-blue-200'
+                                          }`}
+                                        >
+                                          <span
+                                            className={`font-semibold text-[10px] px-1 py-0.2 rounded ${
+                                              isProd
+                                                ? 'bg-amber-200 text-amber-900'
+                                                : 'bg-blue-200 text-blue-900'
+                                            }`}
+                                            title={r}
+                                          >
+                                            {isProd ? 'NF-e MATERIAIS' : 'NFS-e SERVIÇOS'}
+                                          </span>
+
+                                          {/* Status visual da parte */}
+                                          {isProcessando ? (
+                                            <span
+                                              className="text-[10px] text-sky-800 bg-sky-100 font-semibold px-1.5 py-0.5 rounded border border-sky-300 flex items-center gap-1"
+                                              title="Aguardando retorno da autorização na SEFAZ/Prefeitura"
+                                            >
+                                              <Loader2 className="h-2.5 w-2.5 animate-spin text-sky-700" />
+                                              Processando
+                                            </span>
+                                          ) : isRejeitada ? (
+                                            <span
+                                              className="text-[10px] text-rose-700 bg-rose-100 font-bold px-1.5 py-0.5 rounded border border-rose-300"
+                                              title={
+                                                sInfo?.mensagem_sefaz || 'Nota rejeitada pela SEFAZ'
+                                              }
+                                            >
+                                              Rejeitada SEFAZ
+                                            </span>
+                                          ) : isCancelada ? (
+                                            <span className="text-[10px] text-slate-600 bg-slate-200 font-semibold px-1.5 py-0.5 rounded border border-slate-300">
+                                              Cancelada
+                                            </span>
+                                          ) : isAutorizada ? (
+                                            <span className="text-[10px] text-emerald-800 bg-emerald-100 font-semibold px-1.5 py-0.5 rounded border border-emerald-300 flex items-center gap-0.5">
+                                              <CheckCircle className="h-2.5 w-2.5 text-emerald-600" />
+                                              Autorizada
+                                            </span>
+                                          ) : (
+                                            <span className="text-[10px] text-slate-500 bg-white px-1 py-0.5 rounded border border-slate-200">
+                                              {sInfo?.status || 'Pendente'}
+                                            </span>
+                                          )}
+
+                                          {/* Ações da parte: DANFE/PDF apenas se autorizada (não exibir DANFE para rejeitada) */}
+                                          {isAutorizada && (
+                                            <>
+                                              <a
+                                                href={danfeHref}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-0.5 h-5 px-1.5 text-[10px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-300 transition-colors"
+                                                title={`Ver DANFE (${r})`}
+                                              >
+                                                <ExternalLink className="h-2.5 w-2.5" />
+                                                <span>{isProd ? 'DANFE' : 'PDF'}</span>
+                                              </a>
+                                              <a
+                                                href={xmlHref}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-0.5 h-5 px-1 text-[10px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300"
+                                                title="Baixar XML"
+                                              >
+                                                <FileCode2 className="h-2.5 w-2.5" />
+                                              </a>
+                                            </>
+                                          )}
+
+                                          {/* Consultar parte individual */}
+                                          <button
+                                            type="button"
+                                            onClick={() => handleConsultarSituacao(inv, r)}
+                                            disabled={consultingId === inv.id}
+                                            className="h-5 px-1 text-[10px] font-medium text-sky-800 bg-sky-50 hover:bg-sky-100 rounded border border-sky-300 flex items-center gap-0.5"
+                                            title="Consultar situação desta nota"
+                                          >
+                                            <RefreshCw
+                                              className={`h-2.5 w-2.5 ${consultingId === inv.id ? 'animate-spin' : ''}`}
+                                            />
+                                          </button>
+
+                                          {/* Reemitir somente esta metade (se rejeitada ou cancelada) */}
+                                          {(isRejeitada || isCancelada) &&
+                                            hasPermission('financeiro', 'editar') && (
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() =>
+                                                  handleEmitInvoice(
+                                                    inv,
+                                                    isProd ? 'produto' : 'servico',
+                                                  )
+                                                }
+                                                disabled={emittingId === inv.id}
+                                                className={`h-5 px-1.5 text-[10px] font-bold ${
+                                                  isProd
+                                                    ? 'border-amber-400 text-amber-900 bg-amber-100 hover:bg-amber-200'
+                                                    : 'border-blue-400 text-blue-900 bg-blue-100 hover:bg-blue-200'
+                                                }`}
+                                                title={`Reemitir apenas ${isProd ? 'NF-e Materiais' : 'NFS-e Serviços'} com dados atualizados`}
+                                              >
+                                                {emittingId === inv.id ? (
+                                                  <Loader2 className="h-2.5 w-2.5 animate-spin mr-1" />
+                                                ) : (
+                                                  <RotateCcw className="h-2.5 w-2.5 mr-0.5" />
+                                                )}
+                                                Reemitir {isProd ? 'NF-e' : 'NFS-e'}
+                                              </Button>
+                                            )}
+
+                                          {/* Cancelar somente esta metade (se autorizada) */}
+                                          {isAutorizada &&
+                                            hasPermission('financeiro', 'alterar_status') && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  handleOpenCancelModal(
+                                                    inv,
+                                                    r,
+                                                    isProd ? 'produto' : 'servico',
+                                                  )
+                                                }
+                                                className="h-5 px-1.5 text-[10px] font-semibold text-rose-800 bg-rose-50 hover:bg-rose-100 rounded border border-rose-300 flex items-center gap-0.5"
+                                                title={`Cancelar apenas ${isProd ? 'NF-e Materiais' : 'NFS-e Serviços'}`}
+                                              >
+                                                <Ban className="h-2.5 w-2.5" />
+                                                Cancelar {isProd ? 'NF-e' : 'NFS-e'}
+                                              </button>
+                                            )}
+                                        </div>
+                                      )
+                                    })}
+                                  </div>
+                                )
+                              }
+
+                              // FLUXO NORMAL (NOTA ÚNICA NÃO BIPARTIDA)
+                              const identRef = rawRefs[0] || inv.numero
+                              // Sem referência real no provedor: não renderizar DANFE/PDF/Portal
+                              // (o botão "Notas da Fatura", fora deste bloco, continua disponível)
+                              if (!rawRefs[0]) return null
+                              const danfeProxyHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(identRef)}/danfe`
+                              const hasPrefeituraUrl =
+                                inv.url_provedor && inv.url_provedor.startsWith('http')
+                              const isProduto = inv.tipo === 'produto' || identRef.includes('_PRD_')
+                              return (
+                                <span className="inline-flex items-center gap-1">
                                   <a
-                                    href={inv.url_provedor}
+                                    href={danfeProxyHref}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 h-7 px-1.5 text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 transition-colors"
-                                    title="Acessar espelho no Portal da Prefeitura de SP"
+                                    className="inline-flex items-center gap-1 h-7 px-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-300 transition-colors shadow-2xs"
+                                    title={
+                                      isProduto
+                                        ? 'Baixar DANFE / PDF oficial da NF-e via proxy'
+                                        : 'Abrir PDF oficial da NFS-e (DANFSe via proxy oficial)'
+                                    }
                                   >
-                                    <ExternalLink className="h-2.5 w-2.5 text-slate-500" />
-                                    <span>Portal da Prefeitura</span>
+                                    <ExternalLink className="h-3 w-3 text-emerald-700" />
+                                    <span>{isProduto ? 'DANFE' : 'Ver PDF Oficial'}</span>
                                   </a>
+                                  {hasPrefeituraUrl && !isProduto && (
+                                    <a
+                                      href={inv.url_provedor}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 h-7 px-1.5 text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 transition-colors"
+                                      title="Acessar espelho no Portal da Prefeitura de SP"
+                                    >
+                                      <ExternalLink className="h-2.5 w-2.5 text-slate-500" />
+                                      <span>Portal da Prefeitura</span>
+                                    </a>
+                                  )}
+                                </span>
+                              )
+                            })()}
+
+                            {/* 2. Baixar XML da nota autorizada (quando não for mista) */}
+                            {(() => {
+                              const rawRefs = (inv.numero_provedor || inv.numero || '')
+                                .split(';')
+                                .map((r) => r.trim())
+                                .filter(Boolean)
+                              if (rawRefs.length !== 1) return null
+
+                              const backendBase = (
+                                import.meta.env.VITE_POCKETBASE_URL || ''
+                              ).replace(/\/$/, '')
+                              const identRef = inv.numero_provedor || inv.numero
+                              const xmlHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(
+                                identRef,
+                              )}/xml`
+                              return (
+                                <a
+                                  href={xmlHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 h-7 px-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 transition-colors"
+                                  title="Baixar XML oficial da nota autorizada"
+                                >
+                                  <FileCode2 className="h-3 w-3 text-slate-600" />
+                                  <span className="hidden xl:inline">XML</span>
+                                </a>
+                              )
+                            })()}
+
+                            {/* 3. Consultar Situação da Nota em Tempo Real (quando não for mista) */}
+                            {inv.numero_provedor && !inv.numero_provedor.includes(';') && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleConsultarSituacao(inv)}
+                                disabled={consultingId === inv.id}
+                                className="h-7 px-2 text-xs border-sky-300 text-sky-800 bg-sky-50 hover:bg-sky-100"
+                                title="Consultar situação em tempo real na SEFAZ/Prefeitura via Focus NFe"
+                              >
+                                <RefreshCw
+                                  className={`h-3 w-3 mr-1 ${consultingId === inv.id ? 'animate-spin text-sky-600' : 'text-sky-700'}`}
+                                />
+                                <span className="hidden xl:inline">Consultar</span>
+                              </Button>
+                            )}
+
+                            {/* 3.1 Painel "Notas da Fatura" (Item 1) */}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setSelectedInvoiceForNotes(inv)
+                                setNotesModalOpen(true)
+                              }}
+                              className="h-7 px-2 text-xs border-teal-300 text-teal-800 bg-teal-50 hover:bg-teal-100"
+                              title="Ver histórico de tentativas, status reais, DANFE/PDFs e cancelamento individual de notas desta fatura"
+                            >
+                              <FileText className="h-3 w-3 mr-1 text-teal-700" />
+                              <span>Notas da Fatura</span>
+                            </Button>
+
+                            {/* 3.1.1 Carta de Isenção (Órgão Público sem Retenção para NFS-e / Serviços) */}
+                            {isCartaIsencaoApplicable(inv) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleDownloadCarta(inv)}
+                                disabled={generatingCartaId === inv.id}
+                                className="h-7 px-2 text-xs border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 font-semibold"
+                                title="Gerar/Baixar Carta de Isenção (Declaração de Não Retenção de 11% - Simples Nacional Anexo III)"
+                              >
+                                {generatingCartaId === inv.id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin mr-1 text-amber-700" />
+                                ) : (
+                                  <Download className="h-3 w-3 mr-1 text-amber-700" />
                                 )}
-                              </span>
-                            )
-                          })()}
+                                <span>Carta de Isenção</span>
+                              </Button>
+                            )}
 
-                          {/* 2. Baixar XML da nota autorizada (quando não for mista) */}
-                          {(() => {
-                            const rawRefs = (inv.numero_provedor || inv.numero || '')
-                              .split(';')
-                              .map((r) => r.trim())
-                              .filter(Boolean)
-                            if (rawRefs.length !== 1) return null
-
-                            const backendBase = (import.meta.env.VITE_POCKETBASE_URL || '').replace(
-                              /\/$/,
-                              '',
-                            )
-                            const identRef = inv.numero_provedor || inv.numero
-                            const xmlHref = `${backendBase}/backend/v1/fiscal/nfe/${encodeURIComponent(
-                              identRef,
-                            )}/xml`
-                            return (
-                              <a
-                                href={xmlHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 h-7 px-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 transition-colors"
-                                title="Baixar XML oficial da nota autorizada"
-                              >
-                                <FileCode2 className="h-3 w-3 text-slate-600" />
-                                <span className="hidden xl:inline">XML</span>
-                              </a>
-                            )
-                          })()}
-
-                          {/* 3. Consultar Situação da Nota em Tempo Real (quando não for mista) */}
-                          {inv.numero_provedor && !inv.numero_provedor.includes(';') && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleConsultarSituacao(inv)}
-                              disabled={consultingId === inv.id}
-                              className="h-7 px-2 text-xs border-sky-300 text-sky-800 bg-sky-50 hover:bg-sky-100"
-                              title="Consultar situação em tempo real na SEFAZ/Prefeitura via Focus NFe"
-                            >
-                              <RefreshCw
-                                className={`h-3 w-3 mr-1 ${consultingId === inv.id ? 'animate-spin text-sky-600' : 'text-sky-700'}`}
-                              />
-                              <span className="hidden xl:inline">Consultar</span>
-                            </Button>
-                          )}
-
-                          {/* 3.1 Painel "Notas da Fatura" (Item 1) */}
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setSelectedInvoiceForNotes(inv)
-                              setNotesModalOpen(true)
-                            }}
-                            className="h-7 px-2 text-xs border-teal-300 text-teal-800 bg-teal-50 hover:bg-teal-100"
-                            title="Ver histórico de tentativas, status reais, DANFE/PDFs e cancelamento individual de notas desta fatura"
-                          >
-                            <FileText className="h-3 w-3 mr-1 text-teal-700" />
-                            <span>Notas da Fatura</span>
-                          </Button>
-
-                          {/* 3.1.1 Carta de Isenção (Órgão Público sem Retenção para NFS-e / Serviços) */}
-                          {isCartaIsencaoApplicable(inv) && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleDownloadCarta(inv)}
-                              disabled={generatingCartaId === inv.id}
-                              className="h-7 px-2 text-xs border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 font-semibold"
-                              title="Gerar/Baixar Carta de Isenção (Declaração de Não Retenção de 11% - Simples Nacional Anexo III)"
-                            >
-                              {generatingCartaId === inv.id ? (
-                                <Loader2 className="h-3 w-3 animate-spin mr-1 text-amber-700" />
-                              ) : (
-                                <Download className="h-3 w-3 mr-1 text-amber-700" />
+                            {/* 3.2 Botão de Ajuda / Reemissão Dividida (especialmente útil para faturas mistas como REC-002) */}
+                            {inv.status !== 'Cancelada' &&
+                              (inv.numero === 'REC-002' ||
+                                inv.nota_divisao === 'mae' ||
+                                (inv.valor_produtos && inv.valor_servicos)) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setInvoiceForSplit(inv)
+                                    setSplitModalOpen(true)
+                                  }}
+                                  className="h-7 px-2 text-xs border-purple-300 text-purple-800 bg-purple-50 hover:bg-purple-100"
+                                  title="Instruções de divisão fiscal: emitir NF-e de materiais e NFS-e de serviços separadas"
+                                >
+                                  <Split className="h-3 w-3 mr-1 text-purple-700" />
+                                  <span className="hidden xl:inline">Divisão Fiscal</span>
+                                </Button>
                               )}
-                              <span>Carta de Isenção</span>
-                            </Button>
-                          )}
 
-                          {/* 3.2 Botão de Ajuda / Reemissão Dividida (especialmente útil para faturas mistas como REC-002) */}
-                          {inv.status !== 'Cancelada' &&
-                            (inv.numero === 'REC-002' ||
-                              inv.nota_divisao === 'mae' ||
-                              (inv.valor_produtos && inv.valor_servicos)) && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setInvoiceForSplit(inv)
-                                  setSplitModalOpen(true)
-                                }}
-                                className="h-7 px-2 text-xs border-purple-300 text-purple-800 bg-purple-50 hover:bg-purple-100"
-                                title="Instruções de divisão fiscal: emitir NF-e de materiais e NFS-e de serviços separadas"
-                              >
-                                <Split className="h-3 w-3 mr-1 text-purple-700" />
-                                <span className="hidden xl:inline">Divisão Fiscal</span>
-                              </Button>
-                            )}
+                            {/* 4. Carta de Correção (CC-e) — Apenas NF-e de Produto (modelo 55) */}
+                            {inv.status !== 'Cancelada' &&
+                              inv.numero_provedor &&
+                              !inv.numero_provedor.includes(';') &&
+                              (inv.tipo === 'produto' ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleOpenCceModal(inv)}
+                                  className="h-7 px-2 text-xs border-indigo-300 text-indigo-800 bg-indigo-50 hover:bg-indigo-100"
+                                  title="Emitir Carta de Correção Eletrônica (CC-e) para NF-e de Produto"
+                                >
+                                  <FileEdit className="h-3 w-3 mr-1 text-indigo-700" />
+                                  <span className="hidden xl:inline">CC-e</span>
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled
+                                  className="h-7 px-2 text-xs border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed"
+                                  title="A Prefeitura de São Paulo não adota Carta de Correção (CC-e) para NFS-e. É necessário cancelar e reemitir a nota."
+                                >
+                                  <FileEdit className="h-3 w-3 mr-1 text-slate-300" />
+                                  <span className="hidden xl:inline">CC-e (N/A)</span>
+                                </Button>
+                              ))}
 
-                          {/* 4. Carta de Correção (CC-e) — Apenas NF-e de Produto (modelo 55) */}
-                          {inv.status !== 'Cancelada' &&
-                            inv.numero_provedor &&
-                            !inv.numero_provedor.includes(';') &&
-                            (inv.tipo === 'produto' ? (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handleOpenCceModal(inv)}
-                                className="h-7 px-2 text-xs border-indigo-300 text-indigo-800 bg-indigo-50 hover:bg-indigo-100"
-                                title="Emitir Carta de Correção Eletrônica (CC-e) para NF-e de Produto"
-                              >
-                                <FileEdit className="h-3 w-3 mr-1 text-indigo-700" />
-                                <span className="hidden xl:inline">CC-e</span>
-                              </Button>
-                            ) : (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled
-                                className="h-7 px-2 text-xs border-slate-200 text-slate-400 bg-slate-50 cursor-not-allowed"
-                                title="A Prefeitura de São Paulo não adota Carta de Correção (CC-e) para NFS-e. É necessário cancelar e reemitir a nota."
-                              >
-                                <FileEdit className="h-3 w-3 mr-1 text-slate-300" />
-                                <span className="hidden xl:inline">CC-e (N/A)</span>
-                              </Button>
-                            ))}
+                            {/* 5. Cancelar Nota Fiscal Inteira (para notas normais) */}
+                            {inv.status !== 'Cancelada' &&
+                              inv.numero_provedor &&
+                              !inv.numero_provedor.includes(';') &&
+                              hasPermission('financeiro', 'alterar_status') && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleOpenCancelModal(inv)}
+                                  className="h-7 px-2 text-xs border-rose-300 text-rose-800 bg-rose-50 hover:bg-rose-100"
+                                  title="Cancelar Nota Fiscal na SEFAZ / Prefeitura via Focus NFe"
+                                >
+                                  <Ban className="h-3 w-3 mr-1 text-rose-700" />
+                                  <span className="hidden xl:inline">Cancelar NF</span>
+                                </Button>
+                              )}
+                          </>
+                        )}
 
-                          {/* 5. Cancelar Nota Fiscal Inteira (para notas normais) */}
-                          {inv.status !== 'Cancelada' &&
-                            inv.numero_provedor &&
-                            !inv.numero_provedor.includes(';') &&
-                            hasPermission('financeiro', 'alterar_status') && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handleOpenCancelModal(inv)}
-                                className="h-7 px-2 text-xs border-rose-300 text-rose-800 bg-rose-50 hover:bg-rose-100"
-                                title="Cancelar Nota Fiscal na SEFAZ / Prefeitura via Focus NFe"
-                              >
-                                <Ban className="h-3 w-3 mr-1 text-rose-700" />
-                                <span className="hidden xl:inline">Cancelar NF</span>
-                              </Button>
-                            )}
-                        </>
-                      )}
-
-                      {/* BOTÕES DE EMISSÃO DE NF E RECIBO (REGRA UNIVERSAL v0.0.414):
+                        {/* BOTÕES DE EMISSÃO DE NF E RECIBO (REGRA UNIVERSAL v0.0.414):
                           - Botão de emitir NF (juntas/separadas) SOMENTE na linha principal da fatura (mãe / fatura_mae ou não-filha e não-recebível).
                           - Em recebimentos/parcelas (desdobradas -PRD/-SRV, recebíveis, filhas de qualquer origem proposta/OS/manual): NUNCA botão de Emitir NF, SEMPRE 'Emitir Recibo' (com estado pós-quitação).
                           - APÓS EMITIR NOTA: O botão de emissão vira "Ver notas" (abre modal de notas da fatura).
                       */}
-                      {(inv as any).tipo_documento_financeiro === 'recebivel' ||
-                      Boolean((inv as any).parcela_numero && (inv as any).parcela_numero > 0) ||
-                      inv.nota_divisao === 'desdobrada_produto' ||
-                      inv.nota_divisao === 'desdobrada_servico' ||
-                      Boolean(inv.fatura_pai) ? (
-                        /* Linha de parcela/recebimento: Emitir Recibo */
-                        inv.status === 'Paga' ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setInvoiceForReceipt(inv)
-                              setReceiptModalOpen(true)
-                            }}
-                            className="h-7 text-xs border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 font-semibold"
-                            title="Emitir Recibo de Pagamento com dados da proposta, nota, parcela e meio de pagamento"
-                          >
-                            <Receipt className="h-3.5 w-3.5 mr-1 text-emerald-700" />
-                            Emitir Recibo
-                          </Button>
+                        {(inv as any).tipo_documento_financeiro === 'recebivel' ||
+                        Boolean((inv as any).parcela_numero && (inv as any).parcela_numero > 0) ||
+                        inv.nota_divisao === 'desdobrada_produto' ||
+                        inv.nota_divisao === 'desdobrada_servico' ||
+                        Boolean(inv.fatura_pai) ? (
+                          /* Linha de parcela/recebimento: Emitir Recibo */
+                          inv.status === 'Paga' ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setInvoiceForReceipt(inv)
+                                setReceiptModalOpen(true)
+                              }}
+                              className="h-7 text-xs border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 font-semibold"
+                              title="Emitir Recibo de Pagamento com dados da proposta, nota, parcela e meio de pagamento"
+                            >
+                              <Receipt className="h-3.5 w-3.5 mr-1 text-emerald-700" />
+                              Emitir Recibo
+                            </Button>
+                          ) : (
+                            <span
+                              className="inline-flex items-center text-[10px] text-slate-400 italic px-1.5 py-0.5"
+                              title="O recibo fica disponível após a quitação da parcela ou recebimento"
+                            >
+                              Recibo pós-quitação
+                            </span>
+                          )
                         ) : (
-                          <span
-                            className="inline-flex items-center text-[10px] text-slate-400 italic px-1.5 py-0.5"
-                            title="O recibo fica disponível após a quitação da parcela ou recebimento"
-                          >
-                            Recibo pós-quitação
-                          </span>
-                        )
-                      ) : /* Linha principal de faturamento (mãe): Botões de NF (juntas ou separadas).
+                          /* Linha principal de faturamento (mãe): Botões de NF (juntas ou separadas).
                            Se já tiver nota vinculada ou status Emitida com notas, vira 'Ver notas'. */
-                      hasNotasFiscaisVinculadas(inv) ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleOpenNotes(inv)}
-                          className="h-7 text-xs border-teal-300 text-teal-800 bg-teal-50 hover:bg-teal-100 font-medium"
-                          title="Ver notas fiscais autorizadas e vinculadas a esta fatura"
-                        >
-                          <FileText className="h-3 w-3 mr-1 text-teal-700" />
-                          Ver notas
-                        </Button>
-                      ) : (
-                        (inv.status === 'Rascunho' ||
-                          (inv.status === 'Emitida' && !hasNotasFiscaisVinculadas(inv))) &&
-                        hasPermission('financeiro', 'editar') && (
-                          <div className="inline-flex items-center gap-1">
-                            {/* Emissões bipartidas: botões separados para Materiais (NF-e) e Serviços (NFS-e) visíveis na mesma REC */}
-                            {(inv.valor_produtos || 0) > 0 && (inv.valor_servicos || 0) > 0 ? (
-                              <>
-                                {/* Botão Emitir NF-e (Materiais) */}
-                                {!inv.numero_nfe && (
+                          (() => {
+                            const hasNotas = hasNotasFiscaisVinculadas(inv)
+                            const canEdit = hasPermission('financeiro', 'editar')
+                            const isBipartida =
+                              (inv.valor_produtos || 0) > 0 && (inv.valor_servicos || 0) > 0
+                            const isPrdAuthorized =
+                              Boolean(inv.numero_nfe || inv.numero_nfe_oficial) ||
+                              inv.status_produto === 'Autorizada' ||
+                              inv.status_produto === 'autorizada'
+                            const isSrvAuthorized =
+                              Boolean(inv.numero_nfse || inv.numero_rps) ||
+                              inv.status_servico === 'Autorizada' ||
+                              inv.status_servico === 'autorizada'
+                            const hasPendingPrd = (inv.valor_produtos || 0) > 0 && !isPrdAuthorized
+                            const hasPendingSrv = (inv.valor_servicos || 0) > 0 && !isSrvAuthorized
+                            const hasAnyPending = isBipartida
+                              ? hasPendingPrd || hasPendingSrv
+                              : !hasNotas
+
+                            return (
+                              <div className="inline-flex items-center gap-1">
+                                {/* Se tiver alguma nota já vinculada ou autorizada, botão Ver Notas fica acessível */}
+                                {hasNotas && (
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    onClick={() => handleEmitInvoice(inv, 'produto')}
-                                    disabled={emittingId === inv.id}
-                                    className="h-7 text-[10px] px-2 border-amber-400 text-amber-950 bg-amber-50 hover:bg-amber-100 font-semibold"
-                                    title="Emitir NF-e de Materiais"
+                                    onClick={() => handleOpenNotes(inv)}
+                                    className="h-7 text-xs border-teal-300 text-teal-800 bg-teal-50 hover:bg-teal-100 font-medium"
+                                    title="Ver notas fiscais autorizadas e vinculadas a esta fatura"
                                   >
-                                    {emittingId === inv.id ? (
-                                      <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                                    ) : (
-                                      <Receipt className="h-3 w-3 mr-1 text-amber-700" />
-                                    )}
-                                    Emitir NF-e (Mat)
+                                    <FileText className="h-3 w-3 mr-1 text-teal-700" />
+                                    Ver notas
                                   </Button>
                                 )}
-                                {/* Botão Emitir NFS-e (Serviços) */}
-                                {!inv.numero_nfse &&
-                                  (() => {
-                                    // Trava anti-duplicação: desabilitar enquanto estiver processando autorização na Focus
-                                    const rawRefs = (inv.numero_provedor || '')
-                                      .split(';')
-                                      .map((x) => x.trim())
-                                    const srvRef = rawRefs.find((x) => x.includes('_SRV_'))
-                                    const srvInfo = srvRef ? subNotesStatus[srvRef] : null
-                                    const isSrvProcessando =
-                                      inv.status_servico === 'processando_autorizacao' ||
-                                      srvInfo?.status === 'processando_autorizacao' ||
-                                      (Array.isArray(inv.historico_status) &&
-                                        inv.historico_status.length > 0 &&
-                                        (inv.historico_status[0] as any)?.situacao_provedor ===
-                                          'processando_autorizacao')
 
-                                    return (
+                                {/* Botões de emissão: SEMPRE habilitados quando houver valor de produtos/serviços pendente de emissão, independente de status Paga, Emitida ou Rascunho */}
+                                {canEdit && hasAnyPending && (
+                                  <>
+                                    {isBipartida ? (
+                                      <>
+                                        {/* Botão Emitir NF-e (Materiais) */}
+                                        {hasPendingPrd && (
+                                          <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => handleEmitInvoice(inv, 'produto')}
+                                            disabled={emittingId === inv.id}
+                                            className="h-7 text-[10px] px-2 border-amber-400 text-amber-950 bg-amber-50 hover:bg-amber-100 font-semibold"
+                                            title="Emitir NF-e de Materiais"
+                                          >
+                                            {emittingId === inv.id ? (
+                                              <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                                            ) : (
+                                              <Receipt className="h-3 w-3 mr-1 text-amber-700" />
+                                            )}
+                                            Emitir NF-e (Mat)
+                                          </Button>
+                                        )}
+                                        {/* Botão Emitir NFS-e (Serviços) */}
+                                        {hasPendingSrv &&
+                                          (() => {
+                                            // Trava anti-duplicação: desabilitar enquanto estiver processando autorização na Focus
+                                            const rawRefs = (inv.numero_provedor || '')
+                                              .split(';')
+                                              .map((x) => x.trim())
+                                            const srvRef = rawRefs.find((x) => x.includes('_SRV_'))
+                                            const srvInfo = srvRef ? subNotesStatus[srvRef] : null
+                                            const isSrvProcessando =
+                                              inv.status_servico === 'processando_autorizacao' ||
+                                              srvInfo?.status === 'processando_autorizacao' ||
+                                              (Array.isArray(inv.historico_status) &&
+                                                inv.historico_status.length > 0 &&
+                                                (inv.historico_status[0] as any)
+                                                  ?.situacao_provedor === 'processando_autorizacao')
+
+                                            return (
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() => {
+                                                  if (isSrvProcessando) {
+                                                    toast({
+                                                      title: 'Emissão em andamento',
+                                                      description:
+                                                        'A NFS-e já está em processamento na prefeitura/SEFAZ. Aguarde a conclusão ou consulte a situação.',
+                                                    })
+                                                    return
+                                                  }
+                                                  handleEmitInvoice(inv, 'servico')
+                                                }}
+                                                disabled={emittingId === inv.id || isSrvProcessando}
+                                                className={`h-7 text-[10px] px-2 font-semibold ${
+                                                  isSrvProcessando
+                                                    ? 'border-blue-300 text-blue-700 bg-blue-50/70 cursor-not-allowed'
+                                                    : 'border-blue-400 text-blue-950 bg-blue-50 hover:bg-blue-100'
+                                                }`}
+                                                title={
+                                                  isSrvProcessando
+                                                    ? 'A NFS-e está sendo processada pela SEFAZ/Prefeitura. Aguarde autorização.'
+                                                    : 'Emitir NFS-e de Serviços'
+                                                }
+                                              >
+                                                {isSrvProcessando ? (
+                                                  <>
+                                                    <Loader2 className="h-3 w-3 animate-spin mr-1 text-blue-700" />
+                                                    Aguardando autorização...
+                                                  </>
+                                                ) : emittingId === inv.id ? (
+                                                  <>
+                                                    <Loader2 className="h-3 w-3 animate-spin mr-1 text-blue-700" />
+                                                    Emitindo...
+                                                  </>
+                                                ) : (
+                                                  'Emitir NFS-e (Serv)'
+                                                )}
+                                              </Button>
+                                            )
+                                          })()}
+                                      </>
+                                    ) : (
                                       <Button
                                         size="sm"
                                         variant="outline"
-                                        onClick={() => {
-                                          if (isSrvProcessando) {
-                                            toast({
-                                              title: 'Emissão em andamento',
-                                              description:
-                                                'A NFS-e já está em processamento na prefeitura/SEFAZ. Aguarde a conclusão ou consulte a situação.',
-                                            })
-                                            return
-                                          }
-                                          handleEmitInvoice(inv, 'servico')
-                                        }}
-                                        disabled={emittingId === inv.id || isSrvProcessando}
-                                        className={`h-7 text-[10px] px-2 font-semibold ${
-                                          isSrvProcessando
-                                            ? 'border-blue-300 text-blue-700 bg-blue-50/70 cursor-not-allowed'
-                                            : 'border-blue-400 text-blue-950 bg-blue-50 hover:bg-blue-100'
-                                        }`}
-                                        title={
-                                          isSrvProcessando
-                                            ? 'A NFS-e está sendo processada pela SEFAZ/Prefeitura. Aguarde autorização.'
-                                            : 'Emitir NFS-e de Serviços'
-                                        }
+                                        onClick={() => handleEmitInvoice(inv)}
+                                        disabled={emittingId === inv.id}
+                                        className="h-7 text-xs border-teal-300 text-teal-800 hover:bg-teal-50"
                                       >
-                                        {isSrvProcessando ? (
-                                          <>
-                                            <Loader2 className="h-3 w-3 animate-spin mr-1 text-blue-700" />
-                                            Aguardando autorização...
-                                          </>
-                                        ) : emittingId === inv.id ? (
-                                          <>
-                                            <Loader2 className="h-3 w-3 animate-spin mr-1 text-blue-700" />
-                                            Emitindo...
-                                          </>
+                                        {emittingId === inv.id ? (
+                                          <Loader2 className="h-3 w-3 animate-spin" />
                                         ) : (
-                                          'Emitir NFS-e (Serv)'
+                                          'Emitir NF'
                                         )}
                                       </Button>
-                                    )
-                                  })()}
-                              </>
-                            ) : (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handleEmitInvoice(inv)}
-                                disabled={emittingId === inv.id}
-                                className="h-7 text-xs border-teal-300 text-teal-800 hover:bg-teal-50"
-                              >
-                                {emittingId === inv.id ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  'Emitir NF'
-                                )}
-                              </Button>
-                            )}
-                          </div>
-                        )
-                      )}
-                      {/* CONTROLES DE BAIXA / RECEBIMENTO */}
-                      {isBipartidaMae(inv) ? (
-                        /* FATURA BIPARTIDA: DOIS BOTÕES DE BAIXA / ESTORNO INDEPENDENTES */
-                        (() => {
-                          const pInf = getSplitBlockStatus(inv, 'produto')
-                          const sInf = getSplitBlockStatus(inv, 'servico')
-                          return (
-                            <div className="inline-flex flex-col gap-1 items-end p-1 bg-slate-50 border border-slate-200 rounded my-1">
-                              {/* Botão Bloco Materiais */}
-                              <div className="flex items-center gap-1">
-                                {pInf.isPago ? (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() =>
-                                      handleToggleBlockPayment(inv, 'produto', 'estornar')
-                                    }
-                                    disabled={!hasPermission('financeiro', 'alterar_status')}
-                                    title="Estornar baixa de Materiais"
-                                    className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
-                                  >
-                                    <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
-                                    Mat. Pago ({formatCurrency(pInf.valor)}) — Estornar
-                                  </Button>
-                                ) : (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => handleOpenBlockPaymentModal(inv, 'produto')}
-                                    disabled={!hasPermission('financeiro', 'alterar_status')}
-                                    title="Confirmar recebimento do bloco de Materiais (NF-e)"
-                                    className="h-6 text-[10px] px-1.5 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 font-semibold"
-                                  >
-                                    <CheckCircle className="h-3 w-3 mr-1 text-amber-700" />
-                                    Baixar Materiais (NF-e): {formatCurrency(pInf.valor)}
-                                  </Button>
+                                    )}
+                                  </>
                                 )}
                               </div>
-
-                              {/* Botão Bloco Serviços */}
-                              <div className="flex items-center gap-1">
-                                {sInf.isPago ? (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() =>
-                                      handleToggleBlockPayment(inv, 'servico', 'estornar')
-                                    }
-                                    disabled={!hasPermission('financeiro', 'alterar_status')}
-                                    title="Estornar baixa de Serviços"
-                                    className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
-                                  >
-                                    <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
-                                    Serv. Pago ({formatCurrency(sInf.valor)}) — Estornar
-                                  </Button>
-                                ) : (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => handleOpenBlockPaymentModal(inv, 'servico')}
-                                    disabled={!hasPermission('financeiro', 'alterar_status')}
-                                    title="Confirmar recebimento do bloco de Serviços (NFS-e)"
-                                    className="h-6 text-[10px] px-1.5 border-blue-300 text-blue-900 bg-blue-50 hover:bg-blue-100 font-semibold"
-                                  >
-                                    <CheckCircle className="h-3 w-3 mr-1 text-blue-700" />
-                                    Baixar Serviços (NFS-e): {formatCurrency(sInf.valor)}
-                                  </Button>
-                                )}
-                              </div>
-
-                              {/* Quitar Total se ambos pendentes */}
-                              {!pInf.isPago &&
-                                !sInf.isPago &&
-                                hasPermission('financeiro', 'alterar_status') && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenPayModal(inv)}
-                                    className="text-[10px] text-slate-500 hover:text-emerald-700 underline pr-1"
-                                    title="Quitar ambos os blocos simultaneamente com seleção de carteira"
-                                  >
-                                    Quitar Ambos de uma vez
-                                  </button>
-                                )}
-                            </div>
-                          )
-                        })()
-                      ) : (
-                        /* FATURA COMUM: COMPORTAMENTO COM BOTAOACAO (UMA LINHA, UMA BAIXA / REVERSÃO) */
-                        <>
-                          {inv.status !== 'Cancelada' &&
-                            hasPermission('financeiro', 'alterar_status') && (
-                              <BotaoAcao
-                                estado={inv.status === 'Paga' ? 'executada' : 'disponivel'}
-                                labelDisponivel="Marcar Paga"
-                                labelExecutada="Paga ✓"
-                                labelReversao="Estornar"
-                                permitirReversao={true}
-                                variantDisponivel="ghost"
-                                size="sm"
-                                className="h-7 text-xs text-emerald-700 hover:bg-emerald-50"
-                                iconDisponivel={<CheckCircle className="h-3.5 w-3.5 mr-1" />}
-                                onClick={() => handleOpenPayModal(inv)}
-                                onRevert={() => handleOpenRevert(inv)}
-                                title="Marcar como Paga ou Estornar"
-                              />
-                            )}
-                        </>
-                      )}
-
-                      {/* Botão de Reverter Status Geral (quando não for Paga ou precisar alterar para outro status como Cancelada) */}
-                      {/* Ocultar para recebíveis manuais sem emissão na Focus (ex: REC-022) para evitar consultas indevidas e cliques redundantes */}
-                      {inv.status !== 'Paga' &&
-                        hasPermission('financeiro', 'alterar_status') &&
-                        !(
-                          inv.tipo_documento_financeiro === 'recebivel' &&
-                          (!inv.numero_provedor || inv.provedor === 'manual')
-                        ) && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleOpenRevert(inv)}
-                            title="Alterar status do faturamento"
-                            className="h-7 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
-                          >
-                            <RotateCcw className="h-3 w-3 mr-1" /> Status
-                          </Button>
+                            )
+                          })()
                         )}
-                      {hasPermission('financeiro', 'editar') && (
-                        <Link to={`/financeiro/faturas/${inv.id}/editar`}>
+                        {/* CONTROLES DE BAIXA / RECEBIMENTO */}
+                        {isBipartidaMae(inv) ? (
+                          /* FATURA BIPARTIDA: DOIS BOTÕES DE BAIXA / ESTORNO INDEPENDENTES */
+                          (() => {
+                            const pInf = getSplitBlockStatus(inv, 'produto')
+                            const sInf = getSplitBlockStatus(inv, 'servico')
+                            return (
+                              <div className="inline-flex flex-col gap-1 items-end p-1 bg-slate-50 border border-slate-200 rounded my-1">
+                                {/* Botão Bloco Materiais */}
+                                <div className="flex items-center gap-1">
+                                  {pInf.isPago ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() =>
+                                        handleToggleBlockPayment(inv, 'produto', 'estornar')
+                                      }
+                                      disabled={!hasPermission('financeiro', 'alterar_status')}
+                                      title="Estornar baixa de Materiais"
+                                      className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
+                                    >
+                                      <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
+                                      Mat. Pago ({formatCurrency(pInf.valor)}) — Estornar
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => handleOpenBlockPaymentModal(inv, 'produto')}
+                                      disabled={!hasPermission('financeiro', 'alterar_status')}
+                                      title="Confirmar recebimento do bloco de Materiais (NF-e)"
+                                      className="h-6 text-[10px] px-1.5 border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 font-semibold"
+                                    >
+                                      <CheckCircle className="h-3 w-3 mr-1 text-amber-700" />
+                                      Baixar Materiais (NF-e): {formatCurrency(pInf.valor)}
+                                    </Button>
+                                  )}
+                                </div>
+
+                                {/* Botão Bloco Serviços */}
+                                <div className="flex items-center gap-1">
+                                  {sInf.isPago ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() =>
+                                        handleToggleBlockPayment(inv, 'servico', 'estornar')
+                                      }
+                                      disabled={!hasPermission('financeiro', 'alterar_status')}
+                                      title="Estornar baixa de Serviços"
+                                      className="h-6 text-[10px] px-1.5 border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 transition-colors"
+                                    >
+                                      <CheckCircle className="h-3 w-3 mr-1 text-emerald-600" />
+                                      Serv. Pago ({formatCurrency(sInf.valor)}) — Estornar
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => handleOpenBlockPaymentModal(inv, 'servico')}
+                                      disabled={!hasPermission('financeiro', 'alterar_status')}
+                                      title="Confirmar recebimento do bloco de Serviços (NFS-e)"
+                                      className="h-6 text-[10px] px-1.5 border-blue-300 text-blue-900 bg-blue-50 hover:bg-blue-100 font-semibold"
+                                    >
+                                      <CheckCircle className="h-3 w-3 mr-1 text-blue-700" />
+                                      Baixar Serviços (NFS-e): {formatCurrency(sInf.valor)}
+                                    </Button>
+                                  )}
+                                </div>
+
+                                {/* Quitar Total se ambos pendentes */}
+                                {!pInf.isPago &&
+                                  !sInf.isPago &&
+                                  hasPermission('financeiro', 'alterar_status') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenPayModal(inv)}
+                                      className="text-[10px] text-slate-500 hover:text-emerald-700 underline pr-1"
+                                      title="Quitar ambos os blocos simultaneamente com seleção de carteira"
+                                    >
+                                      Quitar Ambos de uma vez
+                                    </button>
+                                  )}
+                              </div>
+                            )
+                          })()
+                        ) : (
+                          /* FATURA COMUM: COMPORTAMENTO COM BOTAOACAO (UMA LINHA, UMA BAIXA / REVERSÃO) */
+                          <>
+                            {inv.status !== 'Cancelada' &&
+                              hasPermission('financeiro', 'alterar_status') && (
+                                <BotaoAcao
+                                  estado={inv.status === 'Paga' ? 'executada' : 'disponivel'}
+                                  labelDisponivel="Marcar Paga"
+                                  labelExecutada="Paga ✓"
+                                  labelReversao="Estornar"
+                                  permitirReversao={true}
+                                  variantDisponivel="ghost"
+                                  size="sm"
+                                  className="h-7 text-xs text-emerald-700 hover:bg-emerald-50"
+                                  iconDisponivel={<CheckCircle className="h-3.5 w-3.5 mr-1" />}
+                                  onClick={() => handleOpenPayModal(inv)}
+                                  onRevert={() => handleOpenRevert(inv)}
+                                  title="Marcar como Paga ou Estornar"
+                                />
+                              )}
+                          </>
+                        )}
+
+                        {/* Botão de Reverter Status Geral (quando não for Paga ou precisar alterar para outro status como Cancelada) */}
+                        {/* Ocultar para recebíveis manuais sem emissão na Focus (ex: REC-022) para evitar consultas indevidas e cliques redundantes */}
+                        {inv.status !== 'Paga' &&
+                          hasPermission('financeiro', 'alterar_status') &&
+                          !(
+                            inv.tipo_documento_financeiro === 'recebivel' &&
+                            (!inv.numero_provedor || inv.provedor === 'manual')
+                          ) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenRevert(inv)}
+                              title="Alterar status do faturamento"
+                              className="h-7 text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
+                            >
+                              <RotateCcw className="h-3 w-3 mr-1" /> Status
+                            </Button>
+                          )}
+                        {hasPermission('financeiro', 'editar') && (
+                          <Link to={`/financeiro/faturas/${inv.id}/editar`}>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-slate-600 hover:text-teal-700"
+                              title="Editar Fatura"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </Link>
+                        )}
+                        {hasPermission('financeiro', 'excluir') && (
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8 text-slate-600 hover:text-teal-700"
-                            title="Editar Fatura"
+                            onClick={() => setDeleteId(inv.id)}
+                            className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                            title="Excluir Fatura"
                           >
-                            <Edit2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           </Button>
-                        </Link>
-                      )}
-                      {hasPermission('financeiro', 'excluir') && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setDeleteId(inv.id)}
-                          className="h-8 w-8 text-slate-400 hover:text-rose-600"
-                          title="Excluir Fatura"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
                 {!loading && filtered.length === 0 && (
                   <tr>
                     <td colSpan={10} className="py-8 text-center text-slate-400">
