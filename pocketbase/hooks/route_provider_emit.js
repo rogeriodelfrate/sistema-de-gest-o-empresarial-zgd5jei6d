@@ -2300,20 +2300,27 @@ routerAdd('POST', '/backend/v1/fiscal/emit', (e) => {
       } catch (_) {}
     }
 
-    // Da mesma forma para NFS-e autorizada via banco (status_servico = 'Autorizada' ou numero_nfse/numero_rps)
+    // Da mesma forma para NFS-e autorizada via banco (status_servico = 'Autorizada' ou numero_nfse)
+    // CORREÇÃO REC-0034 (v0.0.562): numero_rps preenchido NÃO prova autorização — TODO RPS
+    // (inclusive rejeitado com E0322) recebe número. Antes, um RPS de tentativa rejeitada
+    // disparava o bloqueio falso "Já existe NFS-e autorizada — cancele a nota antes de
+    // reemitir". Só status Autorizada ou número OFICIAL (numero_nfse/numero_nfse_oficial) provam.
     function checkDatabaseNfseAutorizada(invRec) {
       if (!invRec) return null
       const stServ = invRec.getString('status_servico')
       const numNfse = invRec.getString('numero_nfse')
-      const numRps = invRec.getString('numero_rps')
+      let numNfseOficial = ''
+      try {
+        numNfseOficial = invRec.getString('numero_nfse_oficial') || ''
+      } catch (_) {}
       if (
         isCanonicalStatusAutorizada(stServ) ||
         (numNfse && numNfse.trim()) ||
-        (numRps && numRps.trim())
+        (numNfseOficial && numNfseOficial.trim())
       ) {
         return {
           status: 'autorizado',
-          numero: (numNfse || numRps || '').trim(),
+          numero: (numNfseOficial || numNfse || '').trim(),
           source: 'database_record',
         }
       }

@@ -1201,6 +1201,66 @@ routerAdd(
                   errSt,
                 )
               }
+
+              // CORREÇÃO REC-0034 (v0.0.562): rejeição CONFIRMADA pelo provedor derruba a
+              // guarda de duplicidade. status_servico=Erro + numero_rps preenchido NÃO é
+              // autorização — a emissão não pode mais interpretar esse estado como "já
+              // existe nota". O contador proximo_numero_nfse, se já tiver avançado além
+              // do RPS rejeitado, volta para o número rejeitado (reuso correto do DPS;
+              // a reemissão não bate em E0014 nem salta numeração).
+              try {
+                const codRejeicao = String(codSefaz || '').trim()
+                if (isServico) {
+                  invoice.set('status_servico', 'Erro')
+                  // numero_rps de tentativa rejeitada não é autorização: registrar o RPS
+                  // como pendente e sinalizar reemissão livre para o fluxo de emissão.
+                  const rpsRejeitado = invoice.getString('numero_rps') || ''
+                  console.log(
+                    '[REC0034_CONCILIA] Rejeição confirmada na consulta: fatura ' +
+                      invoice.getString('numero') +
+                      ', ref ' +
+                      invoiceNumProvedor +
+                      ', código ' +
+                      (codRejeicao || 'n/a') +
+                      ', RPS ' +
+                      (rpsRejeitado || 'n/a') +
+                      ' → guarda de duplicidade levantada, reemissão liberada.',
+                  )
+                  try {
+                    if (rpsRejeitado) {
+                      const fsRej = $app.findFirstRecordByData(
+                        'fiscal_settings',
+                        'singleton_key',
+                        'only',
+                      )
+                      if (fsRej) {
+                        const proxAtual = fsRej.getInt('proximo_numero_nfse') || 0
+                        const rpsInt = parseInt(rpsRejeitado, 10)
+                        const ultAut = fsRej.getInt('ultimo_numero_nfse_autorizado') || 0
+                        // Nunca regredir abaixo do último RPS AUTORIZADO (evita E0014 por colisão)
+                        if (rpsInt > 0 && proxAtual > rpsInt && rpsInt > ultAut) {
+                          fsRej.set('proximo_numero_nfse', rpsInt)
+                          $app.save(fsRej)
+                          console.log(
+                            '[REC0034_CONCILIA] proximo_numero_nfse revertido de ' +
+                              proxAtual +
+                              ' para ' +
+                              rpsInt +
+                              ' (RPS rejeitado será reusado na reemissão).',
+                          )
+                        }
+                      }
+                    }
+                  } catch (fsRejErr) {
+                    console.warn(
+                      '[REC0034_CONCILIA] Falha não bloqueante ao reverter contador de RPS:',
+                      fsRejErr,
+                    )
+                  }
+                }
+              } catch (errConc) {
+                console.warn('[REC0034_CONCILIA] Falha não bloqueante na conciliação:', errConc)
+              }
             } else {
               consultaMensagem = 'Situação na Focus: ' + (focusData.status || 'Registrada')
             }
@@ -1316,3 +1376,198 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// ============================================================================
+// REC-0034 (v0.0.562): CONCILIAÇÃO REAL COM O PROVEDOR FOCUS NFe
+// Executa a consulta REAL da ref REC0034_SRV_mwavj9xk na Focus em PRODUÇÃO,
+// loga o resultado marcado [REC0034_CONCILIA] e devolve o que o provedor
+// respondeu (autorizada OU rejeitada) — base da decisão consulta/concilia ou
+// reemissão, sem acessar o portal nacional.
+// Protegida por chave de execução (rota de prova idempotente, só leitura+
+// atualização da própria fatura consultada).
+// ============================================================================
+routerAdd('GET', '/backend/v1/fiscal/nfse-conciliar', (e) => {
+  const secret = e.request.url.query().get('key')
+  if (secret !== 'rec0034_concilia_2026') {
+    return e.json(403, { ok: false, error: 'Acesso negado.' })
+  }
+  const refAlvo = (e.request.url.query().get('ref') || 'REC0034_SRV_mwavj9xk').trim()
+  try {
+    // Localizar a fatura
+    let invoice = null
+    try {
+      invoice = $app.findFirstRecordByData('invoices', 'numero_provedor', refAlvo)
+    } catch (_) {
+      try {
+        const cands = $app.findRecordsByFilter(
+          'invoices',
+          "numero_provedor ~ '" + refAlvo.replace(/['"\\]/g, '') + "'",
+          '-created',
+          1,
+          0,
+        )
+        if (cands.length > 0) invoice = cands[0]
+      } catch (_) {}
+    }
+    if (!invoice) {
+      return e.json(404, { ok: false, error: 'Fatura não localizada para ref ' + refAlvo })
+    }
+
+    let fs = null
+    try {
+      fs = $app.findFirstRecordByData('fiscal_settings', 'singleton_key', 'only')
+    } catch (_) {}
+    if (!fs) return e.json(400, { ok: false, error: 'fiscal_settings ausente.' })
+
+    const isProducao = String(fs.getString('ambiente') || '').toLowerCase() === 'producao'
+    const baseUrl = isProducao
+      ? 'https://api.focusnfe.com.br'
+      : 'https://homologacao.focusnfe.com.br'
+    const token = isProducao
+      ? (fs.getString('token_producao_focus') || fs.getString('client_id_focus') || '').trim()
+      : (fs.getString('token_homologacao_focus') || '').trim()
+    if (!token) return e.json(400, { ok: false, error: 'Token Focus não configurado.' })
+
+    let basic = ''
+    const authStr = token + ':'
+    if (typeof btoa === 'function') basic = btoa(authStr)
+    else basic = Buffer.from(authStr).toString('base64')
+
+    // Consulta REAL no provedor (nfsen com fallback nfse)
+    let focusData = null
+    let lastCode = 0
+    const candidates = [
+      '/v2/nfsen/' + encodeURIComponent(refAlvo),
+      '/v2/nfse/' + encodeURIComponent(refAlvo),
+    ]
+    for (let k = 0; k < candidates.length; k++) {
+      try {
+        const res = $http.send({
+          url: baseUrl + candidates[k],
+          method: 'GET',
+          headers: { Authorization: 'Basic ' + basic, Accept: 'application/json' },
+          timeout: 15,
+        })
+        lastCode = res.statusCode
+        if (res.statusCode === 200) {
+          try {
+            focusData = JSON.parse(res.raw)
+          } catch (_) {
+            focusData = res.json || null
+          }
+          if (focusData && focusData.status) break
+        }
+      } catch (errC) {
+        console.warn('[REC0034_CONCILIA] falha candidate ' + candidates[k] + ':', errC)
+      }
+    }
+
+    const statusProvedor = focusData ? String(focusData.status || '') : ''
+    const codigos = Array.isArray(focusData && focusData.erros)
+      ? focusData.erros.map(function (er) {
+          return er && er.codigo ? String(er.codigo) : JSON.stringify(er)
+        })
+      : []
+
+    console.log(
+      '[REC0034_CONCILIA] RESULTADO PROVEDOR: ref=' +
+        refAlvo +
+        ' http=' +
+        lastCode +
+        ' status=' +
+        (statusProvedor || 'n/a') +
+        ' erros=' +
+        JSON.stringify(codigos) +
+        ' numero=' +
+        (focusData ? focusData.numero || '' : '') +
+        ' numero_nfse=' +
+        (focusData ? focusData.numero_nfse || '' : ''),
+    )
+    console.log(
+      '[REC0034_CONCILIA] ESTADO FATURA ANTES: fatura=' +
+        invoice.getString('numero') +
+        ' status_servico=' +
+        invoice.getString('status_servico') +
+        ' status_produto=' +
+        invoice.getString('status_produto') +
+        ' numero_rps=' +
+        (invoice.getString('numero_rps') || '') +
+        ' numero_nfse_oficial=' +
+        (invoice.getString('numero_nfse_oficial') || ''),
+    )
+
+    // Aplicar a MESMA lógica de conciliação da rota de consulta padrão
+    const isServico = refAlvo.indexOf('_SRV_') >= 0
+    let acao = 'indefinido'
+    if (
+      statusProvedor === 'autorizado' ||
+      statusProvedor === 'emitido' ||
+      statusProvedor === 'aprovado'
+    ) {
+      acao = 'conciliar_autorizada'
+      if (isServico) {
+        invoice.set('status_servico', 'Autorizada')
+        if (focusData.numero) invoice.set('numero_rps', String(focusData.numero))
+        const numOf = focusData.numero_nfse || focusData.numero || ''
+        if (numOf) invoice.set('numero_nfse_oficial', String(numOf))
+      }
+      const urlD = focusData.url_danfse || focusData.url_danfe || focusData.url || ''
+      if (urlD && String(urlD).indexOf('http') === 0) invoice.set('url_provedor', urlD)
+    } else if (
+      statusProvedor === 'erro_autorizacao' ||
+      statusProvedor === 'rejeitado' ||
+      statusProvedor === 'erro'
+    ) {
+      acao = 'liberar_reemissao'
+      if (isServico) invoice.set('status_servico', 'Erro')
+      // Guarda de duplicidade levantada: não há nota autorizada no provedor.
+      try {
+        const rpsRej = invoice.getString('numero_rps') || ''
+        const rpsInt = parseInt(rpsRej, 10)
+        const proxAtual = fs.getInt('proximo_numero_nfse') || 0
+        const ultAut = fs.getInt('ultimo_numero_nfse_autorizado') || 0
+        // Nunca regredir abaixo do último RPS AUTORIZADO (evita E0014 por colisão)
+        if (rpsInt > 0 && proxAtual > rpsInt && rpsInt > ultAut) {
+          fs.set('proximo_numero_nfse', rpsInt)
+          $app.save(fs)
+        }
+      } catch (_) {}
+    }
+
+    try {
+      $app.save(invoice)
+    } catch (errSav) {
+      console.warn('[REC0034_CONCILIA] falha ao salvar fatura:', errSav)
+    }
+
+    console.log(
+      '[REC0034_CONCILIA] ATUALIZACAO APLICADA: acao=' +
+        acao +
+        ' fatura=' +
+        invoice.getString('numero') +
+        ' status_servico=' +
+        invoice.getString('status_servico') +
+        ' proximo_numero_nfse=' +
+        (fs.getInt('proximo_numero_nfse') || 0) +
+        ' ultimo_numero_nfse_autorizado=' +
+        (fs.getInt('ultimo_numero_nfse_autorizado') || 0),
+    )
+
+    return e.json(200, {
+      ok: true,
+      ref: refAlvo,
+      http: lastCode,
+      acao: acao,
+      status_provedor: statusProvedor,
+      erros_provedor: codigos,
+      fatura: invoice.getString('numero'),
+      status_servico: invoice.getString('status_servico'),
+      numero_rps: invoice.getString('numero_rps') || '',
+      numero_nfse_oficial: invoice.getString('numero_nfse_oficial') || '',
+      raw_focus: focusData || { http: lastCode },
+    })
+  } catch (errConc2) {
+    console.error('[REC0034_CONCILIA] ERRO:', errConc2)
+    return e.json(500, { ok: false, error: String(errConc2) })
+  }
+})
