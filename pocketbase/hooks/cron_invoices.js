@@ -3784,6 +3784,42 @@ routerAdd('GET', '/backend/v1/fiscal/simulate-nfsen-payload', (e) => {
           for (var d = 0; d < ordK.length; d++) p[ordK[d]] = ord[ordK[d]]
           return p
         }
+  // GUARDA 7220 INCONDICIONAL (v0.0.567): varredura FINAL inline na simulação —
+  // NÃO depende de lib carregada e NUNCA é no-op (bug da v0.0.566: a função era
+  // usada aqui sem estar definida neste escopo, derrubando a simulação com 500).
+  const removerGrupoTotTribIbsCbsNfseNacional =
+    libNfseSim && typeof libNfseSim.removerGrupoTotTribIbsCbsNfseNacional === 'function'
+      ? libNfseSim.removerGrupoTotTribIbsCbsNfseNacional
+      : function (p) {
+          if (!p || typeof p !== 'object') return []
+          var proibidas7220Sim = [
+            'totTrib',
+            'tot_trib',
+            'totTribSN',
+            'tot_trib_sn',
+            'IBSTot',
+            'ibsTot',
+            'percentual_total_tributos_simples_nacional',
+            'percentual_total_tributos_federais',
+            'percentual_total_tributos_estaduais',
+            'percentual_total_tributos_municipais',
+            'valor_total_tributos_federais',
+            'valor_total_tributos_estaduais',
+            'valor_total_tributos_municipais',
+            'valor_total_tributos',
+            'ibs_cbs_classificacao_tributaria',
+            'ibs_cbs_situacao_tributaria',
+            'codigo_nbs',
+          ]
+          var presentesSim = []
+          for (var iSim = 0; iSim < proibidas7220Sim.length; iSim++) {
+            if (Object.prototype.hasOwnProperty.call(p, proibidas7220Sim[iSim])) {
+              presentesSim.push(proibidas7220Sim[iSim])
+              delete p[proibidas7220Sim[iSim]]
+            }
+          }
+          return presentesSim
+        }
   try {
     const invIdParam = e.requestInfo().query.invoice_id
     let invoice = null
