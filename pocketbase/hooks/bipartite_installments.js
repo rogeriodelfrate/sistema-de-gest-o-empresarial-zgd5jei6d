@@ -47,8 +47,30 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
     }
   }
 
-  // 1. IDEMPOTÊNCIA ESTRITA: Verificar se já existem parcelas recebíveis para este bloco
+  // REGRA ESTRUTURAL (VINCULAÇÃO À QUITAÇÃO EXISTENTE):
+  // Se a fatura-mãe já está com status 'Paga' ou possui pagamento registrado no bloco
+  // (data_pagamento_produto ou data_pagamento_servico preenchida), NUNCA criar recebível novo!
+  // Em vez de duplicar no caixa, vincula à quitação existente.
   const isProd = bloco === 'produto'
+  const motherStatus = (mother.getString('status') || '').trim()
+  const dataPagProd = (mother.getString('data_pagamento_produto') || '').trim()
+  const dataPagServ = (mother.getString('data_pagamento_servico') || '').trim()
+  const jaQuitadoBloco = isProd ? !!dataPagProd : !!dataPagServ
+  const faturaTotalmentePaga = motherStatus === 'Paga' || (!!dataPagProd && !!dataPagServ)
+
+  if (faturaTotalmentePaga || jaQuitadoBloco) {
+    const dataRefPag =
+      (isProd ? dataPagProd : dataPagServ) || dataPagProd || dataPagServ || 'registro anterior'
+    return {
+      count: 0,
+      total: 0,
+      message: `Fatura ${numLimpo} já possui quitação/pagamento registrado (${dataRefPag}, status="${motherStatus}"). Nenhum recebível adicional gerado (evitada dupla contagem).`,
+      ja_existia: true,
+      ja_quitado: true,
+    }
+  }
+
+  // 1. IDEMPOTÊNCIA ESTRITA: Verificar se já existem parcelas recebíveis para este bloco
   const colInvoices = app.findCollectionByNameOrId('invoices')
 
   // Checar filhas existentes da mãe com tipo correspondente
@@ -120,23 +142,87 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
     }
   }
 
-  // 3. Determinar o plano de parcelamento e datas a partir da PROPOSTA vinculada (parcelas_json)
+  // 3. Determinar o plano de parcelamento e datas a partir do DOCUMENTO DE ORIGEM
   // REGRA ESTRUTURAL DO PROJETO:
-  // a) O parcelamento vem SEMPRE do documento gerador (proposal.parcelas_json > OS > contrato > fatura avulsa).
+  // a) O parcelamento vem SEMPRE do documento gerador (proposal.parcelas_json > contrato > OS > fatura).
+  //    NUNCA assumir 'à vista no ato da emissão' sem consultar o documento de origem.
   // b) Se "à vista", regra geral: à vista = 7 dias da emissão (nunca 0 dias).
   // c) Pareamento: se o outro bloco já gerou parcelas, usar as MESMAS datas para parear perfeitamente.
   let proposalRecord = null
   let parcelasJsonArr = []
+  let regimeOrigemTipo = ''
+  let regimeOrigemDetalhe = ''
+
   if (propostaId) {
     try {
       proposalRecord = app.findRecordById('proposals', propostaId)
       if (proposalRecord) {
+        regimeOrigemTipo = (proposalRecord.getString('forma_pagamento_tipo') || '').trim()
+        regimeOrigemDetalhe = (proposalRecord.getString('forma_pagamento_detalhe') || '').trim()
         const rawPj = proposalRecord.getString('parcelas_json')
         if (rawPj) {
           try {
             const parsed = JSON.parse(rawPj)
             if (Array.isArray(parsed) && parsed.length > 0) {
               parcelasJsonArr = parsed
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Se não tem proposta direta, verificar contrato vinculado
+  const contratoId = mother.getString('contrato_id')
+  if (!proposalRecord && contratoId) {
+    try {
+      const contractRecord = app.findRecordById('contracts', contratoId)
+      if (contractRecord) {
+        const propAtreladaId = contractRecord.getString('proposta_id')
+        if (propAtreladaId) {
+          try {
+            const propContrato = app.findRecordById('proposals', propAtreladaId)
+            if (propContrato) {
+              regimeOrigemTipo = (propContrato.getString('forma_pagamento_tipo') || '').trim()
+              regimeOrigemDetalhe = (propContrato.getString('forma_pagamento_detalhe') || '').trim()
+              const rawPj = propContrato.getString('parcelas_json')
+              if (rawPj) {
+                try {
+                  const parsed = JSON.parse(rawPj)
+                  if (Array.isArray(parsed) && parsed.length > 0) {
+                    parcelasJsonArr = parsed
+                  }
+                } catch (_) {}
+              }
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Se não tem proposta nem contrato, verificar OS vinculada
+  const osId = mother.getString('link_os')
+  if (!proposalRecord && parcelasJsonArr.length === 0 && osId) {
+    try {
+      const osRecord = app.findRecordById('service_orders', osId)
+      if (osRecord) {
+        const propOsId = osRecord.getString('proposta_origem')
+        if (propOsId) {
+          try {
+            const propOs = app.findRecordById('proposals', propOsId)
+            if (propOs) {
+              regimeOrigemTipo = (propOs.getString('forma_pagamento_tipo') || '').trim()
+              regimeOrigemDetalhe = (propOs.getString('forma_pagamento_detalhe') || '').trim()
+              const rawPj = propOs.getString('parcelas_json')
+              if (rawPj) {
+                try {
+                  const parsed = JSON.parse(rawPj)
+                  if (Array.isArray(parsed) && parsed.length > 0) {
+                    parcelasJsonArr = parsed
+                  }
+                } catch (_) {}
+              }
             }
           } catch (_) {}
         }
@@ -208,18 +294,42 @@ function generateBipartiteInstallmentsForBlock(app, motherInvoiceId, bloco, base
       }
     }
   } else {
-    // Sem parcelas_json: padrão 3 parcelas (7 dias / 30 dias / 60 dias)
-    numParcelas = 3
-    dueDates = [
-      datasPareadas[0] || addDays(baseDate, 7), // À vista = 7 dias da emissão
-      datasPareadas[1] || addDays(baseDate, 30),
-      datasPareadas[2] || addDays(baseDate, 60),
-    ]
-    const partBase = Math.round((valorBloco / 3) * 100) / 100
-    const p1 = partBase
-    const p2 = partBase
-    const p3 = Math.round((valorBloco - p1 - p2) * 100) / 100
-    parcelValues = [p1, p2, p3]
+    // Sem parcelas_json estruturado: ler regime do documento de origem (ou fallback bipartido padrão 3x)
+    let nParcelasCalculadas = 3
+    if (regimeOrigemTipo === 'À Vista' || regimeOrigemTipo === 'a_vista') {
+      nParcelasCalculadas = 1
+    } else if (regimeOrigemTipo.startsWith('Parcelas') || regimeOrigemTipo === 'parcelado') {
+      const mP = regimeOrigemDetalhe.match(/\d+/)
+      nParcelasCalculadas = mP ? Math.max(1, parseInt(mP[0], 10)) : 3
+    } else if (regimeOrigemTipo.startsWith('Faturado')) {
+      nParcelasCalculadas = 1
+    }
+
+    numParcelas = nParcelasCalculadas
+    dueDates = []
+    parcelValues = []
+
+    if (numParcelas === 1) {
+      const diasPrazo = regimeOrigemTipo.startsWith('Faturado')
+        ? (function () {
+            const m = regimeOrigemDetalhe.match(/\d+/)
+            return m ? parseInt(m[0], 10) : 30
+          })()
+        : 7 // À vista = 7 dias da emissão (regra permanente)
+      dueDates.push(datasPareadas[0] || addDays(baseDate, diasPrazo))
+      parcelValues.push(valorBloco)
+    } else {
+      const partBase = Math.round((valorBloco / numParcelas) * 100) / 100
+      let accP = 0
+      for (let k = 0; k < numParcelas; k++) {
+        const isL = k === numParcelas - 1
+        const valK = isL ? Math.round((valorBloco - accP) * 100) / 100 : partBase
+        accP += valK
+        parcelValues.push(valK)
+        const dOffset = k === 0 ? 7 : k * 30
+        dueDates.push(datasPareadas[k] || addDays(baseDate, dOffset))
+      }
+    }
   }
 
   // 5. Próximo sequencial de fatura REC-XXXX

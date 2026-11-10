@@ -462,11 +462,149 @@ routerAdd(
         cenarioNfeAutorizado.avancou === true &&
         cenarioNfeAutorizado.novoProximo === nfeAtual + 1
 
+      // Teste estrutural da regra de NÃO geração de recebíveis para faturas já pagas:
+      let testeFaturaPagaRes = null
+      try {
+        if (typeof globalThis.__generateBipartiteInstallmentsForBlock === 'function') {
+          // Testar chamada na fatura REC-017 (que é Paga)
+          const faturaPaga = $app.findFirstRecordByData('invoices', 'numero', 'REC-017')
+          if (faturaPaga) {
+            testeFaturaPagaRes = globalThis.__generateBipartiteInstallmentsForBlock(
+              $app,
+              faturaPaga.id,
+              'produto',
+            )
+          }
+        }
+      } catch (errFatura) {
+        testeFaturaPagaRes = { erro: String(errFatura) }
+      }
+
+      const regraQuitacaoValida =
+        testeFaturaPagaRes &&
+        testeFaturaPagaRes.count === 0 &&
+        testeFaturaPagaRes.ja_quitado === true
+
+      // Verificação estrutural do Item 4 (Integridade):
+      // - NF-e 246702 intacta
+      // - REC-017, REC-017-PRD, REC-017-SRV íntegras
+      // - REC-020 e recebíveis REC-0024 a 0029 intactos
+      // - REC-030 e REC-031 Canceladas
+      let integridadeCheck = {}
+      try {
+        const r017 = $app.findFirstRecordByData('invoices', 'numero', 'REC-017')
+        const r017Prd = $app.findFirstRecordByData('invoices', 'numero', 'REC-017-PRD')
+        const r017Srv = $app.findFirstRecordByData('invoices', 'numero', 'REC-017-SRV')
+        const r020 = $app.findFirstRecordByData('invoices', 'numero', 'REC-020')
+        const r030 = $app.findFirstRecordByData('invoices', 'numero', 'REC-030')
+        const r031 = $app.findFirstRecordByData('invoices', 'numero', 'REC-031')
+
+        const rec020Children = $app.findRecordsByFilter(
+          'invoices',
+          'fatura_pai = "' + (r020 ? r020.id : '') + '" && tipo_documento_financeiro = "recebivel"',
+          'numero',
+          20,
+          0,
+        )
+
+        integridadeCheck = {
+          rec017: {
+            id: r017 ? r017.id : null,
+            status: r017 ? r017.getString('status') : null,
+            numero_nfe_oficial: r017 ? r017.getString('numero_nfe_oficial') : null,
+            status_produto: r017 ? r017.getString('status_produto') : null,
+            status_servico: r017 ? r017.getString('status_servico') : null,
+            url_danfe: r017 ? r017.getString('url_provedor') : null,
+          },
+          rec017_prd: {
+            id: r017Prd ? r017Prd.id : null,
+            status: r017Prd ? r017Prd.getString('status') : null,
+            numero_nfe_oficial: r017Prd ? r017Prd.getString('numero_nfe_oficial') : null,
+            status_produto: r017Prd ? r017Prd.getString('status_produto') : null,
+            url_danfe: r017Prd ? r017Prd.getString('url_provedor') : null,
+          },
+          rec017_srv: {
+            id: r017Srv ? r017Srv.id : null,
+            status: r017Srv ? r017Srv.getString('status') : null,
+            status_servico: r017Srv ? r017Srv.getString('status_servico') : null,
+            valor: r017Srv ? r017Srv.getFloat('valor') : null,
+          },
+          rec020: {
+            id: r020 ? r020.id : null,
+            status: r020 ? r020.getString('status') : null,
+            numero_nfe_oficial: r020 ? r020.getString('numero_nfe_oficial') : null,
+            status_produto: r020 ? r020.getString('status_produto') : null,
+            status_servico: r020 ? r020.getString('status_servico') : null,
+            qtd_recebiveis: rec020Children ? rec020Children.length : 0,
+            numeros_recebiveis: (rec020Children || []).map(function (c) {
+              return c.getString('numero') + ' (' + c.getString('status') + ')'
+            }),
+          },
+          rec030: {
+            id: r030 ? r030.id : null,
+            status: r030 ? r030.getString('status') : null,
+            motivo: r030 ? r030.getString('observacoes') : null,
+          },
+          rec031: {
+            id: r031 ? r031.id : null,
+            status: r031 ? r031.getString('status') : null,
+            motivo: r031 ? r031.getString('observacoes') : null,
+          },
+        }
+      } catch (errIntegridade) {
+        integridadeCheck = { erro: String(errIntegridade) }
+      }
+
+      // Varredura de outras faturas:
+      let varreduraOutrasFaturas = []
+      try {
+        const todasFaturasPagas = $app.findRecordsByFilter(
+          'invoices',
+          'status = "Paga" && (tipo_documento_financeiro != "recebivel" || tipo_documento_financeiro = "")',
+          '-created',
+          100,
+          0,
+        )
+
+        for (let idxF = 0; idxF < todasFaturasPagas.length; idxF++) {
+          const fatP = todasFaturasPagas[idxF]
+          if (fatP.getString('numero') === 'REC-017') continue // caso já tratado
+          const filhosRecebiveis = $app.findRecordsByFilter(
+            'invoices',
+            'fatura_pai = "' +
+              fatP.id +
+              '" && tipo_documento_financeiro = "recebivel" && status != "Cancelada"',
+            'created',
+            50,
+            0,
+          )
+          if (filhosRecebiveis && filhosRecebiveis.length > 0) {
+            varreduraOutrasFaturas.push({
+              fatura: fatP.getString('numero'),
+              status: fatP.getString('status'),
+              qtd_recebiveis_ativos: filhosRecebiveis.length,
+              recebiveis: filhosRecebiveis.map(function (fr) {
+                return {
+                  numero: fr.getString('numero'),
+                  valor: fr.getFloat('valor'),
+                  status: fr.getString('status'),
+                  created: fr.getString('created'),
+                }
+              }),
+            })
+          }
+        }
+      } catch (errVarredura) {
+        varreduraOutrasFaturas = [{ erro: String(errVarredura) }]
+      }
+
+      const todasRegrasValidasFinal = todasRegrasValidas && regraQuitacaoValida
+
       return e.json(200, {
-        valido: todasRegrasValidas,
-        mensagem: todasRegrasValidas
-          ? 'Regra estrutural comprovada com sucesso: RECUSA e PROCESSANDO preservam contadores; somente AUTORIZAÇÃO avança.'
-          : 'Divergência detectada nas regras de contadores fiscais.',
+        valido: todasRegrasValidasFinal,
+        mensagem: todasRegrasValidasFinal
+          ? 'Regra estrutural comprovada com sucesso: RECUSA e PROCESSANDO preservam contadores; somente AUTORIZAÇÃO avança; emissão em fatura Paga bloqueia criação de recebível e preserva quitação existente.'
+          : 'Divergência detectada nas regras estruturais.',
         estado_atual_banco: {
           ultimo_numero_nfse_autorizado: dpsAutorizadoAtual,
           proximo_numero_nfse: dpsAtual,
@@ -480,7 +618,10 @@ routerAdd(
           nfse_autorizado: cenarioNfseAutorizado,
           nfe_recusa: cenarioNfeRecusa,
           nfe_autorizado: cenarioNfeAutorizado,
+          fatura_paga_sem_recebivel_duplicado: testeFaturaPagaRes,
         },
+        integridade_banco: integridadeCheck,
+        varredura_outras_faturas_pagas: varreduraOutrasFaturas,
       })
     } catch (err) {
       return e.json(500, {

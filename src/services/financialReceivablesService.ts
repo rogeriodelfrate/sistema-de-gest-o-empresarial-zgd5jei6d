@@ -285,6 +285,31 @@ export async function generateInstallmentsAfterEmission(params: {
     }
   }
 
+  // REGRA ESTRUTURAL (VINCULAÇÃO À QUITAÇÃO EXISTENTE):
+  // Se a fatura já tem pagamento registrado (status 'Paga' ou data_pagamento_produto / data_pagamento_servico),
+  // NUNCA criar recebível novo! Vincula à quitação existente para evitar dupla contagem no caixa.
+  const isPaga = invoice.status === 'Paga'
+  const pagProd = Boolean(invoice.data_pagamento_produto)
+  const pagServ = Boolean(invoice.data_pagamento_servico)
+  const quitadaTotal = isPaga || (pagProd && pagServ)
+
+  // Checar se o componente específico já está quitado
+  const quitadoComponente =
+    quitadaTotal ||
+    (componente === 'produto' && pagProd) ||
+    (componente === 'servico' && pagServ) ||
+    (componente === 'ambos' && pagProd && pagServ)
+
+  if (quitadoComponente) {
+    const dataRef =
+      invoice.data_pagamento_produto || invoice.data_pagamento_servico || 'pagamento anterior'
+    return {
+      count: 0,
+      total: 0,
+      message: `Fatura ${numLimpo} já possui quitação registrada (${dataRef}, status="${invoice.status}"). Vinculado à quitação existente sem criar novo recebível.`,
+    }
+  }
+
   // Idempotência e Reuso Estrutural:
   // 1. Verificar se já existem recebíveis vinculados a esta fatura-mãe (fatura_pai = invoiceId)
   const existingReceivables = await pb.collection('invoices').getFullList({
@@ -335,7 +360,38 @@ export async function generateInstallmentsAfterEmission(params: {
     }
   }
 
-  const proposal = invoice.expand?.link_proposta as ProposalModel | undefined
+  // REGRA ESTRUTURAL: ler regime de recebimento sempre do documento de origem:
+  // 1. Proposta vinculada diretamente
+  // 2. Contrato vinculado à fatura (ou proposta atrelada ao contrato)
+  // 3. Ordem de Serviço vinculada (ou proposta de origem da OS)
+  let proposal = invoice.expand?.link_proposta as ProposalModel | undefined
+
+  if (!proposal && invoice.contrato_id) {
+    try {
+      const contractRec = await pb.collection('contracts').getOne(invoice.contrato_id, {
+        expand: 'proposta_id',
+      })
+      if (contractRec?.expand?.proposta_id) {
+        proposal = contractRec.expand.proposta_id as ProposalModel
+      }
+    } catch {
+      /* intentionally ignored */
+    }
+  }
+
+  if (!proposal && invoice.link_os) {
+    try {
+      const osRec = await pb.collection('service_orders').getOne(invoice.link_os, {
+        expand: 'proposta_origem',
+      })
+      if (osRec?.expand?.proposta_origem) {
+        proposal = osRec.expand.proposta_origem as ProposalModel
+      }
+    } catch {
+      /* intentionally ignored */
+    }
+  }
+
   const formaTipo = (proposal?.forma_pagamento_tipo || 'À Vista').trim()
   const formaDetalhe = (proposal?.forma_pagamento_detalhe || '').trim()
 
